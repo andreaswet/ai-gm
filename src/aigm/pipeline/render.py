@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
+from dataclasses import replace
 
 from aigm.core import (
     LABEL_KEY,
@@ -21,6 +23,7 @@ from aigm.core import (
 from aigm.core.state import KIND_KEY
 from aigm.llm import Message
 from aigm.memory import EntityRecord, EventRecord, RetrievedMemory
+from aigm.pipeline.story import capped
 from aigm.ruleset import JSON
 
 
@@ -62,8 +65,12 @@ def _scene_places(state: GameState) -> tuple[tuple[Entity, ...], tuple[Entity, .
     return chain, state.places_inside(location.id) if location else ()
 
 
-def _render_scene(state: GameState, board: str | None = None) -> str:
-    """The scene as JSON for a prompt; ``board`` is the fight board as text (D-120)."""
+def _render_scene(state: GameState, board: str | None = None, *, opening: bool = False) -> str:
+    """The scene as JSON for a prompt; ``board`` is the fight board as text (D-120).
+
+    The scene's summary is the adventure's opening text, so it goes out only when
+    ``opening`` is set: on turn 1, the turn that plays the opening (#321).
+    """
     scene = state.scene
     chain, nearby = _scene_places(state)
 
@@ -83,7 +90,7 @@ def _render_scene(state: GameState, board: str | None = None) -> str:
             "place_chain": [place_ref(place, describe=True) for place in chain],
             "places_inside_location": [place_ref(place) for place in nearby],
             "present": scene.present,
-            "summary": scene.summary,
+            **({"summary": scene.summary} if opening and scene.summary else {}),
             "turn": state.turn,
             **({"fight_board": board} if board else {}),
         },
@@ -104,6 +111,15 @@ def _render_intent_entities(state: GameState, memory: RetrievedMemory) -> str:
     ids = [*scene.present, *([scene.location] if scene.location else [])]
     chain, nearby = _scene_places(state)
     ids += [place.id for place in (*chain, *nearby)]
+    # Who lives here but is not in the scene: the intent step may bring them in (D-191).
+    ids += [
+        eid
+        for eid, e in sorted(state.entities.items())
+        if scene.location
+        and e.kind == "character"
+        and e.attrs.get("home") == scene.location
+        and e.attrs.get("dead") is not True
+    ]
     ids += [r.entity.id for r in memory.scene_entities]
     ids += [h.entity.id for h in memory.hits if isinstance(h, EntityRecord)]
     listed: list[JSON] = []
@@ -152,6 +168,33 @@ def _without_turns(memory: RetrievedMemory, turns: set[int]) -> RetrievedMemory:
     return RetrievedMemory(memory.scene_entities, hits)
 
 
+NARRATOR_OLD_TURNS = 2
+"""How many older turns found by search the narrator sees, besides the latest turns."""
+OLD_TURN_WORDS = 60
+"""An older turn found by search is cut to this many words, at a sentence end."""
+
+
+def _narrator_memory(memory: RetrievedMemory, story_turn: int = 0) -> RetrievedMemory:
+    """Keep a few older turns the story so far doesn't cover, each cut short.
+
+    People and places stay as found. The story so far (D-085) holds what still matters
+    up to ``story_turn``, and the latest turns (D-026) are shown in full, so an older
+    turn is only worth its tokens when it is newer than the story. Narration opens with
+    the result of what the player did, so its first sentences are the part kept (D-181).
+    """
+    hits: list[EventRecord | EntityRecord] = []
+    kept = 0
+    for hit in memory.hits:
+        if isinstance(hit, EventRecord):
+            if kept == NARRATOR_OLD_TURNS or hit.event.turn <= story_turn:
+                continue
+            kept += 1
+            narration = capped(hit.event.narration, OLD_TURN_WORDS)
+            hit = replace(hit, event=replace(hit.event, narration=narration))
+        hits.append(hit)
+    return RetrievedMemory(memory.scene_entities, tuple(hits))
+
+
 def _render_memory(memory: RetrievedMemory, recent: Sequence[Event], story: str = "") -> str:
     lines = [f"Story so far:\n{story}"] if story else []  # D-085
     lines.append("Present:")
@@ -159,7 +202,7 @@ def _render_memory(memory: RetrievedMemory, recent: Sequence[Event], story: str 
     lines.append("Related memories:")
     lines += [_hit_line(hit) for hit in memory.hits] or ["- (none)"]
     lines.append("Recent turns:")
-    lines += [_turn_line(event) for event in recent] or ["- (none)"]
+    lines += [_fact_line(event, spoken=True) for event in recent] or ["- (none)"]
     return "\n".join(lines)
 
 
@@ -167,9 +210,60 @@ def _turn_line(event: Event) -> str:
     return f"- turn {event.turn}: {event.narration}"
 
 
+FACT_WORDS = 30
+"""The most words kept of a turn's ``happened`` line (D-194)."""
+_SPOKEN = re.compile(r'^[^\n:"“]{1,60}: (?:".*"|“.*”)$', re.MULTILINE)
+"""A spoken line in the narrator's own dialogue format: ``Speaker (manner): "Words."``"""
+
+
+def fact_of(event: Event) -> str | None:
+    """The plain line the extractor wrote about ``event``'s turn, cut to the limit; ``None``
+    for a turn without one (an older save, or output code could not read)."""
+    text = next((c.text for c in reversed(event.llm_calls) if c.role == "extractor"), None)
+    try:
+        data = json.loads(text) if text is not None else None
+    except (json.JSONDecodeError, RecursionError):
+        return None
+    line = data.get("happened") if isinstance(data, dict) else None
+    if not isinstance(line, str):
+        return None
+    for old, new in _renamed(data, event).items():
+        line = re.sub(rf"\b{re.escape(old)}\b", new, line)
+    return capped(line, FACT_WORDS) or None
+
+
+def _name(path: object, value: object) -> str | None:
+    name = value if path == "name" else value.get("name") if isinstance(value, dict) else None
+    return name if isinstance(name, str) else None
+
+
+def _renamed(data: JSON, event: Event) -> dict[str, str]:
+    """The names code swapped after the extractor wrote them (rarer names, #232): each word
+    of a name the extractor proposed that the saved record holds differently."""
+    saved = {d.target: n for d in event.extracted if (n := _name(d.path, d.value))}
+    swaps: dict[str, str] = {}
+    rows = data.get("deltas")
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict) or not isinstance(row.get("target"), str):
+            continue
+        raw, kept = _name(row.get("path"), row.get("value")), saved.get(row["target"])
+        if raw and kept and len(raw.split()) == len(kept.split()):
+            swaps |= {a: b for a, b in zip(raw.split(), kept.split(), strict=True) if a != b}
+    return swaps
+
+
+def _fact_line(event: Event, *, spoken: bool = False) -> str:
+    """One earlier turn for the narrator: what happened as a plain fact, not its own prose
+    (D-194). With ``spoken``, the turn's spoken lines follow word for word, so a
+    conversation carries on. A turn with no fact line is a short cut of its narration."""
+    fact = fact_of(event) or capped(event.narration, OLD_TURN_WORDS)
+    said = _SPOKEN.findall(event.narration) if spoken else []
+    return "\n".join([f"- turn {event.turn}: {fact}", *(f"  {line}" for line in said)])
+
+
 def _hit_line(hit: EventRecord | EntityRecord) -> str:
     if isinstance(hit, EventRecord):
-        return _turn_line(hit.event)
+        return _fact_line(hit.event)
     return f"- {_entity_line(hit)}"
 
 
@@ -201,7 +295,8 @@ def _narrator_input(
     entity_text = [_entity_line(r) for r in memory.scene_entities]
     entity_text += [_hit_line(h) for h in memory.hits if isinstance(h, EntityRecord)]
     events = [h.event for h in memory.hits if isinstance(h, EventRecord)] + list(recent)
-    event_text = [_turn_line(e) for e in events]
+    hit_text = [_hit_line(h) for h in memory.hits if isinstance(h, EventRecord)]
+    event_text = [*hit_text, *(_fact_line(e, spoken=True) for e in recent)]
     sizes = {
         SECTION_PLAYER: estimate_tokens(slots["player_input"]),
         SECTION_SCENE: estimate_tokens(slots["scene"]),

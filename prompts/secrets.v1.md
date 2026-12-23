@@ -1,0 +1,1 @@
+Secrets the player would want to learn. Let one come out only if this scene gives it a natural way: someone lets it slip, a document, a mark, an overheard word. Never force it and never tell more than one in a turn.

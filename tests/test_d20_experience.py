@@ -30,7 +30,7 @@ class Scripted(Dice):
         return rolled
 
 
-def _state(turn: int = 5, **pc: object) -> JSON:
+def _state(turn: int = 7, **pc: object) -> JSON:
     """Wren (Climbing 16, Swimming 8, Tracking 12) alone, and Ash a companion."""
     wren = {"kind": "character", **RULES.new_character({"name": "Wren"}), **pc}
     ash = {"kind": "character", **RULES.new_character({"name": "Ash"}), "companion": True}
@@ -82,17 +82,69 @@ def test_a_won_fight_counts_as_a_dangerous_foe() -> None:
     assert changes["pc"]["session"]["foe"] and changes["ash"]["session"]["foe"]
 
 
-def test_end_session_waits_for_the_least_turns_and_marks_a_good_place_to_stop() -> None:
-    early = RULES.panel("pc", _state(turn=2))
-    (button,) = [b for b in early.buttons if b.id == "end_session"]
-    assert not button.enabled and "at least 3 turns (2 so far)" in button.reason
-    with pytest.raises(IntentError, match="at least 3 turns"):
-        RULES.press("pc", "end_session", None, _state(turn=2))
-    late = [b for b in RULES.panel("pc", _state()).buttons if b.id == "end_session"][0]
+def _end_button(state: JSON) -> object:
+    return [b for b in RULES.panel("pc", state).buttons if b.id == "end_session"][0]
+
+
+def _with_job(state: JSON, done_turn: int) -> JSON:
+    job = {"kind": "job", "giver": "ash", "status": "done", "done_turn": done_turn}
+    return {**state, "entities": {**state["entities"], "j1": job}}
+
+
+def _with_mission(state: JSON, finished: int) -> JSON:
+    rumors = {
+        "order": ["m1"],
+        "open": 1,
+        "heard": ["m1"],
+        "reached": [],
+        "finished": {"m1": finished},
+    }
+    return {**state, "campaign": {"rumors": rumors}}
+
+
+def test_end_session_waits_for_a_finished_goal_and_marks_a_good_place_to_stop() -> None:
+    """A mission ends a session at once, a job after the least turns, and with no goal the
+    button comes after twice those turns (D-159)."""
+    early = _end_button(_state(turn=5))
+    assert not early.enabled and early.reason == "A session ends when the party finishes a job."
+    soon = _end_button(_state(turn=2))
+    assert soon.reason == "A session ends when the party finishes a job, after 3 turns (2 so far)."
+    with pytest.raises(IntentError, match="finishes a job"):
+        RULES.press("pc", "end_session", None, _state(turn=5))
+    assert not _end_button(_with_job(_state(turn=2), 1)).enabled  # a job, but too soon
+    job = _end_button(_with_job(_state(turn=3), 2))
+    assert job.enabled and job.label == "Job done: End session"
+    mission = _end_button(_with_mission(_state(turn=1), 1))
+    assert mission.enabled and mission.label == "Mission done: End session"
+    late = _end_button(_state())
     assert late.enabled and late.intent and late.label == "End session"
     rested = _state(rested={"shift": 0}, clock=0)
-    good = [b for b in RULES.panel("pc", rested).buttons if b.id == "end_session"][0]
-    assert good.label.startswith("Good place to stop")
+    assert _end_button(rested).label.startswith("Good place to stop")
+
+
+def test_a_lone_hero_gets_the_packs_marks_for_a_finished_mission() -> None:
+    """Solo advancement (#687): with ``mission_marks``, a session ended by a mission gives a
+    lone hero that many marks to place instead of the questions."""
+    from dataclasses import replace
+
+    pack = RULES.pack
+    solo = D20(replace(pack, experience=replace(pack.experience, mission_marks=5)))
+    state = _with_mission(_state(turn=4), 3)
+    action = Action(
+        "end_session", "pc", {"obstacle": [], "gave_in": [], "overcame": [], "reason": "x"}
+    )
+    result = solo.resolve(action, state, Dice(1))
+    assert result.details["session_end"]["picks"] == [["pc", 5]]
+    brave = _with_mission(_state(turn=4, weakness="Fear of heights"), 3)
+    overcame = Action("end_session", "pc", {**action.params, "overcame": ["pc"]})
+    kept = solo.resolve(overcame, brave, Dice(1))  # the weakness bonus still counts (D-099)
+    assert kept.details["session_end"]["picks"] == [["pc", 7]]
+    many = D20(replace(pack, experience=replace(pack.experience, mission_marks=99)))
+    capped = many.resolve(action, state, Dice(1)).details["session_end"]["picks"]
+    assert capped == [["pc", len(pack.skills)]]  # never more marks than skills to place
+    group = {**state, "party": ["pc", "ash"]}  # two heroes: the questions as before
+    assert RULES.resolve(action, state, Dice(1)).details["session_end"]["picks"][0][1] < 5
+    assert solo.resolve(action, group, Dice(1)).details["session_end"]["picks"][0][1] < 5
 
 
 def _end(state: JSON, dice: Dice, **params: object) -> Resolution:
@@ -133,7 +185,7 @@ def test_session_end_marks_picked_skills_then_rolls_each_and_starts_a_new_sessio
     wren, ash = after["entities"]["pc"], after["entities"]["ash"]
     assert (wren["skills"]["Climbing"], wren["skills"]["Swimming"]) == (17, 8)
     assert wren["skills"]["Tracking"] == 13
-    assert wren["marks"] == [] and wren["session"] == {"n": 2, "since": 5}
+    assert wren["marks"] == [] and wren["session"] == {"n": 2, "since": 7}
     assert ash["skills"]["Stories"] == 6 and ash["marks"] == []  # rolled a 1: no change
     assert "The session is over" in RULES.narration_brief(result)
 

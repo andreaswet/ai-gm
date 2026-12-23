@@ -223,6 +223,33 @@ escape = { ability = "strength", dr = 12 }
 [conditions.panicked]
 text = "Running scared."
 skip_turn = true
+[conditions.blessed]
+text = "Luck rides the blade."
+attack_dr = -1
+damage = 1
+[conditions.cursed]
+text = "The sea wants them."
+dr = 4
+hard_to_hit = -4
+[conditions.unseen]
+text = "Gone from sight."
+fixed_dr = 6
+fragile = true
+[conditions.shielded]
+text = "A skin of seawater."
+soak = "d2"
+[conditions.underwater]
+text = "Beneath the waves, where they belong: every DR is 4 lower."
+dr = -4
+[conditions.frantic]
+text = "Swinging wild: two attacks a turn, each 4 harder to land. Ends with the fight."
+attack_dr = 4
+attacks = 2
+fight_only = true
+[conditions.steady]
+text = "Fear sharpened into focus: attacks are 2 easier to land. Ends with the fight."
+attack_dr = -2
+fight_only = true
 
 [weapons."Sleep darts"]
 damage = "d4"
@@ -242,6 +269,10 @@ creature = "humanoid"
 hp = 4
 attacks = [{ name = "Claw", damage = "d4" }]
 rise = { chance = 2, sides = 6, hp = 2, text = "The bones knit back together." }
+[foes.grave-hand]
+creature = "monster"
+hp = 4
+attacks = [{ name = "Bite", damage = "d4" }]
 [foes.bile-spitter]
 creature = "monster"
 hp = 8
@@ -339,6 +370,50 @@ rows = [
   { roll = 2, text = "always knows which way is north", feature = "north sense" },
 ]
 
+[tables.toughs]
+die = 2
+rows = [
+  { roll = 1, text = "hits harder", feature = "heavy blows" },
+  { roll = 2, text = "shoots straighter", feature = "keen eye" },
+]
+
+[tables.finds]
+die = 6
+rows = [
+  { from = 1, to = 2, text = "" },
+  { roll = 3, text = "a weapon", table = "weapons" },
+  { roll = 4, text = "a purse", silver = "3d10" },
+  { roll = 5, text = "a relic", relic = true },
+  { roll = 6, text = "a scrap of a ritual", ritual = true },
+]
+
+[classes.chaplain]
+name = "Chaplain"
+text = "Prays for the crew, and sometimes is heard."
+abilities = { spirit = 1, strength = -1 }
+hp = "d8"
+luck_die = 4
+weapon_die = 4
+clothing_die = 2
+prayers = 1
+
+[classes.hexer]
+name = "Hexer"
+text = "Mutters to the dead, who sometimes answer."
+abilities = { spirit = 1, toughness = -1 }
+hp = "d6"
+luck_die = 4
+weapon_die = 2
+clothing_die = 2
+spells = 1
+
+# Made-up milestones for tests (issue #487).
+[levels]
+milestones = ["took a prize", "found the old wreck"]
+hp = "d6"
+sure_up_to = 1
+find = "finds"
+
 [classes.drifter]
 name = "Drifter"
 text = "No trade, no master, best of four dice."
@@ -348,6 +423,143 @@ weapon_die = 6
 clothing_die = 4
 hat_die = 4
 best_of_four = true
+
+# Made-up optional classes for tests (issue #488).
+[classes.cursed]
+name = "Cursed"
+text = "Something rides along inside them."
+hp = "d6"
+luck_die = 2
+kinds = "afflictions"
+
+[classes.fable]
+name = "Fable"
+text = "A story told in a tavern that walked out on its own."
+hp = "d6"
+luck_die = 2
+kinds = "fables"
+
+[classes.cat]
+name = "Ship's cat"
+hidden = true
+abilities = { strength = -2, agility = 2, presence = -2, toughness = -2, spirit = -2 }
+hp = "d4"
+luck_die = 4
+weapon = "Claws"
+grants = ["cat luck"]
+
+[weapons.Claws]
+damage = "d4"
+price = 0
+
+[tables.afflictions]
+die = 6
+rows = [
+  { roll = 1, text = "a drowned sailor's voice", feature = "drowned voice", class = "roll" },
+  { roll = 2, text = "bones that knit", feature = "knitting bones", class = "roll" },
+  { roll = 3, text = "a thirst for blood", feature = "thirst", class = "roll" },
+  { roll = 4, text = "a rotting hunger", feature = "rot", class = "roll" },
+  { roll = 5, text = "a door for spirits", feature = "spirit door", class = "roll" },
+  { roll = 6, text = "visions of the deep", feature = "deep visions", class = "roll" },
+]
+
+[tables.fables]
+die = 3
+rows = [
+  { roll = 1, text = "sea-blooded", feature = "gills", class = "roll" },
+  { roll = 2, text = "half-kin", table = "halfkin" },
+  { roll = 3, text = "a talking beast", table = "beasts" },
+]
+
+[tables.halfkin]
+die = 2
+rows = [
+  { roll = 1, text = "eel", abilities = { agility = 1 }, class = "roll" },
+  { roll = 2, text = "deep one", ritual = true, class = "roll" },
+]
+
+[tables.beasts]
+die = 1
+rows = [{ roll = 1, text = "ship's cat", class = "cat" }]
+
+[features."drowned voice"]
+text = "A drowned sailor speaks through them at night."
+powers = ["Wail"]
+
+[features.thirst]
+text = "Rest does not mend them; only blood does."
+no_rest_heal = true
+powers = ["Beast blood", "Man blood"]
+
+[features.rot]
+text = "They rot a little each day they go without flesh."
+hunger = "d2"
+powers = ["Eat flesh", "Eat a brain"]
+
+[features."cat luck"]
+text = "Their luck changes with each dawn."
+daily_luck = "d6"
+
+[powers.Wail]
+effect = "harm"
+roll = "d12"
+dr = 14
+per = "night"
+
+[powers."Beast blood"]
+effect = "heal"
+roll = "d2"
+target = "self"
+per = "hour"
+group = "blood"
+
+[powers."Man blood"]
+effect = "heal"
+roll = "d6"
+target = "self"
+per = "hour"
+group = "blood"
+
+[powers.Dive]
+effect = "condition"
+condition = "underwater"
+target = "self"
+soaks = true
+text = "They slip into the sea."
+
+[powers.Surface]
+effect = "lift"
+condition = "underwater"
+target = "self"
+text = "They come up for air."
+
+[powers."Eat flesh"]
+effect = "note"
+text = "They eat their fill of flesh."
+feeds = true
+
+[powers."Eat a brain"]
+effect = "heal"
+roll = "2d6"
+target = "self"
+feeds = true
+
+[features."knitting bones"]
+text = "Their bones knit back together."
+reform = 3
+
+[features."spirit door"]
+text = "Each dawn a spirit lends them a ritual. Left uncast by the next dawn, it costs d2 HP."
+dawn_ritual = "d2"
+
+[features."deep visions"]
+text = "Dark visions crowd in as a fight begins."
+fight_start = { ability = "presence", dr = 12, fail = "frantic", pass = "steady" }
+
+[features.gills]
+text = "Breathes under water. Dive: underwater, every DR is 4 lower, until they Surface. Must Dive at least once every 1 + Toughness days (at least 1), or die."
+powers = ["Dive", "Surface"]
+dries_out = true
 
 [features."deep breath"]
 text = "Holds their breath for ten minutes."
@@ -384,6 +596,7 @@ luck_die = 2
 weapon_die = 4
 clothing_die = 4
 hat_die = 2
+level_features = ["toughs"]
 
 [classes.diver]
 name = "Diver"
@@ -395,6 +608,7 @@ weapon = "Throwing stars"
 clothing_die = 2
 items = { rope = 1 }
 features = ["knacks"]
+level_features = ["knacks"]
 
 # Made-up ship types for tests (D-123).
 [ships.skiff]
@@ -715,3 +929,159 @@ text = "A great blast tears her apart."
 up_to = 8
 effect = "magazine"
 text = "The powder store goes up."
+
+# --- relics, rituals and mishaps (issue #486) ---
+
+[magic]
+dr = 12
+stun = "stunned"
+fumble_hp = "d2"
+casts = "d4"
+armor = 1
+armor_by_class = { diver = 2 }
+no_rituals = ["brawler"]
+metal = ["Spear"]
+prayer_uses = "d2"
+spell_casts = "d2"
+
+# Made-up spells for tests (issue #487): one row per rank.
+[spells."Bone bolt"]
+ranks = [
+  { effect = "harm", roll = "2d4", dr = 12 },
+  { effect = "harm", roll = "2d6", dr = 12 },
+  { effect = "harm", roll = "2d8", dr = 12 },
+]
+
+[spells."Far look"]
+ranks = [
+  { effect = "note", text = "A glimpse of the next room.", target = "self", dr = 12 },
+  { effect = "note", text = "A glimpse of the next room.", target = "self", dr = 10 },
+  { effect = "note", text = "A glimpse of the next room.", target = "self", dr = 8 },
+]
+
+[spells.Hush]
+ranks = [
+  { effect = "condition", condition = "stunned", roll = "d2", unit = "rounds" },
+]
+
+[spells."Grave call"]
+ranks = [
+  { effect = "summon", foe = "grave-hand", target = "self" },
+  { effect = "summon", foe = "grave-hand", roll = "2", target = "self" },
+  { effect = "summon", foe = "grave-hand", roll = "d2+2", target = "self" },
+]
+
+# Made-up prayers for tests (issue #487).
+[prayers.Mend]
+effect = "heal"
+roll = "d8"
+
+[prayers.Smite]
+effect = "harm"
+roll = "d8"
+spirit = true
+dr = 10
+text = "A word that burns."
+
+[prayers."Lift up"]
+effect = "revive"
+dr = 10
+
+[prayers.Shelter]
+effect = "heal"
+roll = "d4"
+target = "many"
+
+[prayers."Still water"]
+effect = "note"
+text = "The sea lies flat for a while."
+
+[relics."Bone whistle"]
+effect = "harm"
+roll = "d6"
+spirit = true
+text = "A shriek no one should hear."
+
+[relics."Glass eye"]
+effect = "note"
+roll = "d4"
+spirit = true
+unit = "rounds"
+text = "Hidden doors glimmer."
+
+[relics."Last coin"]
+effect = "revive"
+passive = true
+
+[relics."Salt cup"]
+effect = "heal"
+roll = "d6"
+spirit = true
+
+[relics."Gilt cross"]
+effect = "condition"
+condition = "blessed"
+roll = "d6"
+
+[relics."Ink eye"]
+effect = "condition"
+condition = "unseen"
+target = "self"
+roll = "d6"
+spirit = true
+
+[relics."Tide crown"]
+effect = "condition"
+condition = "shielded"
+target = "self"
+roll = "d2"
+spirit = true
+
+[relics."Jade knuckle"]
+effect = "temp_hp"
+target = "self"
+roll = "d8"
+
+[rituals."Sea kiss"]
+effect = "boost"
+abilities = ["strength", "agility", "toughness"]
+amount = 1
+roll = "d4"
+unit = "days"
+
+[rituals."Sea legs"]
+effect = "note"
+roll = "d4"
+spirit = true
+unit = "hours"
+text = "A few may breathe the sea."
+
+[rituals."Drowning curse"]
+effect = "condition"
+condition = "entangled"
+roll = "d6"
+save = 12
+
+[rituals."Cold fire"]
+effect = "harm"
+target = "many"
+roll = "d6"
+
+[[mishaps]]
+effect = "self_harm"
+roll = "d2"
+text = "The sea bites back."
+
+[[mishaps]]
+effect = "forget"
+text = "The words are gone."
+
+[[mishaps]]
+effect = "learn"
+text = "Whispers teach a new rite."
+
+[[mishaps]]
+effect = "raise"
+ability = "spirit"
+amount = 1
+text = "Something old looks out of your eyes."

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import shutil
+from pathlib import Path
 
 from aigm import registry
 from aigm.core import Entity, GameState, Scene, apply_delta
@@ -10,7 +12,7 @@ from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.pipeline.extraction import check_extracted, extractor_entities
-from aigm.pipeline.jobs import MAX_ACCEPTED, job_deltas, jobs, jobs_brief
+from aigm.pipeline.jobs import MAX_ACCEPTED, job_deltas, jobs, jobs_brief, next_step
 from aigm.ruleset import StateDelta
 
 RS = registry.load("simple_d6")
@@ -59,6 +61,27 @@ def test_an_offer_from_a_present_character_becomes_an_offered_job() -> None:
         "done_when": "the goat is found",
         "done": False,
     }
+
+
+def test_an_offer_keeps_its_place_only_when_it_is_a_saved_place() -> None:
+    rows = [{**OFFER, "place": "inn"}]
+    state, bad = _apply(_state(), {"job_offers": rows})
+    assert bad == [] and state.entities["job_1"].attrs["place"] == "inn"
+    for place in ("nowhere", "osk", 7):
+        state, bad = _apply(_state(), {"job_offers": [{**OFFER, "place": place}]})
+        assert bad == [] and "place" not in state.entities["job_1"].attrs
+
+
+def test_next_step_is_the_first_open_step() -> None:
+    state = _state()
+    _job(state, "job_1", "osk", "accepted", steps=3)
+    job = state.entities["job_1"].attrs
+    assert next_step(job) == "Step 0"
+    job["steps"][0]["done"] = True
+    assert next_step(job) == "Step 1"
+    for step in job["steps"]:
+        step["done"] = True
+    assert next_step(job) is None
 
 
 def test_offers_from_someone_absent_a_player_or_with_bad_steps_are_refused() -> None:
@@ -140,8 +163,10 @@ def test_steps_of_accepted_jobs_are_done_once_and_finish_the_job() -> None:
         "only an accepted job that hasn't changed this turn has steps done",
     ]
     report = {"job_steps": [{"job": "job_1", "step": 2, "reason": "Back in its pen."}]}
+    state.turn = 12
     state, bad = _apply(state, report)
     assert bad == [] and state.entities["job_1"].attrs["status"] == "done"
+    assert state.entities["job_1"].attrs["done_turn"] == 12  # for advancement (D-159)
 
 
 def test_a_job_fails_with_a_reason_and_only_when_accepted() -> None:
@@ -298,3 +323,59 @@ def test_a_bad_step_row_does_not_block_a_failure() -> None:
     }
     state, bad = _apply(state, report)
     assert state.entities["job_1"].attrs["status"] == "failed" and len(bad) == 1
+
+
+def test_someone_who_thinks_little_of_the_party_offers_no_job() -> None:
+    """D-219: a giver below Neutral is refused."""
+    state = _state()
+    state.entities["osk"].attrs["relationship"] = {"score": -45}
+    state, bad = _apply(state, {"job_offers": [OFFER]})
+    assert "job_1" not in state.entities and "think well enough" in bad[0][1]
+
+
+def test_a_hostile_first_meeting_bars_a_join_and_a_job_the_same_turn(tmp_path: Path) -> None:
+    """Codex on PR 862: the gates read standing as this turn's report leaves it (D-219)."""
+    from aigm.session import CampaignSession
+
+    sample = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
+    data = tmp_path / "data"
+    shutil.copytree(sample, data / "rules" / "sample")
+    join = {"id": "osk", "agreed_by": "player", "approves": "honesty", "disapproves": "theft"}
+    join["goal"] = "see the sea"
+
+    def providers(text: str) -> Providers:
+        usage = Usage(0, 0, 0)
+        if text == "look":
+            osk = {"kind": "character", "name": "Osk"}
+            out = {
+                "deltas": [{"op": "create", "target": "osk", "path": "", "value": osk}],
+                "scene": {"came_along": [], "arrived": ["osk"]},
+            }
+        else:
+            out = {
+                "deltas": [],
+                "knows": [{"id": "osk", "how": "met", "first_meeting": "hostile"}],
+                "joins": [join],
+                "job_offers": [OFFER],
+            }
+        return Providers(
+            FakeProvider([Completion('{"kind":"freeform"}', usage)]),
+            FakeProvider([Completion("Osk glares.", usage)]),
+            FakeProvider([Completion(json.dumps(out), usage)]),
+        )
+
+    session = CampaignSession.create(
+        tmp_path / "c.sqlite3",
+        "d20",
+        "Wren",
+        4,
+        providers_factory=providers,
+        rules_pack="sample",
+        data_dir=data,
+    )
+    session.play_turn("look")
+    session.play_turn("I'll take the job")
+    osk = session._state.entities["osk"].attrs
+    assert osk["relationship"]["score"] < -19
+    assert not osk.get("companion")
+    assert not [e for e in session._state.entities.values() if e.kind == "job"]

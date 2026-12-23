@@ -76,7 +76,7 @@ def read(raw: dict[str, Any], skills: dict[str, str], items: dict[str, Any]) -> 
 
 
 def action_specs(rules: D20) -> list[JSON]:
-    from aigm.rulesets.d20 import _action_spec
+    from aigm.rulesets.d20.schema import _action_spec
 
     if rules.pack.cold is None:
         return []
@@ -167,8 +167,8 @@ def fed(changes: _Changes, eid: str) -> None:
         changes.set(eid, "famished", None)
 
 
-def upkeep(rules: D20, state: JSON, changes: _Changes) -> list[str]:
-    """Someone famished who has food eats it at once."""
+def upkeep(rules: D20, state: JSON, changes: _Changes, dice: Dice) -> list[str]:
+    """Someone famished who has a day's food eats it at once, by the daily meal's rules (#803)."""
     hunger = rules.pack.hunger
     lines: list[str] = []
     if hunger is None:
@@ -176,10 +176,14 @@ def upkeep(rules: D20, state: JSON, changes: _Changes) -> list[str]:
     for eid, char in state["entities"].items():
         if char.get("dead") or not char.get("famished"):
             continue
-        if food := _carried(changes, eid, hunger.food):
-            _use(changes, eid, food)
+        name = changes.name(eid)
+        if eaten := _eat(rules, changes, eid, hunger.food, name, dice):
             fed(changes, eid)
-            lines.append(f"{changes.name(eid)} eats a {food} and is no longer famished")
+            food, *told = eaten
+            if told := [line for line in told if line]:
+                lines += [*told, f"{name} is no longer famished"]
+            else:
+                lines.append(f"{name} eats a {food} and is no longer famished")
     return lines
 
 
@@ -204,6 +208,8 @@ def elapse(
                 lines += _awake(rules, changes, eid, shift * SHIFT, dice)
         if pack.hunger is not None:
             for day in range(start // DAY + 1, end // DAY + 1):
+                if changes[eid].get("dead"):
+                    break  # died earlier in this stretch of time: no more meals or deaths
                 lines += _meal(rules, changes, eid, day * DAY, name, dice)
         lines += _cold(rules, changes, eid, end, dice)
     return lines
@@ -234,7 +240,8 @@ def _eat(
     rules: D20, changes: _Changes, eid: str, food: tuple[str, ...], name: str, dice: Dice
 ) -> list[str]:
     """Eat a day's food, cooked first (issue #375): two raw plant rations make a day's food,
-    and raw meat risks the pack's raw-food disease. Empty when there is not enough."""
+    and raw meat risks the pack's raw-food disease. The item eaten, then what to tell;
+    empty when there is not enough."""
     from aigm.rulesets.d20 import _items
 
     def raw(item: str) -> str | None:
@@ -252,14 +259,14 @@ def _eat(
     _use(changes, eid, pick)
     if raw(pick) == "plant":
         _use(changes, eid, pick)
-        return ["ate", f"{name} eats two {pick} raw"]
+        return [pick, f"{name} eats two {pick} raw"]
     sickness = rules.pack.food.raw_disease if rules.pack.food else None
     if raw(pick) == "meat" and sickness and rules.pack.disease:
         from aigm.rulesets.d20.hazards import expose
 
         result = expose(rules, changes, eid, sickness, dice)
-        return ["ate", f"{name} eats {pick} raw", result.get("line", "")]
-    return ["ate"]
+        return [pick, f"{name} eats {pick} raw", result.get("line", "")]
+    return [pick]
 
 
 def _meal(rules: D20, changes: _Changes, eid: str, day: int, name: str, dice: Dice) -> list[str]:
@@ -271,10 +278,12 @@ def _meal(rules: D20, changes: _Changes, eid: str, day: int, name: str, dice: Di
         return []  # a meal bought or eaten during the day just ended
     if eaten := _eat(rules, changes, eid, hunger.food, name, dice):
         changes.set(eid, "fed", day - 1)
+        if char.get("famished"):  # a real meal ends hunger and its death deadline (#801)
+            changes.set(eid, "famished", None)
         return eaten[1:]
     famished = char.get("famished")
     if famished and famished.get("dies") is not None and famished["dies"] <= day:
-        changes.set(eid, "dead", True)
+        changes.kill(eid, max(changes.clock, famished["dies"]))
         return [f"{name} dies of hunger"]
     record = famished or {"since": day}
     hp = max(0, char.get("hp", 0) - hunger.damage)
@@ -299,7 +308,7 @@ def _cold(rules: D20, changes: _Changes, eid: str, end: int, dice: Dice) -> list
         if char.get("dead"):
             break
         if char.get("hp", 0) == 0 and chill.get("failed"):
-            changes.set(eid, "dead", True)
+            changes.kill(eid, chill["next"])
             lines.append(f"{name} freezes to death")
             break
         nxt = {**chill, "next": chill["next"] + chill["every"]}

@@ -36,9 +36,11 @@ class Event:
     rolls: list[Roll] = field(default_factory=list)
     llm_calls: list[LLMCall] = field(default_factory=list)
     extracted: list[StateDelta] = field(default_factory=list)
+    refused: list[str] = field(default_factory=list)
+    """What code refused that the story may have shown, for the next turn (#867)."""
 
     def to_json(self) -> JSON:
-        return {
+        data: JSON = {
             "turn": self.turn,
             "seed": self.seed,
             "player_input": self.player_input,
@@ -49,6 +51,9 @@ class Event:
             "llm_calls": [llm_call_to_json(c) for c in self.llm_calls],
             "extracted": [delta_to_json(d) for d in self.extracted],
         }
+        if self.refused:
+            data["refused"] = list(self.refused)
+        return data
 
     @classmethod
     def from_json(cls, data: JSON) -> Event:
@@ -64,6 +69,7 @@ class Event:
             rolls=[roll_from_json(r) for r in data.get("rolls", [])],
             llm_calls=[llm_call_from_json(c) for c in data.get("llm_calls", [])],
             extracted=[delta_from_json(d) for d in data.get("extracted", [])],
+            refused=[str(r) for r in data.get("refused", [])],
         )
 
 
@@ -71,6 +77,8 @@ def action_to_json(a: Action) -> JSON:
     data: JSON = {"kind": a.kind, "actor": a.actor, "params": a.params}
     if a.foes:
         data["foes"] = [_foe_to_json(f) for f in a.foes]
+    if a.route is not None:
+        data["route"] = a.route  # the map's way there, so a replay sails as far (D-217)
     return data
 
 
@@ -80,20 +88,23 @@ def action_from_json(d: JSON) -> Action:
         actor=d["actor"],
         params=dict(d.get("params", {})),
         foes=tuple(
-            Foe(f["id"], f.get("danger"), f.get("creature"), f.get("kind"))
+            Foe(f["id"], f.get("danger"), f.get("creature"), f.get("kind"), f.get("distance", 0))
             for f in d.get("foes", [])
         ),
+        route=dict(d["route"]) if isinstance(d.get("route"), dict) else None,
     )
 
 
 def _foe_to_json(f: Foe) -> JSON:
-    """A foe as the event log keeps it; the creature word and kind only when there is one
-    (D-049, D-054)."""
+    """A foe as the event log keeps it; the creature word, kind and distance only when there
+    is one (D-049, D-054, issue #620)."""
     data: JSON = {"id": f.id, "danger": f.danger}
     if f.creature is not None:
         data["creature"] = f.creature
     if f.kind is not None:
         data["kind"] = f.kind
+    if f.distance:
+        data["distance"] = f.distance
     return data
 
 

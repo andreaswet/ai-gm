@@ -20,7 +20,7 @@ from aigm.core import Event, GameState
 from aigm.core.names import entity_name, entity_title
 from aigm.pipeline.appointments import APPOINTMENT_SCHEMAS
 from aigm.pipeline.beliefs import LIED_TO_SCHEMA, belief_lines
-from aigm.pipeline.companions import ID_ROWS, JOINS_SCHEMA, companion_line
+from aigm.pipeline.companions import ID_ROWS, JOINS_SCHEMA, away_lines, companion_line
 from aigm.pipeline.crimes import COMMON, CRIME_SCHEMAS, common_in, crime_lines
 from aigm.pipeline.deaths import DEATHS_SCHEMA
 from aigm.pipeline.extraction import EXTRACTOR_SCHEMA, LAST_PLACE
@@ -54,7 +54,7 @@ MINDS_SCHEMA: JSON = {
         "required": ["id", "mind", "stance"],
         "properties": {
             "id": {"type": "string"},
-            "mind": {"type": "string"},
+            "mind": {"type": "string", "description": f"At most {MIND_LIMIT} words."},
             "stance": {"enum": list(STANCES)},
         },
     },
@@ -186,15 +186,21 @@ def knows_player(state: GameState, eid: str) -> str:
 def people_sheets(state: GameState, pcs: Collection[str]) -> str:
     """The sheets of the named people present, by ID, for a prompt part that changes only
     when they do, so it can be cached. Leaves out the secret (listed under whoever holds
-    it), who knows it, the public fields (already in the person's description) and
-    bookkeeping. Empty when nobody here has a sheet."""
-    skip = {"secret", KNOWN_BY, STEP, WRITTEN, *PUBLIC}
+    it), who knows it, the public fields the person's description already holds (D-152)
+    and bookkeeping. Empty when nobody here has a sheet."""
+    skip = {"secret", KNOWN_BY, STEP, WRITTEN}
     lines = []
     for eid in sorted(people_here(state, pcs)):
         attrs = state.entities[eid].attrs
         sheet = attrs.get(SHEET)
         if isinstance(sheet, dict):
-            own = {k: v for k, v in sheet.items() if k not in skip}
+            text = attrs.get("description")
+            text = text if isinstance(text, str) else ""
+            shown = {
+                k for k in PUBLIC if isinstance(sheet.get(k), str) and sheet[k].strip() in text
+            }
+            hidden = skip | shown
+            own = {k: v for k, v in sheet.items() if k not in hidden}
             lines.append(f"- {entity_title(attrs)} ({eid}): {json.dumps(own, sort_keys=True)}")
     return "\n".join(lines)
 
@@ -207,8 +213,9 @@ def people_brief(
     they hold, and nothing about anyone else's hidden fields (D-070). Empty when nobody is
     here."""
     here = people_here(state, pcs)
+    away = away_lines(state)
     if not here:
-        return ""
+        return "\n".join(away)
     secrets = {
         eid: sheet["secret"]
         for eid, e in sorted(state.entities.items())
@@ -240,7 +247,7 @@ def people_brief(
         lines += [f"  - {line}" for line in belief_lines(state, eid)]
         lines += [f"  - {line}" for line in promise_lines(state, eid)]
         lines += [f"  - {line}" for line in crime_lines(state, eid, _places_of(state, eid))]
-    return "\n".join(lines)
+    return "\n".join([*lines, *away])
 
 
 def knowledge_deltas(

@@ -227,6 +227,12 @@ def test_replay_gives_the_same_mind_lines(tmp_path: Path) -> None:
 def test_people_sheets_lists_each_sheet_once_without_secrets_or_public_fields() -> None:
     state = _state()
     state.entities["brannoc"].attrs[SHEET].update(looks="Broad.", known_by=["tova"])
+    # At step 1 the description is one short line, so the narrator gets the looks (D-152).
+    sheets = people_sheets(state, ["pc"])
+    assert sheets == '- Brannoc (brannoc): {"looks": "Broad.", "past": "A bad pour."}'
+    state.entities["brannoc"].attrs["description"] = "A gruff smith."  # holds no field
+    assert '"looks": "Broad."' in people_sheets(state, ["pc"])
+    state.entities["brannoc"].attrs["description"] = "Broad. Gruff."  # holds the looks
     sheets = people_sheets(state, ["pc"])
     assert sheets == '- Brannoc (brannoc): {"past": "A bad pour."}'
     brief = people_brief(state, ["pc"], {}, sheets=False)
@@ -234,13 +240,13 @@ def test_people_sheets_lists_each_sheet_once_without_secrets_or_public_fields() 
     assert people_sheets(GameState(scene=Scene("forge", [])), ["pc"]) == ""
 
 
-def test_narrator_v12_gets_the_sheets_in_its_own_first_message(tmp_path: Path) -> None:
+def test_the_narrator_gets_the_sheets_in_its_own_first_message(tmp_path: Path) -> None:
     state = _state()
     providers = Script({})("look")
     with MemoryStore(tmp_path / "c.sqlite3") as store:
-        TurnPipeline(
-            registry.load("simple_d6"), providers, store, TurnPrompts.load(narrator=12), "pc"
-        ).run("I look at Brannoc", state, 1)
+        TurnPipeline(registry.load("simple_d6"), providers, store, TurnPrompts.load(), "pc").run(
+            "I look at Brannoc", state, 1
+        )
     system, sheets, rest = providers.narrator.calls[0].messages
     assert system["role"] == "system" and sheets["role"] == rest["role"] == "user"
     assert sheets["content"] == (

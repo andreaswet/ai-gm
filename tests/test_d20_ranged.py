@@ -11,7 +11,7 @@ import pytest
 from aigm import registry
 from aigm.core import FIGHT_TARGET
 from aigm.dice import Dice, Roll
-from aigm.ruleset import Action, IntentError
+from aigm.ruleset import Action, Foe, IntentError, Resolution
 from aigm.rulesets.d20 import D20, npc_combat
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20.pack import Mishap
@@ -212,3 +212,18 @@ def test_a_stray_shot_hits_a_friend_with_the_bonus_and_yourself_without() -> Non
 
 def test_the_same_seed_gives_the_same_shot() -> None:
     assert _shoot(_state(), Dice(9)) == _shoot(_state(), Dice(9))
+
+
+def test_a_fight_without_a_board_starts_with_a_foe_at_its_given_distance() -> None:
+    # Issue #620: an archer ambush is not point blank.
+    state = _state()
+    del state["fight"]
+    state["party"] = ["pc"]
+    action = Action("freeform", "pc", foes=(Foe("orc", distance=20),))
+    begun = RS.resolve_attacks(action, Resolution(True, ""), state, Scripted(3, 3), "before")
+    fight = [d.value for d in begun.deltas if d.target == FIGHT_TARGET][-1]
+    assert fights.distance(fight, "orc") > 2  # it may have walked closer, not into reach
+    plain = replace(action, foes=(Foe("orc"),))
+    begun = RS.resolve_attacks(plain, Resolution(True, ""), state, Scripted(3, 3), "before")
+    fight = [d.value for d in begun.deltas if d.target == FIGHT_TARGET][-1]
+    assert fights.distance(fight, "orc") == 0

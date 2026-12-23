@@ -44,6 +44,9 @@ class Experience:
     """The least skill a teacher needs (and above the student's), or 0 for no teachers."""
     lesson: int = 0
     """What a shift of lessons costs, in the smallest coin."""
+    mission_marks: int = 0
+    """Solo: a lone hero's marks, on skills the player picks, for a session that ends on a
+    finished mission, instead of the questions (D-159). 0 keeps the questions."""
 
 
 def read(raw: Any) -> Experience | None:
@@ -51,9 +54,16 @@ def read(raw: Any) -> Experience | None:
         return None
     if not isinstance(raw, dict):
         raise ValueError("experience must be a table")
-    numbers = [raw.get("turns"), raw.get("teacher", 0), raw.get("lesson", 0)]
+    numbers = [
+        raw.get("turns"),
+        raw.get("teacher", 0),
+        raw.get("lesson", 0),
+        raw.get("mission_marks", 0),
+    ]
     if any(type(n) is not int or n < 0 for n in numbers) or numbers[0] < 1:
-        raise ValueError("experience.turns, teacher and lesson must be whole numbers")
+        raise ValueError(
+            "experience.turns, teacher, lesson and mission_marks must be whole numbers"
+        )
     return Experience(*numbers)
 
 
@@ -160,15 +170,46 @@ def won(rules: D20, changes: _Changes, fight: JSON) -> None:
             changes.set(e, "session", {**_session(char), "foe": True})
 
 
+def goals_since(state: JSON, since: int) -> tuple[bool, bool]:
+    """Whether a mission and whether a job was finished after turn ``since`` (D-159).
+
+    Code keeps both: a pack's in-order mission is finished when the party is back where it
+    was briefed after reaching the site (``campaign.rumors.finished``), or an adventure
+    ended (``campaign.plan.finished``, D-195), a job when code marks it done
+    (``done_turn``)."""
+    rumors = (state.get("campaign") or {}).get("rumors") or {}
+    plan = (state.get("campaign") or {}).get("plan") or {}
+    mission = any(t > since for t in (rumors.get("finished") or {}).values()) or any(
+        t > since for t in (plan.get("finished") or {}).values()
+    )  # an adventure that ended counts as a mission done (D-195)
+    job = any(
+        e.get("kind") == "job" and e.get("status") == "done" and (e.get("done_turn") or 0) > since
+        for e in state["entities"].values()
+    )
+    return mission, job
+
+
 def button(rules: D20, actor: str, state: JSON) -> Button | None:
-    """End session, offered outside fights once the session is long enough."""
+    """End session, offered outside fights once the party finished a goal (D-159): a
+    mission at any time, a job once the session has lasted the pack's turns. With no goal
+    finished it is offered after twice that, so a game without jobs still advances."""
     rule = rules.pack.experience
     if rule is None or state.get("fight"):
         return None
     char = state["entities"][actor]
-    played = state.get("turn", 0) - _session(char)["since"]
-    if played < rule.turns:
-        why = f"A session lasts at least {rule.turns} turns ({played} so far)."
+    since = _session(char)["since"]
+    played = state.get("turn", 0) - since
+    mission, job = goals_since(state, since)
+    if mission:
+        return Button("end_session", "Mission done: End session", intent=True)
+    if job and played >= rule.turns:
+        return Button("end_session", "Job done: End session", intent=True)
+    if played < 2 * rule.turns:
+        rumors = (state.get("campaign") or {}).get("rumors") or {}
+        goal = "a mission or a job" if rumors.get("in_order") else "a job"
+        why = f"A session ends when the party finishes {goal}."
+        if played < rule.turns:
+            why = f"{why[:-1]}, after {rule.turns} turns ({played} so far)."
         return Button("end_session", "End session", False, why)
     from aigm.rulesets.d20 import SHIFT
 
@@ -179,7 +220,7 @@ def button(rules: D20, actor: str, state: JSON) -> Button | None:
 
 
 def action_spec(rules: D20) -> list[JSON]:
-    from aigm.rulesets.d20 import _action_spec
+    from aigm.rulesets.d20.schema import _action_spec
 
     if rules.pack.experience is None:
         return []
@@ -249,10 +290,14 @@ def end_session(rules: D20, action: Action, state: JSON, dice: Dice) -> Resoluti
         if isinstance(row, dict)
     }
     rows, picks, deltas = [], [], []
+    pcs = state.get("party") or [action.actor]
+    mission, _ = goals_since(state, _session(chars[action.actor])["since"])
+    solo_marks = rules.pack.experience.mission_marks if mission and len(pcs) == 1 else 0
     for eid in _people(state, action.actor):
         char, name = chars[eid], entity_title(chars[eid]) or eid
         session, pc = _session(char), not chars[eid].get("companion")
         weakness = pc and bool(char.get("weakness"))
+        solo = pc and solo_marks > 0
         answers = [
             True,
             bool(session.get("new_place")),
@@ -262,6 +307,8 @@ def end_session(rules: D20, action: Action, state: JSON, dice: Dice) -> Resoluti
             pc and _bond_changed(state, eid, session["since"]),
         ]
         count = sum(answers)
+        if solo:  # a lone hero's marks for a finished mission, instead of the questions
+            answers, count = [False] * len(QUESTIONS), rules.pack.experience.mission_marks
         mementos = rules.pack.creation.mementos if rules.pack.creation else ()
         if pc and eid in lists["memento_lost"] and mementos:  # a new keepsake (issue #407)
             (draw,) = dice.roll(1, len(mementos), label=f"{name} new memento")
@@ -272,6 +319,8 @@ def end_session(rules: D20, action: Action, state: JSON, dice: Dice) -> Resoluti
                 StateDelta("set", eid, "weakness", None),
                 StateDelta("set", eid, "weakness_gone", session["n"]),
             ]
+        if pc:  # no more marks than unmarked skills, so the picks can always finish
+            count = min(count, sum(k not in (char.get("marks") or []) for k in rules.pack.skills))
         yes = [q for q, a in zip(QUESTIONS, answers, strict=True) if a]
         rows.append({"id": eid, "name": name, "yes": yes, "marks": count})
         if pc:
@@ -506,7 +555,7 @@ def _grant(
 
 
 def train_spec(rules: D20) -> list[JSON]:
-    from aigm.rulesets.d20 import _action_spec
+    from aigm.rulesets.d20.schema import _action_spec
 
     rule = rules.pack.experience
     if rule is None or not rule.teacher:

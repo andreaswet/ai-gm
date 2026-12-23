@@ -6,7 +6,8 @@ NPC default chance and the starting character (D-024). Packs from published
 games stay off GitHub.
 
 To install a pack from the app, compress its folder as a ZIP and upload it under
-**Rules packs** on the campaigns page (issue #477). The ZIP holds one folder with
+**Rules packs** on the admin page, **Packs and storage** in the settings menu
+(issues #477, #452). The ZIP holds one folder with
 `rules.toml` and, if you like, a `pictures` folder. A pack with the same folder
 name is replaced whole, pictures included, so always upload the complete pack.
 The app checks the pack first and keeps the installed one if anything is wrong.
@@ -98,7 +99,8 @@ lower case, with spaces and other signs turned into hyphens. A kin called
   `[diseases.<name>]` has a `virulence`.
 - `[foes.<kind>]` (D-054) is a foe sheet. A monster's sheet has six `attacks` rows,
   rolled by code. A row has `text` and may have `damage` and `type`, `effect`
-  (`knock_down`, `push` with meters, `condition`, `fear`, `poison`, `disease`, `held`),
+  (`knock_down`, `push` with meters, `condition`, `fear`, `poison`, `disease`, `held`,
+  or `rally`: the others on its side get a boon on attacks until its next turn, D-208),
   `condition` (a pack condition or `any`, with any effect), `parry` (`true`, or
   `"shield"` for a shield only), `dodge = false`, `ignore_armor`, `area`, and (D-107)
   `target` (an attribute, or `metal`: code aims at the highest), `targets` (how many it
@@ -153,8 +155,11 @@ lower case, with spaces and other signs turned into hyphens. A kin called
   dice lost on a failure.
 - `[sleep]` (issue #365) gives the shifts `awake` before WP and conditions stop
   healing, and the `wp` dice lost each further shift.
-- `[experience]` (issue #366) gives the `turns` a session lasts at least before
-  End session is offered.
+- `[experience]` (issue #366) gives `turns`: End session is offered after a finished job
+  once a session has lasted this many turns, after a finished mission at once, and with no
+  goal finished after twice this many (D-159). `mission_marks` (optional, 0 by default)
+  gives a lone hero this many marks of their choice for a session ended by a mission,
+  instead of the questions.
   Optional `teacher` (issue #367) is the least skill a teacher needs, and
   `lesson` what a shift of lessons costs in the smallest coin.
 - A severe injury in `[death]` can give `days = [dice, sides]` for its duration,
@@ -344,6 +349,10 @@ such item counts, and it takes no row itself). An item not listed takes one row.
 (one coin must be worth 1). Characters keep `coins` by name; the extractor
 reports coins changing hands like items, and code makes change.
 
+`[errands]` is optional: for each kind of errand (`ask`, `buy`, `scout`,
+`deliver`), the skill a person sent off rolls under (D-149). A kind without a
+row uses `npc_skill`.
+
 `[carry]` is optional: capacity is `attribute` divided by `divide`, rounded up.
 Every `coins_per_row` coins take a row. Weapons, armor, helmet and shield never
 count. Over capacity, or carrying a person, the character rolls `attribute` to
@@ -409,8 +418,9 @@ failed pathfinding roll draws from. A mishap row has `text` and any of:
 item that spares its carrier), `swap` (`from` items that become `to`) and
 `drop` (a random carried item is lost). With `encounter` (die sides), code
 rolls that die each shift of travel and once each shift rest the party camps in
-the `wild`; on a 1 the brief asks the GM to bring in an encounter that fits the
-place. There is no encounter table (D-119). See the sample pack.
+the `wild`; at `encounter_on` (default 1) or lower the party meets something,
+from the setting's table for the region or made up by the GM (D-119, D-206).
+See the sample pack.
 
 An optional `[mounts.<item>]` table gives an animal or vehicle `riders`,
 `carry` (extra inventory rows for its owner) and `pullers` (animals a vehicle
@@ -486,5 +496,8 @@ is there.
   - clue: `clue`
 - A drawn special card does not come back in the same game. A scroll and every
   potion are gone after one use; other special finds are never used up.
+- A special card with `deck = false` is never drawn at random. Only a setting
+  place that names it by its `id` lays it (D-142), as the pack's legendary items
+  are. Such a card names one `item`, not a table.
 
 Keep card text from a published game in the private pack (golden rule 5).

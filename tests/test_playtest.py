@@ -95,6 +95,8 @@ say = "Wait."
             "inside.any must be a non-empty list",
         ),
         (HEADER + "[[turns]]\nsay = 'Wait.'\nlocaton = 'cellar'\n", "locaton"),
+        (HEADER + "[[turns]]\nsay = 'Wait.'\nsites = -1\n", "sites must be a non-negative"),
+        (HEADER + "[[turns]]\nsay = 'Wait.'\nway = 1\n", "way must be a boolean"),
         (HEADER.replace('"simple_d6"', '"missing"'), "unknown ruleset"),
         (HEADER.replace("seed = 3", "seed = true"), "seed must be an integer"),
     ],
@@ -1133,3 +1135,31 @@ def test_mentions_checks_the_narration_and_rejects_the_players_own_words(tmp_pat
     scenario.write_text(HEADER + "[[turns]]\nsay = 'Where is my key?'\nmentions = 'key'\n")
     with pytest.raises(ValueError, match="mentions 'key' is already in this turn's say"):
         load_scenario(scenario)
+
+
+def test_a_refusal_and_a_result_with_no_dice_are_in_the_report() -> None:
+    """#837: a held or refused action is visible in the report, not silent."""
+    from aigm.cli.playtest import TurnReport, _turn_markdown
+    from aigm.cli.playtest_style import TurnStyle
+    from aigm.session.campaign import SceneView
+
+    turn = TurnReport(
+        26,
+        "I strike at it once more.",
+        "You swing.",
+        SceneView(26, "Dock", ("Mira",)),
+        0.0,
+        (),
+        (),
+        TurnStyle(2, False, False, ()),
+        None,
+        None,
+        0,
+        0,
+        (),
+        refused="Not possible now. This action is only for time outside a fight.",
+        result="Mira has already used their action this turn.",
+    )
+    markdown = _turn_markdown(turn)
+    assert "**Result** · Mira has already used their action this turn." in markdown
+    assert "**Refused** · Not possible now. This action is only for time" in markdown

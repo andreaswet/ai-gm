@@ -2,8 +2,9 @@
 
 Every screen change follows this guide (D-132). The `ui-ux` agent in
 `.claude/agents/ui-ux.md` plans and checks changes against it, and Codex reviews
-against it. It builds on D-028 (book theme), D-065 and D-076 (dice), D-074
-(theme tokens, light and dark) and the UI critiques of 8 and 10 December.
+against it. It builds on D-028 (book theme), D-065, D-076 and D-155 (dice), D-074
+(theme tokens, light and dark), D-166 (the admin page) and the UI critiques of
+8 and 10 December.
 
 When a rule here and a decision in `docs/decisions/` differ, the decision wins.
 Then fix this guide in the same PR.
@@ -11,13 +12,13 @@ Then fix this guide in the same PR.
 ## 1. The story comes first
 
 - The story column is the game. Every other part of the page serves it.
-- On a phone, the story keeps **at least half the screen height** in every
-  state: a fight, a rest, a roll waiting for a choice, an open fold.
 - Nothing floats over story text or over a button. Panels dock beside or below
   the story (D-035, D-040), never on top of it.
-- After a result, the player reads what happened first and acts second. A panel
-  that reopens after each turn starts folded to one summary line on a phone,
-  for example "Fight · Round 2 · your move".
+- One exception (D-155): right after the player sends a turn that rolled, one
+  roll card with the spinning dice opens over the story. It shows one roll,
+  closes on one tap or key, never opens with reduced motion and never opens on
+  a plain page load.
+- After a result, the player reads what happened first and acts second.
 
 ## 2. Order of information
 
@@ -28,8 +29,17 @@ Each panel, card and sheet uses the same order, top to bottom:
 3. **Reference:** order of turns, past rolls, rules details, full lists.
 
 Within a sheet, the fixed order is: health (HP, WP, conditions), attributes in
-one row, skills, abilities, weapons, items, then anything else. Settings and
-uploads go last.
+one row, skills, abilities, weapons, then anything else. Settings and
+uploads go last. Items and coins are the sheet's Items tab (D-175). Where the ruleset
+gives slots (issue #582), the tab shows one line per item under its slot in the ruleset's words (such as worn, in hand, at hand, pack), then
+coins; the load is in the sheet's top band. A weapon in hand or at hand carries its Take in hand or Put away button
+on its row; a pack weapon row carries Take in hand behind a tap, inside the row's
+details, so a long pack shows no row of buttons. In a fight pack rows have no
+button: the fight panel's Pick up does it and says why it can't.
+The character sheet (D-157) draws only what the ruleset's `sheet_view` gives it:
+a top band, attribute boxes in one row, then the ruleset's sections. With a
+party it shows one hero at a time, behind a row of name tabs. Below the boxes, the
+sections, Bonds and Portrait sit behind tabs, one at a time (D-168).
 
 ## 3. Shown or folded
 
@@ -42,19 +52,32 @@ uploads go last.
   reopen it every turn. Say which in the PR.
 - One thing in one place. Show a value once per screen: one target picker that
   all actions share, one HP bar per creature.
+- A portrait of someone the player has met opens that person's profile, a
+  drawer of its own: the picture, name, role, last place, HP, relationship and
+  "What you know". It shows only what the People page shows. A companion who
+  travels with the party has a profile too.
+- A hero's portrait picks who acts this turn: a thicker red frame marks the pick (D-203), and a
+  note above the tool row names them ("Tamsin acts"). Tapping again goes back
+  to whoever the words name. Modal drawers such as this one and the Sheet may cover the
+  story while open.
+- With a party of two or more and no fight or waiting roll, an Orders button
+  opens a drawer with one field per hero ("Send orders"). The orders go as one
+  turn, one "Name: order" line each; a hero left empty does nothing (#181).
 
 ## 4. Length limits
 
 These are limits, not targets. A screen that hits one must change its layout
-(group, fold or move content), not shrink the text.
+(group, fold or move content), not shrink the text. One exception (D-203):
+the Sheet's two skill columns on a phone use 0.875rem text, and a label
+breaks between words unless one word is wider than the column.
 
 | What | Limit |
 |---|---|
 | Buttons shown at once in one panel | 6. More go into groups or a "More actions (N)" fold. |
-| Inner scrolling | None for 8 items or fewer. Never two scroll areas stacked on a phone. |
-| Panel open by default on a phone | At most 40% of the screen height. |
+| Inner scrolling | None for 8 items or fewer. |
 | One line of a list row | Name, one number, one state word. Details open on tap. |
 | Choice explanation | One line per choice. |
+| Button sub-line | One line; reasons go in a fold (D-165). |
 | Cut-off content | Never. If something can overflow, it scrolls with a visible edge, or it folds. |
 
 Always check the **worst case**, not the usual one: 4 or more foes, 20 or more
@@ -65,9 +88,11 @@ characters.
 
 - Player words only. Never show internal keys or codes (`max_wp`, `kit1`,
   `new_place`), folder names, file sizes or raw field dumps.
+- The "Packs and storage" page (`/admin`, D-166) is for the server's owner and
+  is the one place that may show folder names, file sizes and storage figures.
 - Rules words come from the ruleset or the pack, never from core or a template
   (golden rule 2). A template shows what the ruleset gives it.
-- Verb first, then the target: "Attack [Marsh orc]".
+- Verb first, then the target: "Attack [Marsh orc]". When every button in a fight group aims at the same one target, the group heading names it once ("Attacks on Marsh orc") and the group is labelled by that heading for screen readers (D-200).
 - Each choice says in one plain line what it does and what it costs. The safe
   or usual choice looks like the default button; the risky one does not.
 - Each condition or effect says what it harms: "Worn: Might rolls".
@@ -75,18 +100,67 @@ characters.
 - A button press shows in the story as a small label ("Wren · Turn 3 ·
   Attack"), not in the big italic used for typed words.
 
-## 6. Phone and desktop
+## 6. Desktop first
 
-- Check every changed screen at **390 × 844** (phone) and **1440 × 900**
-  (desktop). The phone layout starts at `max-width: 43rem`; the docked rolls
-  start at `min-width: 80rem` (D-076).
-- On a phone, buttons that open drawers sit in one row. No floating edge tabs.
+- Design for a desktop browser (D-234) and check every changed screen at
+  **1440 × 900**. A phone's size or speed is never a reason to drop or shrink
+  something on desktop.
+- What works on a phone today stays for now. Give a changed screen one quick look
+  at **390 × 844**: it opens, the story can be read, the main buttons can be
+  reached. A new feature may be desktop only; the PR says so.
+- The phone layout starts at `max-width: 43rem`; there the fight panel starts
+  folded to one summary line after each result (D-163). From
+  `min-width: 80rem` the play page is an open book, with the place, opening and people
+  on the left page and the story on the right; in a fight the people stay a narrow list
+  so the fight panel fits beside the story (D-190).
+- Buttons that open drawers sit in one row. No floating edge tabs: Dice is in the tool row
+  on every screen (D-190).
+- In the story, a turn's rolls open from a die button inside its result box; its name for
+  screen readers is "Show the dice". Result boxes share one width so the die buttons line up.
+  From 80rem a fight shows one "Turn order" section (one line per fighter: name and position,
+  whoever acts now in red; HP stays in the rail beside it) above the buttons, and the fight
+  sidebar is compact enough that every action fits on a 1280 x 900 screen; with three or more in the fight it
+  moves under the buttons so the actions stay in view. Below 80rem the order is a one-line
+  strip at the top of the panel (D-200).
 - Maps and boards open full-screen on a tap on a phone.
+- After a break of six hours or more, a "Last time" card sits in the story column just
+  above the turn where play stopped: the story so far, then up to three accepted jobs,
+  then "Play on". It scrolls with the story, never floats, and never takes focus on load
+  (D-224).
+- A line that starts with "?" asks the GM a question instead of playing a turn. The
+  answer shows under the latest turn as "You asked the GM", in the story column, until
+  the next turn; the composer's hint says so (D-223).
+- A campaign's pages show the tabs Play, Sheet and Map (when there is a map) and a
+  cogwheel in the top bar, not the campaign's name. The cogwheel opens the settings
+  menu: "All campaigns", then People and Story, then the settings (D-175).
+- When the server has a developer notes store, the settings menu also has "Write a
+  note" (F1 on any signed-in page). It takes a picture of the page, then opens a
+  modal drawer for the note (D-188). Players without a store never see it.
+- The tool row under the story starts at the left. Out of a fight the ruleset's
+  panel (such as Rest) is a button there that opens a drawer; with testing mode
+  on, a "Data" button opens the turn diagnostics.
+- On a phone, the Play page's top shows the party as portrait cards (portrait,
+  HP bar, the ruleset's first other bar such as WP, name). The story then opens
+  with one small line with the time and place, above the place's description,
+  unless a turn on screen arrived there: then the description shows in that turn,
+  before its narration (D-177).
+  Companions and others in the scene follow the party in the same row, drawn
+  like the party cards; foes stay in the fight panel (D-175).
+  The place line shows the time and the two nearest places on one line, and may
+  end in "…" (never in the time, which a ruleset may draw as marks for the parts
+  of the day before the words, D-204): the full chain is on the Map (when the setting has one) and is
+  read out as the page heading.
+  A card's name keeps one line and may end in "…": the full name is in the
+  note above the tool row once picked, the Sheet and the fight panel. Both are exceptions to "Cut-off
+  content".
 
 ## 7. Light and dark
 
 - Every colour, corner and shadow comes from the tokens at the top of
   `theme.css` (D-074). No new rule names a colour.
+- The play page is an open book on leather (D-190): grain and a gilt double
+  rule on the pages, the player's words as a red rubric, rolls as a tinted slip,
+  framed upright portraits in one gilt frame (D-203). Words that sit on the leather use `--on-leather`.
 - Check every changed screen in both themes.
 
 ## 8. Readable and reachable
@@ -104,10 +178,10 @@ characters.
 
 The `ui-ux` agent checks this list and gives a verdict:
 
-- [ ] Story keeps half the phone screen in every state the change touches.
+- [ ] The story comes first, and nothing covers it beyond the exceptions in sections 1 and 3.
 - [ ] Order is: what happened, what I can do, reference.
 - [ ] Length limits hold in the worst case.
 - [ ] No internal words; rules words come from the ruleset.
 - [ ] Each choice explains itself in one line.
-- [ ] Phone and desktop, light and dark, all checked with screenshots.
+- [ ] Desktop, light and dark, checked with screenshots; one quick look on a phone.
 - [ ] Contrast, tap size, text size and keyboard checked.

@@ -1,0 +1,28 @@
+{# The roll card with the spinning dice (D-155): the turn's first card that names its dice.
+   dice.js opens it once, right after the player sends the turn. The ruleset writes every
+   word of the card; this only lays it out. #}
+{% from "_dice_panel.html" import roll_card %}
+{% macro roll_show(turn) %}
+{% set card = turn.cards|selectattr("dice")|first %}
+{% if card %}
+<dialog class="roll-show" id="roll-show" data-roll="{{ turn.turn }}" aria-labelledby="roll-show-title">
+  <h2 id="roll-show-title">{{ card.title }}</h2>
+  {% if card.subtitle or card.tags %}
+  <p class="roll-show-sub">{{ card.subtitle }}{% if card.tags %} <span class="muted">{{ card.tags|join(" · ") }}</span>{% endif %}</p>
+  {% endif %}
+  <button class="roll-stage{% if card.dice|length > 1 %} many{% endif %}" type="button" aria-label="Stop the dice">
+    <canvas role="img" data-dice="{% for die in card.dice %}{{ die.sides }}:{{ die.face }}{{ ' ' if not loop.last }}{% endfor %}" aria-label="{% for die in card.dice %}{{ die.sides }}-sided die: {{ die.face }}{{ ', ' if not loop.last }}{% endfor %}"></canvas>
+  </button>
+  <div class="roll-show-result">
+    <p class="roll-show-outcome" role="status"><span class="roll-badge{% if card.good %} good{% elif card.good is false %} bad{% endif %}" data-outcome="{{ card.outcome }}"></span></p>
+    {{ roll_card(card) }}
+    <div class="roll-show-foot">
+      <form method="dialog"><button class="button">Read on</button></form>
+      {% if turn.cards|length > 1 %}
+      <button class="dice-link" type="button" data-dice-turn="{{ turn.turn }}" aria-controls="dice-panel" aria-haspopup="dialog">All rolls this turn ({{ turn.cards|length }})</button>
+      {% endif %}
+    </div>
+  </div>
+</dialog>
+{% endif %}
+{% endmacro %}

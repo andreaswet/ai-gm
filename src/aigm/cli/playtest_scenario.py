@@ -24,8 +24,13 @@ CHECK_KINDS = (
     "hurt",
     "down",
     "mentions",
+    "sites",
+    "vague",
+    "way",
 )
-FLAG_KINDS = ("rolled", "hurt")
+FLAG_KINDS = ("rolled", "hurt", "way")
+MAP_KINDS = ("sites", "vague", "way")
+"""Checks on the map, evaluated from the game state by ``playtest_sites`` (#857)."""
 
 type Phrase = str | tuple[str, ...]
 
@@ -68,6 +73,13 @@ class Scenario:
     """Rules pack ID, for rulesets that use one (D-024)."""
     start: str | None = None
     """A start in the setting: the place and people the GM set up before turn 1 (D-077)."""
+    hero: tuple[tuple[str, str], ...] | None = None
+    """Creator choices (step ID, choice) for a ruleset with a creator; the rest is rolled.
+    ``None`` keeps the plain stand-in character."""
+    items: Mapping[str, int] | None = None
+    """What the hero carries from the start, on top of their kit (#834)."""
+    coins: Mapping[str, int] | None = None
+    """The hero's coins from the start, by coin name (#834)."""
 
 
 def load_scenarios(path: Path) -> tuple[Scenario, ...]:
@@ -84,7 +96,11 @@ def load_scenario(path: Path) -> Scenario:
         with path.open("rb") as source:
             data = tomllib.load(source)
         _only_keys(
-            data, ("name", "ruleset", "player", "seed", "turns", "setting", "rules", "start")
+            data,
+            (
+                *("name", "ruleset", "player", "seed", "turns", "setting", "rules", "start"),
+                *("hero", "items", "coins"),
+            ),
         )
         name = _text(data.get("name"), "name")
         ruleset = _text(data.get("ruleset"), "ruleset")
@@ -109,6 +125,9 @@ def load_scenario(path: Path) -> Scenario:
             _text(data["setting"], "setting").strip() if "setting" in data else None,
             _text(data["rules"], "rules").strip() if "rules" in data else None,
             _text(data["start"], "start").strip() if "start" in data else None,
+            _hero(data["hero"]) if "hero" in data else None,
+            _counts(data["items"], "items") if "items" in data else None,
+            _counts(data["coins"], "coins") if "coins" in data else None,
         )
     except ValueError as exc:
         raise ValueError(f"{path}: {exc}") from exc
@@ -130,9 +149,9 @@ def _load_turn(number: int, data: object) -> ScenarioTurn:
                     raise ValueError(f"{kind} must be a boolean")
                 checks.append(Check(kind, value))
                 continue
-            if kind == "regions":
+            if kind in ("regions", "sites", "vague"):
                 if type(value) is not int or value < 0:
-                    raise ValueError("regions must be a non-negative integer")
+                    raise ValueError(f"{kind} must be a non-negative integer")
                 checks.append(Check(kind, value))
                 continue
             if kind == "inside":
@@ -189,6 +208,23 @@ def _only_keys(data: dict[str, object], keys: tuple[str, ...]) -> None:
         raise ValueError(f"unexpected field(s): {', '.join(unknown)}")
 
 
+def _hero(value: object) -> tuple[tuple[str, str], ...]:
+    if not isinstance(value, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) and v.strip() for k, v in value.items()
+    ):
+        raise ValueError("hero must be a table of creator step = choice")
+    return tuple(value.items())
+
+
+def _counts(value: object, field: str) -> dict[str, int]:
+    if not isinstance(value, dict) or not value:
+        raise ValueError(f"{field} must be a table of name = count")
+    for key, count in value.items():
+        if not key.strip() or type(count) is not int or count < 1:
+            raise ValueError(f"{field} counts must be whole numbers of at least 1")
+    return dict(value)
+
+
 def _text(value: object, field: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{field} must be a non-empty string")
@@ -212,6 +248,8 @@ def evaluate_checks(
     results = []
     for check in checks:
         value = check.value
+        if check.kind in MAP_KINDS:
+            continue  # needs the game state: see playtest_sites.map_checks
         if isinstance(value, Returning):
             first_cast = earlier_cast.get(value.turn, ()) if earlier_cast is not None else ()
             results.append(_returning(value, first_cast, scene))

@@ -26,6 +26,7 @@ from dataclasses import asdict, dataclass, field, replace
 from string import Template
 from typing import Any, Protocol
 
+from aigm.coins import purse
 from aigm.core import (
     SCENE_TARGET,
     DeltaError,
@@ -36,11 +37,13 @@ from aigm.core import (
     NarratorInput,
     Scene,
     apply_delta,
+    apply_deltas,
     hexes,
 )
 from aigm.core.board import Board, board_for_place, describe, generic_board
 from aigm.core.names import entity_title
-from aigm.dice import Dice
+from aigm.core.worldmap import Atlas
+from aigm.dice import BACKGROUND, Dice
 from aigm.llm import (
     Completion,
     FakeProvider,
@@ -52,12 +55,35 @@ from aigm.llm import (
     load_prompt,
 )
 from aigm.memory import EntityRecord, RetrievedMemory
+from aigm.pipeline.aims import aim_brief, foe_purposes_brief
+from aigm.pipeline.alert import alert_deltas, guarded_surprise
 from aigm.pipeline.apply import _apply_checked, _committed_delta
 from aigm.pipeline.appointments import (
     appointment_deltas,
     appointments_brief,
     clock_text,
     missed_deltas,
+)
+from aigm.pipeline.arrivals import (
+    ARRIVALS,
+    ARRIVALS_SCHEMA,
+    arrival_deltas,
+    arrivals_brief,
+    together_deltas,
+)
+from aigm.pipeline.barriers import (
+    BARRIER_SCHEMA,
+    BARRIERS,
+    OBSTACLE,
+    OBSTACLE_ROLLED,
+    barrier_deltas,
+    barrier_lines,
+    barrier_refusal,
+    claimed_deltas,
+    gone_deltas,
+    met_deltas,
+    obstacle_schema,
+    open_barriers,
 )
 from aigm.pipeline.beliefs import belief_deltas
 from aigm.pipeline.bonds import (
@@ -67,9 +93,30 @@ from aigm.pipeline.bonds import (
     bond_scene,
     bonds_brief,
 )
-from aigm.pipeline.companions import bond, companion_deltas
+from aigm.pipeline.changes import change_deltas, ending_brief, return_brief
+from aigm.pipeline.charts import here_on_map, map_brief, with_route
+from aigm.pipeline.companions import bond, companion_deltas, travelling_companions
 from aigm.pipeline.crimes import crime_deltas, crimes_brief
 from aigm.pipeline.deaths import dead, death_deltas
+from aigm.pipeline.details import (
+    DETAIL_SCHEMA,
+    answer_brief,
+    answer_deltas,
+    ask_brief,
+    asked_deltas,
+    open_about,
+    question_due,
+    subject,
+)
+from aigm.pipeline.errands import (
+    ERRAND_SCHEMA,
+    FREED_SCHEMA,
+    away_deltas,
+    errand_deltas,
+    errand_fields,
+    errand_upkeep,
+    errands_brief,
+)
 from aigm.pipeline.extraction import (
     MISSING_CAME_ALONG,
     DroppedDelta,
@@ -88,30 +135,84 @@ from aigm.pipeline.extraction import (
     goal_history,
     last_place_deltas,
     player_factions,
+    short_description,
+    shown_deltas,
     usually_here_brief,
     world_faction,
 )
+from aigm.pipeline.focus import (
+    FOCUS,
+    FOCUS_SCHEMA,
+    focus_brief,
+    focus_deltas,
+    focus_open,
+    ignored_schema,
+)
+from aigm.pipeline.free_secrets import (
+    FIELD as SECRETS_FIELD,
+)
+from aigm.pipeline.free_secrets import (
+    Secret,
+    offered_secrets,
+    secret_deltas,
+    secrets_brief,
+    secrets_schema,
+)
+from aigm.pipeline.groups import deed_deltas, goal_upkeep, stale_days
 from aigm.pipeline.intent import (
     FREEFORM,
+    LEAVES,
+    LEAVES_SCHEMA,
+    TRIES_SCHEMA,
     _intent_data,
     _intent_schema,
     _parse_action,
     _parse_also,
     _parse_foes,
     _parse_surprise,
+    foe_signs,
     loose_id,
+    place_foe_deltas,
     start_foes_in,
+    tried_items,
+    tried_move,
     with_loose_target,
 )
 from aigm.pipeline.items import (
+    ITEMS,
     Beaten,
     Gear,
+    Told,
+    bookkeeping,
+    carried,
+    coin,
     earned_by_rules,
+    got_by_rules,
     item_deltas,
     items_brief,
     spent_by_rules,
+    told_refusals,
 )
 from aigm.pipeline.jobs import job_deltas, jobs_brief
+from aigm.pipeline.law import (
+    LAW_SCHEMA,
+    YIELD_SCHEMA,
+    gives_up,
+    law_brief,
+    law_deltas,
+    law_here,
+    law_open,
+    law_upkeep,
+)
+from aigm.pipeline.lore import (
+    LORE_CHANGE_SCHEMA,
+    LORE_CHANGES,
+    MAX_ENTRIES,
+    LoreEntry,
+    lore_brief,
+    lore_change_deltas,
+    pick_lore,
+)
 from aigm.pipeline.minds import (
     EXTRACTOR_OUTPUT,
     knowledge_deltas,
@@ -120,9 +221,21 @@ from aigm.pipeline.minds import (
     people_brief,
     people_sheets,
 )
+from aigm.pipeline.mix import MIX_TURNS, play_mix
 from aigm.pipeline.names import rarer_names
+from aigm.pipeline.orders import (
+    PERSUADED,
+    TEST,
+    order_marks,
+    orders_brief,
+    parse_orders,
+    persuaded,
+    unmarked,
+)
+from aigm.pipeline.paths import Waypoint, path_brief, path_refusal, trail_deltas
 from aigm.pipeline.people import (
     MORE_SCHEMA,
+    MORE_TRIES,
     PERSONALITIES,
     SHEET,
     SHEET_TRIES,
@@ -142,12 +255,29 @@ from aigm.pipeline.people import (
     sheet_slots,
     stats_deltas,
 )
+from aigm.pipeline.plan import (
+    Plan,
+    hasten_deltas,
+    plan_brief,
+    plan_deltas,
+    plan_schemas,
+    plan_upkeep,
+    plans_of,
+)
+from aigm.pipeline.plan import (
+    today as plan_day,
+)
+from aigm.pipeline.prep import ROLE as PREP
+from aigm.pipeline.prep import kinds_with, prep_deltas, prep_due, prep_schema, prep_slots
+from aigm.pipeline.prep import parse as parse_prep
 from aigm.pipeline.prepared import (
     Goal,
     Rumor,
     found_delta,
     gate_refusal,
     goal_brief,
+    lead_sites,
+    leads_brief,
     notes_brief,
     offered_rumor,
     piece_rows,
@@ -156,6 +286,7 @@ from aigm.pipeline.prepared import (
     rumors_heard_schema,
 )
 from aigm.pipeline.promises import intent_deltas, promise_deltas, with_acts
+from aigm.pipeline.questions import RECENT_ASKED, Shown, question_slots
 from aigm.pipeline.relations import (
     group_deltas,
     groups_brief,
@@ -167,6 +298,7 @@ from aigm.pipeline.render import (
     _acting_pcs,
     _here_and_now,
     _narrator_input,
+    _narrator_memory,
     _overlay,
     _passive_pcs,
     _render_actor,
@@ -175,44 +307,99 @@ from aigm.pipeline.render import (
     _render_scene,
     _turn_line,
     _without_turns,
+    fact_of,
 )
+from aigm.pipeline.returns import QUIET_SCHEMA, parted_deltas, return_deltas
+from aigm.pipeline.sent_away import keep_away, sent_away_deltas
+from aigm.pipeline.sites import (
+    LEARNED,
+    LEARNED_SCHEMA,
+    SITES,
+    SITES_SCHEMA,
+    false_brief,
+    false_leads,
+    learned_deltas,
+    open_leads,
+    site_deltas,
+    vague_sites,
+)
+from aigm.pipeline.sparks import spark_brief
+from aigm.pipeline.stalls import (
+    TALKING_SCHEMA,
+    moves_brief,
+    stall_deltas,
+    talking,
+    want_lines,
+)
+from aigm.pipeline.stalls import counted as stall_counted
 from aigm.pipeline.story import ROLE as SUMMARY
 from aigm.pipeline.story import (
     STORY_EVERY,
     capped,
-    latest_story,
+    story_and_turn,
     story_due,
     story_turns,
 )
 from aigm.pipeline.tables import (
+    NEW_PLACE_SCHEMA,
     OMEN_SCHEMA,
+    Asked,
     Row,
+    Table,
+    asked_here,
+    asked_schema,
     encounter,
     encounter_brief,
+    encounter_mark,
     omen_mark,
     omen_open,
+    region_table,
+    roll_asked,
     roll_row,
+    roll_table,
 )
 from aigm.pipeline.talk import talk_brief, talk_deltas
+from aigm.pipeline.tasks import (
+    TASK_ROLLED,
+    TASK_TRIED,
+    counted_try,
+    open_tasks,
+    pays_its_own,
+    task_deltas,
+    task_lines,
+    task_schema,
+    task_trap,
+    task_try,
+    way_refusal,
+)
+from aigm.pipeline.threats import Threat, threat_deltas, threat_place
 from aigm.pipeline.treasure import (
     NAMED_SCHEMA,
+    TOUCHES,
+    TREASURE,
     clues_brief,
     draw_deltas,
     finds_brief,
     grimoires_brief,
     named_deltas,
     named_prompt,
+    tell_deltas,
+    touches_schema,
     trap_deltas,
     used_up,
 )
 from aigm.pipeline.wants import want_deltas
 from aigm.ruleset import (
     JSON,
+    TYPED,
     Action,
     Choice,
+    ClockUnit,
     Coins,
     CompelledTurns,
     DeclinedChoices,
+    Departures,
+    FailureCosts,
     FightBoards,
     Foe,
     FoeTurn,
@@ -228,10 +415,14 @@ from aigm.ruleset import (
     Ruleset,
     Sessions,
     StateDelta,
+    StoryOnly,
+    Travels,
     UnknownTargetError,
 )
 
 log = logging.getLogger(__name__)
+PAID = "_paid"
+"""Marks a ruled row that pays someone outside the party (D-222, #892)."""
 REASON_WORDS = 25
 """Most words kept of the AI as GM's reason for a foe's decision (issue #316)."""
 
@@ -241,11 +432,26 @@ RECENT_TURNS = 2
 """How many of the latest turns' narration the narrator always sees (D-026)."""
 ANSWER_LIMIT = 300
 """Most characters in the player's answer at a waiting roll."""
-GM_ROLES = ("judge", "foe")
-"""Roles the intent model plays as the GM after the intent step (D-038, D-045)."""
+GM_ROLES = ("foe",)
+"""Roles the intent model plays as the GM after the intent step (D-045)."""
 
 
 _SHAPE_WORDS = re.compile(r"\b(IDs?|lists?|objects?|must be|whole number)\b", re.IGNORECASE)
+
+
+def refused_brief(last: Event | None, template: str) -> str:
+    """The narrator's line for what code refused last turn that the story may have shown
+    happening, so this turn sets it right (#867). Empty when nothing was refused."""
+    if last is None or not last.refused:
+        return ""
+    return "\n" + Template(template).safe_substitute(lines="; ".join(last.refused))
+
+
+def ruled_brief(lines: Sequence[str], template: str) -> str:
+    """The narrator's line for what code stopped this turn before the telling (D-222)."""
+    if not lines:
+        return ""
+    return "\n" + Template(template).safe_substitute(lines="; ".join(lines))
 
 
 def _readable(reason: str, state: GameState) -> str | None:
@@ -297,9 +503,8 @@ class TurnPrompts:
     """Templates for the model roles. Slots are listed in prompts/README.md.
 
     intent:    $player_input $actor $scene $action_schema $entities $recent $people
-    narrator:  $player_input $scene $brief $people $memory, and $sheets from v12
+    narrator:  $player_input $scene $brief $people $memory, $sheets
     extractor: $player_input $narration $scene $entities
-    judge:     $scene $player_input $question $option $answer (the intent model, D-038)
     foe:       $scene $foe $targets $log (the intent model, D-045)
     foe_choice: $scene $question $foe $options $log (the intent model)
     sheet:     $person $seed $setting $narration (D-068)
@@ -310,25 +515,53 @@ class TurnPrompts:
     intent: PromptTemplate
     narrator: PromptTemplate
     extractor: PromptTemplate
-    judge: PromptTemplate
     foe: PromptTemplate
     foe_choice: PromptTemplate = field(default_factory=lambda: load_prompt("foe_choice", 3))
-    sheet: PromptTemplate = field(default_factory=lambda: load_prompt("sheet", 3))
-    sheet_more: PromptTemplate = field(default_factory=lambda: load_prompt("sheet_more", 2))
+    sheet: PromptTemplate = field(default_factory=lambda: load_prompt("sheet", 4))
+    sheet_more: PromptTemplate = field(default_factory=lambda: load_prompt("sheet_more", 3))
     summary: PromptTemplate = field(default_factory=lambda: load_prompt("summary", 1))
+    prep: PromptTemplate = field(default_factory=lambda: load_prompt("prep", 7))
+    """Writes the next adventure (D-195)."""
+    question: PromptTemplate = field(default_factory=lambda: load_prompt("question", 1))
+    """Answers a question to the GM, outside the story (D-223)."""
+    secrets: str = field(default_factory=lambda: load_fragment("secrets", 1))
+    """Unfound secrets that fit the scene, in the narrator's brief (#768)."""
+    secrets_report: str = field(default_factory=lambda: "\n\n" + load_fragment("secrets_report", 1))
+    """How to report a secret the narration revealed, for the extractor (#768)."""
+    ending: str = field(default_factory=lambda: load_fragment("ending", 1))
+    """An adventure that ended this turn and what changed, in the narrator's brief (#767)."""
+    changed: str = field(default_factory=lambda: load_fragment("changed", 1))
+    """What changed at a place since the party last heard, in the narrator's brief (#764)."""
     jobs: str = field(default_factory=lambda: load_fragment("jobs", 1))
     """How to make up a good job, added to the narrator's brief (D-064)."""
     gm_notes: str = field(default_factory=lambda: load_fragment("gm_notes", 1))
+    lore: str = field(default_factory=lambda: load_fragment("lore", 1))
+    lore_change: str = field(default_factory=lambda: "\n\n" + load_fragment("lore_change", 1))
     """How to use a prepared campaign's hidden notes, added to the narrator's brief (D-127)."""
     rumors: str = field(default_factory=lambda: load_fragment("rumors", 1))
     """How to offer a rumor, added to the narrator's brief with one rumor (D-127)."""
-    encounter: str = field(default_factory=lambda: load_fragment("encounter", 1))
+    leads: str = field(default_factory=lambda: load_fragment("leads", 1))
+    map: str = field(default_factory=lambda: load_fragment("map", 1))
+    false_leads: str = field(default_factory=lambda: load_fragment("false_leads", 1))
+    sparks: str = field(default_factory=lambda: load_fragment("sparks", 1))
+    spark_examples: str = field(default_factory=lambda: load_fragment("spark_examples", 1))
+    """The map's distances and headings, added to the narrator's brief (D-217)."""
+    """How to name the places the party's leads go to, added to the narrator's brief (D-177)."""
+    encounter: str = field(default_factory=lambda: load_fragment("encounter", 2))
     """An encounter from the setting's table, added to the narrator's brief (D-128)."""
     omen: str = field(default_factory=lambda: load_fragment("omen", 1))
     """An omen the GM asked for, added to the narrator's brief (D-128)."""
+    new_place: str = field(default_factory=lambda: load_fragment("new_place", 1))
+    asked: str = field(default_factory=lambda: load_fragment("asked", 1))
+    """A table the GM asked for, rolled by code, for the narrator's brief (D-186)."""
+    """A new place the GM asked for, rolled on the region's table (D-167)."""
     piece: str = field(default_factory=lambda: load_fragment("piece", 1))
     """How to handle a hidden piece at its site, added to the narrator's brief (D-127)."""
     shut: str = field(default_factory=lambda: load_fragment("shut", 1))
+    refused: str = field(default_factory=lambda: load_fragment("refused", 1))
+    ruled: str = field(default_factory=lambda: load_fragment("ruled", 1))
+    """What code stopped this turn before the narrator told it (D-222)."""
+    """What code refused last turn that the story may have shown (#867)."""
     """The places still shut to the party, added to the narrator's brief (D-127)."""
     find: str = field(default_factory=lambda: load_fragment("find", 1))
     """A special find here still waiting for its name and history (D-134)."""
@@ -339,23 +572,65 @@ class TurnPrompts:
     grimoire: str = field(default_factory=lambda: load_fragment("grimoire", 1))
     """A found grimoire the party carries and its spells, for the narrator (issue #593)."""
     trap: str = field(default_factory=lambda: load_fragment("trap", 1))
+    foe_purpose: str = field(default_factory=lambda: load_fragment("foe_purpose", 1))
+    """What the setting's foes in the scene are there for (D-198)."""
+    foe_purpose_end: str = field(default_factory=lambda: load_fragment("foe_purpose_end", 1))
+    """The same, on the turn a fight with them ends (D-198)."""
+    cost: str = field(default_factory=lambda: load_fragment("cost", 1))
+    """What a failed roll cost, by the rules, for the narrator (D-197)."""
     """A treasure's trap that code sprang this turn, added to the narrator's brief (#593)."""
+    tell: str = field(default_factory=lambda: load_fragment("tell", 1))
+    """A trap's tell, shown the turn before it can spring (D-196)."""
+    threat_sign: str = field(default_factory=lambda: load_fragment("threat_sign", 1))
+    """The sign a threat shows one step before it strikes (D-196)."""
+    foes_near: str = field(default_factory=lambda: load_fragment("foes_near", 1))
+    """Waiting foes in a place next to the party's, to be seen or heard first (D-196)."""
     bonds: str = field(default_factory=lambda: "\n\n" + load_fragment("bonds", 1))
     """How to report acts between player characters, added to the extractor's message on
     turns where one may have acted toward another (D-102)."""
+    law: str = field(default_factory=lambda: "\n\n" + load_fragment("law", 1))
+    """How to report the player's answer to the law, added to the extractor's message while
+    the law is at the party's place (D-143)."""
+    order: str = field(default_factory=lambda: load_fragment("order", 1))
+    """How to list orders to companions in ``also``, added to the intent message (D-146)."""
+    task: str = field(default_factory=lambda: load_fragment("task", 1))
+    """How to name work at a task here, added to the intent message (D-145)."""
+    task_trap: str = field(default_factory=lambda: load_fragment("task_trap", 1))
+    """A failed task try's trap, rolled by code, for the narrator's brief (D-183)."""
+    way: str = field(default_factory=lambda: load_fragment("way", 1))
+    """While a task here blocks the way on, added to the narrator's brief (D-179)."""
+    obstacle: str = field(default_factory=lambda: load_fragment("obstacle", 1))
+    """How to say whether the player's action gets past a thing in the way (D-192)."""
+    barred: str = field(default_factory=lambda: load_fragment("barred", 1))
+    """While something is in the way here, added to the narrator's brief (D-192)."""
+    move: str = field(default_factory=lambda: load_fragment("move", 1))
+    detail: str = field(default_factory=lambda: load_fragment("detail", 1))
+    """The ask for one question that invites the player to add a detail (D-201)."""
+    """The ask for one move in a stalled scene, before the list code builds (D-193)."""
+    path: str = field(default_factory=lambda: load_fragment("path", 1))
+    """Unknown waypoints still to come on a mission path, for intent and narrator (D-184)."""
+    plan: str = field(default_factory=lambda: load_fragment("plan", 1))
+    """How to use the released parts of a hidden plan, in the narrator's brief (D-144)."""
+    plan_report: str = field(default_factory=lambda: "\n\n" + load_fragment("plan_report", 1))
+    """How to report plan moves shown and news heard, for the extractor (D-144)."""
+    focus: str = field(default_factory=lambda: "\n\n" + load_fragment("focus", 1))
+    """How to report habits that pull the scene off the player, added to the extractor's
+    message while anyone but the PCs is present (D-148)."""
+    errand: str = field(default_factory=lambda: "\n\n" + load_fragment("errand", 1))
+    """How to report people sent off on errands and held people freed, added to the
+    extractor's message while either can happen (D-149)."""
 
     @classmethod
     def load(
         cls,
         *,
-        intent: int = 12,
-        narrator: int = 8,
-        extractor: int = 20,
-        judge: int = 1,
+        intent: int = 14,
+        narrator: int = 14,
+        extractor: int = 28,
         foe: int = 3,
         foe_choice: int = 3,
-        sheet: int = 3,
-        sheet_more: int = 2,
+        sheet: int = 4,
+        sheet_more: int = 3,
         summary: int = 1,
     ) -> TurnPrompts:
         """Load the given revision of each prompt from ``prompts/``; defaults are the latest."""
@@ -363,7 +638,6 @@ class TurnPrompts:
             load_prompt("intent", intent),
             load_prompt("narrator", narrator),
             load_prompt("extractor", extractor),
-            load_prompt("judge", judge),
             load_prompt("foe", foe),
             load_prompt("foe_choice", foe_choice),
             load_prompt("sheet", sheet),
@@ -383,6 +657,9 @@ class Providers:
     summary: Provider | None = None
     """Rewrites the story so far (D-085); live play uses the intent model. ``None`` keeps
     none."""
+    prep: Provider | None = None
+    """Writes the next adventure (D-195); live play uses the narrator's model. ``None``
+    writes none."""
 
 
 @dataclass
@@ -429,8 +706,7 @@ class _Plan:
 class Waiting:
     """A turn paused after the player's roll, until the player picks a choice or goes on.
 
-    Nothing is saved while a turn waits (D-038). ``rejection`` is the AI as GM's
-    reason for turning down the last answer, if it did.
+    Nothing is saved while a turn waits (D-038).
     """
 
     player_input: str
@@ -443,7 +719,6 @@ class Waiting:
     dice: Dice
     calls: list[LLMCall]
     recent: list[Event]
-    rejection: str | None = None
     defence: bool = False
     """Waiting for the player's defence against a foe's hit, not for their own roll."""
     pending: tuple[Action, ...] = ()
@@ -467,13 +742,6 @@ class Waiting:
     @property
     def picks(self) -> list[JSON]:
         return list(self.resolution.details.get("picks", []))
-
-
-JUDGE_SCHEMA: JSON = {
-    "type": "object",
-    "properties": {"accept": {"type": "boolean"}, "reason": {"type": "string"}},
-    "required": ["accept", "reason"],
-}
 
 
 def turn_seed(campaign_seed: int, turn: int) -> int:
@@ -502,18 +770,47 @@ class TurnPipeline:
     """The setting's fight boards (D-120)."""
     place_notes: Mapping[str, str] = field(default_factory=dict)
     """The setting's hidden GM notes by place ID (D-127)."""
+    place_foes: Mapping[str, Sequence[Entity]] = field(default_factory=dict)
+    """The setting's foes waiting at each place, made for this party (D-180)."""
     background: str | None = None
     """The setting's hidden campaign background (D-127)."""
+    lore: Sequence[LoreEntry] = ()
+    """The setting's lore entries (D-014, D-173)."""
+    lore_max_entries: int = MAX_ENTRIES
+    """Lore entries the narrator sees per turn at most (D-014)."""
     rumors: Sequence[Rumor] = ()
     """The setting's rumors, released by code (D-127)."""
     goal: Goal | None = None
     """The setting's campaign goal of hidden pieces (D-127)."""
     gates: Mapping[str, Mapping[str, int]] = field(default_factory=dict)
     """Places shut until the party holds these items, by place ID (D-127)."""
-    encounters: Mapping[str, Sequence[Row]] = field(default_factory=dict)
+    encounters: Mapping[str, Table] = field(default_factory=dict)
     """The setting's encounter tables by region place ID (D-128)."""
+    new_places: Mapping[str, Table] = field(default_factory=dict)
+    """The setting's tables for a new place, by region place ID (D-167)."""
+    tables: Mapping[str, Table] = field(default_factory=dict)
+    """The setting's named tables, which rows and tables may lead on to (D-167)."""
+    sparks: Sequence[str] | None = None
+    """``None`` without sparks; else the named tables read as examples when the AI makes
+    up people, rumors and quests where the pack wrote no rumors (D-225)."""
+    asks: Mapping[str, Sequence[Asked]] = field(default_factory=dict)
+    """Named tables the GM may ask for, by region place ID (D-186)."""
     omens: Sequence[Row] = ()
     """The setting's omen table, until the campaign goal is reached (D-128)."""
+    threats: Mapping[str, Threat] = field(default_factory=dict)
+    """Dangers that grow while the party lingers, by place ID (D-160)."""
+    waypoints: Mapping[str, Waypoint] = field(default_factory=dict)
+    """Mission waypoints the party must reach in order, by place ID (D-184)."""
+    pack_places: frozenset[str] = frozenset()
+    """The setting's own place IDs: any other place is one made in play (D-184)."""
+    hidden_plan: Plan | None = None
+    """The setting's hidden plan, moving on the game clock (D-144)."""
+    secrets: Sequence[Secret] = ()
+    """The setting's free secrets, not tied to a place (D-195)."""
+    adventure_kinds: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    """The setting's own words for an adventure's kind, added to the general lists (D-195)."""
+    atlas: Atlas | None = None
+    """The setting's world maps that code reads its geography from (D-217)."""
 
     def run(
         self,
@@ -561,33 +858,73 @@ class TurnPipeline:
         turn = state.turn + 1
         dice = Dice(seed)
         calls: list[LLMCall] = []
-        scene_text = _render_scene(state, self._board_text(state))
+        scene_text = _render_scene(state, self._board_text(state), opening=turn == 1)
         recent = self.memory.recent_events(RECENT_TURNS)[::-1]
 
         data: Any = None
         if pressed is None:
             # 1. Intent, with the IDs and names of the entities the player may mean
             known = self.memory.retrieve(state.scene, player_input, self.retrieve_k)
+            messages = self.prompts.intent.render(
+                player_input=player_input,
+                actor=_render_actor(state, pcs, actor or pcs[0]) + bonds_brief(state, pcs),
+                scene=scene_text,
+                action_schema=json.dumps(self.ruleset.action_schema(), sort_keys=True),
+                entities=_render_intent_entities(state, known),
+                recent="\n".join(_turn_line(event) for event in recent[-1:]) or "(none)",
+                people=people_brief(
+                    state, pcs, logged_minds(recent[-1] if recent else None, state, pcs)
+                )
+                or "(none)",
+            )
+            if any(bond(state, e) is not None for e in state.scene.present):
+                text = "\n\n" + self.prompts.order  # orders to companions (D-146)
+                messages[-1] = {**messages[-1], "content": messages[-1]["content"] + text}
+            tasks = task_schema(state)
+            if tasks:  # open tasks here the player may work at (D-145)
+                text = "\n\n" + self.prompts.task + "\n" + task_lines(state)
+                messages[-1] = {**messages[-1], "content": messages[-1]["content"] + text}
+            barred = obstacle_schema(state)
+            if barred:  # things in the way here the player may try to get past (D-192)
+                text = "\n\n" + self.prompts.obstacle + "\n" + barrier_lines(state)
+                messages[-1] = {**messages[-1], "content": messages[-1]["content"] + text}
+            if path := path_brief(
+                state, self.waypoints, self.pack_places, self.prompts.path
+            ):  # D-184
+                messages[-1] = {**messages[-1], "content": messages[-1]["content"] + "\n" + path}
             intent = self._call(
                 "intent",
-                self.prompts.intent.render(
-                    player_input=player_input,
-                    actor=_render_actor(state, pcs, actor or pcs[0]) + bonds_brief(state, pcs),
-                    scene=scene_text,
-                    action_schema=json.dumps(self.ruleset.action_schema(), sort_keys=True),
-                    entities=_render_intent_entities(state, known),
-                    recent="\n".join(_turn_line(event) for event in recent[-1:]) or "(none)",
-                    people=people_brief(
-                        state, pcs, logged_minds(recent[-1] if recent else None, state, pcs)
-                    )
-                    or "(none)",
-                ),
+                messages,
                 calls,
                 json_schema=_intent_schema(
                     self._environments(state),
                     OMEN_SCHEMA
                     if omen_open(state, self.omens, self.goal, self.ruleset.clock_units())
                     else None,
+                    {
+                        **(tasks or {}),
+                        **(barred or {}),
+                        **QUIET_SCHEMA,  # every turn: a stall is not a quiet turn (D-193)
+                        **TALKING_SCHEMA,  # nor a turn of talk with someone here
+                        # The player may answer last turn's question with a detail (D-201).
+                        **(DETAIL_SCHEMA if open_about(state, turn) else {}),
+                        **(YIELD_SCHEMA if state.fight and law_here(state, self.ruleset) else {}),
+                        # A move and coins or items, ruled before the telling (D-222).
+                        **TRIES_SCHEMA,
+                        # Running from a fight takes the rules' own way out (#837).
+                        **(LEAVES_SCHEMA if self._flees_offered(state) else {}),
+                        **(ignored_schema(state) or {}),
+                        **(
+                            {"new_place": NEW_PLACE_SCHEMA}
+                            if region_table(state, self.new_places)
+                            else {}
+                        ),
+                        **(asked_schema(asked_here(state, self.asks)) or {}),
+                        # Who comes into the scene, cast before it is told (D-191).
+                        **({} if state.fight else {ARRIVALS: ARRIVALS_SCHEMA}),
+                        # A trap whose tell was shown springs when the find is touched (D-196).
+                        **touches_schema(state),
+                    },
                 ),
             )
             data = _intent_data(intent.text)
@@ -601,10 +938,22 @@ class TurnPipeline:
                 action = replace(action, actor=loose_id(action.actor, state, pcs) or action.actor)
             if action is not None:
                 action = with_loose_target(action, state)
+            # Work at a task here: the ruleset's own roll for it (D-145).
+            tried = task_try(data, state, acting, self.ruleset, self.ruleset.clock_units())
+            if isinstance(tried, str):
+                log.warning("turn %d: refused a task: %s", turn, tried)
+            elif tried is not None:
+                action = tried[1]
+            if isinstance(data, dict) and data.get(LEAVES) is True:
+                action = self._flight(action, acting, pcs, state, turn)
             # Foes fight the acting player; an unknown actor becomes freeform below.
             defender = action.actor if action and action.actor in state.entities else acting
             foes = start_foes_in(state, _parse_foes(data, state, defender, turn))
             surprise = _parse_surprise(data, state, pcs, foes, turn)
+            # A place on guard after noise changes who strikes first (D-220).
+            surprise = guarded_surprise(
+                state, self.ruleset.clock_units(), surprise, [f.id for f in foes], pcs
+            )
             if action is not None:
                 action = replace(action, foes=foes, surprise=surprise)
         else:
@@ -614,6 +963,8 @@ class TurnPipeline:
         board = self._fight_board(state, foes, dice, data, turn)
         if action is not None and board is not None:
             action = replace(action, board=board)
+        if action is not None and not self._under_way(state):  # the way there by map (D-217)
+            action = with_route(action, state, self.atlas)
 
         who = action.actor if action is not None else acting
         plan = _Plan(actor, pressed, pcs, data, action, foes, acting, surprise, board)
@@ -694,6 +1045,7 @@ class TurnPipeline:
         intent_error: str | None = None
         refusal: str | None = None  # the rules' own reason, for the player (#559)
         resolution_failed = False
+        story_only = False  # no rules matter: told as story, nothing refused (D-176)
         if action is not None and action.actor not in state.entities:
             intent_error = f"unknown actor {action.actor!r}"
         elif spent is None:
@@ -705,10 +1057,39 @@ class TurnPipeline:
                 if resolution is None and action is not None:
                     prepared = self._prepare_action(action, acting_state, calls)
                     resolution = self.ruleset.resolve(prepared, state_json, dice)
+                    if (
+                        isinstance(data, dict)
+                        and data.get("task") is not None
+                        and not resolution.details.get("refused")
+                    ):
+                        # The task's own roll resolved; a refusal rolled nothing (D-145).
+                        details = {
+                            **resolution.details,
+                            TASK_ROLLED: True,
+                            TASK_TRIED: data["task"],
+                        }
+                        resolution = replace(resolution, details=details)
                 if resolution is not None:
-                    resolution = self._gated(resolution, acting_state)
+                    # An obstacle this action gets past bars no move it makes (D-192).
+                    # Only dice the action really rolled count as its roll.
+                    diced = len(dice.log) > kept and not resolution.details.get("refused")
+                    if diced and isinstance(data, dict) and OBSTACLE in data:
+                        details = {**resolution.details, OBSTACLE_ROLLED: True}
+                        resolution = replace(resolution, details=details)
+                    opened = acting_state.copy()
+                    rolled = resolution.success if diced else None
+                    for delta in met_deltas(data, acting_state, rolled)[0]:
+                        opened = apply_delta(opened, delta)
+                    resolution = self._gated(resolution, opened, acting_state)
             except UnknownTargetError as exc:
                 intent_error = f"unknown target ID {exc}"
+            except StoryOnly as exc:
+                if state.fight:
+                    intent_error = str(exc)
+                    refusal = _readable(intent_error, state)
+                else:
+                    story_only = True
+                    log.info("turn %d: told as story, %s, in %r", turn, exc, action)
             except IntentError as exc:
                 intent_error = str(exc)
                 refusal = _readable(intent_error, state)
@@ -719,8 +1100,11 @@ class TurnPipeline:
                 resolution_failed = True
         if intent_error is not None:
             log.warning("turn %d: intent failure, %s, in %r", turn, intent_error, action)
+        if pressed is None and resolution is not None and (foes or state.fight):
+            # Typed words, not a button: the ruleset may end the fight turn after it (D-226).
+            resolution = replace(resolution, details={**resolution.details, TYPED: True})
         first_actor = action.actor if action is not None else None
-        if intent_error is not None or resolution_failed:
+        if intent_error is not None or resolution_failed or story_only:
             action = None
             if pre is None:
                 dice = Dice(seed)
@@ -758,9 +1142,16 @@ class TurnPipeline:
         # 2a. Other player characters' actions in the same message, outside fights (issue 164).
         # Each is resolved with its own roll; the first action that resolves leads the turn.
         also: list[tuple[Action, Resolution]] = []
-        if pressed is None and not (foes or state.fight):
+        # Orders to companions, in or out of a fight (D-146).
+        orders = (
+            parse_orders(data, state, pcs, first_actor or acting, self.ruleset, turn)
+            if pressed is None
+            else []
+        )
+        if pressed is None and (not (foes or state.fight) or orders):
             taken = {first_actor} if first_actor else set()
-            more = _parse_also(data, pcs, taken, turn)
+            more = [] if foes or state.fight else _parse_also(data, pcs, taken, turn)
+            more += orders
             if action is not None and resolution is not None and more:
                 # The lead's roll may offer choices (a push): settle it first, then the others.
                 lead = tuple(self.ruleset.choices(action, resolution, acting_state.to_json()))
@@ -798,7 +1189,11 @@ class TurnPipeline:
                 also = self._resolve_also(
                     more, state, [resolution] if resolution else [], dice, turn
                 )
-            if action is None and also:
+            in_fight = bool(foes or state.fight)
+            if action is None and resolution is None and also and in_fight:
+                # Orders never lead a fight turn: the hero stays the one the foes face (D-146).
+                resolution = Resolution(True, "")
+            if action is None and resolution is None and also:
                 action, resolution = also.pop(0)
                 acting = action.actor
                 # A replay must parse the intent the same way, not force this actor on it.
@@ -837,6 +1232,7 @@ class TurnPipeline:
                 calls,
                 recent,
                 acting_state=acting_state,
+                also=also,
             )
         )
         if waiting is not None:
@@ -931,12 +1327,22 @@ class TurnPipeline:
             return done
         scratch = state.copy()
         earlier = []
+        lead = before[0] if before else None
         for resolution in before:  # the lead's result, then the others' already settled
             earlier.append((scratch.to_json(), resolution))
             scratch, _ = self._apply_resolution(scratch, resolution.deltas, turn)
+            if resolution is lead and lead.details.get(TASK_ROLLED) is True:
+                # The lead's task try counts before anyone moves on (D-179).
+                scratch = counted_try(scratch, lead.details.get(TASK_TRIED), lead.success, state)
         ruleset = self.ruleset
         for action in actions:
             rolled = len(dice.log)
+            action, risky = unmarked(action)
+            action, test = unmarked(action, TEST)
+            # Only the order's own passed test lets it go, not whatever resolved last.
+            if risky and not (earlier and persuaded(earlier[-1][1])):
+                log.warning("turn %d: dropped order %r: not persuaded", turn, action)
+                continue
             try:
                 if action.actor not in scratch.entities:
                     raise IntentError(f"unknown actor {action.actor!r}")
@@ -945,7 +1351,9 @@ class TurnPipeline:
                     result = ruleset.resolve_followup(action, before, dice, earlier)
                 else:
                     result = ruleset.resolve(action, before, dice)
-                result = self._gated(result, scratch)
+                result = self._gated(result, scratch, state)
+                if test:
+                    result = replace(result, details={**result.details, PERSUADED: True})
                 scratch, _ = self._apply_resolution(scratch, result.deltas, turn)
             except (IntentError, UnknownTargetError) as exc:
                 log.warning("turn %d: dropped also action %r: %s", turn, action, exc)
@@ -974,6 +1382,7 @@ class TurnPipeline:
         phase: str = "after",
         plan: _Plan | None = None,
         acting_state: GameState | None = None,
+        also: Sequence[tuple[Action, Resolution]] = (),
     ) -> tuple[Waiting | None, Resolution]:
         """A pause for the player's defence when a foe's attack is about to hit a character.
 
@@ -991,6 +1400,8 @@ class TurnPipeline:
             ahead = copy.deepcopy(dice)  # the dry run plays the same rolls the turn will
             if phase == "after":  # the foes who go first (D-041) face the state as it stands
                 after, _ = self._apply_resolution(after, resolution.deltas, after.turn)
+                for _, extra in also:  # companions' orders, as the turn will apply them
+                    after, _ = self._apply_resolution(after, extra.deltas, after.turn)
                 after, _ = self._upkeep(after, None, ahead, after.turn)
             upkept = copy.deepcopy(ahead)  # the dice as the attacks will find them
             while (
@@ -1026,6 +1437,7 @@ class TurnPipeline:
             phase=phase,
             plan=plan,
             acting_state=acting_state,
+            done=tuple(also),
         ), resolution
 
     def _pick_target(self, turn: FoeTurn, state: GameState, calls: list[LLMCall]) -> JSON:
@@ -1099,8 +1511,7 @@ class TurnPipeline:
         """Go on from a waiting roll with the player's pick, or with ``None`` to go on.
 
         Raises ``IntentError`` for a pick that isn't offered or lacks its option or
-        answer. When the AI as GM rejects the answer, the turn keeps waiting with
-        the reason; when the ruleset offers more choices, it waits again.
+        answer. When the ruleset offers more choices, it waits again.
         """
         action, resolution = waiting.action, waiting.resolution
         # A copy, so a failed step can be retried with the same dice.
@@ -1130,7 +1541,6 @@ class TurnPipeline:
                         choices=choices,
                         dice=dice,
                         calls=calls,
-                        rejection=None,
                     )
         if pick is not None:
             choice = next((c for c in waiting.choices if c.id == pick.choice), None)
@@ -1149,17 +1559,6 @@ class TurnPipeline:
             if waiting.phase == "before":
                 entry["phase"] = "before"
             picks = [*waiting.picks, entry]
-            rejection = None
-            if choice.judge:
-                rejection = self._judge(waiting, choice, labels.get(pick.option or ""), text, calls)
-            if rejection is not None:
-                details = {**resolution.details, "picks": picks}
-                return replace(
-                    waiting,
-                    resolution=replace(resolution, details=details),
-                    calls=calls,
-                    rejection=rejection,
-                )
             state_json = (waiting.acting_state or waiting.state).to_json()
             if not waiting.defence:  # a defence pick is read by the foes' attacks, not applied here
                 prepared = self._prepare_action(
@@ -1179,7 +1578,6 @@ class TurnPipeline:
                     choices=choices,
                     dice=dice,
                     calls=calls,
-                    rejection=None,
                 )
         if waiting.lead is not None or (waiting.pending and not waiting.defence):
             return self._after_lead(waiting, action, resolution, dice, calls)
@@ -1196,6 +1594,7 @@ class TurnPipeline:
             phase=waiting.phase,
             plan=waiting.plan,
             acting_state=waiting.acting_state,
+            also=waiting.done,
         )
         if again is not None:
             return again
@@ -1223,6 +1622,7 @@ class TurnPipeline:
             acting=action.actor,
             pending=waiting.pending,
             acting_state=waiting.acting_state,
+            also=waiting.done,
         )
 
     def _after_lead(
@@ -1275,32 +1675,6 @@ class TurnPipeline:
             acting_state=seen,
         )
 
-    def _judge(
-        self, waiting: Waiting, choice: Choice, option: str | None, text: str, calls: list[LLMCall]
-    ) -> str | None:
-        """The AI as GM's reason for rejecting the answer, or ``None`` when it accepts.
-
-        Anything but a clear rejection with a reason counts as accepted.
-        """
-        completion = self._call(
-            "judge",
-            self.prompts.judge.render(
-                scene=_render_scene(waiting.state),
-                player_input=waiting.player_input,
-                question=choice.judge,
-                option=option or "(nothing)",
-                answer=text,
-            ),
-            calls,
-            json_schema=JUDGE_SCHEMA,
-        )
-        verdict = _intent_data(completion.text)
-        if isinstance(verdict, dict) and verdict.get("accept") is False:
-            reason = verdict.get("reason")
-            if isinstance(reason, str) and reason.strip():
-                return reason.strip()
-        return None
-
     def _board_text(self, state: GameState) -> str | None:
         """The fight board as text for the AI, when the fight in progress is on one (D-120)."""
         if isinstance(self.ruleset, HexBoards) and state.fight is not None:
@@ -1320,19 +1694,28 @@ class TurnPipeline:
         }
         return describe(Board.from_json(data), positions, names, int(data.get("size", 2)))
 
-    def _gated(self, resolution: Resolution, state: GameState) -> Resolution:
+    def _gated(
+        self, resolution: Resolution, state: GameState, start: GameState | None = None
+    ) -> Resolution:
         """The rules' result without its move when it moves the party to a place
         that is still shut (D-127): a journey can't walk past a gate either (#560). Done once,
         as the ruleset returns it, so every later step sees the result as it will be saved;
-        ``shut`` in the details keeps the reason for the dropped list."""
+        ``shut`` in the details keeps the reason for the dropped list. ``start`` is the state
+        as the turn began, when ``state`` is a later step's (D-179)."""
         moves = [
             d.value
             for d in resolution.deltas
             if d.target == SCENE_TARGET and d.path == "location" and d.op == "set"
         ]
-        if not self.gates or not moves or not isinstance(moves[-1], str):
+        if not moves or not isinstance(moves[-1], str):
             return resolution
-        shut = gate_refusal(state, self.gates, state.pcs(self.player_id), moves[-1])
+        # An open task here can block the way on too (D-179).
+        shut = way_refusal(start or state, state, moves[-1])
+        shut = shut or barrier_refusal(start or state, state, moves[-1])  # D-192
+        if shut is None and self.gates:
+            shut = gate_refusal(state, self.gates, state.pcs(self.player_id), moves[-1])
+        if shut is None and self.waypoints:  # a mission's waypoints in order (D-184)
+            shut = path_refusal(state, self.waypoints, self.pack_places, moves[-1])
         if shut is None:
             return resolution
         kept = _without_move(resolution.deltas)
@@ -1430,32 +1813,23 @@ class TurnPipeline:
         defender = action.actor if action is not None else acting
         action_rolls = len(dice.log)
         dropped: list[DroppedDelta] = []
+        unseen: list[str] = []  # what the story may have shown that code refused (#867)
 
         # 3. Apply resolution deltas
-        new_state = state.copy()
-        new_state.turn = turn
-        for part in (resolution, *(extra for _, extra in also)):
-            if part is not None and (shut := part.details.get("shut")):
-                dropped.append(DroppedDelta({"location": shut["location"]}, shut["reason"]))
-        if resolution is not None:
-            new_state, committed = self._apply_resolution(new_state, resolution.deltas, turn)
-            resolution = replace(resolution, deltas=committed)
-        parts: list[Resolution] = []
-        for _, extra in also:  # the other characters' results (issue 164)
-            new_state, committed = self._apply_resolution(new_state, extra.deltas, turn)
-            parts.append(replace(extra, deltas=committed))
-        if resolution is not None and parts:  # saved in order, so a reopened campaign restores them
-            deltas = [*resolution.deltas, *(d for part in parts for d in part.deltas)]
-            resolution = replace(resolution, deltas=deltas)
-
+        new_state, resolution, parts = self._apply_results(state, resolution, also, turn, dropped)
         rules_location = new_state.scene.location
+        ruled_arrivals = _ruled_arrivals((resolution, *parts))
+        # A refused action leaves the fight and the hero's turn as they were (D-133);
+        # decided before upkeep, whose own resolution must not count as the action's.
+        refused = (intent_error is not None or resolution_failed) and resolution is None
         # 3a. Rules that run every turn, such as death rolls (D-035)
         new_state, resolution = self._upkeep(new_state, resolution, dice, turn)
 
         # 3b. The foes' attacks, after the player's action (D-033)
-        # A refused action leaves the fight and the hero's turn as they were (D-133).
-        refused = (intent_error is not None or resolution_failed) and resolution is None
-        if (foes or new_state.fight) and not (refused and state.fight):
+        # Giving up to the law that came to stop the fight: no more blows (D-143).
+        intent_data = next((_intent_data(c.text) for c in calls if c.role == "intent"), None)
+        yielded = gives_up(intent_data, state, self.ruleset)
+        if (foes or new_state.fight) and not (refused and state.fight) and not yielded:
             new_state, resolution = self._resolve_attacks(
                 action or Action(FREEFORM, defender, foes=foes, board=board),
                 resolution,
@@ -1463,6 +1837,22 @@ class TurnPipeline:
                 dice,
                 dropped,
             )
+
+        # What was in the way and this action got past, opened by code (D-192); someone
+        # who held a way and died this turn holds it no more.
+        rolled = None
+        if resolution is not None and resolution.details.get(OBSTACLE_ROLLED) is True:
+            rolled = None if resolution.details.get("refused") else resolution.success
+        opened, way_text = met_deltas(intent_data, state, rolled)
+        laid: list[StateDelta] = []
+        # Who the rules sent away this turn, after the foes' attacks, stays away while the
+        # party is here; marks for a place the party has left are cleared (D-228).
+        marks = sent_away_deltas(state, new_state, state.pcs(self.player_id))
+        new_state = _apply_scene(self.ruleset, new_state, marks, turn, laid, dropped)
+        new_state = _apply_scene(self.ruleset, new_state, opened, turn, laid, dropped)
+        new_state = _apply_scene(
+            self.ruleset, new_state, gone_deltas(new_state), turn, laid, dropped
+        )
 
         if resolution is not None and len(state.pcs(self.player_id)) > 1:
             # The pipeline records who acted, so a replay picks the same character (D-035).
@@ -1476,15 +1866,94 @@ class TurnPipeline:
 
         # 3c. Treasure cards at a place the party is at for the first time (D-134).
         # Saved with the turn's extracted deltas, so a reopened campaign keeps the draw.
-        laid: list[StateDelta] = []
         drawn = draw_deltas(new_state, self.ruleset, dice)
         new_state = _apply_scene(self.ruleset, new_state, drawn, turn, laid, dropped)
+        # Who the intent step cast into the scene, before the narrator tells it (D-191).
+        foe_kinds = (self.ruleset.action_schema().get("foe_kinds") or {}).get("enum") or ()
+        failed = action is not None and resolution is not None and not resolution.success
+        cast, bad_cast, arrival_lines = arrival_deltas(
+            intent_data, new_state, new_state.pcs(self.player_id), foe_kinds, failed
+        )
+        dropped += [DroppedDelta(row, reason) for row, reason in bad_cast]
+        new_state = _apply_scene(self.ruleset, new_state, cast, turn, laid, dropped)
+        # The foes the setting keeps here, before the narrator tells the scene (D-180). One
+        # the intent step just cast is taken as that foe, never made twice.
+        fresh_cast = [d.target for d in cast if d.op == "create"]
+        waiting = place_foe_deltas(new_state, self.place_foes, fresh_cast)
+        new_state = _apply_scene(self.ruleset, new_state, waiting, turn, laid, dropped)
         # A trap among them springs on the first player character here (issue #593).
-        sprung, caught = trap_deltas(new_state, self.ruleset, dice, new_state.pcs(self.player_id))
+        # Only after its tell was shown, and when the find is touched or taken (D-196).
+        touched = intent_data.get(TOUCHES) if isinstance(intent_data, dict) else None
+        sprung, caught, trap_rows = trap_deltas(
+            new_state, self.ruleset, dice, new_state.pcs(self.player_id), touched
+        )
         new_state = _apply_scene(self.ruleset, new_state, sprung, turn, laid, dropped)
+        told, tells = tell_deltas(new_state, new_state.pcs(self.player_id))
+        new_state = _apply_scene(self.ruleset, new_state, told, turn, laid, dropped)
+        if resolution is not None and trap_rows:  # the turn's outcome tells it (issue #622)
+            resolution = replace(resolution, details={**resolution.details, "traps": trap_rows})
+        # A failed roll costs something real (D-197): where no threat takes it up and no
+        # time passed, the ruleset names the cost and its deltas apply it. Before the
+        # clock's upkeep below, so a day the cost crosses is acted on this turn. A task
+        # that sets its own price for a failed try keeps to that (D-145).
+        setbacks = [
+            r.details.get("setback")
+            for r in (resolution, *parts)
+            if r is not None and r.details.get("setback") in (1, 2)
+        ]  # the worst of everyone's rolls this turn, not their sum
+        setback = max(setbacks, default=None)
+        noise = max(
+            (
+                r.details["noise"]
+                for r in (resolution, *parts)
+                if r is not None and r.details.get("noise") in (1, 2)
+            ),
+            default=None,
+        )  # a failed sneak (D-220)
+        cost_text = ""
+        if (
+            setback is not None
+            and isinstance(self.ruleset, FailureCosts)
+            and threat_place(new_state, self.threats) is None
+            and new_state.clock == state.clock
+            and not new_state.fight
+            and not pays_its_own(intent_data, state)
+        ):
+            cost = self.ruleset.failure_cost(acting, new_state.to_json(), dice)
+            if cost is not None:
+                new_state = _apply_scene(
+                    self.ruleset, new_state, list(cost.deltas), turn, laid, dropped
+                )
+                cost_text = "\n" + Template(self.prompts.cost).safe_substitute(what=cost.summary)
+        # 3c'. Owed fines past their date, and crimes nobody saw coming to light (D-143).
+        found_out = law_upkeep(new_state, dice, self.ruleset.clock_units())
+        new_state = _apply_scene(self.ruleset, new_state, found_out, turn, laid, dropped)
+        # 3c''. The hidden plans' moves whose day has come (D-144), and the next adventure
+        # written when none is live (D-195).
+        clock_units = self.ruleset.clock_units()
+        moved_on = plan_upkeep(new_state, plans_of(new_state, self.hidden_plan), clock_units)
+        new_state = _apply_scene(self.ruleset, new_state, moved_on, turn, laid, dropped)
+        if clock_units:  # groups whose goal day has come, before prep gives new ones (#766)
+            reached = goal_upkeep(new_state, plan_day(new_state, clock_units))
+            new_state = _apply_scene(self.ruleset, new_state, reached, turn, laid, dropped)
+        if (
+            self.providers.prep is not None
+            and clock_units
+            and prep_due(new_state, self.hidden_plan, turn)
+        ):
+            new_state = self._prep(new_state, turn, dice, calls, laid, dropped)
+            moved_on = plan_upkeep(new_state, plans_of(new_state, self.hidden_plan), clock_units)
+            new_state = _apply_scene(self.ruleset, new_state, moved_on, turn, laid, dropped)
+        plans = plans_of(new_state, self.hidden_plan)
+        # Errands whose time has come, rolled by the ruleset (D-149).
+        came_home, errand_text = errand_upkeep(
+            new_state, self.ruleset, dice, self.ruleset.clock_units()
+        )
+        new_state = _apply_scene(self.ruleset, new_state, came_home, turn, laid, dropped)
 
         # 4. Retrieve memory for this scene
-        brief = self.ruleset.narration_brief(resolution) if resolution else NO_MECHANICS
+        mechanics = self.ruleset.narration_brief(resolution) if resolution else NO_MECHANICS
+        brief = mechanics
         brief += "".join(
             "\n" + Template(self.prompts.trap).safe_substitute(what=line) for line in caught
         )
@@ -1492,9 +1961,11 @@ class TurnPipeline:
             names = [a.actor for a in (action, *(a for a, _ in also)) if a is not None]
             brief = "\n\n".join([brief, *(self.ruleset.narration_brief(r) for r in parts)])
             brief += _acting_pcs(new_state, names)
+        brief += refused_brief(recent[-1] if recent else None, self.prompts.refused)
         # 3c. An encounter the ruleset rolled: from the setting's table or made up (D-128).
+        met: list[str] = []
         if any(r is not None and r.details.get("encounter") is True for r in (resolution, *parts)):
-            source, row = encounter(new_state, self.encounters, dice)
+            source, row, met = encounter(new_state, self.encounters, dice, self.tables)
             brief += encounter_brief(row, self.prompts.encounter)
             if resolution is not None:
                 details = {**resolution.details, "encounter_source": source}
@@ -1502,6 +1973,66 @@ class TurnPipeline:
         # 3d. An omen the GM asked for, at most once a game day (D-128).
         units = self.ruleset.clock_units()
         intent_out = next((_intent_data(c.text) for c in calls if c.role == "intent"), None)
+        # Someone the player knows may come back, once a game day (D-147).
+        # Only an intent that answered "not quiet" lets it roll; a pressed button waits.
+        quiet = not isinstance(intent_out, dict) or intent_out.get("quiet") is not False
+        # A turn that is not quiet, with no roll and no fight, counts toward a stall (D-193).
+        # Dice the player saw rolled, not the mere presence of a rules action.
+        own_roll = any(not r.label.startswith(BACKGROUND) for r in dice.log)
+        # Talk with someone present is a scene going on, never a stalled one.
+        talked = talking(intent_out, player_input, state, state.pcs(self.player_id))
+        calm = (
+            not quiet
+            and not talked
+            and not own_roll
+            and not (foes or state.fight or new_state.fight)
+        )
+        stall_count, move_due = stall_counted(state, calm)
+        came_back, return_text = return_deltas(
+            new_state, new_state.pcs(self.player_id), units, dice, quiet
+        )
+        new_state = _apply_scene(self.ruleset, new_state, came_back, turn, laid, dropped)
+        # A try at a task here, counted and paid by code (D-145).
+        task_text = ""
+        tried = task_try(intent_out, state, acting, self.ruleset, units)
+        rolled = resolution is not None and resolution.details.get(TASK_ROLLED) is True
+        if isinstance(tried, tuple) and rolled and resolution is not None:
+            # Only a roll that happened; its result after any push (D-145).
+            success = resolution.success
+            counted, task_text = task_deltas(
+                tried[0], success, new_state, self.ruleset, units, dice
+            )
+            new_state = _apply_scene(self.ruleset, new_state, counted, turn, laid, dropped)
+            if not success:  # a failed try may spring the task's trap (D-183)
+                hurt, trap_text, row = task_trap(
+                    tried[0], new_state, self.ruleset, dice, self.prompts.task_trap
+                )
+                new_state = _apply_scene(self.ruleset, new_state, hurt, turn, laid, dropped)
+                task_text += trap_text
+                if row is not None:  # the turn's outcome tells it, as other traps (#622)
+                    rows = [*(resolution.details.get("traps") or []), row]
+                    resolution = replace(resolution, details={**resolution.details, "traps": rows})
+                    # The rules' lines again, so who the trap dropped is told as they are now.
+                    redone = self.ruleset.narration_brief(resolution)
+                    brief, mechanics = brief.replace(mechanics, redone, 1), redone
+        # A place's threat grows with time spent there, a task's time too (D-160), and
+        # with a failed roll (D-187).
+        brief += cost_text
+        grown, threat_text = threat_deltas(
+            state, new_state, self.threats, units, setback, self.prompts.threat_sign
+        )
+        new_state = _apply_scene(self.ruleset, new_state, grown, turn, laid, dropped)
+        hastened = hasten_deltas(new_state, setback, units)  # the other side gains (#769)
+        new_state = _apply_scene(self.ruleset, new_state, hastened, turn, laid, dropped)
+        if hastened and clock_units:  # a move pulled onto today happens now
+            plans = plans_of(new_state, self.hidden_plan)
+            moved_on = plan_upkeep(new_state, plans, clock_units)
+            new_state = _apply_scene(self.ruleset, new_state, moved_on, turn, laid, dropped)
+            plans = plans_of(new_state, self.hidden_plan)
+        began = bool(foes) and not state.fight  # a fight began here this turn
+        alerted, alert_text = alert_deltas(new_state, units, noise, began)  # D-220
+        new_state = _apply_scene(self.ruleset, new_state, alerted, turn, laid, dropped)
+        brief += threat_text + alert_text + arrivals_brief(arrival_lines)
         omen = None
         if isinstance(intent_out, dict) and isinstance(intent_out.get("omen"), dict):
             if omen_open(state, self.omens, self.goal, units):
@@ -1509,17 +2040,86 @@ class TurnPipeline:
                 brief += "\n" + Template(self.prompts.omen).safe_substitute(text=omen)
             else:
                 log.warning("turn %d: refused an omen: none is due today", turn)
+        # 3e. A new place the GM asked for, rolled on the region's table (D-167). The
+        # narrator names and writes it from the roll; the extractor saves it as any place.
+        # A failed roll for the action means the party doesn't get there this turn.
+        if isinstance(intent_out, dict) and isinstance(intent_out.get("new_place"), dict):
+            if resolution is not None and not resolution.success:
+                log.info("turn %d: no new place: the action failed", turn)
+            elif (place_table := region_table(state, self.new_places)) is not None:
+                rolled = roll_table(place_table, self.tables, dice, "new place")
+                brief += "\n" + Template(self.prompts.new_place).safe_substitute(text=rolled)
+            else:
+                log.warning("turn %d: refused a new place: no table here", turn)
+        # 3e'. A table the GM asked for, rolled by code; treasure it gives lies here (D-186).
+        if isinstance(intent_out, dict) and "table" in intent_out:
+            # Only the action's own roll counts: a freeform turn, or upkeep the pipeline
+            # adds, succeeds at nothing.
+            rolled_action = action is not None and action.kind != FREEFORM
+            success = resolution.success if resolution is not None and rolled_action else None
+            offered = asked_here(state, self.asks)
+            rolled_ask = roll_asked(intent_out["table"], offered, self.tables, success, dice)
+            if rolled_ask is None:
+                log.info("turn %d: no table roll for %r", turn, intent_out["table"])
+            else:
+                text, cards = rolled_ask
+                here = new_state.scene.location
+                if cards and here in new_state.entities:
+                    laid_here = [StateDelta("set", here, TREASURE, cards)]
+                    new_state = _apply_scene(
+                        self.ruleset, new_state, laid_here, turn, laid, dropped
+                    )
+                    drawn_here = draw_deltas(new_state, self.ruleset, dice)
+                    new_state = _apply_scene(
+                        self.ruleset, new_state, drawn_here, turn, laid, dropped
+                    )
+                    # A trap among the cards shows its tell first, as on a first visit (D-196).
+                    told, more = tell_deltas(new_state, new_state.pcs(self.player_id))
+                    new_state = _apply_scene(self.ruleset, new_state, told, turn, laid, dropped)
+                    tells += more
+                name = str(intent_out["table"]).replace("_", " ")
+                brief += "\n" + Template(self.prompts.asked).safe_substitute(name=name, text=text)
+        brief += "".join(
+            "\n" + Template(self.prompts.tell).safe_substitute(what=what) for what in tells
+        )
+        brief += foe_signs(new_state, self.place_foes, self.prompts.foes_near)
         took_part = {acting, *(a.actor for a, _ in also)}
+        pcs_then = state.pcs(self.player_id)
         for done in (resolution, *parts):  # others the ruleset says took part (issue #201)
             if done is not None:
                 took_part.update(str(e) for e in done.details.get("acting", []))
         brief += _passive_pcs(new_state, self.player_id, took_part)
+        brief += orders_brief(new_state, intent_out, new_state.pcs(self.player_id), took_part)
+        # Last turn's habits that pulled the scene off the player (D-148).
+        ignored = isinstance(intent_out, dict) and intent_out.get("ignored") is True
+        brief += focus_brief(state, new_state, player_input, ignored)
+        # The round the orders were given in, not the one the foes' attacks moved on to.
+        marks = order_marks(state, [a.actor for a, _ in also if a.actor not in pcs_then])
+        new_state = _apply_scene(self.ruleset, new_state, marks, turn, laid, dropped)
         brief += player_factions(new_state) + groups_brief(new_state) + crimes_brief(new_state)
+        coins = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else {}
+        brief += law_brief(new_state, self.ruleset, self.ruleset.clock_units(), coins)
+        law_at = new_state.scene.location  # where the law met the player (D-143)
         brief += usually_here_brief(new_state, new_state.pcs(self.player_id))
-        brief += jobs_brief(
+        job_text = jobs_brief(
             new_state, new_state.pcs(self.player_id), self.prompts.jobs, self.job_examples
         )
-        brief += appointments_brief(new_state, self.ruleset.clock_units())
+        due_text = appointments_brief(new_state, self.ruleset.clock_units())
+        brief += job_text + due_text
+        if self.sparks is not None:  # a seed from the live world for new ideas (D-225)
+            lately = [f for e in self.memory.recent_events(RECENT_TURNS) if (f := fact_of(e))]
+            brief += spark_brief(
+                new_state,
+                self.rumors,
+                self.atlas,
+                self.tables,
+                self.sparks,
+                lately,
+                new_state.pcs(self.player_id),
+                dice,
+                self.prompts.sparks,
+                self.prompts.spark_examples,
+            )
         units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
         pcs_now = new_state.pcs(self.player_id)
         brief += items_brief(
@@ -1530,14 +2130,97 @@ class TurnPipeline:
         brief += grimoires_brief(new_state, pcs_now, self.prompts.grimoire)
         brief += talk_brief(new_state)
         brief += notes_brief(new_state, self.place_notes, self.background, self.prompts.gm_notes)
+        said = [player_input, recent[-1].narration if recent else ""]
+        picked = pick_lore(self.lore, new_state, said, self.lore_max_entries)
+        brief += lore_brief(picked, self.prompts.lore)
         rumor = offered_rumor(new_state, self.rumors, new_state.pcs(self.player_id))
         brief += rumors_brief(new_state, rumor, self.prompts.rumors)
+        leads = list(dict.fromkeys([*lead_sites(new_state, self.rumors), *open_leads(new_state)]))
+        brief += leads_brief(new_state, leads, self.prompts.leads)
+        brief += false_brief(new_state, false_leads(new_state), self.prompts.false_leads)
+        if not self._under_way(new_state):  # part way along, the scene is where they set out
+            brief += map_brief(new_state, self.atlas, self.prompts.map, player_input)
+        tellers = [e for e in new_state.scene.present if e not in pcs_now]
+        plan_text, plan_offer = plan_brief(
+            new_state, plans, tellers, self.prompts.plan, quiet=quiet
+        )
+        brief += plan_text + task_text + return_text + errand_text
+        changed_text, told = return_brief(new_state, self.prompts.changed)  # D-195
+        new_state = _apply_scene(self.ruleset, new_state, told, turn, laid, dropped)
+        brief += changed_text
+        if clock_units:  # the closing brief sees this turn's changes too (#767)
+            now = change_deltas(state, new_state, plans, plan_day(new_state, clock_units))
+            preview = _apply_scene(self.ruleset, new_state, now, turn, [], [])
+            brief += ending_brief(preview, plans, self.prompts.ending)
+        stalled = move_due and new_state.scene.location == state.scene.location
+        secret_offer = offered_secrets(new_state, self.secrets, player_input, stalled)
+        brief += secrets_brief(secret_offer, self.prompts.secrets)  # free secrets (#768)
+        brief += errands_brief(new_state, self.ruleset.clock_units())
+        if open_tasks(new_state):
+            brief += "\nTasks here (code counts each try; a try is rolled):\n"
+            brief += task_lines(new_state)
+            if any(t.get("blocks") for _, t in open_tasks(new_state)):
+                brief += "\n" + self.prompts.way
+        if open_barriers(new_state):  # what the story put in the way (D-192)
+            brief += "\n" + self.prompts.barred + "\n" + barrier_lines(new_state)
+        brief += way_text
+        path_text = path_brief(new_state, self.waypoints, self.pack_places, self.prompts.path)
+        brief += path_text + aim_brief(new_state, path_text)
+        purposes, settled = foe_purposes_brief(
+            state,
+            new_state,
+            self.prompts.foe_purpose,
+            self.prompts.foe_purpose_end,
+        )
+        brief += purposes
+        new_state = _apply_scene(self.ruleset, new_state, settled, turn, laid, dropped)
         brief += goal_brief(
             new_state,
             self.goal,
             self.gates,
             new_state.pcs(self.player_id),
             (self.prompts.piece, self.prompts.shut),
+        )
+        # One move, only from what the game already holds (D-193); never on a turn the
+        # rules took the party to another place: the arrival is the event.
+        if move_due and new_state.scene.location == state.scene.location:
+            moves = want_lines(new_state, pcs_now)
+            if due_text:
+                moves.append("- Something set for later comes closer, and it shows here.")
+            if job_text:
+                moves.append("- A job: someone here asks for help, or an open job presses.")
+            if plan_text:
+                moves.append("- The hidden plan's move, trace or news given above.")
+            if secret_offer:
+                moves.append("- A secret given above comes out, in a way that fits.")
+            if rumor is not None:
+                moves.append("- Someone here tells the rumour given above.")
+            if threat_text:
+                moves.append("- A sign of the danger code keeps here, never its strike.")
+            brief += moves_brief(self.prompts.move, moves)
+        # Now and then a question that invites the player to add a detail (D-201): only
+        # in a calm moment with no fight, roll, stall move or arrival.
+        # Last turn's question closes; an answer is kept as a fact before it is told.
+        if (about := open_about(state, turn)) is not None and about in new_state.entities:
+            answered, refused = answer_deltas(intent_out, new_state, about)
+            if refused:
+                log.warning("turn %d: refused a detail: %s", turn, refused)
+            new_state = _apply_scene(self.ruleset, new_state, answered, turn, laid, dropped)
+            brief += answer_brief(new_state, answered)
+        ask_about = None
+        quiet_now = not (own_roll or move_due or foes or state.fight or new_state.fight)
+        if new_state.scene.location == state.scene.location and question_due(
+            new_state, turn, quiet_now
+        ):
+            ask_about = subject(new_state, acting)
+            if ask_about is not None:
+                brief += ask_brief(new_state, ask_about, self.prompts.detail)
+        # What the player tries that the rules don't allow is stopped before the telling,
+        # with its reason, so the story never shows it happen (D-222). After every change
+        # before the narration, such as a task done, so both checks see the same state.
+        stopped = self._stopped(intent_out, state, new_state, ruled_arrivals)
+        brief += ruled_brief(
+            [r for why in stopped if (r := _readable(why, new_state))], self.prompts.ruled
         )
         # Bonds between PCs, only while two share the scene (D-102, D-104).
         brief += bonds_brief(new_state, new_state.pcs(self.player_id))
@@ -1551,8 +2234,10 @@ class TurnPipeline:
             self.memory.retrieve(new_state.scene, query, self.retrieve_k), state, new_state
         )
         memory = _without_turns(memory, {e.turn for e in recent})
-        memory = _here_and_now(memory, new_state, query)
-        story = latest_story(self.memory, state.turn) if self.providers.summary else ""
+        story, story_turn = (
+            story_and_turn(self.memory, state.turn) if self.providers.summary else ("", 0)
+        )
+        memory = _narrator_memory(_here_and_now(memory, new_state, query), story_turn)
 
         # 5. Narrate (prose only; cannot change state)
         # This turn's mind lines, from the intent call (D-070); a pressed button has none.
@@ -1563,7 +2248,9 @@ class TurnPipeline:
         pcs_now = new_state.pcs(self.player_id)
         narrator_slots = {
             "player_input": player_input,
-            "scene": _render_scene(new_state, self._board_text(new_state)),
+            "scene": _render_scene(
+                new_state, self._board_text(new_state), opening=new_state.turn == 1
+            ),
             "brief": brief,
             "people": people_brief(new_state, pcs_now, minds, sheets=not apart) or "(none)",
             "memory": _render_memory(memory, recent, story),
@@ -1575,6 +2262,7 @@ class TurnPipeline:
             narrator_messages, narrator_slots, memory, recent, new_state, story
         )
         narration = self._call("narrator", narrator_messages, calls).text
+        told = set(new_state.entities)  # everyone code had made when the turn was told
 
         # 6. Extract new facts; each must validate and apply or it is dropped. The extractor
         # sees full records only for the scene and what memory search finds (D-032).
@@ -1585,36 +2273,73 @@ class TurnPipeline:
         extractor_messages = self.prompts.extractor.render(
             player_input=player_input,
             narration=narration,
-            scene=_render_scene(new_state),
+            scene=_render_scene(new_state, opening=new_state.turn == 1),
             clock=clock_text(new_state.clock, self.ruleset.clock_units()),
-            entities=json.dumps(extractor_entities(new_state, hits), sort_keys=True),
+            entities=json.dumps(
+                extractor_entities(new_state, hits, lead_sites(new_state, self.rumors)),
+                sort_keys=True,
+            ),
         )
-        schema = EXTRACTOR_OUTPUT
+        offered: JSON = {}  # optional fields open this turn, as their schema for this turn
         # The bond-act field only when one PC may have acted toward another (D-102).
         if acts_asked(new_state, pcs_now, acting, player_input):
-            schema = {
-                **schema,
-                "properties": {**schema["properties"], "bond_acts": BOND_ACTS_SCHEMA},
-            }
+            offered["bond_acts"] = BOND_ACTS_SCHEMA
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.bonds}
         # Naming special finds, only while one here has no name (D-134).
         if naming := named_prompt(new_state, pcs_now, self.ruleset, self.prompts.named):
-            schema = {
-                **schema,
-                "properties": {**schema["properties"], "named_finds": NAMED_SCHEMA},
-            }
+            offered["named_finds"] = NAMED_SCHEMA
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + naming}
+        if law_open(new_state, self.ruleset):  # the law is here, or a fine is owed (D-143)
+            offered["law"] = LAW_SCHEMA
+            last = extractor_messages[-1]
+            extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.law}
+        if plan_fields := plan_schemas(plan_offer, plans):  # what the plan released (D-144)
+            offered.update(plan_fields)
+            last = extractor_messages[-1]
+            extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.plan_report}
+        if secret_fields := secrets_schema(secret_offer):  # free secrets (#768)
+            offered.update(secret_fields)
+            last = extractor_messages[-1]
+            content = last["content"] + self.prompts.secrets_report
+            extractor_messages[-1] = {**last, "content": content}
+        if focus_open(new_state, pcs_now):  # habits that pull the scene off the player (D-148)
+            offered[FOCUS] = FOCUS_SCHEMA
+            last = extractor_messages[-1]
+            extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.focus}
+        # What the narration puts in the party's way, at a saved place (D-192).
+        if not new_state.fight and new_state.scene.location in new_state.entities:
+            offered[BARRIERS] = BARRIER_SCHEMA
+            if listed := barrier_lines(new_state):
+                last = extractor_messages[-1]
+                content = last["content"] + "\n\nIn the way here now:\n" + listed
+                extractor_messages[-1] = {**last, "content": content}
+        if errand_schema := errand_fields(new_state, self.ruleset, pcs_now):  # D-149
+            offered.update(errand_schema)
+            last = extractor_messages[-1]
+            extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.errand}
         if rumor is not None:  # only when the brief offered one (D-127)
-            schema = {
-                **schema,
-                "properties": {**schema["properties"], "rumors_heard": rumors_heard_schema(rumor)},
-            }
+            offered["rumors_heard"] = rumors_heard_schema(rumor)
+        if self.atlas and here_on_map(new_state, self.atlas) and not self._under_way(new_state):
+            offered[SITES] = SITES_SCHEMA
+        if vague_sites(new_state):  # D-217
+            offered[LEARNED] = LEARNED_SCHEMA
+        if picked:  # lore the narrator saw may change for good (#43, D-173)
+            offered[LORE_CHANGES] = LORE_CHANGE_SCHEMA
+            last = extractor_messages[-1]
+            given = lore_brief(picked, "Lore entries given this turn, as they stand now:")
+            content = last["content"] + self.prompts.lore_change + "\n" + given
+            extractor_messages[-1] = {**last, "content": content}
+        # The tool schema is the same every turn so the cached prompt holds (D-150); the
+        # message says which optional fields are open, and code drops the rest.
+        last = extractor_messages[-1]
+        extractor_messages[-1] = {**last, "content": last["content"] + _open_fields(offered)}
+        schema = EXTRACTOR_TOOL
         extraction = self._call("extractor", extractor_messages, calls, json_schema=schema)
         extracted: list[StateDelta] = laid
         past_goals: list[StateDelta] = []  # a group's replaced goals (D-080)
-        output = _extractor_output(extraction.text, dropped)
+        output = _only_offered(_extractor_output(extraction.text, dropped), offered)
         facts_saved = 0
         proposals = _proposals(output, dropped)
         # Overused names become rarer, in the record and the narration alike (#232).
@@ -1642,7 +2367,7 @@ class TurnPipeline:
                 delta = None
             elif delta is not None:
                 # The player founds a faction (D-059), or the story names a group (D-080).
-                delta = founded(delta, acting)
+                delta = short_description(founded(delta, acting), new_state)
                 if old := goal_history(delta, new_state, turn):
                     past_goals.append(old)
             if delta is not None:
@@ -1660,6 +2385,11 @@ class TurnPipeline:
             log.warning("turn %d: dropped extracted delta %r: %s", turn, proposal, reason)
             dropped.append(DroppedDelta(proposal, reason or "invalid"))
 
+        # Where the party stood so far this turn goes on the trail before the extractor's
+        # move is checked against it (D-184).
+        if self.waypoints:
+            walked = trail_deltas(new_state, state.scene.location, *ruled_arrivals)
+            new_state = _apply_scene(self.ruleset, new_state, walked, turn, extracted, dropped)
         # Who was here before anyone left: a job can be offered by someone who then goes.
         was_here = list(new_state.scene.present)
         # 6b. Scene changes, after new entities exist; each is validated like any delta. A
@@ -1674,17 +2404,12 @@ class TurnPipeline:
             # The move goes first: who is left behind depends on whether it applied.
             moves = []
             if report.location and report.location != new_state.scene.location:
-                # A gated place stays shut until the party holds its items (D-127).
-                # Hidden pieces taken this turn count, as they come before the move.
-                if self.gates and (
-                    shut := gate_refusal(
-                        self._with_items(output, new_state, state.scene.location),
-                        self.gates,
-                        new_state.pcs(self.player_id),
-                        report.location,
-                    )
-                ):
-                    dropped.append(DroppedDelta(report.raw, shut))
+                # Hidden pieces taken this turn count at a gate, as they come before the move.
+                gated = self._with_items(output, new_state, state.scene.location)
+                if why := self._move_refusal(state, new_state, report.location, gated):
+                    dropped.append(DroppedDelta(report.raw, why))
+                    if why not in stopped:  # told already, before the narration (D-222)
+                        unseen.append(why)
                 else:
                     moves.append(StateDelta("set", SCENE_TARGET, "location", report.location))
             new_state = _apply_scene(self.ruleset, new_state, moves, turn, extracted, dropped)
@@ -1703,14 +2428,44 @@ class TurnPipeline:
                 if report.came_along is None
                 else [e for e in report.came_along if not dead(new_state, e)],
             )
-            presence = _presence_deltas(ruled, new_state.scene, report, state.pcs(self.player_id))
+            presence = _presence_deltas(
+                ruled,
+                new_state.scene,
+                report,
+                state.pcs(self.player_id),
+                travelling_companions(self.ruleset, new_state, output),
+            )
+            presence = keep_away(presence, new_state, dropped)  # D-228
             new_state = _apply_scene(self.ruleset, new_state, presence, turn, extracted, dropped)
+            # Everyone the narration shows is in the scene, made by code if need be (#725).
+            # Only beings the extractor made: a group code cast is whole already (D-191).
+            made = [e for e in new_state.entities if e not in told]
+            shown, bad_shown = shown_deltas(report.raw, new_state, state.pcs(self.player_id), made)
+            dropped += bad_shown
+            shown = keep_away(shown, new_state, dropped)
+            new_state = _apply_scene(self.ruleset, new_state, shown, turn, extracted, dropped)
+            whole = keep_away(together_deltas(cast, new_state, report.left), new_state, dropped)
+            new_state = _apply_scene(self.ruleset, new_state, whole, turn, extracted, dropped)
+        # The foes the setting keeps where the party now is, in the scene the first time
+        # too (D-180), before code records where everyone present is (6c).
+        fresh = [e for e in new_state.entities if e not in state.entities]
+        waiting = place_foe_deltas(new_state, self.place_foes, fresh)
+        new_state = _apply_scene(self.ruleset, new_state, waiting, turn, extracted, dropped)
+        # Where the party now stands, on the trail too (D-184).
+        if self.waypoints:
+            walked = trail_deltas(new_state)
+            new_state = _apply_scene(self.ruleset, new_state, walked, turn, extracted, dropped)
         # 6b'. Deaths outside a fight (#305): checked by code, before the upkeep below.
         died, bad_deaths = death_deltas(output, new_state, new_state.pcs(self.player_id))
         dropped += [DroppedDelta(row, reason) for row, reason in bad_deaths]
         new_state = _apply_scene(self.ruleset, new_state, died, turn, extracted, dropped)
         # 6c. Code keeps where each character was last seen (D-032, golden rule 7).
         here = last_place_deltas(new_state, new_state.pcs(self.player_id))
+        units_now = self.ruleset.clock_units()  # who parted from the party today (D-147)
+        # Everyone here at any point this turn, including those the rules moved off (a
+        # journey leaves people behind before ``was_here`` is taken).
+        seen_here = list(dict.fromkeys([*state.scene.present, *was_here]))
+        here += parted_deltas(new_state, seen_here, new_state.pcs(self.player_id), units_now)
         # Who belonged to each group before the dead leave: killing a member still counts
         # toward their group's standing this turn (D-080).
         belonged = {
@@ -1733,8 +2488,20 @@ class TurnPipeline:
         )
         dropped += [DroppedDelta(row, reason) for row, reason in bad_pieces]
         learned, bad = knowledge_deltas(output, new_state, pcs)
-        # Jobs people offer, accepted only in the player's own words (D-064).
-        work, bad_jobs = job_deltas(output, new_state, pcs, player_input, was_here)
+        # Places told of for a job or a rumor, put on the map by code (D-217), so a job
+        # below may lead to one.
+        atlas = None if self._under_way(new_state) else self.atlas
+        made, bad_sites = site_deltas(output, new_state, atlas, dice)
+        dropped += [DroppedDelta(row, reason) for row, reason in bad_sites]
+        new_state = _apply_scene(self.ruleset, new_state, made, turn, extracted, dropped)
+        # A vague lead's spot told, or a made site reached (D-217).
+        sharpened, bad_spots = learned_deltas(output, new_state, atlas, narration)
+        dropped += [DroppedDelta(row, reason) for row, reason in bad_spots]
+        new_state = _apply_scene(self.ruleset, new_state, sharpened, turn, extracted, dropped)
+        # Jobs people offer, accepted only in the player's own words (D-064). The giver's
+        # standing counts as this turn's report leaves it, a first meeting too (D-219).
+        felt_now = apply_deltas(new_state, relation_deltas(output, new_state, pcs)[0])
+        work, bad_jobs = job_deltas(output, felt_now, pcs, player_input, was_here)
         # Promises both ways; a finished job's reward becomes one (D-079).
         done = [d.target for d in work if d.path == "status" and d.value == "done"]
         vows, broke, bad_vows = promise_deltas(
@@ -1753,23 +2520,27 @@ class TurnPipeline:
         # A group's standing moves with acts on it or its members (D-080).
         standing = group_deltas(acted, new_state, belonged)
         # Companions join by agreement and walk the reaction ladder (D-067).
-        bonds, bad_bonds = companion_deltas(output, new_state, pcs)
+        bonds, bad_bonds = companion_deltas(output, apply_deltas(new_state, felt), pcs)
         # Items change hands only through code (D-055, issue #271).
         units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
-        spent = spent_by_rules(state, new_state)  # not taken twice (issue #491)
+        spent = spent_by_rules(state, new_state, self._gear(state), self._gear(new_state))
         earned = earned_by_rules(state, new_state, units)  # nor paid twice
+        got = got_by_rules(state, new_state, self._gear(state), self._gear(new_state))
         beaten, gear = self._beaten(new_state), self._gear(new_state)
         # Here at the start of the turn: died since, or left behind as the party moved on.
         bodies = [e for e in was_here if e not in new_state.scene.present]
         special = used_up(new_state, self.ruleset)
         seen = new_state  # where finds lay before items moved, for naming them below
         moved, bad_items = item_deltas(
-            output, new_state, pcs, units, spent, earned, beaten, gear, bodies, special
+            output, new_state, pcs, units, spent, earned, beaten, gear, bodies, special, got
         )
+        unseen += [why for why in told_refusals(bad_items) if why not in stopped]
         found = found_delta(new_state, claims, bad_items)  # only pieces the party got
         new_state = _apply_scene(self.ruleset, new_state, found, turn, extracted, dropped)
         # Places remember the player's crimes, and who knows about them (D-083).
-        wrongs, bad_crimes = crime_deltas(output, new_state, pcs)
+        clock = self.ruleset.clock_units()
+        today = new_state.clock // clock[-1].size if clock else None
+        wrongs, bad_crimes = crime_deltas(output, new_state, pcs, today)
         # Things set for a later time on the clock (D-084).
         dates, bad_dates = appointment_deltas(
             output, new_state, self.ruleset.clock_units(), extractor_narration
@@ -1782,7 +2553,9 @@ class TurnPipeline:
         # How one PC's acts toward another move their bond, priced like an NPC's (D-104).
         ties, bad_ties = bond_deltas(output, new_state, pcs, turn)
         # Rumors told and the next ones opened, kept by code (D-127).
-        heard, bad_rumors = rumor_deltas(output, new_state, self.rumors, pcs, was_here)
+        heard, bad_rumors = rumor_deltas(
+            output, new_state, self.rumors, pcs, was_here, ruled.location
+        )
         bad += [*bad_lies, *bad_hopes, *bad_ties, *bad_rumors]
         dropped += [DroppedDelta(row, reason) for row, reason in bad]
         new_state = _apply_scene(
@@ -1809,6 +2582,64 @@ class TurnPipeline:
             extracted,
             dropped,
         )
+        # The player's answer to the law, after this turn's coins and crimes (D-143).
+        coins = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else {}
+        fined, bad_law = law_deltas(
+            output, new_state, self.ruleset, self.ruleset.clock_units(), coins, pcs, law_at
+        )
+        dropped += [DroppedDelta(row, reason) for row, reason in bad_law]
+        new_state = _apply_scene(self.ruleset, new_state, fined, turn, extracted, dropped)
+        # Plan moves shown and news heard (D-144).
+        seen_plan, bad_plan = plan_deltas(output, new_state, plan_offer)
+        dropped += [DroppedDelta(row, reason) for row, reason in bad_plan]
+        new_state = _apply_scene(self.ruleset, new_state, seen_plan, turn, extracted, dropped)
+        told, bad_told = secret_deltas(output, new_state, [x.id for x in secret_offer])
+        dropped += [DroppedDelta(row, reason) for row, reason in bad_told]
+        new_state = _apply_scene(self.ruleset, new_state, told, turn, extracted, dropped)
+        # Lore changed for good, on its own after the rest so the campaign record is current.
+        lore_set, bad_lore = lore_change_deltas(output, picked, new_state, turn)
+        dropped += [DroppedDelta(row, reason) for row, reason in bad_lore]
+        new_state = _apply_scene(self.ruleset, new_state, lore_set, turn, extracted, dropped)
+        # The scene's record of habits that pull it off the player (D-148).
+        focused, bad_focus = focus_deltas(
+            output, state, new_state, pcs, player_input, extractor_narration
+        )
+        dropped += [DroppedDelta(row, reason) for row, reason in bad_focus]
+        new_state = _apply_scene(self.ruleset, new_state, focused, turn, extracted, dropped)
+        # What the narration put in the party's way, kept where the turn ended (D-192).
+        # Never for a character who can't act, nor when a handover was refused.
+        met_now = claimed_deltas(intent_data, new_state, bool(bad_items) or blocked is not None)
+        new_state = _apply_scene(self.ruleset, new_state, met_now, turn, extracted, dropped)
+        barred_now, bad_barred = barrier_deltas(output, new_state, pcs)
+        dropped += [DroppedDelta(row, reason) for row, reason in bad_barred]
+        new_state = _apply_scene(self.ruleset, new_state, barred_now, turn, extracted, dropped)
+        new_state = _apply_scene(
+            self.ruleset, new_state, gone_deltas(new_state), turn, extracted, dropped
+        )
+        # The stall count, back to nothing when the party moved (D-193).
+        stalled = stall_deltas(state, new_state, stall_count)
+        new_state = _apply_scene(self.ruleset, new_state, stalled, turn, extracted, dropped)
+        if ask_about is not None:
+            asked_now = asked_deltas(new_state, turn, ask_about, narration)
+            new_state = _apply_scene(self.ruleset, new_state, asked_now, turn, extracted, dropped)
+        # People sent off on errands, and held people freed (D-149); away means not here.
+        sent, bad_sent = errand_deltas(
+            output,
+            new_state,
+            self.ruleset,
+            self.ruleset.clock_units(),
+            pcs,
+            player_input,
+            extractor_narration,
+            was_here,
+        )
+        dropped += [DroppedDelta(row, reason) for row, reason in bad_sent]
+        new_state = _apply_scene(self.ruleset, new_state, sent, turn, extracted, dropped)
+        kept_away = away_deltas(new_state)
+        new_state = _apply_scene(self.ruleset, new_state, kept_away, turn, extracted, dropped)
+        if met:  # no book encounter twice (D-206)
+            marked = [encounter_mark(new_state, met)]
+            new_state = _apply_scene(self.ruleset, new_state, marked, turn, extracted, dropped)
         if omen is not None:  # no second omen today (D-128)
             marked = [omen_mark(new_state, self.ruleset.clock_units())]
             new_state = _apply_scene(self.ruleset, new_state, marked, turn, extracted, dropped)
@@ -1835,6 +2666,12 @@ class TurnPipeline:
         if self.providers.summary is not None and story_due(turn):
             self._story(story, turn, narration, calls)
 
+        # 6g. Groups' standing from deeds code keeps (#766), then the record of what
+        # changed, from what code applied this turn (D-195).
+        new_state = self._record_changes(
+            state, new_state, (resolution, *parts), clock_units, turn, extracted, dropped
+        )
+
         # 7. Persist: entities from the validated state only, then the event
         event = Event(
             turn=turn,
@@ -1846,6 +2683,7 @@ class TurnPipeline:
             rolls=list(dice.log),
             llm_calls=calls,
             extracted=extracted,
+            refused=[line for r in unseen if (line := _readable(r, new_state))],
         )
         usage = _total_usage(calls)
         self.memory.save_turn(
@@ -1869,6 +2707,25 @@ class TurnPipeline:
             refusal,
         )
 
+    def answer(self, state: GameState, question: str, shown: Shown) -> str:
+        """The GM's answer to a question asked outside the story (D-223): from what the
+        character could know, by the cheap model. Not a turn: no dice, no clock, nothing
+        saved. ``shown`` filters a sheet to what the player sees."""
+        pcs = state.pcs(self.player_id)
+        units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
+        slots = question_slots(
+            state,
+            pcs,
+            question,
+            shown=shown,
+            carried=items_brief(state, pcs, None, units, self._gear(state)),
+            map_text=map_brief(state, self.atlas, self.prompts.map, question),
+            story=story_and_turn(self.memory, state.turn)[0] if self.providers.summary else "",
+            recent=self.memory.recent_events(RECENT_ASKED)[::-1],
+        )
+        completion = self.providers.intent.complete(self.prompts.question.render(**slots))
+        return " ".join(completion.text.split())
+
     def _people(
         self,
         before: GameState,
@@ -1881,7 +2738,7 @@ class TurnPipeline:
     ) -> GameState:
         """Write people sheets, at most ``SHEETS_PER_TURN`` a turn. A sheet that fails the
         checks is dropped whole; the person gets another try the next time they're due, up to
-        ``MAX_SHEET_TRIES`` refused step 1 sheets."""
+        ``MAX_SHEET_TRIES`` refused sheets for each step."""
         if self.providers.sheet is None:
             return state
         pcs = state.pcs(self.player_id)
@@ -1921,14 +2778,19 @@ class TurnPipeline:
             if reason := check(data, state, eid):
                 log.warning("turn %d: dropped sheet for %r: %s", state.turn, eid, reason)
                 dropped.append(DroppedDelta({"sheet": eid, "output": text}, reason))
-                if new:  # count it, so a sheet that keeps failing stops costing a call
-                    tries = state.entities[eid].attrs.get(SHEET_TRIES, 0) + 1
-                    count = [StateDelta("set", eid, SHEET_TRIES, tries)]
-                    state = _apply_scene(self.ruleset, state, count, state.turn, extracted, dropped)
+                # count it, so a sheet that keeps failing stops costing a call
+                key = SHEET_TRIES if new else MORE_TRIES
+                tries = state.entities[eid].attrs.get(key, 0) + 1
+                count = [StateDelta("set", eid, key, tries)]
+                state = _apply_scene(self.ruleset, state, count, state.turn, extracted, dropped)
                 continue
             old = state.entities[eid].attrs.get(SHEET, {})
             deltas = (
-                sheet_deltas(eid, data, seed, state.turn) if new else more_deltas(eid, old, data)
+                sheet_deltas(
+                    eid, data, seed, state.turn, state.entities[eid].attrs.get("description")
+                )
+                if new
+                else more_deltas(eid, old, data, state.entities[eid].attrs.get("description"))
             )
             if picks is not None and isinstance(self.ruleset, PersonStats):
                 stats, why = self.ruleset.person_stats(data.get(STATS))
@@ -1937,6 +2799,41 @@ class TurnPipeline:
                 deltas += stats_deltas(eid, stats, state.entities[eid].attrs)
             state = _apply_scene(self.ruleset, state, deltas, state.turn, extracted, dropped)
         return state
+
+    def _prep(
+        self,
+        state: GameState,
+        turn: int,
+        dice: Dice,
+        calls: list[LLMCall],
+        laid: list[StateDelta],
+        dropped: list[DroppedDelta],
+    ) -> GameState:
+        """Write the next adventure and keep what code accepts of it (D-195). A failed call
+        is logged with no text, so a replay fails the same way. Where the party's region
+        has a new-place table (D-167), a new site is written from its roll (#784)."""
+        assert self.providers.prep is not None
+        pcs = state.pcs(self.player_id)
+        now = plan_day(state, self.ruleset.clock_units())
+        story = story_and_turn(self.memory, turn - 1)[0]  # the last saved turn
+        table = region_table(state, self.new_places)
+        roll = roll_table(table, self.tables, dice, "new site") if table is not None else ""
+        slots = prep_slots(state, self.hidden_plan, pcs, now, story, roll)
+        # What the player chose lately, as a weight for the next adventure (#869).
+        slots["play_mix"] = play_mix(self.memory.recent_events(MIX_TURNS)) or "(too early to tell)"
+        messages = self.prompts.prep.render(**slots)
+        kinds = kinds_with(self.adventure_kinds)
+        try:
+            schema = prep_schema(kinds)
+            completion = self.providers.prep.complete(messages, json_schema=schema)
+            text, u = completion.text, completion.usage
+        except Exception as exc:
+            log.warning("turn %d: the next adventure was not written: %s", turn, exc)
+            text, u = "", Usage(0, 0, 0.0)
+        calls.append(LLMCall(PREP, text, u.input_tokens, u.output_tokens, u.cost_usd))
+        deltas, bad = prep_deltas(parse_prep(text), state, self.hidden_plan, pcs, now, turn, kinds)
+        dropped += [DroppedDelta(row, reason) for row, reason in bad]
+        return _apply_scene(self.ruleset, state, deltas, turn, laid, dropped)
 
     def _story(self, story: str, turn: int, narration: str, calls: list[LLMCall]) -> None:
         """Log a new story so far, capped by code, as a ``summary`` call (D-085). A failed
@@ -1966,7 +2863,64 @@ class TurnPipeline:
         if resolution is None:
             return state, Resolution(True, "", committed, extra.details)
         merged = {**resolution.details, **extra.details}
+        notes = [*resolution.details.get("notes", ()), *extra.details.get("notes", ())]
+        if notes:  # the action's notes and upkeep's both reach the narrator
+            merged["notes"] = notes
         return state, replace(resolution, deltas=[*resolution.deltas, *committed], details=merged)
+
+    def _apply_results(
+        self,
+        state: GameState,
+        resolution: Resolution | None,
+        also: Sequence[tuple[Action, Resolution]],
+        turn: int,
+        dropped: list[DroppedDelta],
+    ) -> tuple[GameState, Resolution | None, list[Resolution]]:
+        """Step 3: a copy of ``state`` for turn ``turn`` with the lead's resolution, then the
+        others' (issue 164), applied in order. Returns it, the lead's resolution carrying
+        every committed delta in that order, so a reopened campaign restores them, and the
+        others' resolutions with their own. A shut way goes on ``dropped``."""
+        new_state = state.copy()
+        new_state.turn = turn
+        for part in (resolution, *(extra for _, extra in also)):
+            if part is not None and (shut := part.details.get("shut")):
+                dropped.append(DroppedDelta({"location": shut["location"]}, shut["reason"]))
+        if resolution is not None:
+            new_state, committed = self._apply_resolution(new_state, resolution.deltas, turn)
+            resolution = replace(resolution, deltas=committed)
+        parts: list[Resolution] = []
+        for _, extra in also:
+            new_state, committed = self._apply_resolution(new_state, extra.deltas, turn)
+            parts.append(replace(extra, deltas=committed))
+        if resolution is not None and parts:
+            deltas = [*resolution.deltas, *(d for part in parts for d in part.deltas)]
+            resolution = replace(resolution, deltas=deltas)
+        return new_state, resolution, parts
+
+    def _record_changes(
+        self,
+        before: GameState,
+        state: GameState,
+        results: Sequence[Resolution | None],
+        clock_units: tuple[ClockUnit, ...],
+        turn: int,
+        extracted: list[StateDelta],
+        dropped: list[DroppedDelta],
+    ) -> GameState:
+        """Step 6g: groups' standing from deeds code keeps (#766), then, on a ruleset with a
+        clock, the record of what changed since ``before`` (D-195). Applied like any scene
+        delta, onto ``extracted`` or ``dropped``."""
+        attacked = any(
+            done is not None and ("attack" in done.details or "attacks" in done.details)
+            for done in results
+        )
+        deeds = stale_days(before, state) + deed_deltas(before, state, attacked)
+        state = _apply_scene(self.ruleset, state, deeds, turn, extracted, dropped)
+        if clock_units:
+            day = plan_day(state, clock_units)
+            logged = change_deltas(before, state, plans_of(state, self.hidden_plan), day)
+            state = _apply_scene(self.ruleset, state, logged, turn, extracted, dropped)
+        return state
 
     def _apply_resolution(
         self, state: GameState, deltas: list[StateDelta], turn: int
@@ -2013,6 +2967,156 @@ class TurnPipeline:
         state, committed = self._apply_resolution(state, full.deltas[len(done) :], state.turn)
         return state, replace(full, deltas=[*done, *committed])
 
+    def _flees_offered(self, state: GameState) -> bool:
+        """Whether the intent step is asked if the character leaves the fight (#837)."""
+        return bool(state.fight) and isinstance(self.ruleset, Departures)
+
+    def _flight(
+        self, action: Action | None, acting: str, pcs: list[str], state: GameState, turn: int
+    ) -> Action | None:
+        """The rules' own way out of the fight for a typed flight, in place of ``action``
+        (#837). A player who runs, walks or travels off while a foe is in reach moves away
+        from it, with its evade roll (D-035), instead of a freeform turn or a journey."""
+        if not state.fight or not isinstance(self.ruleset, Departures):
+            return action
+        who = action.actor if action is not None and action.actor in pcs else acting
+        flight = self.ruleset.flight(who, state.to_json())
+        if flight is None:
+            return action  # nothing holds them
+        if action is not None and action.kind == flight.kind:
+            # The model already chose the way out, a dash say: it keeps it, as a flight.
+            return replace(action, params={**flight.params, **action.params})
+        log.info("turn %d: %s leaves the fight: %s", turn, who, flight.kind)
+        return flight
+
+    def _under_way(self, state: GameState) -> bool:
+        """The party is part way along a journey, so its spot on the map is unknown (D-217)."""
+        return isinstance(self.ruleset, Travels) and self.ruleset.under_way(state.to_json())
+
+    def _move_refusal(
+        self, before: GameState, state: GameState, to: str, gated: GameState | None = None
+    ) -> str | None:
+        """Why the party can't go to ``to`` now, or ``None``: one set of checks for a move
+        the intent step tries (D-222) and one the extractor reports. Foes in reach hold the
+        party and far places need a journey (#821, #822), an open task or a barrier blocks
+        the way (D-179, D-192), a mission's waypoints come in order (D-184) and a gated
+        place stays shut until the party holds its items (D-127), checked on ``gated``
+        when given."""
+        if why := self._departure_refusal(before, state, to):
+            return why
+        if why := way_refusal(before, state, to) or barrier_refusal(before, state, to):
+            return why
+        if self.waypoints and (why := path_refusal(state, self.waypoints, self.pack_places, to)):
+            return why
+        if self.gates:
+            return gate_refusal(gated or state, self.gates, state.pcs(self.player_id), to)
+        return None
+
+    def _stopped(
+        self, data: Any, before: GameState, state: GameState, arrivals: Sequence[str] = ()
+    ) -> list[str]:
+        """What the intent says the player tries this turn that code refuses, each with its
+        reason, before the narrator tells anything (D-222): a move to another place, and
+        coins or items the player's characters pay, give, lend, use up or drop. Only what
+        is sure to be refused: the same checks as the extractor's report, on the same state
+        (the trail with the places the rules reached this turn, ``arrivals``, D-184). For
+        items that is not carrying enough of something that can't come to hand this turn;
+        who is there to take it depends on the story's telling and stays with the net."""
+        if self.waypoints:
+            walked = state.copy()
+            for delta in trail_deltas(state, before.scene.location, *arrivals):
+                walked = apply_delta(walked, delta)
+            state = walked
+        pcs = state.pcs(self.player_id)
+        why: list[str] = []
+        to = tried_move(data, state)
+        if to is not None and to != state.scene.location:
+            # A piece hidden here or where the turn began may be taken on the way, which
+            # can open a gate (D-127): only a gate that stays shut even then is refused.
+            gated = None
+            if self.goal is not None and pcs:
+                claim = {"id": pcs[0], "item": self.goal.item, "change": "gained"}
+                gated = self._with_items({ITEMS: [claim]}, state, before.scene.location)
+            if refused := self._move_refusal(before, state, to, gated):
+                why.append(refused)
+        units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
+
+        def holdings(world: GameState, eid: str) -> tuple[object, object]:
+            attrs = world.entities[eid].attrs if eid in world.entities else {}
+            return carried(attrs), purse(attrs, units or {})
+
+        # A character whose coins or items the rules changed this turn, such as a purchase,
+        # has paid already: their rows are left to the extractor's net.
+        traded = {eid for eid in pcs if holdings(before, eid) != holdings(state, eid)}
+        if rows := [r for r in tried_items(data, pcs) if r.get("id") not in traded]:
+            # Who is there to take it is for the story to show (someone may arrive, or be
+            # where the move ends); what the character carries is not.
+            rows = [
+                {**r, "change": "dropped", "to": None, PAID: True}
+                if r.get("change") in ("given", "lent") and r.get("to") not in pcs
+                else r  # the party goes together, so a hand-over inside it stands
+                for r in rows
+            ]
+            gear_before, gear = self._gear(before), self._gear(state)
+            _, bad = item_deltas(
+                {ITEMS: rows},
+                state,
+                pcs,
+                units,
+                spent_by_rules(before, state, gear_before, gear),
+                earned_by_rules(before, state, units),
+                self._beaten(state),
+                gear,
+                (),
+                used_up(state, self.ruleset),
+                got_by_rules(before, state, gear_before, gear),
+            )
+            # What could still come to hand this turn (lying here or where the move ends, or
+            # with someone present) may be got first: not carrying it is not sure (D-222).
+            holders = [*(p for p in (state.scene.location, to) if p), *state.scene.present]
+
+            def could_get(row: Any) -> bool:
+                name = " ".join(str(row.get("item", "")).lower().split())
+                unit = coin(name, units or {})
+                for eid in holders:
+                    attrs = state.entities[eid].attrs if eid in state.entities else {}
+                    if eid == row.get("id"):
+                        continue
+                    if unit and purse(attrs, units or {}):
+                        return True
+                    if any(" ".join(k.lower().split()) == name for k in carried(attrs)):
+                        return True
+                return False
+
+            def unknown_coin(row: Any) -> bool:
+                # A name that is no coin of the game and nothing anyone here carries may be
+                # the story's word for coins the payer has ("a copper" for a penny): not sure.
+                name = " ".join(str(row.get("item", "")).lower().split())
+                eid = row.get("id")
+                attrs = state.entities[eid].attrs if eid in state.entities else {}
+                if not row.get(PAID):
+                    return False  # only a payment to someone; used or dropped gear is sure
+                if not units or coin(name, units) or not purse(attrs, units):
+                    return False
+                return not any(" ".join(k.lower().split()) == name for k in carried(attrs))
+
+            why += [
+                r
+                for row, r in bad
+                if isinstance(r, Told)
+                and not bookkeeping(r)
+                and not could_get(row)
+                and not unknown_coin(row)
+            ]
+        return list(dict.fromkeys(why))
+
+    def _departure_refusal(self, before: GameState, state: GameState, to: str) -> str | None:
+        """Why the rules keep the party from going to ``to`` on the narration alone."""
+        if not isinstance(self.ruleset, Departures):
+            return None
+        pcs = state.pcs(self.player_id)
+        return self.ruleset.departure_refusal(before.to_json(), state.to_json(), pcs, to)
+
     def _call(
         self,
         role: str,
@@ -2020,12 +3124,74 @@ class TurnPipeline:
         calls: list[LLMCall],
         json_schema: JSON | None = None,
     ) -> Completion:
-        # The judge and the foe picks are the intent model acting as the GM (D-038, D-045).
+        # The foe picks are the intent model acting as the GM (D-045).
         provider: Provider = getattr(self.providers, _provider_role(role))
         completion = provider.complete(messages, json_schema=json_schema)
         u = completion.usage
         calls.append(LLMCall(role, completion.text, u.input_tokens, u.output_tokens, u.cost_usd))
         return completion
+
+
+_OPEN_ONLY = load_fragment("open_only", 1)
+_OPEN_FIELDS = Template(load_fragment("open_fields", 1))
+
+
+def _open_only(spec: JSON) -> JSON:
+    text = spec.get("description")
+    return {**spec, "description": f"{text} {_OPEN_ONLY}" if text else _OPEN_ONLY}
+
+
+_ID_LIST: JSON = {"type": "array", "items": {"type": "string"}}
+_RUMOR_ROWS: JSON = {
+    "type": "array",
+    "items": {
+        "type": "object",
+        "required": ["rumor", "teller"],
+        "properties": {"rumor": {"type": "string"}, "teller": {"type": "string"}},
+    },
+}
+OPTIONAL_FIELDS: JSON = {
+    "bond_acts": BOND_ACTS_SCHEMA,
+    "named_finds": NAMED_SCHEMA,
+    "law": LAW_SCHEMA,
+    "plan_shown": _ID_LIST,
+    "plan_heard": _ID_LIST,
+    SECRETS_FIELD: _ID_LIST,
+    FOCUS: FOCUS_SCHEMA,
+    "errands": ERRAND_SCHEMA,
+    "freed": FREED_SCHEMA,
+    "rumors_heard": _RUMOR_ROWS,
+    SITES: SITES_SCHEMA,
+    LEARNED: LEARNED_SCHEMA,
+    LORE_CHANGES: LORE_CHANGE_SCHEMA,
+    BARRIERS: BARRIER_SCHEMA,
+}
+EXTRACTOR_TOOL: JSON = {
+    **EXTRACTOR_OUTPUT,
+    "properties": {
+        **EXTRACTOR_OUTPUT["properties"],
+        **{name: _open_only(spec) for name, spec in OPTIONAL_FIELDS.items()},
+    },
+}
+"""The extractor's schema on every turn: one fixed tool keeps the cached system prompt valid,
+since a changed tool resets the provider's prompt cache (D-150)."""
+
+
+def _open_fields(offered: JSON) -> str:
+    """The message's list of optional fields open this turn. A field whose schema this turn
+    is narrower than the fixed tool's (allowed IDs, the rumor's text) is given in full."""
+    lines = [
+        f"- {name}" if spec is OPTIONAL_FIELDS.get(name) else f"- {name}: {json.dumps(spec)}"
+        for name, spec in offered.items()
+    ]
+    return "\n\n" + _OPEN_FIELDS.substitute(fields="\n".join(lines) or "- none")
+
+
+def _only_offered(output: Any, offered: JSON) -> Any:
+    """The extractor's output without optional fields that weren't open this turn."""
+    if not isinstance(output, dict):
+        return output
+    return {k: v for k, v in output.items() if k not in OPTIONAL_FIELDS or k in offered}
 
 
 def replay(
@@ -2038,6 +3204,7 @@ def replay(
     player_id: str,
     retrieve_k: int = 8,
     names: Mapping[str, tuple[str, ...]] | None = None,
+    atlas: Atlas | None = None,
 ) -> TurnResult:
     """Re-run a stored turn from the state before it, its seed and its logged LLM output.
 
@@ -2046,21 +3213,28 @@ def replay(
 
     ``memory`` receives the replayed writes; pass a scratch store to leave the
     campaign untouched. The player's picks at a waiting roll are made again in
-    order, and the judge's answers come from the log (D-038). Pass the setting's ``names``
-    to swap overused names as the turn did (#232).
+    order (D-038). Pass the setting's ``names``
+    to swap overused names as the turn did (#232), and its ``atlas`` so an action bound
+    for a place on the map takes the same way there (D-217); a pressed action keeps the
+    way it was stored with.
     """
-    scripted: dict[str, list[Completion]] = {role: [] for role in (*ROLES, "sheet", SUMMARY)}
+    scripted: dict[str, list[Completion]] = {role: [] for role in (*ROLES, "sheet", SUMMARY, PREP)}
     for call in event.llm_calls:
         usage = Usage(call.input_tokens, call.output_tokens, call.cost_usd)
-        # The judge and the foe picks are the intent model, called after the intent step.
+        if call.role == "judge":  # turns before D-170 asked the GM to judge a push's reason
+            continue
+        # The foe picks are the intent model, called after the intent step.
         scripted[_provider_role(call.role)].append(Completion(call.text, usage))
     providers = Providers(*(FakeProvider(scripted[role]) for role in ROLES))
     if scripted["sheet"]:  # a turn played without a sheet writer is replayed without one
         providers = replace(providers, sheet=FakeProvider(scripted["sheet"]))
     if scripted[SUMMARY]:
         providers = replace(providers, summary=FakeProvider(scripted[SUMMARY]))
+    if scripted[PREP]:
+        providers = replace(providers, prep=FakeProvider(scripted[PREP]))
     pipeline = TurnPipeline(ruleset, providers, memory, prompts, player_id, retrieve_k)
     pipeline.names = names or {}
+    pipeline.atlas = atlas
     actor = event.action.actor if event.action else None
     if event.resolution is not None:
         details = event.resolution.details
@@ -2097,8 +3271,22 @@ def _felt(state: GameState, eid: str) -> str | None:
 
 
 def _provider_role(role: str) -> str:
-    """The provider a role's call goes to: the GM roles use the intent model (D-038, D-045)."""
+    """The provider a role's call goes to: the GM roles use the intent model (D-045)."""
     return "intent" if role in GM_ROLES else role
+
+
+def _ruled_arrivals(results: Sequence[Resolution | None]) -> list[str]:
+    """Every place the rules moved the party to this turn, in order (D-184)."""
+    return [
+        d.value
+        for part in results
+        if part is not None
+        for d in part.deltas
+        if d.target == SCENE_TARGET
+        and d.path == "location"
+        and d.op == "set"
+        and isinstance(d.value, str)
+    ]
 
 
 def _changed_entities(before: GameState, after: GameState) -> list[Entity]:

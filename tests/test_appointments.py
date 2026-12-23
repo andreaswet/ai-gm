@@ -127,3 +127,8 @@ def test_the_extractor_gets_the_time_now_and_the_unit_sizes() -> None:
         clock_text(5, UNITS) == "Now: Day 2, shift 2. Units: shift (the smallest); 1 day = 4 shift."
     )
     assert clock_text(0, ()) == "(none)"
+    named = (ClockUnit("shift", 1, ("morning", "afternoon", "evening", "night")),) + UNITS[1:]
+    assert clock_text(5, named) == (
+        "Now: Day 2, afternoon. Units: shift (the smallest); "
+        "1 day = 4 shift (morning, afternoon, evening, night)."
+    )

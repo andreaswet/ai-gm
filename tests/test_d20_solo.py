@@ -64,11 +64,11 @@ def test_a_lone_push_can_pay_wp_instead_of_a_condition() -> None:
     failed = RS.resolve(test, state, Scripted(19))
     (push,) = RS.choices(test, failed, state)
     assert ("ability:Grit alone", "Grit alone: no condition, 3 WP") in push.options
-    pick = Pick("push", "ability:Grit alone", "I grit my teeth")
+    pick = Pick("push", "ability:Grit alone")
     pushed = RS.choose(test, failed, pick, state, Scripted(1))
     assert ("wp", 6) in [(d.path, d.value) for d in pushed.deltas if d.target == "pc"]
     assert not any(d.path == "conditions" for d in pushed.deltas)
-    assert ["Pushed", "Grit alone, 3 WP (I grit my teeth)"] in pushed.details["slip"]
+    assert ["Pushed", "Grit alone, 3 WP"] in pushed.details["slip"]
     crowded = _lone("Grit alone", friend=True)
     (push,) = RS.choices(test, failed, crowded)
     assert not any(o.startswith("ability:") for o, _ in push.options)

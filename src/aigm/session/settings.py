@@ -1,21 +1,46 @@
 """Read-only setting packs, shared by campaign creation and play-tests."""
 
+import logging
 import os
 import re
 import tomllib
-from dataclasses import dataclass, field
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from threading import Lock
 
 from aigm.core.board import Board, BoardError, parse_board
 from aigm.core.delta import DeltaError, validate_place
 from aigm.core.state import PLACE_SCALES, Entity, GameState
+from aigm.core.worldmap import Atlas, check_atlas, parse_world_map
+from aigm.pipeline.free_secrets import Secret
 from aigm.pipeline.intent import START_FOE
 from aigm.pipeline.items import NAME_LIMIT
+from aigm.pipeline.lore import LoreEntry, load_lore
+from aigm.pipeline.paths import Waypoint
 from aigm.pipeline.people import PERSONALITIES, Personality
+from aigm.pipeline.plan import Clue, Move, Plan
+from aigm.pipeline.prep import KINDS
 from aigm.pipeline.prepared import RUMOR_LIMIT, Goal, Rumor
-from aigm.pipeline.tables import ROW_LIMIT, Row
-from aigm.ruleset import RulesPackError
+from aigm.pipeline.tables import ROW_LIMIT, Asked, Row, Table
+from aigm.pipeline.threats import Threat
+from aigm.ruleset import (
+    BREAK_POINTS,
+    FOE_BREAKS,
+    FOE_DISTANCE_MAX,
+    FOE_PURPOSE,
+    JSON,
+    START_DISTANCE,
+    START_JOINS,
+    RulesPackError,
+)
+
+log = logging.getLogger(__name__)
+WAYS_IN = 3
+"""Rumors, plan moves and path steps a site should have pointing to it (D-195)."""
+MIN_PLAN_MOVES = 3
+OPENING_LIMIT = 60
+SECRET_LIMIT = 40
 
 _PACK_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]*")
 _PLACE_ID = re.compile(r"[a-z0-9][a-z0-9_]*")
@@ -48,11 +73,18 @@ class SettingPackError(ValueError):
         super().__init__(f"{message}: {'. '.join(problems)}" if problems else message)
 
 
+class SoloStartError(ValueError):
+    """A start for one player character, chosen for a bigger party (D-156)."""
+
+
 PACES = {
     "relaxed": "Start gently: let the player look around and choose what to do.",
     "action": "Start in the middle of the action: something is already happening.",
 }
 """A start's pace and what it tells the narrator (issue #233)."""
+
+START_KEY = "start"
+"""The campaign record's key for the start whose own story a campaign plays (D-161)."""
 
 PARTY = "party"
 """A start foe count of one per player character (D-129)."""
@@ -66,6 +98,15 @@ class StartFoe:
     count: int | str
     """A number, or :data:`PARTY` for one per player character."""
     name: str
+    distance: int = 0
+    """Meters from the party as the fight begins; 0 is melee (issue #620)."""
+    purpose: str = ""
+    """What they are there for, in one line, for the narrator (D-198)."""
+    breaks: str = ""
+    """When they give up the fight: one of ``BREAK_POINTS``, or empty for the rules' own
+    morale (D-198)."""
+    joins: int = 1
+    """The fight round they join in, hidden until then and striking by surprise (D-208)."""
 
 
 def without_pace(summary: str) -> str:
@@ -89,11 +130,27 @@ class Start:
     pace: str
     foes: tuple[StartFoe, ...] = ()
     """Foes present when play begins (D-129)."""
+    solo: bool = False
+    """Only for a campaign with one player character (D-156)."""
+    background: str | None = None
+    """Its own hidden background, in place of the pack's (D-161)."""
+    rumors: tuple[str, ...] = ()
+    """Its own rumors by ID, handed out in this order (D-161)."""
+    goal: bool = True
+    """False: no goal of pieces and no omens in a campaign begun here (D-161)."""
+    opening: str | None = None
+    """What happens as play begins, pulling the party in (D-195)."""
+
+    @property
+    def own_story(self) -> bool:
+        """Whether a campaign begun here plays its own story, not the pack's (D-161)."""
+        return self.background is not None or bool(self.rumors) or not self.goal
 
     @property
     def summary(self) -> str:
         """The opening scene summary the narrator reads."""
-        return f"{self.situation} {PACES[self.pace]}"
+        opening = f" As play begins: {self.opening}" if self.opening else ""
+        return f"{self.situation}{opening} {PACES[self.pace]}"
 
 
 @dataclass(frozen=True)
@@ -127,12 +184,41 @@ class SettingPack:
     """The campaign's goal of hidden pieces, kept by code (D-127)."""
     gates: dict[str, dict[str, int]] = field(default_factory=dict)
     """Places shut until the party holds these items, by place ID (D-127)."""
-    encounters: dict[str, tuple[Row, ...]] = field(default_factory=dict)
-    """Encounter tables by region place ID (D-128)."""
+    encounters: dict[str, Table] = field(default_factory=dict)
+    """Encounter tables by region place ID (D-128, D-167)."""
     omens: tuple[Row, ...] = ()
     """The omen table, used until the goal is reached (D-128)."""
     place_maps: dict[str, Path] = field(default_factory=dict)
     """Site maps by place ID, shown on the Map tab while the party is there (D-130)."""
+    plan: Plan | None = None
+    """The campaign's hidden plan, moving on the game clock (D-144)."""
+    rumors_in_order: bool = False
+    """Rumors open one at a time in the listed order, not shuffled (D-156)."""
+    threats: dict[str, Threat] = field(default_factory=dict)
+    """Dangers that grow while the party lingers, by place ID (D-160)."""
+    new_places: dict[str, Table] = field(default_factory=dict)
+    """Tables for a new place the GM asks for, by region place ID (D-167)."""
+    tables: dict[str, Table] = field(default_factory=dict)
+    """Named tables that rows and tables lead on to, by table ID (D-167)."""
+    lore: tuple[LoreEntry, ...] = ()
+    """The pack's lore entries from its ``lore`` folder, read-only (D-014, D-173)."""
+    place_foes: dict[str, tuple[StartFoe, ...]] = field(default_factory=dict)
+    """Foes waiting at a place, met the first time the party is there (D-180)."""
+    waypoints: dict[str, Waypoint] = field(default_factory=dict)
+    """Mission waypoints the party must reach in order, by place ID (D-184)."""
+    asks: dict[str, tuple[Asked, ...]] = field(default_factory=dict)
+    """Named tables the GM may ask for, by region place ID (D-186)."""
+    adventure_kinds: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    """The setting's own words for an adventure's kind, by list (D-195)."""
+    secrets: tuple[Secret, ...] = ()
+    """Free secrets, not tied to a place; code keeps which are found (D-195)."""
+    sparks: tuple[str, ...] | None = None
+    """``None`` without sparks; else the named tables the AI reads as examples of the
+    setting's people, rumors, jobs and quests when it makes new ones, never rolled (D-225)."""
+    warnings: tuple[str, ...] = ()
+    atlas: Atlas | None = None
+    """The pack's world maps that code reads its geography from (D-217); ``None`` without."""
+    """Load-time warnings: too few ways into a site, a start with no opening (D-195)."""
 
     @property
     def has_map_tab(self) -> bool:
@@ -145,6 +231,23 @@ class SettingPack:
             if start.id == start_id:
                 return start
         raise KeyError(f"no start {start_id!r} in this setting")
+
+    def for_start(self, start_id: str | None) -> "SettingPack":
+        """The pack as a campaign begun at ``start_id`` sees it (D-161). A start with its own
+        story brings its background, its rumors in order, and maybe no goal or omens. Any
+        other campaign leaves out the rumors some start claims as its own."""
+        start = next((s for s in self.starts if s.id == start_id), None)
+        if start is not None and start.rumors:
+            by_id = {r.id: r for r in self.rumors}
+            rumors = tuple(by_id[rid] for rid in start.rumors if rid in by_id)
+            story = replace(self, rumors=rumors, rumors_in_order=True)
+        else:
+            claimed = {rid for s in self.starts for rid in s.rumors}
+            story = replace(self, rumors=tuple(r for r in self.rumors if r.id not in claimed))
+        if start is None or not start.own_story:
+            return story
+        story = replace(story, background=start.background or self.background)
+        return story if start.goal else replace(story, goal=None, omens=())
 
     """People who belong at a place: each has a ``home`` (D-032, issue #231)."""
     """The setting's own personality types by rarity, replacing the defaults (D-068)."""
@@ -335,6 +438,9 @@ def load_setting_pack(folder: Path) -> SettingPack:
     place_notes: dict[str, str] = {}
     place_maps: dict[str, Path] = {}
     gates: dict[str, dict[str, int]] = {}
+    threats: dict[str, Threat] = {}
+    place_foes: dict[str, tuple[StartFoe, ...]] = {}
+    waypoints: dict[str, Waypoint] = {}
     rows = data.get("places")
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         errors.append("places must be a list of place tables")
@@ -360,6 +466,18 @@ def load_setting_pack(folder: Path) -> SettingPack:
                         place_maps[place.id] = site_map
                 except (OSError, ValueError) as exc:
                     errors.append(f"{place.id} map: {exc}")
+            if place is not None and "threat" in row:
+                if (threat := _threat(row["threat"], place.id, errors)) is not None:
+                    threats[place.id] = threat
+            if place is not None and "foes" in row:  # waiting there for the party (D-180)
+                foes = _start_foes(row["foes"], place.id, errors)
+                if any(foe.distance for foe in foes):
+                    errors.append(f"{place.id}: a place's foes take no distance")
+                elif foes:
+                    place_foes[place.id] = foes
+            if place is not None and "path" in row:  # a mission waypoint (D-184)
+                if (point := _waypoint(row["path"], place.id, errors)) is not None:
+                    waypoints[place.id] = point
             if place is not None and "notes" in row:
                 note = _limited(row, "notes", f"{place.id} notes", PLACE_NOTES_LIMIT, errors)
                 if note is not None:
@@ -379,6 +497,9 @@ def load_setting_pack(folder: Path) -> SettingPack:
                 errors.append(f"{place.id}: {exc}")
         if start is not None and start not in state.entities:
             errors.append(f"start must name an existing place, got {start!r}")
+        for pid, point in waypoints.items():
+            if point.after not in state.entities:
+                errors.append(f"{pid} path: after must name a place, got {point.after!r}")
     personalities = _personalities(data.get("personalities"), errors)
     names = _names(data.get("rarer_names", {}), errors)
     places = tuple(state.entities.values())
@@ -409,8 +530,25 @@ def load_setting_pack(folder: Path) -> SettingPack:
     boards = _boards(folder, data.get("boards", []), state, errors)
     rumors = _rumors(data.get("rumors", []), state, errors)
     goal = _goal(data.get("goal"), state, errors)
-    encounters = _encounters(data.get("encounters", []), state, errors)
+    tables = _tables(data.get("tables", []), errors)
+    encounters = _by_region(data.get("encounters", []), "encounters", tables, state, errors)
+    new_places = _by_region(data.get("new_places", []), "new_places", tables, state, errors)
+    asks = _asks(data.get("asks", []), tables, state, errors)
+    _no_stray_treasure([*encounters.values(), *new_places.values()], tables, errors)
     omens = _rows(data.get("omens", []), "omens", errors)
+    plan = _plan(data["plan"], state, errors) if "plan" in data else None
+    adventure_kinds = _adventure_kinds(data.get("adventure_kinds", {}), errors)
+    secrets = _secrets(data.get("secrets", []), errors)
+    sparks = _sparks(data.get("sparks"), tables, errors)
+    in_order = data.get("rumors_in_order", False)
+    if not isinstance(in_order, bool):
+        errors.append("rumors_in_order must be true or false")
+    rumor_ids = {r.id for r in rumors}
+    for chosen in starts:
+        if unknown := [rid for rid in chosen.rumors if rid not in rumor_ids]:
+            errors.append(f"{chosen.id}: rumors names no rumor {', '.join(unknown)}")
+    lore = load_lore(folder, errors)
+    atlas = _atlas(folder, data.get("maps", []), [p.id for p in places], errors)
     if errors:
         raise SettingPackError(f"Setting {folder.name!r}", tuple(errors))
     assert name is not None
@@ -436,54 +574,342 @@ def load_setting_pack(folder: Path) -> SettingPack:
         encounters,
         omens,
         place_maps,
+        plan,
+        in_order is True,
+        threats,
+        new_places,
+        tables,
+        lore,
+        place_foes=place_foes,
+        waypoints=waypoints,
+        asks=asks,
+        adventure_kinds=adventure_kinds,
+        secrets=secrets,
+        warnings=_warnings(starts, rumors, plan, waypoints),
+        atlas=atlas,
+        sparks=sparks,
     )
 
 
+def _sparks(raw: object, tables: Mapping[str, Table], errors: list[str]) -> tuple[str, ...] | None:
+    """Optional ``[sparks]``: the AI makes up people, rumors, jobs and quests where the pack
+    wrote no rumors, from a seed code picks, with ``examples``, named tables it reads for
+    range and tone (D-225)."""
+    if raw is None:
+        return None
+    examples = raw.get("examples", []) if isinstance(raw, dict) else None
+    if not isinstance(examples, list) or not all(isinstance(t, str) for t in examples):
+        errors.append("sparks must be a table with examples, a list of table IDs")
+        return None
+    if unknown := [t for t in examples if t not in tables]:
+        errors.append(f"sparks examples name no table {', '.join(unknown)}")
+    return tuple(examples)
+
+
+def _atlas(folder: Path, files: object, place_ids: list[str], errors: list[str]) -> Atlas | None:
+    """Optional ``maps``: the pack's world map files, each a TOML file in the pack folder
+    whose name without ``.toml`` is the map's ID (D-217)."""
+    if not isinstance(files, list) or not all(isinstance(f, str) for f in files):
+        errors.append("maps must be a list of map file names")
+        return None
+    maps = {}
+    for name in files:
+        path = folder / name
+        if Path(name).name != name or not name.endswith(".toml") or path.is_symlink():
+            errors.append(f"map file {name!r} must be a .toml file inside the pack folder")
+            continue
+        try:
+            with path.open("rb") as file:
+                data = tomllib.load(file)
+        except (OSError, ValueError) as exc:
+            errors.append(f"map file {name!r}: {exc}")
+            continue
+        if (world := parse_world_map(path.stem, data, errors)) is not None:
+            maps[world.id] = world
+    if not maps:
+        return None
+    atlas = Atlas(maps)
+    check_atlas(atlas, place_ids, errors)
+    return atlas
+
+
+def _secrets(rows: object, errors: list[str]) -> tuple[Secret, ...]:
+    """Optional ``[[secrets]]``: an ``id`` and a short ``text`` each (D-195). IDs like
+    ``s1`` are kept for the secrets the prep step writes."""
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        errors.append("secrets must be a list of tables with id and text")
+        return ()
+    out: list[Secret] = []
+    for index, row in enumerate(rows, 1):
+        sid = row.get("id")
+        text = _limited(row, "text", f"secret {index} text", SECRET_LIMIT, errors)
+        if not isinstance(sid, str) or not re.fullmatch(r"[a-z][a-z0-9_-]*", sid):
+            errors.append(f"secret {index}: id must be a lowercase ID")
+        elif re.fullmatch(r"s\d+", sid):
+            errors.append(f"secret {sid}: IDs like s1 are kept for secrets written in play")
+        elif any(s.id == sid for s in out):
+            errors.append(f"secret {sid} is listed twice")
+        elif text is None:
+            errors.append(f"secret {sid} needs text")
+        else:
+            out.append(Secret(sid, text))
+    return tuple(out)
+
+
+def _warnings(
+    starts: Sequence[Start],
+    rumors: Sequence[Rumor],
+    plan: Plan | None,
+    waypoints: dict[str, Waypoint],
+) -> tuple[str, ...]:
+    """Prep checks (D-195): each site a rumor points to has at least ``WAYS_IN`` rumors,
+    plan moves or path steps leading there; each start has an opening event; a plan has
+    at least ``MIN_PLAN_MOVES`` moves. Warnings, logged, never refusals."""
+    ways: dict[str, int] = {}
+    for rumor in rumors:
+        ways[rumor.site] = ways.get(rumor.site, 0) + 1
+    for move in plan.moves if plan else ():
+        if move.place in ways:
+            ways[move.place] += 1
+    for place, point in waypoints.items():
+        if place in ways:
+            ways[place] += 1
+        if point.after in ways:
+            ways[point.after] += 1
+    found = [
+        f"site {site} has only {n} way{'s' if n > 1 else ''} in; give it {WAYS_IN} "
+        "(rumors, plan moves or path steps)"
+        for site, n in sorted(ways.items())
+        if n < WAYS_IN
+    ]
+    found += [f"start {s.id} has no opening event" for s in starts if not s.opening]
+    if plan is not None and len(plan.moves) < MIN_PLAN_MOVES:
+        found.append(f"the plan has only {len(plan.moves)} moves; give it {MIN_PLAN_MOVES}")
+    for line in found:
+        log.warning("setting pack: %s", line)
+    return tuple(found)
+
+
+def _adventure_kinds(table: object, errors: list[str]) -> dict[str, tuple[str, ...]]:
+    """Optional ``[adventure_kinds]``: more words for each of the general lists (D-195)."""
+    if not isinstance(table, dict):
+        errors.append("adventure_kinds must be a table of word lists")
+        return {}
+    kinds: dict[str, tuple[str, ...]] = {}
+    for key, words in table.items():
+        if key not in KINDS:
+            errors.append(f"adventure_kinds: no list {key!r}; use {', '.join(KINDS)}")
+        elif not isinstance(words, list) or not all(
+            isinstance(w, str) and 0 < len(w.split()) <= 3 for w in words
+        ):
+            errors.append(f"adventure_kinds.{key} must be a list of words")
+        else:
+            kinds[key] = tuple(" ".join(w.split()).lower() for w in words)
+    return kinds
+
+
 def _rows(rows: object, label: str, errors: list[str]) -> tuple[Row, ...]:
-    """Table rows: each a ``text`` and an optional whole-number ``weight`` (D-128)."""
+    """Table rows: each a ``text``, an optional whole-number ``weight``, optional
+    ``then``, the IDs of tables rolled after it (D-128, D-167), and optional ``treasure``,
+    the cards code draws when it comes up (D-186)."""
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         errors.append(f"{label} must be a list of row tables")
         return ()
     out: list[Row] = []
     for index, row in enumerate(rows, 1):
         where = f"{label} row {index}"
-        if row.keys() - {"text", "weight"}:
-            errors.append(
-                f"{where}: unknown fields {', '.join(sorted(row.keys() - {'text', 'weight'}))}"
-            )
+        if unknown := row.keys() - {"text", "weight", "then", "treasure"}:
+            errors.append(f"{where}: unknown fields {', '.join(sorted(unknown))}")
         if "text" not in row:
             errors.append(f"{where} text must be non-empty text")
         text = _limited(row, "text", f"{where} text", ROW_LIMIT, errors)
         weight = row.get("weight", 1)
+        then = _ids(row.get("then", []), f"{where} then", errors)
+        treasure = row.get("treasure", 0)
         if type(weight) is not int or weight < 1:
             errors.append(f"{where}: weight must be a whole number of at least 1")
+        elif not (type(treasure) is int and 0 <= treasure <= 6):
+            errors.append(f"{where}: treasure must be 0 to 6 cards")
         elif text is not None:
-            out.append(Row(" ".join(text.split()), weight))
+            out.append(Row(" ".join(text.split()), weight, then, treasure))
     return tuple(out)
 
 
-def _encounters(tables: object, state: GameState, errors: list[str]) -> dict[str, tuple[Row, ...]]:
-    """Optional ``[[encounters]]``: a ``region`` (a region place ID) and its ``rows``."""
-    if not isinstance(tables, list) or not all(isinstance(t, dict) for t in tables):
-        errors.append("encounters must be a list of tables")
+def _ids(value: object, label: str, errors: list[str]) -> tuple[str, ...]:
+    """A list of table IDs."""
+    if not isinstance(value, list) or not all(isinstance(v, str) and v for v in value):
+        errors.append(f"{label} must be a list of table IDs")
+        return ()
+    return tuple(value)
+
+
+_TABLE_FIELDS = {"id", "rows", "added", "times", "then"}
+
+
+def _table(raw: dict[str, object], label: str, errors: list[str]) -> Table | None:
+    """The rows of one table: the book's ``rows`` then any ``added`` rows, kept apart in the
+    pack so new ideas can grow the table (D-167). ``times``: rolled one to that many times."""
+    rows = _rows(raw.get("rows", []), label, errors)
+    rows += _rows(raw.get("added", []), f"{label} added", errors)
+    times = raw.get("times", 1)
+    if type(times) is not int or times < 1:
+        errors.append(f"{label}: times must be a whole number of at least 1")
+        return None
+    then = _ids(raw.get("then", []), f"{label} then", errors)
+    if not rows:
+        errors.append(f"{label}: needs rows")
+        return None
+    return Table(rows, times, then)
+
+
+def _tables(raw: object, errors: list[str]) -> dict[str, Table]:
+    """Optional ``[[tables]]``: named tables that rows and tables lead on to (D-167)."""
+    if not isinstance(raw, list) or not all(isinstance(t, dict) for t in raw):
+        errors.append("tables must be a list of tables")
         return {}
-    out: dict[str, tuple[Row, ...]] = {}
-    for index, table in enumerate(tables, 1):
-        region = table.get("region")
+    out: dict[str, Table] = {}
+    for index, entry in enumerate(raw, 1):
+        tid = entry.get("id")
+        label = f"tables {tid or index}"
+        if unknown := entry.keys() - _TABLE_FIELDS:
+            errors.append(f"{label}: unknown fields {', '.join(sorted(unknown))}")
+        if not isinstance(tid, str) or not _PLACE_ID.fullmatch(tid):
+            errors.append(f"{label}: id must be lowercase letters, digits and _")
+        elif tid in out:
+            errors.append(f"{label}: two tables with this id")
+        elif (table := _table(entry, label, errors)) is not None:
+            out[tid] = table
+    for tid, table in out.items():
+        for row in table.rows:
+            for name in (*row.then, *table.then):
+                if name not in out:
+                    errors.append(f"tables {tid}: then names no table {name!r}")
+    if not errors:
+        _no_loops(out, errors)
+    return out
+
+
+def _no_loops(tables: dict[str, Table], errors: list[str]) -> None:
+    """A table may not lead back to itself, or a roll would never end."""
+
+    def leads(tid: str) -> set[str]:
+        table = tables[tid]
+        return {*table.then, *(t for row in table.rows for t in row.then)}
+
+    for start in tables:
+        seen, todo = set(), list(leads(start))
+        while todo:
+            tid = todo.pop()
+            if tid == start:
+                errors.append(f"tables {start}: leads back to itself")
+                break
+            if tid not in seen:
+                seen.add(tid)
+                todo += leads(tid)
+
+
+def _no_stray_treasure(
+    starts: Sequence[Table], tables: dict[str, Table], errors: list[str]
+) -> None:
+    """Only an asked table draws treasure cards (D-186): a ``treasure`` row an encounter
+    or a new place could reach would give nothing, so the pack is refused."""
+    todo, seen = list(starts), set()
+    while todo:
+        table = todo.pop()
+        if any(row.treasure for row in table.rows):
+            errors.append("treasure rows may only be in tables the GM asks for (asks)")
+            return
+        for tid in {*table.then, *(t for row in table.rows for t in row.then)}:
+            if tid not in seen and tid in tables:
+                seen.add(tid)
+                todo.append(tables[tid])
+
+
+ASK_LIMIT = 30
+"""Words in a table's ``ask``."""
+
+
+def _asks(
+    raw: object, tables: dict[str, Table], state: GameState, errors: list[str]
+) -> dict[str, tuple[Asked, ...]]:
+    """Optional ``[[asks]]``: a ``region``, a named ``table`` the GM may ask for there,
+    ``ask`` (when to ask) and ``on_success`` (rolled only after a success) (D-186)."""
+    if not isinstance(raw, list) or not all(isinstance(t, dict) for t in raw):
+        errors.append("asks must be a list of tables")
+        return {}
+    out: dict[str, list[Asked]] = {}
+    for index, entry in enumerate(raw, 1):
+        region, table = entry.get("region"), entry.get("table")
+        where = f"asks {table or index}"
+        if unknown := entry.keys() - {"region", "table", "ask", "on_success"}:
+            errors.append(f"{where}: unknown fields {', '.join(sorted(unknown))}")
         place = state.entities.get(str(region))
-        label = f"encounters {region or index}"
-        if table.keys() - {"region", "rows"}:
-            errors.append(
-                f"{label}: unknown fields {', '.join(sorted(table.keys() - {'region', 'rows'}))}"
-            )
         if place is None or place.kind != "place" or place.scale != "region":
-            errors.append(f"{label}: region must name a region in the pack")
-        elif region in out:
-            errors.append(f"{label}: one table per region")
-        elif rows := _rows(table.get("rows"), label, errors):
-            out[place.id] = rows
+            errors.append(f"{where}: region must name a region in the pack")
+            continue
+        if not isinstance(table, str) or table not in tables:
+            errors.append(f"{where}: table must name one of the pack's tables")
+            continue
+        ask = _limited(entry, "ask", f"{where} ask", ASK_LIMIT, errors)
+        on_success = entry.get("on_success", False)
+        if ask is None or not isinstance(on_success, bool):
+            errors.append(f"{where}: needs ask text, and on_success true or false")
+            continue
+        if any(a.table == table for a in out.get(region, [])):
+            errors.append(f"{where}: asked twice in one region")
+            continue
+        out.setdefault(region, []).append(Asked(table, " ".join(ask.split()), on_success))
+    return {k: tuple(v) for k, v in out.items()}
+
+
+def _by_region(
+    raw: object, label: str, tables: dict[str, Table], state: GameState, errors: list[str]
+) -> dict[str, Table]:
+    """Optional ``[[encounters]]`` or ``[[new_places]]``: a ``region`` (a region place ID)
+    and its table, either its own ``rows`` (and ``added`` rows, ``times``, ``then``) or a
+    named ``table``. An encounter table may be ``always`` used (D-128, D-167)."""
+    if not isinstance(raw, list) or not all(isinstance(t, dict) for t in raw):
+        errors.append(f"{label} must be a list of tables")
+        return {}
+    allowed = _TABLE_FIELDS - {"id"} | {"region", "table"}
+    if label == "encounters":
+        allowed |= {"always"}
+    out: dict[str, Table] = {}
+    for index, entry in enumerate(raw, 1):
+        region = entry.get("region")
+        place = state.entities.get(str(region))
+        where = f"{label} {region or index}"
+        if unknown := entry.keys() - allowed:
+            errors.append(f"{where}: unknown fields {', '.join(sorted(unknown))}")
+        always = entry.get("always", False)
+        if not isinstance(always, bool):
+            errors.append(f"{where}: always must be true or false")
+        if place is None or place.kind != "place" or place.scale != "region":
+            errors.append(f"{where}: region must name a region in the pack")
+            continue
+        if region in out:
+            errors.append(f"{where}: one table per region")
+            continue
+        if "table" in entry:
+            if entry.keys() & (_TABLE_FIELDS - {"id"}):
+                errors.append(f"{where}: give either a table or rows, not both")
+                continue
+            table = tables.get(str(entry["table"]))
+            if table is None:
+                errors.append(f"{where}: table names no table {entry['table']!r}")
+                continue
         else:
-            errors.append(f"{label}: needs rows")
+            table = _table(entry, where, errors)
+            if table is None:
+                continue
+            if missing := [
+                t
+                for t in (*table.then, *(t for r in table.rows for t in r.then))
+                if t not in tables
+            ]:
+                errors.append(f"{where}: then names no table {', '.join(missing)}")
+                continue
+        out[place.id] = replace(table, always=always is True)
     return out
 
 
@@ -520,6 +946,73 @@ def _goal(table: object, state: GameState, errors: list[str]) -> Goal | None:
         errors.append(f"goal item must be at most {NAME_LIMIT} words, like any item name")
         return None
     return Goal(" ".join(item.split()), pieces, tuple(sites), given) if item is not None else None
+
+
+PLAN_LIMITS = {"who": 60, "what": 40, "trace": 40, "text": 40}
+"""Words in each text of a hidden plan (D-144)."""
+
+
+def _plan(table: object, state: GameState, errors: list[str]) -> Plan | None:
+    """Optional ``[plan]``: ``who`` wants what and why, ``[[plan.moves]]`` (id, day, place,
+    what, trace, and ``final`` on the last) and ``[[plan.clues]]`` (place, text)."""
+    if not isinstance(table, dict) or set(table) - {"who", "moves", "clues"}:
+        errors.append("plan needs who, moves and optional clues")
+        return None
+    start = len(errors)
+
+    def text(row: dict[str, object], key: str, label: str) -> str:
+        value = _text(row.get(key), f"{label} {key}", errors)
+        if value is not None and len(value.split()) > PLAN_LIMITS[key]:
+            errors.append(f"{label} {key} must be at most {PLAN_LIMITS[key]} words")
+        return " ".join((value or "").split())
+
+    def place(row: dict[str, object], label: str) -> str:
+        pid = row.get("place")
+        entity = state.entities.get(pid) if isinstance(pid, str) else None
+        if entity is None or entity.kind != "place":
+            errors.append(f"{label}: place must be a place ID in the pack")
+        return str(pid)
+
+    who = text(table, "who", "plan")
+    moves: list[Move] = []
+    rows = table.get("moves")
+    if not isinstance(rows, list) or not rows or not all(isinstance(r, dict) for r in rows):
+        errors.append("plan needs a list of [[plan.moves]]")
+        rows = []
+    for index, row in enumerate(rows, 1):
+        label = f"plan move {row.get('id') or index}"
+        mid, day, final = row.get("id"), row.get("day"), row.get("final", False)
+        if set(row) - {"id", "day", "place", "what", "trace", "final"}:
+            errors.append(f"{label}: a move has only id, day, place, what, trace and final")
+        if not isinstance(mid, str) or not _PLACE_ID.fullmatch(mid) or mid in {m.id for m in moves}:
+            errors.append(f"{label}: needs a unique lowercase id")
+        if type(day) is not int or day < 1:
+            errors.append(f"{label}: day must be a whole number from 1")
+        if not isinstance(final, bool):
+            errors.append(f"{label}: final must be true or false")
+        moves.append(
+            Move(
+                str(mid),
+                day if type(day) is int else 0,
+                place(row, label),
+                text(row, "what", label),
+                text(row, "trace", label),
+                final is True,
+            )
+        )
+    finals = [m for m in moves if m.final]
+    if len(finals) > 1 or (finals and any(m.day > finals[0].day for m in moves)):
+        errors.append("plan: at most one final move, on the last day")
+    clues = []
+    rows = table.get("clues", [])
+    for index, row in enumerate(rows if isinstance(rows, list) else [None], 1):
+        if not isinstance(row, dict):
+            errors.append("plan clues must be a list of tables with place and text")
+            continue
+        clues.append(
+            Clue(place(row, f"plan clue {index}"), text(row, "text", f"plan clue {index}"))
+        )
+    return Plan(who, tuple(moves), tuple(clues)) if len(errors) == start else None
 
 
 def _rumors(rows: object, state: GameState, errors: list[str]) -> tuple[Rumor, ...]:
@@ -594,14 +1087,17 @@ def _boards(folder: Path, rows: object, state: GameState, errors: list[str]) -> 
 
 
 def _starts(rows: object, state: GameState, errors: list[str]) -> tuple[Start, ...]:
-    """Optional ``[[starts]]``: id, title, situation, place, people, pace and foes (#233, D-129)."""
+    """Optional ``[[starts]]``: id, title, situation, place, people, pace, foes (#233, D-129),
+    ``solo`` (D-156), and its own story: ``background``, ``rumors`` and ``goal`` (D-161)."""
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         errors.append("starts must be a list of start tables")
         return ()
     starts: list[Start] = []
     for index, row in enumerate(rows, 1):
         label = str(row.get("id") or f"start {index}")
-        unknown = row.keys() - {"id", "title", "situation", "place", "people", "pace", "foes"}
+        keys = {"id", "title", "situation", "place", "people", "pace", "foes", "solo"}
+        keys |= {"background", "rumors", "goal", "opening"}
+        unknown = row.keys() - keys
         if unknown:
             errors.append(f"{label}: unknown fields {', '.join(sorted(unknown))}")
         texts = {k: _text(row.get(k), f"{label} {k}", errors) for k in ("id", "title", "situation")}
@@ -618,8 +1114,22 @@ def _starts(rows: object, state: GameState, errors: list[str]) -> tuple[Start, .
         if row.get("pace") not in PACES:
             errors.append(f"{label}: pace must be one of {', '.join(PACES)}")
         foes = _start_foes(row.get("foes", []), label, errors)
+        solo = row.get("solo", False)
+        if not isinstance(solo, bool):
+            errors.append(f"{label}: solo must be true or false")
         if any(s.id == texts["id"] for s in starts):
             errors.append(f"{label}: start IDs must be unique")
+        background = _limited(row, "background", f"{label} background", BACKGROUND_LIMIT, errors)
+        rumors = row.get("rumors", [])
+        if not isinstance(rumors, list) or not all(isinstance(r, str) for r in rumors):
+            errors.append(f"{label}: rumors must list rumor IDs")
+            rumors = []
+        elif len(set(rumors)) != len(rumors):
+            errors.append(f"{label}: rumors must not repeat")
+        goal = row.get("goal", True)
+        if not isinstance(goal, bool):
+            errors.append(f"{label}: goal must be true or false")
+        opening = _limited(row, "opening", f"{label} opening", OPENING_LIMIT, errors)
         if None not in texts.values() and place is not None and row.get("pace") in PACES:
             starts.append(
                 Start(
@@ -630,34 +1140,58 @@ def _starts(rows: object, state: GameState, errors: list[str]) -> tuple[Start, .
                     tuple(people),
                     row["pace"],
                     foes,
+                    solo is True,
+                    background,
+                    tuple(rumors),
+                    goal is not False,
+                    opening,
                 )
             )
     return tuple(starts)
 
 
 def start_foes(start: Start, party_size: int) -> list[Entity]:
-    """The characters a start's foes are, present when play begins (D-129).
+    """The characters a start's foes are, present when play begins (D-129)."""
+    return foe_entities(f"{start.id}_foe", start.foes, party_size)
+
+
+def foe_entities(prefix: str, foes: Sequence[StartFoe], party_size: int) -> list[Entity]:
+    """The characters ``foes`` are, with IDs ``<prefix>_1`` and on (D-129, D-180).
 
     Each keeps its foe kind under :data:`START_FOE`, so the first fight gives it the rules
     pack's sheet. Several of one kind are numbered.
     """
     made: list[Entity] = []
-    for foe in start.foes:
+    for foe in foes:
         count = party_size if foe.count == PARTY else int(foe.count)
         for n in range(1, count + 1):
             name = f"{foe.name} {n}" if count > 1 else foe.name
             made.append(
                 Entity(
-                    f"{start.id}_foe_{len(made) + 1}",
+                    f"{prefix}_{len(made) + 1}",
                     "character",
-                    {"name": name, START_FOE: foe.kind},
+                    {
+                        "name": name,
+                        START_FOE: foe.kind,
+                        **({START_DISTANCE: foe.distance} if foe.distance else {}),
+                        **({FOE_PURPOSE: foe.purpose} if foe.purpose else {}),
+                        **({FOE_BREAKS: foe.breaks} if foe.breaks else {}),
+                        **({START_JOINS: foe.joins} if foe.joins > 1 else {}),
+                    },
                 )
             )
     return made
 
 
+PURPOSE_WORDS = 20
+JOINS_MAX = 5
+"""The latest round a hidden start foe may join a fight in (D-208)."""
+
+
 def _start_foes(rows: object, label: str, errors: list[str]) -> tuple[StartFoe, ...]:
-    """A start's ``foes``: each a ``kind``, a ``count`` and an optional ``name`` (D-129).
+    """A start's ``foes``: each a ``kind``, a ``count``, an optional ``name`` (D-129), an
+    optional ``distance`` in meters (issue #620), an optional ``purpose`` and ``breaks``
+    (D-198), and an optional ``joins``: the round a hidden foe joins the fight in (D-208).
 
     The kind is the rules pack's; the ruleset checks it when the fight begins.
     """
@@ -666,7 +1200,7 @@ def _start_foes(rows: object, label: str, errors: list[str]) -> tuple[StartFoe, 
         return ()
     foes: list[StartFoe] = []
     for row in rows:
-        if row.keys() - {"kind", "count", "name"}:
+        if row.keys() - {"kind", "count", "name", "distance", "purpose", "breaks", "joins"}:
             errors.append(f"{label}: a foe has unknown fields")
             continue
         kind = _text(row.get("kind"), f"{label} foe kind", errors)
@@ -676,8 +1210,24 @@ def _start_foes(rows: object, label: str, errors: list[str]) -> tuple[StartFoe, 
             continue
         name = row.get("name") or (kind or "").replace("-", " ").replace("_", " ").capitalize()
         name = _text(name, f"{label} foe name", errors)
+        distance = row.get("distance", 0)
+        if not (type(distance) is int and 0 <= distance <= FOE_DISTANCE_MAX):
+            errors.append(f"{label}: foe distance must be 0 to {FOE_DISTANCE_MAX} meters")
+            continue
+        purpose, breaks = row.get("purpose", ""), row.get("breaks", "")
+        if not isinstance(purpose, str) or len(purpose.split()) > PURPOSE_WORDS:
+            errors.append(f"{label}: a foe's purpose is one line of at most {PURPOSE_WORDS} words")
+            continue
+        if breaks not in ("", *BREAK_POINTS):
+            errors.append(f"{label}: a foe breaks at one of {', '.join(BREAK_POINTS)}")
+            continue
+        joins = row.get("joins", 1)
+        if not (type(joins) is int and 1 <= joins <= JOINS_MAX):
+            errors.append(f"{label}: a foe joins the fight in round 1 to {JOINS_MAX}")
+            continue
         if kind is not None and name is not None:
-            foes.append(StartFoe(kind, count, name))
+            purpose = " ".join(purpose.split())
+            foes.append(StartFoe(kind, count, name, distance, purpose, breaks, joins))
     return tuple(foes)
 
 
@@ -808,6 +1358,16 @@ def _place(index: int, row: dict[str, object], errors: list[str]) -> Entity | No
             errors.append(f"{label}: items needs a whole-number count of 1 or more by item name")
         else:
             attrs["items"] = {" ".join(k.split()): n for k, n in items.items()}
+    if "law" in row:  # who keeps the law here, or "none" (D-143)
+        law = _text(row["law"], f"{label} law", errors)
+        if law is not None and len(law.split()) > LAW_LIMIT:
+            errors.append(f"{label}: law must be at most {LAW_LIMIT} words")
+        elif law is not None:
+            attrs["law"] = " ".join(law.split())
+    if "tasks" in row:  # hard tasks with steps, counted by code (D-145)
+        tasks = _tasks(row["tasks"], label, errors)
+        if tasks:
+            attrs["tasks"] = tasks
     if "treasure" in row:  # cards drawn from the rules pack's deck on first entry (D-134)
         if type(row["treasure"]) is not int or not 1 <= row["treasure"] <= 10:
             errors.append(f"{label}: treasure needs a whole number of cards from 1 to 10")
@@ -821,6 +1381,8 @@ def _place(index: int, row: dict[str, object], errors: list[str]) -> Entity | No
 
 
 SPECIAL_KEYS = ("name", "history", "category", "item", "effect", "spell", "skill", "points_to")
+CARD = "card"
+"""A hand-placed treasure given only as a rules-pack card's ID (issue #623)."""
 
 
 def _specials(value: object, label: str, errors: list[str]) -> list[dict[str, str]]:
@@ -832,6 +1394,13 @@ def _specials(value: object, label: str, errors: list[str]) -> list[dict[str, st
     rows = []
     for i, row in enumerate(value):
         where = f"{label} specials[{i}]"
+        if isinstance(row, dict) and CARD in row:  # a card from the rules pack, by its ID
+            card = _text(row[CARD], f"{where} card", errors)
+            if set(row) != {CARD}:
+                errors.append(f"{where}: a card treasure names only its card")
+            elif card is not None:
+                rows.append({CARD: card.strip()})
+            continue
         if not isinstance(row, dict) or set(row) - set(SPECIAL_KEYS):
             errors.append(f"{where}: a treasure has only {', '.join(SPECIAL_KEYS)}")
             continue
@@ -847,10 +1416,155 @@ def _specials(value: object, label: str, errors: list[str]) -> list[dict[str, st
     return rows
 
 
+def _tasks(value: object, label: str, errors: list[str]) -> list[JSON]:
+    """A place's hard tasks: id, name, roll, successes, and optional failures, time, points,
+    item, done and failed. The rules check the roll and the costs when a try is made."""
+    if not isinstance(value, list) or not 1 <= len(value) <= 5:
+        errors.append(f"{label}: tasks needs a list of 1 to 5 tasks")
+        return []
+    rows: list[JSON] = []
+    for i, row in enumerate(value):
+        where = f"{label} tasks[{i}]"
+        if not isinstance(row, dict) or set(row) - set(TASK_KEYS):
+            errors.append(f"{where}: a task has only {', '.join(TASK_KEYS)}")
+            continue
+        texts = {
+            k: _text(row.get(k), f"{where} {k}", errors) for k in ("id", "name", "roll", "done")
+        }
+        failed = row.get("failed")
+        whole = {k: row.get(k) for k in ("successes", "failures") if k in row}
+        time, points, item = row.get("time"), row.get("points"), row.get("item")
+        if any(v is None for v in texts.values()):
+            continue
+        if any(type(n) is not int or not 1 <= n <= 20 for n in whole.values()) or (
+            "successes" not in whole
+        ):
+            errors.append(f"{where}: successes (and failures) are whole numbers from 1 to 20")
+        elif time is not None and not (
+            isinstance(time, dict)
+            and set(time) == {"amount", "unit"}
+            and type(time["amount"]) is int
+            and time["amount"] >= 1
+            and isinstance(time["unit"], str)
+        ):
+            errors.append(f"{where}: time needs a whole amount and a clock unit's name")
+        elif points is not None and not (
+            isinstance(points, dict)
+            and points
+            and all(isinstance(k, str) and type(n) is int and n >= 1 for k, n in points.items())
+        ):
+            errors.append(f"{where}: points needs whole amounts of 1 or more by name, such as hp")
+        elif item is not None and not (isinstance(item, str) and item.strip()):
+            errors.append(f"{where}: item must be an item's name")
+        elif failed is not None and not (isinstance(failed, str) and failed.strip()):
+            errors.append(f"{where}: failed must be text")
+        elif "blocks" in row and not isinstance(row["blocks"], bool):
+            errors.append(f"{where}: blocks must be true or false")
+        elif "trap" in row and _task_trap(row["trap"]) is None:
+            errors.append(
+                f"{where}: trap needs a skill and damage dice like 2d6, or a severity table"
+            )
+        elif any(t["id"] == texts["id"] for t in rows):
+            errors.append(f"{where}: task IDs must be unique at a place")
+        else:
+            task: JSON = {k: " ".join(v.split()) for k, v in texts.items() if v}
+            task.update(whole)
+            for key, extra in (("time", time), ("points", points), ("item", item)):
+                if extra is not None:
+                    task[key] = extra
+            if failed is not None:
+                task["failed"] = " ".join(failed.split())
+            if row.get("blocks") is True:
+                task["blocks"] = True
+            if "trap" in row:
+                task["trap"] = _task_trap(row["trap"])
+            rows.append(task)
+    return rows
+
+
+def _task_trap(value: object) -> JSON | None:
+    """A task's trap (D-183): the roll to avoid it and its damage, kept as [count, sides]
+    like a treasure's trap; ``None`` when it isn't one. The damage may instead be a severity
+    table (D-185): rows of ``up_to``, ``name`` and ``dice``, rolled on a die as big as the
+    last row's ``up_to``, kept as ``severity`` rows of [up_to, name, [count, sides]]."""
+    if not isinstance(value, dict) or set(value) != {"skill", "damage"}:
+        return None
+    skill, damage = value["skill"], value["damage"]
+    if not isinstance(skill, str) or not skill.strip():
+        return None
+    if not isinstance(damage, list):
+        dice = _dice(damage)
+        return None if dice is None else {"skill": skill.strip(), "damage": dice}
+    rows, last = [], 0
+    for row in damage:
+        if not isinstance(row, dict) or set(row) != {"up_to", "name", "dice"}:
+            return None
+        up_to, name, dice = row["up_to"], row["name"], _dice(row["dice"])
+        if type(up_to) is not int or up_to <= last or dice is None:
+            return None
+        if not isinstance(name, str) or not name.strip():
+            return None
+        rows.append([up_to, name.strip(), dice])
+        last = up_to
+    return {"skill": skill.strip(), "severity": rows} if rows else None
+
+
+def _dice(value: object) -> list[int] | None:
+    """Dice like 2d6 as [count, sides]."""
+    m = re.fullmatch(r"\s*([1-9]\d?)d([1-9]\d?)\s*", value) if isinstance(value, str) else None
+    return None if m is None else [int(m[1]), int(m[2])]
+
+
+TASK_KEYS = (
+    "id",
+    "name",
+    "roll",
+    "successes",
+    "failures",
+    "time",
+    "points",
+    "item",
+    "done",
+    "failed",
+    "blocks",
+    "trap",
+)
+LAW_LIMIT = 12
+"""Words in who keeps a place's law, such as "the town watch" (D-143)."""
 PLACE_NOTES_LIMIT = 200
 """Words in a place's hidden notes, as for a person's (D-032, D-127)."""
 BACKGROUND_LIMIT = 300
 """Words in the hidden campaign background (D-127)."""
+
+
+THREAT_LIMIT = 30
+"""Words in each text of a place's threat (D-160)."""
+
+
+def _threat(table: object, place: str, errors: list[str]) -> Threat | None:
+    """A place's threat: what the danger is and what happens when it strikes."""
+    if not isinstance(table, dict) or table.keys() != {"text", "strikes"}:
+        errors.append(f"{place} threat needs text and strikes, and nothing else")
+        return None
+    text = _limited(table, "text", f"{place} threat text", THREAT_LIMIT, errors)
+    strikes = _limited(table, "strikes", f"{place} threat strikes", THREAT_LIMIT, errors)
+    return Threat(text, strikes) if text and strikes else None
+
+
+def _waypoint(table: object, place: str, errors: list[str]) -> Waypoint | None:
+    """A place's ``path``: the waypoint before it and how many unknown places come
+    between (D-184)."""
+    if not isinstance(table, dict) or not table.keys() <= {"after", "unknown"}:
+        errors.append(f"{place} path has only after and unknown")
+        return None
+    after, unknown = table.get("after"), table.get("unknown", 0)
+    if not isinstance(after, str) or not after.strip() or after == place:
+        errors.append(f"{place} path needs after, another place's ID")
+        return None
+    if not (type(unknown) is int and 0 <= unknown <= 6):
+        errors.append(f"{place} path unknown must be 0 to 6")
+        return None
+    return Waypoint(after, unknown)
 
 
 def _limited(

@@ -10,10 +10,11 @@ the book's own words (D-122); no book text is in this repo.
 from __future__ import annotations
 
 import copy
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 
-from aigm.core import hexes
+from aigm.core import CLOCK_TARGET, hexes
 from aigm.dice import Dice
 from aigm.ruleset import (
     DANGER_WORDS,
@@ -21,6 +22,7 @@ from aigm.ruleset import (
     Action,
     AttackRecord,
     Bar,
+    CardDie,
     CardPart,
     CardVersus,
     Choice,
@@ -33,31 +35,43 @@ from aigm.ruleset import (
     Pick,
     Resolution,
     RollCard,
+    SheetView,
     StateDelta,
     UnknownTargetError,
 )
 from aigm.rulesets.d20_dr import (
+    casting,
     creation,
     effects,
     features,
     fight,
-    gear,
+    growth,
     panel,
     seafight,
     shanty,
     sheet,
+    sheet_view,
     ships,
     voyage,
     yard,
 )
+from aigm.rulesets.d20_dr.magic import Effect
 from aigm.rulesets.d20_dr.pack import ABILITIES, RulesPack, load_rules_pack
 from aigm.rulesets.d20_dr.sea import HEADINGS, STORES, Sea
 from aigm.rulesets.d20_dr.sheet import Changes
 
 SEA_FIGHT_ACTIONS = ("ship_turn", "crew_morale", "sing")
+MAGIC_TESTS = (
+    "use_relic",
+    "cast_ritual",
+    "pray",
+    "cast_spell",
+    "use_power",
+)  # their Spirit tests take luck
 """What may be done in a sea fight: the ship's turn, and a morale test the GM calls."""
 CODE_ONLY = (
     *ABILITIES,
+    *casting.SHEET_KEYS,
     "hp",
     "max_hp",
     "luck",
@@ -92,6 +106,8 @@ CODE_ONLY = (
     "effects",
     "conditions",
     "class",
+    creation.CALLING,
+    growth.RISEN,
     "features",
     "feature_text",
     "coins",
@@ -102,6 +118,13 @@ CODE_ONLY = (
 NOT_FIGHTERS = ("place", "item")
 DEFAULT_HP = 6
 REST_KINDS = ("short", "long")
+
+
+SENTENCES = {"minor": (10, 1), "serious": (50, 7), "grave": (200, 30)}
+ERRAND_ABILITIES = {"ask": "presence", "buy": "presence", "scout": "agility", "deliver": "agility"}
+"""The ability a person sent off on an errand rolls, by kind (D-149)."""
+ERRAND_DR = 12
+"""What the law asks for a crime of each size: a fine in silver and days in the cells."""
 
 
 class D20DR:
@@ -177,6 +200,56 @@ class D20DR:
     def coin_units(self) -> dict[str, int]:
         return {"silver": 1}
 
+    def order_test(self, actor: str, companion: str) -> Action | None:
+        """A risky order is a presence test (D-146)."""
+        return Action("test", actor, {"ability": "presence"})
+
+    def errand(self, person: str, kind: str, state: JSON, dice: Dice) -> tuple[str, str]:
+        """A d20 plus the person's ability for the kind against DR 12: 4 short is a lead,
+        a natural 20 is done and a natural 1 has them caught (D-149)."""
+        ability = ERRAND_ABILITIES.get(kind, "presence")
+        value = state["entities"].get(person, {}).get(ability)
+        bonus = value if type(value) is int else 0
+        (roll,) = dice.roll(1, 20, label=f"errand: {kind}")
+        if roll == 1:
+            outcome = "held"
+        elif roll == 20 or roll + bonus >= ERRAND_DR:
+            outcome = "done"
+        else:
+            outcome = "part" if roll + bonus >= ERRAND_DR - 4 else "failed"
+        return outcome, f"rolled {roll}{bonus:+d} against DR {ERRAND_DR}"
+
+    def hired(self, person: str, state: JSON) -> bool:
+        """These rules keep no hires (D-149)."""
+        return False
+
+    def task_action(self, actor: str, roll: str) -> Action | None:
+        """A task's try is an ordinary test of the ability (D-145)."""
+        return Action("test", actor, {"ability": roll}) if roll in ABILITIES else None
+
+    def task_points(
+        self, actor: str, points: Mapping[str, int], state: JSON, most: bool = False
+    ) -> list[StateDelta] | None:
+        """HP a task's try costs, never to 0 (D-145)."""
+        have = state["entities"].get(actor, {}).get("hp")
+        if set(points) != {"hp"} or type(have) is not int:
+            return None
+        if have - points["hp"] < 1 and not most:
+            return None
+        left = max(have - points["hp"], min(have, 1))
+        return [StateDelta("set", actor, "hp", left)] if left != have else []
+
+    def task_time(
+        self, actor: str, amount: int, state: JSON, dice: Dice
+    ) -> tuple[list[StateDelta], list[str]]:
+        """Time passes; these rules read timed effects from the clock itself (D-145)."""
+        return [StateDelta("add", CLOCK_TARGET, "", amount)], []
+
+    def sentence(self, size: str) -> tuple[int, int]:
+        """The law's fine in silver and the days in the cells (D-143); our own amounts."""
+        fine, days = SENTENCES.get(size, SENTENCES["minor"])
+        return fine, days * sheet.DAY
+
     def new_character(self, spec: JSON) -> JSON:
         low, high = self.pack.ability_range
         scores = {}
@@ -191,6 +264,37 @@ class D20DR:
             hp if type(hp) is int else DEFAULT_HP + scores["toughness"],
             luck_die if type(luck_die) is int and luck_die > 0 else 2,
         )
+
+    def sheet_view(self, character: JSON) -> SheetView:
+        """The character sheet's layout (D-157)."""
+        return sheet_view.view(self.pack, character, self.sheet_facts(character))
+
+    def sheet_facts(self, character: JSON) -> tuple[tuple[str, str], ...]:
+        """An optional class with its kinds and main class, and spells with their ranks,
+        in the words the rules use elsewhere."""
+        facts: list[tuple[str, str]] = []
+        calling = character.get(creation.CALLING)
+        classes = self.pack.creation.classes
+        if isinstance(calling, dict) and calling.get("class") in classes:
+            kinds = [str(k) for k in calling.get("kinds") or ()]
+            facts.append((classes[calling["class"]].name, ", ".join(kinds) or "-"))
+            base = classes.get(str(character.get("class", "")))
+            if base is not None and base.id != calling["class"]:
+                facts.append(("Main class", base.name))
+        known = character.get(casting.SPELL_RANKS)
+        if isinstance(known, dict) and known:
+            facts.append(("Spells", ", ".join(f"{n} (rank {r})" for n, r in known.items())))
+        soaked = casting.last_wet(character)
+        held = features.held(self.pack.features, character)
+        alive = not sheet.is_dead(character)
+        if alive and type(soaked) is int and any(f.dries_out for f, _ in held):
+            # Death comes at the dawn after the last dry day; the screen counts days from 1.
+            day = soaked + casting.dry_days(character) + 2
+            facts.append(("Seawater", f"Needed before dawn of day {day}, or death"))
+        gift = character.get(casting.GIFT)
+        if isinstance(gift, str) and gift:
+            facts.append(("Ritual from the spirits", gift))
+        return tuple(facts)
 
     def health(self, character: JSON) -> tuple[int, int] | None:
         current, most = sheet.hp(character), sheet.max_hp(character)
@@ -230,6 +334,19 @@ class D20DR:
                 f"{h.id}: {h.name}" + (f" ({h.text})" if h.text else "") for h in hands.values()
             ),
         }
+        milestones = list(self.pack.levels.milestones) if self.pack.levels else []
+        milestone = {**({"enum": milestones} if milestones else {"type": "string"})}
+        magic = self.pack.magic
+        relics, rituals = (magic.relics, magic.rituals) if magic is not None else ({}, {})
+        relic = {**({"enum": list(relics)} if relics else {"type": "string"})}
+        prayers = magic.prayers if magic is not None else {}
+        prayer = {**({"enum": list(prayers)} if prayers else {"type": "string"})}
+        spells = magic.spells if magic is not None else {}
+        spell = {**({"enum": list(spells)} if spells else {"type": "string"})}
+        powers = magic.powers if magic is not None else {}
+        power = {**({"enum": list(powers)} if powers else {"type": "string"})}
+        ritual = {**({"enum": list(rituals)} if rituals else {"type": "string"})}
+        targets = {"type": "array", "items": {"type": "string"}}
         songs = self.pack.sea.shanties if self.pack.sea is not None else {}
         song = {
             **({"enum": list(songs)} if songs else {"type": "string"}),
@@ -371,6 +488,71 @@ class D20DR:
                     },
                 },
                 {
+                    "description": "Use a relic the character carries (its power works, "
+                    "then a Spirit test). Name the targets when it has any.",
+                    "properties": {
+                        "kind": {"const": "use_relic"},
+                        "params": {"properties": {"relic": relic, "targets": targets}},
+                    },
+                },
+                {
+                    "description": "Say a prayer the character knows, from the day's "
+                    "prayers. It takes the action; some need a Spirit test. Name the targets "
+                    "when it has any.",
+                    "properties": {
+                        "kind": {"const": "pray"},
+                        "params": {"properties": {"prayer": prayer, "targets": targets}},
+                    },
+                },
+                {
+                    "description": "Use a power one of the character's features gives "
+                    "(some once a night, hour or day). It takes the action; some need a "
+                    "Spirit test. Name the targets when it has any.",
+                    "properties": {
+                        "kind": {"const": "use_power"},
+                        "params": {"properties": {"power": power, "targets": targets}},
+                    },
+                },
+                {
+                    "description": "Cast a spell the character knows, at its rank, from "
+                    "the casts left before sunset. It takes the action; some need a Spirit "
+                    "test. Name the targets when it has any.",
+                    "properties": {
+                        "kind": {"const": "cast_spell"},
+                        "params": {"properties": {"spell": spell, "targets": targets}},
+                    },
+                },
+                {
+                    "description": "Cast a ritual the character knows: a Spirit test from "
+                    "the day's casts (a ritual the spirits brought today needs no test "
+                    "and uses no cast). "
+                    "time: action, minute (DR -2) or hour (DR -4); duress: "
+                    "DR added when pressed; blood: HP spent, DR -1 each; helper: the id of "
+                    "another caster here who knows it and casts too (they test as well). "
+                    "A failure brings a mishap.",
+                    "properties": {
+                        "kind": {"const": "cast_ritual"},
+                        "params": {
+                            "properties": {
+                                "ritual": ritual,
+                                "targets": targets,
+                                "time": {"enum": list(casting.TIMES)},
+                                "duress": {"type": "integer"},
+                                "blood": {"type": "integer"},
+                                "helper": {"type": "string"},
+                            },
+                        },
+                    },
+                },
+                {
+                    "description": "The character learns a ritual (from a tome, a teacher "
+                    "or the story).",
+                    "properties": {
+                        "kind": {"const": "learn_ritual"},
+                        "params": {"properties": {"ritual": ritual}},
+                    },
+                },
+                {
                     "description": "The crew sings a shanty it knows (a crew skill test; "
                     "1 + the captain's Spirit songs a day). Some need a sea fight, an enemy "
                     "ship (target) or a hex side (side).",
@@ -486,6 +668,20 @@ class D20DR:
                     },
                 },
                 {
+                    "description": "The GM's call: the party gets better after one of "
+                    "these moments, now just past. Give the moment and why. Not in a fight.",
+                    "properties": {
+                        "kind": {"const": "level_up"},
+                        "params": {
+                            "required": ["milestone", "reason"],
+                            "properties": {
+                                "milestone": milestone,
+                                "reason": {"type": "string"},
+                            },
+                        },
+                    },
+                },
+                {
                     "description": "Roll how a creature whose attitude is uncertain reacts "
                     "on meeting the party.",
                     "properties": {
@@ -533,6 +729,13 @@ class D20DR:
             "crew_event": self._crew_event,
             "crew_specialist": self._crew_specialist,
             "sing": self._sing,
+            "use_relic": self._use_relic,
+            "cast_ritual": self._cast_ritual,
+            "learn_ritual": self._learn_ritual,
+            "level_up": self._level_up,
+            "pray": self._pray,
+            "cast_spell": self._cast_spell,
+            "use_power": self._use_power,
             "learn_shanty": self._learn_shanty,
             "share_plunder": self._share_plunder,
             "ship_turn": self._ship_turn,
@@ -612,32 +815,7 @@ class D20DR:
         name = changes.name(foe.id)
         kind = self.pack.gear.foes.get(foe.kind or "")
         if kind is not None:
-            hp = max(1, sheet.roll(dice, kind.hp, f"{name} HP"))
-            values: JSON = {
-                "hp": hp,
-                "max_hp": hp,
-                "morale": kind.morale,
-                "armor": kind.armor,
-                "attacks": [_attack_json(a) for a in kind.attacks],
-                "per_round": kind.per_round,
-                "foe_kind": kind.kind,
-                "creature": kind.creature,
-            }
-            if kind.dr_to_hit is not None:
-                values["dr_to_hit"] = kind.dr_to_hit
-            if kind.dr_to_defend is not None:
-                values["dr_to_defend"] = kind.dr_to_defend
-            if kind.leader:
-                values["leader"] = True
-            if kind.rise is not None:
-                values["rise"] = {
-                    "chance": kind.rise.chance,
-                    "sides": kind.rise.sides,
-                    "hp": str(kind.rise.hp),
-                    **({"text": kind.rise.text} if kind.rise.text else {}),
-                }
-            if kind.terrify is not None:
-                values["terrify"] = effects.on_hit_json(kind.terrify)
+            values = fight.foe_values(kind, max(1, sheet.roll(dice, kind.hp, f"{name} HP")))
             for key, value in values.items():
                 changes.set(foe.id, key, value)
             if kind.text:
@@ -691,11 +869,16 @@ class D20DR:
             close=action.params.get("close") is True,
             over=over,
         )
+        more = self._more_attacks(state, changes, action, target, dice, strike)
+        told = [  # the roll card shows the first attack and tells the others below it
+            f"Next attack: d20 {s.d20} {s.modifier:+d} vs DR {s.dr}, {_struck(s)}." for s in more
+        ]
+        changes.notes.extend(f"{who}'s {line[0].lower()}{line[1:]}" for line in told)
+        total = sum(s.damage for s in (strike, *more) if s.hit)
+        turn = {"hit": strike.hit or any(s.hit for s in more), "damage": total}
         return Resolution(
             success=strike.hit,
-            summary=f"{who} attacks {whom}: "
-            + (f"hit for {strike.damage}" if strike.hit else "miss")
-            + (" (critical)" if strike.crit else " (fumble)" if strike.fumble else ""),
+            summary=f"{who} attacks {whom}: " + "; then ".join(_struck(s) for s in (strike, *more)),
             deltas=changes.deltas,
             details={
                 "test": _test_record(
@@ -707,9 +890,47 @@ class D20DR:
                 "soak": strike.soak,
                 "slip": strike.rows,
                 "notes": changes.notes,
-                "attack": {"name": who, "target": whom, "hit": strike.hit, "damage": strike.damage},
+                "attack": {"name": who, "target": whom, **turn},
+                # Always written, so a luck spend that ends the turn sooner clears them.
+                "first": {"hit": strike.hit, "damage": strike.damage} if more else None,
+                "more": told,
             },
         )
+
+    def _more_attacks(
+        self,
+        state: JSON,
+        changes: Changes,
+        action: Action,
+        target: str,
+        dice: Dice,
+        first: fight.Strike,
+    ) -> list[fight.Strike]:
+        """The extra attacks a condition gives in a turn, at the same target while it
+        stands and the weapon is ready; a fumble ends the turn."""
+        out: list[fight.Strike] = []
+        actor = action.actor
+        for n in range(2, fight.attacks_a_turn(self.pack, changes[actor], changes.clock) + 1):
+            if (out[-1] if out else first).fumble:
+                break
+            weapon = fight.weapon_in_hand(self.pack, changes[actor])
+            if weapon is not None and weapon.gun:
+                if weapon.name not in (changes[actor].get("loaded") or ()):
+                    break
+            if not all(sheet.can_fight(changes[e], changes.clock) for e in (actor, target)):
+                break
+            out.append(
+                fight.player_attack(
+                    self.pack,
+                    changes,
+                    actor,
+                    target,
+                    fight.Labelled(dice, f"(attack {n})"),
+                    target_is_pc=target in self._pcs(state, actor),
+                    close=action.params.get("close") is True,
+                )
+            )
+        return out
 
     def _escape(
         self,
@@ -739,7 +960,7 @@ class D20DR:
         )
         ok = strike.d20 + strike.modifier >= strike.dr
         if ok:
-            fight.lift_condition(changes, action.actor, condition.name)
+            sheet.lift_condition(changes, action.actor, condition.name)
         name = self.pack.abilities[ability].name
         return Resolution(
             ok,
@@ -827,7 +1048,7 @@ class D20DR:
         if block.get("broken"):
             why = f"{changes.name(here)}'s crew has broken and takes no orders"
             return Resolution(False, why)
-        voyage.sail_day(self.pack.sea, changes, here, block, action.params, dice)
+        voyage.sail_day(self.pack.sea, changes, here, block, action.params, dice, action.route)
         summary = f"{changes.name(here)} sails for a day"
         return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
 
@@ -879,6 +1100,191 @@ class D20DR:
         here, block, _ = self._at_rest(action, state, changes)
         yard.stow(changes, here, block, action.params)
         return self._done(here, "cargo", changes)
+
+    def _magic_here(self, state: JSON, actor: str) -> tuple[set[str], list[str]]:
+        here = {*((state.get("scene") or {}).get("present") or ()), actor}
+        return here, self._pcs(state, actor)
+
+    def _ready_targets(
+        self, action: Action, changes: Changes, dice: Dice, table: Mapping[str, Effect]
+    ) -> None:
+        """Give a harmful power's targets with no HP yet their fight numbers, as a first
+        attack would."""
+        asked = [action.params.get(k) for k in ("relic", "ritual", "prayer", "spell", "power")]
+        name = casting.find(table, next((a for a in asked if a), None))
+        if name is None or table[name].effect != "harm":
+            return
+        for target in action.params.get("targets") or ():
+            if isinstance(target, str) and target in changes and target != action.actor:
+                if changes[target].get("kind") not in NOT_FIGHTERS:
+                    found = next((f for f in action.foes if f.id == target), Foe(target))
+                    self._first_fight(changes, found, dice)
+
+    def _magic_result(
+        self, ok: bool, summary: str, changes: Changes, strike: fight.Strike | None
+    ) -> Resolution:
+        details: JSON = {"notes": changes.notes}
+        if strike is not None:  # a Spirit test that luck can change
+            details["test"] = _test_record(self.pack.abilities["spirit"].name, strike)
+        return Resolution(ok, summary, deltas=changes.deltas, details=details)
+
+    def _use_relic(
+        self,
+        action: Action,
+        state: JSON,
+        changes: Changes,
+        dice: Dice,
+        over: fight.Overrides | None = None,
+    ) -> Resolution:
+        if self.pack.magic is not None:
+            self._ready_targets(action, changes, dice, self.pack.magic.relics)
+        here, party = self._magic_here(state, action.actor)
+        ok, strike = casting.use_relic(
+            self.pack, changes, action.actor, action.params, dice, here, party, over
+        )
+        summary = f"{changes.name(action.actor)} uses a relic"
+        return self._magic_result(ok, summary, changes, strike)
+
+    def _cast_ritual(
+        self,
+        action: Action,
+        state: JSON,
+        changes: Changes,
+        dice: Dice,
+        over: fight.Overrides | None = None,
+    ) -> Resolution:
+        if state.get("fight") and action.params.get("time", "action") != "action":
+            raise IntentError("in a fight a ritual takes an action, not a minute or an hour")
+        if self.pack.magic is not None:
+            self._ready_targets(action, changes, dice, self.pack.magic.rituals)
+        here, party = self._magic_here(state, action.actor)
+        ok, strike = casting.cast(
+            self.pack, changes, action.actor, action.params, dice, here, party, over
+        )
+        who = changes.name(action.actor)
+        summary = (
+            f"{who} has no rituals left today"
+            if ok is None
+            else f"{who} casts a ritual" + ("" if ok else ", and it fails")
+        )
+        return self._magic_result(bool(ok), summary, changes, strike)
+
+    def _pray(
+        self,
+        action: Action,
+        state: JSON,
+        changes: Changes,
+        dice: Dice,
+        over: fight.Overrides | None = None,
+    ) -> Resolution:
+        if self.pack.magic is not None:
+            self._ready_targets(action, changes, dice, self.pack.magic.prayers)
+        here, party = self._magic_here(state, action.actor)
+        ok, strike = casting.pray(
+            self.pack, changes, action.actor, action.params, dice, here, party, over
+        )
+        who = changes.name(action.actor)
+        summary = (
+            f"{who} has no prayers left today"
+            if ok is None
+            else f"{who} prays" + ("" if ok else ", unanswered")
+        )
+        name = casting.find(self.pack.magic.prayers, action.params.get("prayer")) or "Prayer"
+        return self._daily_result(ok, summary, changes, strike, name)
+
+    def _cast_spell(
+        self,
+        action: Action,
+        state: JSON,
+        changes: Changes,
+        dice: Dice,
+        over: fight.Overrides | None = None,
+    ) -> Resolution:
+        magic = self.pack.magic
+        name = casting.find(magic.spells, action.params.get("spell")) if magic else None
+        rank = (changes[action.actor].get(casting.SPELL_RANKS) or {}).get(name) if name else None
+        if magic is not None and name is not None and type(rank) is int:
+            ranks = magic.spells[name]
+            now = {name: ranks[max(1, min(rank, len(ranks))) - 1]}
+            self._ready_targets(action, changes, dice, now)
+        here, party = self._magic_here(state, action.actor)
+        ok, strike = casting.cast_spell(
+            self.pack, changes, action.actor, action.params, dice, here, party, over
+        )
+        who = changes.name(action.actor)
+        summary = (
+            f"{who} has no spells left until the next sunset"
+            if ok is None
+            else f"{who} casts a spell" + ("" if ok else ", and it fizzles")
+        )
+        return self._daily_result(ok, summary, changes, strike, name or "Spell")
+
+    def _use_power(
+        self,
+        action: Action,
+        state: JSON,
+        changes: Changes,
+        dice: Dice,
+        over: fight.Overrides | None = None,
+    ) -> Resolution:
+        if self.pack.magic is not None:
+            self._ready_targets(action, changes, dice, self.pack.magic.powers)
+        here, party = self._magic_here(state, action.actor)
+        ok, strike = casting.use_power(
+            self.pack, changes, action.actor, action.params, dice, here, party, over
+        )
+        name = casting.find(self.pack.magic.powers, action.params.get("power")) or "Power"
+        who = changes.name(action.actor)
+        summary = (
+            f"{who} can't use {name} again yet"
+            if ok is None
+            else f"{who} uses {name}" + ("" if ok else ", and it fails")
+        )
+        return self._daily_result(ok, summary, changes, strike, name)
+
+    def _daily_result(
+        self,
+        ok: bool | None,
+        summary: str,
+        changes: Changes,
+        strike: fight.Strike | None,
+        name: str,
+    ) -> Resolution:
+        """A prayer or spell: the slip names it, not the day's roll, and shows its test."""
+        done = self._magic_result(bool(ok), summary, changes, strike)
+        done.details["test_label"] = name
+        if strike is not None:
+            spirit = self.pack.abilities["spirit"].name
+            row = [spirit, f"{strike.d20 + strike.modifier} against DR {strike.dr}"]
+            done.details["slip"] = [row]
+        return done
+
+    def _learn_ritual(
+        self, action: Action, state: JSON, changes: Changes, dice: Dice
+    ) -> Resolution:
+        found = casting.learn(self.pack, changes, action.actor, action.params.get("ritual"))
+        summary = f"{changes.name(action.actor)} learns {found}"
+        return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
+
+    def _level_up(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+        levels = self.pack.levels
+        if levels is None:
+            raise IntentError("this game has no levelling up")
+        moment = growth.milestone(levels, action.params.get("milestone"))
+        if not str(action.params.get("reason") or "").strip():
+            raise IntentError("say why the party gets better now")
+        if state.get("fight"):
+            raise IntentError("no one gets better in the middle of a fight")
+        pcs = [p for p in self._pcs(state, action.actor) if p in changes]
+        living = [p for p in pcs if not sheet.is_dead(changes[p])]
+        slip = []
+        for pc in living:
+            parts = growth.level_up(self.pack, levels, changes, pc, dice)
+            parts += growth.find(self.pack, levels, changes, pc, dice)
+            slip.append([changes.name(pc), ", ".join(parts) or "no change"])
+        details = {"notes": changes.notes, "test_label": "Getting better", "slip": slip}
+        summary = f"The party gets better: {moment}"
+        return Resolution(True, summary, deltas=changes.deltas, details=details)
 
     def _sing(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         sea = self.pack.sea
@@ -1081,6 +1487,9 @@ class D20DR:
         if length == "short":
             changes.tick(rest.short_minutes * sheet.MINUTE)
             for pc in resters:
+                if features.no_rest_heal(self.pack.features, changes[pc]):
+                    lines.append(f"{changes.name(pc)} can't heal by resting")
+                    continue
                 gained = sheet.heal(changes, pc, sheet.roll(dice, rest.short_heal, "short rest"))
                 lines.append(f"{changes.name(pc)} heals {gained}")
         else:
@@ -1114,14 +1523,17 @@ class D20DR:
             changes.set(pc, "unfed_days", unfed)
         if sick:
             loss = sheet.roll(dice, rest.sick_loss, f"{name} sickness")
-            sheet.take_damage(changes, pc, loss, dice, self.pack, pc=True)
+            sheet.take_damage(changes, pc, loss, dice, self.pack, pc=True, spec=rest.sick_loss)
             line = f"{name} is {', '.join(sick)} and loses {loss} HP"
         elif food is None:
             line = f"{name} has nothing to eat and heals nothing"
             if unfed > rest.starving_after:
                 loss = sheet.roll(dice, rest.starving_loss, f"{name} starving")
-                sheet.take_damage(changes, pc, loss, dice, self.pack, pc=True)
+                spec = rest.starving_loss
+                sheet.take_damage(changes, pc, loss, dice, self.pack, pc=True, spec=spec)
                 line = f"{name} is starving and loses {loss} HP"
+        elif features.no_rest_heal(self.pack.features, char):
+            line = f"{name} eats but can't heal by resting"
         else:
             gained = sheet.heal(changes, pc, sheet.roll(dice, rest.long_heal, f"{name} rest"))
             line = f"{name} eats and heals {gained}"
@@ -1162,12 +1574,16 @@ class D20DR:
         held = effects.active(changes[target], changes.clock)
         cured = [c for c in held if c in treatment.cures]
         for condition in cured:  # lasting and timed alike
-            fight.lift_condition(changes, target, condition)
-        gained = sheet.heal(changes, target, sheet.roll(dice, treatment.heal, "treatment"))
+            sheet.lift_condition(changes, target, condition)
         cures = f", ends {', '.join(cured)}" if cured else ""
+        if features.no_rest_heal(self.pack.features, changes[target]):
+            healed = f"{whom} can't heal this way"  # stopping bleeding and cures still work
+        else:
+            gained = sheet.heal(changes, target, sheet.roll(dice, treatment.heal, "treatment"))
+            healed = f"heals {gained}"
         return Resolution(
             True,
-            f"{who} treats {whom} with {kit}: heals {gained}{cures}",
+            f"{who} treats {whom} with {kit}: {healed}{cures}",
             deltas=changes.deltas,
         )
 
@@ -1206,6 +1622,8 @@ class D20DR:
         notes = [*base.details.get("notes", []), *changes.notes]
         if notes:
             details["notes"] = notes
+        if changes.cards:
+            details["cards"] = [*details.get("cards", []), *changes.cards]
         return Resolution(base.success, base.summary, [*base.deltas, *changes.deltas], details)
 
     def _round(
@@ -1237,6 +1655,7 @@ class D20DR:
                     if changes[foe.id].get(flag) is True:
                         changes.set(foe.id, flag, False)
             self._terrify(changes, foes, panel.party_here(state, action.actor), dice)
+            self._nerve(changes, panel.party_here(state, action.actor), dice)
             changes.notes.append(
                 "The foes act first." if fight_now["first"] == "foes" else "The party acts first."
             )
@@ -1261,6 +1680,7 @@ class D20DR:
             if not standing:
                 changes.deltas.append(StateDelta("set", "@fight", "", None))
                 changes.notes.append("The fight is over.")
+                fight.end_fight_conditions(self.pack, changes, changes.ids())
             else:
                 changes.tick(1)
                 round_ = fight_now.get("round", 1) + 1
@@ -1279,6 +1699,40 @@ class D20DR:
             for pc in here:
                 if pc in changes and sheet.awake(changes[pc], changes.clock):
                     fight.befall(self.pack, changes, pc, hit, dice, pc=True)
+
+    def _nerve(self, changes: Changes, here: list[str], dice: Dice) -> None:
+        """Those with a feature tested as a fight starts test now; a condition follows."""
+        fight.end_fight_conditions(self.pack, changes, here)  # what an earlier fight left
+        for pc in here:
+            if pc not in changes or not sheet.awake(changes[pc], changes.clock):
+                continue
+            for feature, _ in features.held(self.pack.features, changes[pc]):
+                start = feature.fight_start
+                if start is None:
+                    continue
+                strike = fight.test(self.pack, changes, pc, start.ability, start.dr, dice, [])
+                ability = self.pack.abilities[start.ability].name
+                changes.notes.append(
+                    f"{changes.name(pc)}'s {feature.name}: {ability} d20 {strike.d20} "
+                    f"{strike.modifier:+d} vs DR {strike.dr}, "
+                    + ("passes." if strike.hit else "fails.")
+                )
+                condition = start.passed if strike.hit else start.fail
+                told: list[str] = []
+                if condition:
+                    fight.give_condition(changes, pc, condition, None, dice)
+                    text = self.pack.gear.conditions[condition].text
+                    told = [f"{changes.name(pc)} is {condition}." + (f" {text}" if text else "")]
+                    changes.notes.extend([text] if text else [])
+                changes.cards.append(
+                    {
+                        "title": f"{changes.name(pc)}'s {feature.name}",
+                        "outcome": "Pass" if strike.hit else "Fail",
+                        "good": strike.hit,
+                        "test": _test_record(ability, strike),
+                        "notes": told,
+                    }
+                )
 
     def _standing(self, changes: Changes, eid: str) -> bool:
         char = changes[eid]
@@ -1375,9 +1829,11 @@ class D20DR:
 
     def _would_defend(self, changes: Changes, defender: str, foe: str, dice: Dice) -> bool:
         """Peek with a copy of the dice: does the next defence roll succeed?"""
-        alone = Changes({"entities": {defender: changes[defender]}, "clock": changes.clock})
+        people = {defender: changes[defender], foe: changes[foe]}
+        alone = Changes({"entities": people, "clock": changes.clock})
         dr = _dr_to_defend(changes[foe], self.pack)
-        return fight.test(self.pack, alone, defender, "defence", dr, copy.deepcopy(dice), []).hit
+        peek = copy.deepcopy(dice)
+        return fight.test(self.pack, alone, defender, "defence", dr, peek, [], other=foe).hit
 
     def _strike_back(self, changes: Changes, defender: str, foe: str, dice: Dice) -> None:
         """A natural 20 on defence: a free attack, if the weapon in hand can make one."""
@@ -1426,7 +1882,9 @@ class D20DR:
             options.append(("reroll", "Reroll the d20"))
         if not resolution.success and test.get("d20") != 1 and "dr" not in spent:
             options.append(("dr", f"Lower the DR by {fight.LUCK_DR}"))
-        if own is not None and own.hit and "max" not in spent:
+        first = resolution.details.get("first")  # the luck changes the first attack only
+        hit = first.get("hit") is True if isinstance(first, dict) else own and own.hit
+        if hit and "max" not in spent:
             options.append(("max", "Deal the most damage"))
         if test.get("d20") == 1 and "fumble" not in spent:
             options.append(("fumble", "Cancel the fumble"))
@@ -1443,17 +1901,35 @@ class D20DR:
             raise IntentError(f"no choice {pick.choice!r} is offered")
         spent = [*(resolution.details.get("luck_spent") or ()), pick.option]
         test = resolution.details["test"]
+        magic = action.kind in MAGIC_TESTS
+        kept = resolution.details.get("rolls") if pick.option != "reroll" or magic else None
         over = fight.Overrides(
-            d20=None if pick.option == "reroll" else test.get("d20"),
+            # Kept rolls give the d20s back in order (magic may test twice, a turn may
+            # hold more attacks); a reroll rolls anew.
+            d20=None if pick.option == "reroll" or isinstance(kept, list) else test.get("d20"),
             dr_shift=fight.LUCK_DR * spent.count("dr"),
             max_damage="max" in spent,
             no_fumble="fumble" in spent,
         )
         changes = Changes(state)
         changes.acted = _acted_before(state, action)
-        handler = {"test": self._test, "escape": self._escape}.get(action.kind, self._attack)
+        handler = {
+            "test": self._test,
+            "escape": self._escape,
+            "use_relic": self._use_relic,
+            "cast_ritual": self._cast_ritual,
+            "pray": self._pray,
+            "cast_spell": self._cast_spell,
+            "use_power": self._use_power,
+        }.get(action.kind, self._attack)
         # A reroll rolls everything anew; any other spend keeps the other rolls as they fell.
-        kept = resolution.details.get("rolls") if pick.option != "reroll" else None
+        # Magic rerolls only its Spirit tests (the caster's and a helper's): the day's casts
+        # and the power's rolls stay.
+        if magic and pick.option == "reroll" and isinstance(kept, list):
+            spirit = self.pack.abilities["spirit"].name
+            casters = [action.actor, action.params.get("helper")]
+            labels = {f"{changes.name(c)} {spirit}" for c in casters if c in changes}
+            kept = [r for r in kept if not (isinstance(r, dict) and r.get("label") in labels)]
         start = len(dice.log)
         rolling = fight.KeptDice(dice, list(kept)) if isinstance(kept, list) else dice
         again = handler(action, state, changes, rolling, over)
@@ -1469,6 +1945,9 @@ class D20DR:
             "own": len(mine),
             "rolls": fight.rolls_since(dice, start),
         }
+        if magic and isinstance(rolling, fight.KeptDice):
+            # A power not rolled this time (the test failed) keeps its roll for a later spend.
+            details["rolls"] = [*details["rolls"], *rolling.unused()]
         return Resolution(again.success, again.summary, [*kept, *mine], details)
 
     def defence_choices(
@@ -1540,23 +2019,35 @@ class D20DR:
 
     def _skipping(self, char: JSON, clock: int) -> str | None:
         """The active condition that costs the character their turn, if any."""
-        for condition in effects.active(char, clock):
-            rule = self.pack.gear.conditions.get(condition)
-            if rule is not None and rule.skip_turn:
-                return condition
-        return None
+        return fight.skipping(self.pack, char, clock)
 
     def upkeep(self, state: JSON, dice: Dice) -> Resolution | None:
-        """Those bleeding out die when their time runs out."""
+        """Those bleeding out die when their time runs out; a passive relic brings its
+        dead carrier back, or the pack's after-death class does; summoned creatures leave
+        at dawn."""
         changes = Changes(state)
         _bleed_out(changes)
+        present = (state.get("scene") or {}).get("present") or []
+        casting.dismiss(changes, _party(state), list(present))
+        casting.dawn(self.pack, changes, _heroes(state), dice)
+        fighting = bool(state.get("fight"))
+        casting.return_from_death(self.pack, changes, _party(state), fighting)
+        growth.rise_again(self.pack, changes, _heroes(state), dice)
+        if not state.get("fight"):  # however the fight ended, its conditions end with it
+            fight.end_fight_conditions(self.pack, changes, changes.ids())
         if not changes.deltas:
             return None
         return Resolution(True, " ".join(changes.notes), changes.deltas, {"notes": changes.notes})
 
     def campaign_over(self, state: JSON, pcs: list[str]) -> bool:
         entities = state["entities"]
-        return bool(pcs) and all(sheet.is_dead(entities.get(pc) or {}) for pc in pcs)
+        gone = [entities.get(pc) or {} for pc in pcs]
+        return bool(pcs) and all(
+            sheet.is_dead(c)
+            and not casting.will_return(self.pack, c)
+            and not growth.will_rise(self.pack, c)
+            for c in gone
+        )
 
     def validate_delta(self, delta: StateDelta, state: JSON) -> bool:
         head = delta.path.split(".")[0]
@@ -1584,6 +2075,9 @@ class D20DR:
             return type(value) is int and 2 <= value <= 20
         if delta.path == "armor":
             return type(value) is int and value in fight.ARMOR_DIE
+        if delta.path == "rituals":
+            known = self.pack.magic.rituals if self.pack.magic is not None else {}
+            return isinstance(value, list) and all(r in known for r in value)
         if delta.path == "coins":  # kept by code (issue #323)
             units = self.coin_units()
             return isinstance(value, dict) and all(
@@ -1608,9 +2102,23 @@ class D20DR:
         details = resolution.details
         cards: list[RollCard] = []
         test = details.get("test")
+        for extra in details.get("cards") or ():
+            if isinstance(extra, dict) and isinstance(extra.get("test"), dict):
+                good = extra.get("good") is True
+                card = _test_card(
+                    str(extra.get("title")), str(extra.get("outcome")), good, extra["test"]
+                )
+                cards.append(replace(card, notes=tuple(str(n) for n in extra.get("notes") or ())))
         own = resolution.player_attack
+        first = details.get("first")
+        if own and isinstance(first, dict):  # more attacks this turn: the card is the first's
+            own = AttackRecord(
+                own.attacker, own.target, first.get("hit") is True, int(first.get("damage") or 0)
+            )
         if isinstance(test, dict):
             title = f"{own.attacker} → {own.target}" if own else f"{test.get('ability')} test"
+            if own and isinstance(first, dict):
+                title += ", first attack"
             outcome = (
                 ("Hit" if own.hit else "Miss")
                 if own
@@ -1618,16 +2126,9 @@ class D20DR:
             )
             card = _test_card(title, outcome, resolution.success, test)
             if own and own.hit:
-                card = RollCard(
-                    card.title,
-                    card.outcome,
-                    card.good,
-                    card.subtitle,
-                    (),
-                    (*card.parts, CardPart("Damage", str(own.damage))),
-                    card.versus,
-                )
-            cards.append(card)
+                card = replace(card, parts=(*card.parts, CardPart("Damage", str(own.damage))))
+            more = [str(n) for n in details.get("more") or ()]
+            cards.append(replace(card, notes=tuple(more)) if more else card)
         rows = details.get("attacks") or []
         for attack, row in zip(resolution.foe_attacks, rows, strict=False):
             defence = row.get("defence") if isinstance(row, dict) else None
@@ -1647,7 +2148,7 @@ def _test_card(title: str, outcome: str, good: bool, test: JSON) -> RollCard:
         "Roll", str(total), (("d20", str(d20)), (str(test.get("ability", "")), f"{modifier:+d}"))
     )
     versus = CardVersus(str(total), f"DR {dr}", f"by {abs(total - dr)}", good)
-    return RollCard(title, outcome, good, "Test", (), (part,), versus)
+    return RollCard(title, outcome, good, "Test", (), (part,), versus, dice=(CardDie(20, d20),))
 
 
 def _defence_card(attack: AttackRecord, defence: JSON) -> RollCard:
@@ -1667,6 +2168,7 @@ def _defence_card(attack: AttackRecord, defence: JSON) -> RollCard:
         (),
         (*card.parts, CardPart("Damage", str(attack.damage))),
         card.versus,
+        dice=card.dice,
     )
 
 
@@ -1681,6 +2183,24 @@ def _roster(fight: JSON, foes: list[Foe], changes: Changes) -> list[Foe]:
     return [*(Foe(eid) for eid in seen), *(f for f in foes if f.id not in seen)]
 
 
+def _struck(strike: fight.Strike) -> str:
+    return (f"hit for {strike.damage}" if strike.hit else "miss") + (
+        " (critical)" if strike.crit else " (fumble)" if strike.fumble else ""
+    )
+
+
+def _party(state: JSON) -> list[str]:
+    return [p for p in state.get("party") or () if isinstance(p, str)]
+
+
+SOLO_HERO = "player"  # the engine's id for the lone player character
+
+
+def _heroes(state: JSON) -> list[str]:
+    """The player characters: the party, or the lone hero when there is no party."""
+    return _party(state) or [SOLO_HERO]
+
+
 def _bleed_out(changes: Changes) -> None:
     """Those whose bleeding time has run out die, before anything else happens."""
     for eid in changes.ids():
@@ -1692,7 +2212,7 @@ def _bleed_out(changes: Changes) -> None:
             and changes.clock >= bleeding["dies_at"]
             and not sheet.is_dead(char)
         ):
-            changes.set(eid, "dead", True)
+            sheet.kill(changes, eid)
             changes.set(eid, "bleeding", None)
             changes.notes.append(f"{changes.name(eid)} bleeds to death.")
 
@@ -1718,17 +2238,6 @@ def _defence_picks(resolution: Resolution, phase: str) -> list[JSON]:
         ):
             out.append(entry)
     return out
-
-
-def _attack_json(attack: gear.FoeAttack) -> JSON:
-    row: JSON = {"name": attack.name, "damage": str(attack.damage)}
-    if attack.gun:
-        row["gun"] = True
-    if attack.area:
-        row["area"] = True
-    if attack.on_hit is not None:
-        row["on_hit"] = effects.on_hit_json(attack.on_hit)
-    return row
 
 
 def _acted_before(state: JSON, action: Action) -> set[str]:

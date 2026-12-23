@@ -107,6 +107,8 @@ class Weapon:
     # Weapon features from the expanded weapon rules (D-140, issue #596).
     small: bool = False
     """Two of the same small weapon share one place at hand."""
+    shield: bool = False
+    """A shield: taken in hand, it goes in the shield hand beside a one-handed weapon."""
     penetrating: tuple[str, ...] | None = None
     """Halves the target's armor, with a bane on damage: on every hit (``()``) or only with
     the damage types listed; ``None`` for a weapon that doesn't."""
@@ -277,8 +279,10 @@ MONSTER_EFFECTS = (
     "frozen",
     "blind",
     "curse",
+    "rally",
 )
-"""What a row of a monster's attack table does besides its damage (D-107, D-111, D-113)."""
+"""What a row of a monster's attack table does besides its damage (D-107, D-111, D-113);
+``rally`` gives its side's attacks a boon until its next turn (D-208)."""
 ANY_CONDITION = "any"
 """A row's ``condition`` that lets the victim take one they don't have yet (D-107)."""
 MONSTER_ROWS = 6
@@ -635,6 +639,8 @@ class RulesPack:
     """Object kinds that can be struck: armor and HP (D-110)."""
     money: dict[str, int] = field(default_factory=dict)
     """Each coin's worth in the smallest coin (issue #323)."""
+    errands: dict[str, str] = field(default_factory=dict)
+    """The skill a person sent off rolls, by kind of errand (D-149)."""
     carry: Carry | None = None
     """Carrying capacity, or ``None`` for a pack without encumbrance (issue #323)."""
     at_hand: int = 1
@@ -941,6 +947,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         ranged_mishaps=ranged,
         abilities=abilities,
         money=_money(data.get("money")),
+        errands=_errands(data.get("errands"), skills),
         services={k: _service(k, v) for k, v in data.get("services", {}).items()},
         trade=_trade(data.get("trade"), skills, conditions),
         carry=_carry(data.get("carry"), attributes),
@@ -991,6 +998,15 @@ def _money(table: object) -> dict[str, int]:
     if 1 not in table.values():
         raise ValueError("money needs a coin worth 1")
     return {_text(k, "money"): v for k, v in table.items()}
+
+
+def _errands(table: object, skills: dict[str, str]) -> dict[str, str]:
+    """The optional ``[errands]`` table: kind of errand = the skill it rolls (D-149)."""
+    if table is None:
+        return {}
+    if not isinstance(table, dict) or any(v not in skills for v in table.values()):
+        raise ValueError("errands must name a skill from the skill list for each kind")
+    return {_text(k, "errands"): v for k, v in table.items()}
 
 
 def _carry(table: object, attributes: tuple[str, ...]) -> Carry | None:
@@ -1105,6 +1121,8 @@ def _weapon(name: str, row: dict[str, Any], skills: dict[str, str], strength: st
     grip, reach, durability = row.get("grip", 1), row.get("reach"), row.get("durability")
     if type(grip) is not int or grip not in (1, 2):
         raise ValueError(f"{where}: grip must be 1 or 2 hands")
+    if row.get("shield") is True and (grip != 1 or row.get("no_parry") is True):
+        raise ValueError(f"{where}: a shield must be one-handed and able to parry")
     if reach is not None and (type(reach) is not int or reach < 0):
         raise ValueError(f"{where}: reach must be a nonnegative whole number of meters")
     if durability is not None and (type(durability) is not int or durability < 1):
@@ -1169,6 +1187,7 @@ def _weapon(name: str, row: dict[str, Any], skills: dict[str, str], strength: st
                 "harmless",
                 "unarmed",
                 "no_shot_parry",
+                "shield",
             )
         },
         penetrating=None if pen is None else (() if pen is True else tuple(pen)),

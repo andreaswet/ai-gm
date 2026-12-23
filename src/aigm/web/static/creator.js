@@ -12,7 +12,10 @@
       for (const li of items) {
         li.hidden = !li.dataset.text.includes(text) || (family !== "" && li.dataset.family !== family);
       }
-      for (const group of groups) group.hidden = !group.querySelector("li:not([hidden])");
+      for (const group of groups) {
+        group.hidden = !group.querySelector("li:not([hidden])");
+        if (text && !group.hidden && group.tagName === "DETAILS") group.open = true; // show what a search finds
+      }
     };
     search?.addEventListener("input", apply);
     for (const chip of chips) {
@@ -39,4 +42,10 @@
     // Storage can be blocked; the list then starts at the top.
   }
 })();
+// Start over asks once before it clears every pick (D-174).
+for (const button of document.querySelectorAll("[data-confirm]")) {
+  button.addEventListener("click", (event) => {
+    if (!window.confirm(button.dataset.confirm)) event.preventDefault();
+  });
+}
 document.querySelector('.creator-steps [aria-current="step"]')?.scrollIntoView({ block: "nearest", inline: "center" });

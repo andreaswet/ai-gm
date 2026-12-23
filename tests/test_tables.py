@@ -1,4 +1,5 @@
-"""Encounter and omen tables from a setting pack (D-128). No book text: made-up rows."""
+"""Encounter, omen and new-place tables from a setting pack (D-128, D-167). No book text:
+made-up rows."""
 
 from __future__ import annotations
 
@@ -16,7 +17,24 @@ from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.pipeline.prepared import Goal
-from aigm.pipeline.tables import MADE_UP, TABLE, Row, encounter, omen_mark, omen_open, roll_row
+from aigm.pipeline.tables import (
+    MADE_UP,
+    MET,
+    TABLE,
+    Asked,
+    Row,
+    Table,
+    asked_here,
+    asked_schema,
+    encounter,
+    encounter_mark,
+    omen_mark,
+    omen_open,
+    roll_asked,
+    roll_row,
+    roll_table,
+    row_key,
+)
 from aigm.ruleset import ClockUnit
 from aigm.session.settings import SettingPackError, load_setting_pack
 
@@ -24,6 +42,7 @@ SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "settings" / "brack
 USAGE = Usage(0, 0, 0.0)
 ROWS = (Row("A pedlar with a lame mule.", 2), Row("A heron-masked hunter."))
 OMENS = (Row("The river runs red."), Row("Crows fall silent."))
+MEETS = {"mereward": Table(ROWS)}
 UNITS = (ClockUnit("hour", 1), ClockUnit("day", 24))
 
 
@@ -52,17 +71,17 @@ def test_a_row_is_picked_by_weight_with_seeded_dice() -> None:
 
 
 def test_an_encounter_is_from_the_regions_table_about_half_the_time() -> None:
-    sources = [encounter(_state(), {"mereward": ROWS}, Dice(seed)) for seed in range(60)]
-    assert sources == [encounter(_state(), {"mereward": ROWS}, Dice(seed)) for seed in range(60)]
-    from_table = [row for source, row in sources if source == TABLE]
+    sources = [encounter(_state(), MEETS, Dice(seed), {}) for seed in range(60)]
+    assert sources == [encounter(_state(), MEETS, Dice(seed), {}) for seed in range(60)]
+    from_table = [row for source, row, _ in sources if source == TABLE]
     assert 15 < len(from_table) < 45 and set(from_table) <= {r.text for r in ROWS}
-    assert all(row is None for source, row in sources if source == MADE_UP)
+    assert all(row is None and not met for source, row, met in sources if source == MADE_UP)
 
 
 def test_a_region_without_a_table_always_makes_one_up() -> None:
     dice = Dice(3)
-    assert encounter(_state("lone"), {"mereward": ROWS}, dice) == (MADE_UP, None)
-    assert encounter(_state(), {}, dice) == (MADE_UP, None)
+    assert encounter(_state("lone"), MEETS, dice, {}) == (MADE_UP, None, [])
+    assert encounter(_state(), {}, dice, {}) == (MADE_UP, None, [])
     assert dice.log == []
 
 
@@ -101,7 +120,7 @@ text = "The river runs red."
 
 def test_the_pack_reads_encounter_and_omen_tables(tmp_path: Path) -> None:
     pack = load_setting_pack(_pack(tmp_path, TABLES))
-    assert pack.encounters == {"mereward": ROWS}
+    assert pack.encounters == MEETS
     assert pack.omens == (Row("The river runs red."),)
 
 
@@ -164,11 +183,11 @@ def test_the_brief_and_details_say_where_an_encounter_came_from() -> None:
     test = {"kind": "test", "actor": "pc", "params": {"attribute": "body"}}
     seen = set()
     for seed in range(12):
-        sent, result = _turn(seed, test, _state(), encounters={"mereward": ROWS})
+        sent, result = _turn(seed, test, _state(), encounters=MEETS)
         source = result.event.resolution.details["encounter_source"]
         seen.add(source)
         assert ("setting's encounter table" in sent) == (source == TABLE)
-        again, replayed = _turn(seed, test, _state(), encounters={"mereward": ROWS})
+        again, replayed = _turn(seed, test, _state(), encounters=MEETS)
         assert (again, replayed.event.resolution.details) == (sent, result.event.resolution.details)
     assert seen == {TABLE, MADE_UP}
 
@@ -188,3 +207,236 @@ def test_an_omen_under_a_ruleset_with_coins_marks_the_clock_day() -> None:
     sent, result = _turn(1, ask, _state(), _Coined(), omens=OMENS)
     assert "A dark omen happens now" in sent
     assert result.state.campaign == {"omen_day": 0}
+
+
+PLACES = {
+    "space": Table((Row("Flooded hall", then=("sign",)), Row("Low cave")), then=("detail",)),
+    "detail": Table((Row("Dripping water"), Row("Old bones", 3)), times=3),
+    "sign": Table((Row("Claw marks"),)),
+}
+
+
+def test_a_table_leads_on_to_others_and_may_roll_more_than_once() -> None:
+    texts = [roll_table(PLACES["space"], PLACES, Dice(seed), "new place") for seed in range(40)]
+    assert texts == [roll_table(PLACES["space"], PLACES, Dice(s), "new place") for s in range(40)]
+    assert any(t.startswith("Flooded hall (Claw marks; ") for t in texts)
+    assert any(t.startswith("Low cave (") and "Claw" not in t for t in texts)
+    counts = {t.count(";") for t in texts if t.startswith("Low cave")}
+    assert counts == {0, 1, 2}  # one to three details
+
+
+def test_an_always_table_never_makes_an_encounter_up() -> None:
+    always = {"mereward": Table(ROWS, always=True)}
+    sources = {encounter(_state(), always, Dice(seed), {})[0] for seed in range(30)}
+    assert sources == {TABLE}
+
+
+def test_a_book_encounter_comes_up_once_then_the_gm_makes_one_up() -> None:
+    always = {"mereward": Table(ROWS, always=True)}
+    state = _state()
+    texts = []
+    for seed in range(len(ROWS)):
+        source, text, met = encounter(state, always, Dice(seed), {})
+        assert source == TABLE and len(met) == 1
+        texts.append(text)
+        state.campaign = encounter_mark(state, met).value
+    assert sorted(texts) == sorted(r.text for r in ROWS)  # each row once
+    assert sorted(state.campaign[MET]) == sorted(row_key(r) for r in ROWS)
+    dice = Dice(1)
+    assert encounter(state, always, dice, {}) == (MADE_UP, None, [])
+    assert dice.log == []
+
+
+def test_a_table_rolled_more_than_once_never_repeats_a_row() -> None:
+    twice = {"mereward": Table(ROWS[:1], times=2, always=True)}
+    for seed in range(10):
+        source, text, met = encounter(_state(), twice, Dice(seed), {})
+        assert (source, text, met) == (TABLE, ROWS[0].text, [row_key(ROWS[0])])
+
+
+def test_a_row_met_in_one_region_is_not_met_again_in_another() -> None:
+    shared = Table(ROWS[:1], always=True)
+    state = _state()
+    _, _, met = encounter(state, {"mereward": shared}, Dice(1), {})
+    state.campaign = encounter_mark(state, met).value
+    elsewhere = {"lone": Table(ROWS[:1], always=True)}  # the same row, written again
+    assert encounter(_state("lone"), elsewhere, Dice(1), {})[0] == TABLE
+    lone = _state("lone")
+    lone.campaign = state.campaign
+    assert encounter(lone, elsewhere, Dice(1), {}) == (MADE_UP, None, [])
+
+
+def test_a_turn_records_the_book_encounter_it_used() -> None:
+    test = {"kind": "test", "actor": "pc", "params": {"attribute": "body"}}
+    for seed in range(12):
+        _, result = _turn(seed, test, _state(), encounters=MEETS)
+        source = result.event.resolution.details["encounter_source"]
+        met = (result.state.campaign or {}).get(MET, [])
+        assert len(met) == (1 if source == TABLE else 0)
+
+
+NAMED = """
+[[tables]]
+id = "folk"
+rows = [{ text = "Eel fishers" }]
+added = [{ text = "A lost bell-ringer" }]
+
+[[tables]]
+id = "space"
+rows = [{ text = "Reed maze", then = ["folk"] }]
+times = 2
+
+[[encounters]]
+region = "mereward"
+table = "folk"
+always = true
+
+[[new_places]]
+region = "mereward"
+table = "space"
+"""
+
+
+def test_the_pack_reads_named_tables_new_places_and_shared_encounters(tmp_path: Path) -> None:
+    pack = load_setting_pack(_pack(tmp_path, NAMED))
+    folk = Table((Row("Eel fishers"), Row("A lost bell-ringer")))
+    assert pack.tables == {"folk": folk, "space": Table((Row("Reed maze", then=("folk",)),), 2)}
+    assert pack.encounters == {"mereward": replace(folk, always=True)}
+    assert pack.new_places == {"mereward": pack.tables["space"]}
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "problem"),
+    [
+        ('then = ["folk"]', 'then = ["nobody"]', "then names no table 'nobody'"),
+        (
+            'rows = [{ text = "Eel fishers" }]',
+            'rows = [{ text = "Eel fishers", then = ["space"] }]',
+            "leads back to itself",
+        ),
+        ('table = "folk"\nalways', 'table = "gone"\nalways', "table names no table 'gone'"),
+        ('table = "space"', 'table = "space"\nalways = true', "unknown fields always"),
+        ("times = 2", "times = 0", "times must be a whole number"),
+    ],
+)
+def test_bad_named_tables_are_refused(tmp_path: Path, old: str, new: str, problem: str) -> None:
+    assert old in NAMED
+    with pytest.raises(SettingPackError, match=problem):
+        load_setting_pack(_pack(tmp_path, NAMED.replace(old, new)))
+
+
+def test_the_gm_may_ask_for_a_new_place_only_where_a_table_is() -> None:
+    ask = {"kind": "freeform", "new_place": {"reason": "a side passage"}}
+    new_places = {"mereward": PLACES["space"]}
+    sent, _ = _turn(1, ask, _state(), new_places=new_places, tables=PLACES)
+    assert "comes into a new place" in sent and ("Flooded hall" in sent or "Low cave" in sent)
+    again, _ = _turn(1, ask, _state(), new_places=new_places, tables=PLACES)
+    assert again == sent
+    sent, _ = _turn(1, ask, _state("lone"), new_places=new_places, tables=PLACES)
+    assert "comes into a new place" not in sent
+
+
+def test_the_new_place_field_is_offered_only_where_a_table_is() -> None:
+    for where, offered in (("alderbank", True), ("lone", False)):
+        intent = FakeProvider([Completion('{"kind": "freeform"}', USAGE)])
+        providers = Providers(
+            intent,
+            FakeProvider([Completion("Mist.", USAGE)]),
+            FakeProvider([Completion('{"deltas": []}', USAGE)]),
+        )
+        with MemoryStore(":memory:") as memory:
+            pipeline = TurnPipeline(_Meets(), providers, memory, TurnPrompts.load(), "pc")
+            pipeline.new_places = {"mereward": PLACES["space"]}
+            pipeline.tables = PLACES
+            pipeline.run("I look around.", _state(where), 1)
+        schema = intent.calls[0].json_schema
+        assert ("new_place" in schema["properties"]) == offered
+
+
+def test_a_failed_action_brings_no_new_place() -> None:
+    ask = {"kind": "test", "actor": "pc", "params": {"attribute": "body"}}
+    ask["new_place"] = {"reason": "a climb into a side cave"}
+    seen = set()
+    for seed in range(12):
+        sent, result = _turn(
+            seed, ask, _state(), new_places={"mereward": PLACES["space"]}, tables=PLACES
+        )
+        success = result.event.resolution.success
+        seen.add(success)
+        assert ("comes into a new place" in sent) == success
+    assert seen == {True, False}
+
+
+SEARCH = {
+    "search": Table((Row("A hidden cache", treasure=2), Row("A loose stone, nothing more"))),
+}
+ASKS = {"mereward": (Asked("search", "when the party searches with success", True),)}
+
+
+def test_an_asked_table_is_offered_only_in_its_region() -> None:
+    assert asked_here(_state(), ASKS) == list(ASKS["mereward"])
+    assert asked_here(_state("lone"), ASKS) == []
+    schema = asked_schema(asked_here(_state(), ASKS)) or {}
+    assert schema["table"]["enum"] == ["search"] and "searches" in schema["table"]["description"]
+    assert asked_schema([]) is None
+
+
+def test_an_asked_table_rolls_its_treasure_and_waits_for_success() -> None:
+    offered = ASKS["mereward"]
+    rolls = {roll_asked("search", offered, SEARCH, True, Dice(seed)) for seed in range(20)}
+    assert rolls == {("A hidden cache", 2), ("A loose stone, nothing more", 0)}
+    assert roll_asked("search", offered, SEARCH, False, Dice(1)) is None
+    assert roll_asked("search", offered, SEARCH, None, Dice(1)) is None
+    assert roll_asked("vault", offered, SEARCH, True, Dice(1)) is None
+    anytime = (Asked("search", "any time"),)
+    assert roll_asked("search", anytime, SEARCH, False, Dice(1)) is not None
+
+
+def test_a_turn_rolls_the_asked_table_for_the_narrator() -> None:
+    ask = {"kind": "test", "actor": "pc", "params": {"attribute": "body"}, "table": "search"}
+    seen = set()
+    for seed in range(12):
+        sent, result = _turn(seed, ask, _state(), asks=ASKS, tables=SEARCH)
+        success = result.event.resolution.success
+        seen.add(success)
+        assert ("rolled on the setting's search table" in sent) == success
+    assert seen == {True, False}
+
+
+ASKED = (
+    NAMED
+    + """
+[[tables]]
+id = "cache"
+rows = [{ text = "A hidden cache", treasure = 2 }]
+
+[[asks]]
+region = "mereward"
+table = "cache"
+ask = "when the party searches a room and the roll succeeds"
+on_success = true
+"""
+)
+
+
+def test_the_pack_reads_asked_tables(tmp_path: Path) -> None:
+    pack = load_setting_pack(_pack(tmp_path, ASKED))
+    assert pack.tables["cache"].rows == (Row("A hidden cache", treasure=2),)
+    (asked,) = pack.asks["mereward"]
+    assert asked == Asked("cache", "when the party searches a room and the roll succeeds", True)
+    for old, new in (
+        ('table = "cache"', 'table = "gone"'),
+        ('region = "mereward"\ntable = "cache"', 'region = "alderbank"\ntable = "cache"'),
+        ("treasure = 2", "treasure = 9"),
+        ("on_success = true", "on_success = 1"),
+    ):
+        with pytest.raises(SettingPackError):
+            load_setting_pack(_pack(tmp_path / new[:4].strip('"= '), ASKED.replace(old, new)))
+
+
+def test_treasure_rows_only_where_the_gm_asks(tmp_path: Path) -> None:
+    stray = NAMED.replace(
+        'rows = [{ text = "Eel fishers" }]', 'rows = [{ text = "Eel fishers", treasure = 1 }]'
+    )
+    with pytest.raises(SettingPackError, match="treasure rows may only be"):
+        load_setting_pack(_pack(tmp_path, stray))

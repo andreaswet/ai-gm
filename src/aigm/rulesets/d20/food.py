@@ -217,6 +217,7 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     name = entity_title(char) or actor
     items = _items(char)
     slip: list[list[str]] = []
+    kept: list[int] = []  # each roll's die, for the threat's setback (D-187)
     gained: dict[str, int] = {}
 
     def roll(skill: str, boons: list[str], banes: list[str], what: str):  # noqa: ANN202
@@ -226,6 +227,7 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         result = roll_under(chance, boons, banes, dice, f"{name} {skill} {what}")
         slip.extend([["Boon", b] for b in boons] + [["Bane", b] for b in banes])
         slip.append([name, f"{skill} {result.kept} against {chance} {what}"])
+        kept.append(result.kept)
         return result
 
     def got(item: str, sides: tuple[int, int], label: str) -> int:
@@ -302,7 +304,7 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         items[key] = items.get(key, 0) + count
     if items != _items(char):
         changes.set(actor, "items", {k: n for k, n in items.items() if n > 0})
-    details: JSON = {"slip": slip, **details_extra}
+    details: JSON = {"slip": slip, **details_extra, **({"rolled": kept} if kept else {})}
     details.update(rules._elapse(state, changes, time, dice, actor))
     return Resolution(success, ". ".join(lines), changes.deltas, details)
 

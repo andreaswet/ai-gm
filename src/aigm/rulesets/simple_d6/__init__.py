@@ -12,7 +12,7 @@ brought to 0 HP is defeated and comes to with 1 HP.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from aigm.core.names import entity_title
 from aigm.dice import Dice
@@ -21,6 +21,7 @@ from aigm.ruleset import (
     JSON,
     Action,
     AttackRecord,
+    CardDie,
     CardPart,
     Choice,
     ClockUnit,
@@ -31,6 +32,8 @@ from aigm.ruleset import (
     Pick,
     Resolution,
     RollCard,
+    SheetBox,
+    SheetView,
     StateDelta,
     UnknownTargetError,
 )
@@ -137,6 +140,16 @@ class SimpleD6:
             },
         }
 
+    def sheet_view(self, character: JSON) -> SheetView:
+        """The four attributes as boxes on the character sheet (D-157)."""
+        return SheetView(
+            boxes=tuple(
+                SheetBox(a[:3].upper(), a.capitalize(), str(character[a]))
+                for a in ATTRIBUTES
+                if type(character.get(a)) is int
+            )
+        )
+
     def new_character(self, spec: JSON) -> JSON:
         char: JSON = {"name": spec.get("name", "Nameless")}
         for a in ATTRIBUTES:
@@ -219,7 +232,7 @@ class SimpleD6:
                 success=ok,
                 summary=f"{actor_name} {'passes' if ok else 'fails'} a {attr} test "
                 f"({odds} odds, {hits} {hit_label})",
-                details={"hits": hits, "odds": odds},
+                details={"hits": hits, "odds": odds, "rolled": list(dice.log[-1].results)},
             )
         if action.kind == "attack":
             target_id = action.params["target"]
@@ -242,6 +255,7 @@ class SimpleD6:
                 details={
                     "hits": hits,
                     "damage": hits if ok else 0,
+                    "rolled": list(dice.log[-1].results),
                     "attack": {
                         "name": actor_name,
                         "target": changes.name(target_id),
@@ -257,7 +271,12 @@ class SimpleD6:
                 success=ok,
                 summary=f"{actor_name} {'gets away' if ok else 'fails to get away'} "
                 f"({odds} odds, {hits} {'hit' if hits == 1 else 'hits'})",
-                details={"hits": hits, "odds": odds, "fled": ok},
+                details={
+                    "hits": hits,
+                    "odds": odds,
+                    "fled": ok,
+                    "rolled": list(dice.log[-1].results),
+                },
             )
         if action.kind == "rest":
             fighting = [f.id for f in action.foes if _hp(changes[f.id]) > 0]
@@ -399,14 +418,16 @@ class SimpleD6:
         details = resolution.details
         cards: list[RollCard] = []
         hits = details.get("hits")
+        rolled = details.get("rolled")  # the pool as it landed, spun on the card (D-155)
+        pool = tuple(CardDie(6, r) for r in _list(rolled) if type(r) is int)
         own = resolution.player_attack
         if own is not None:
-            cards.append(_attack_card(own))
+            cards.append(replace(_attack_card(own), dice=pool))
         elif isinstance(hits, int):
             words = "Success" if resolution.success else "Failure"
             part = CardPart("Dice showing 5 or 6", str(hits))
-            odds = details.get("odds")
-            cards.append(RollCard("Test", words, resolution.success, str(odds or ""), (), (part,)))
+            odds = str(details.get("odds") or "")
+            cards.append(RollCard("Test", words, resolution.success, odds, (), (part,), dice=pool))
         cards += [_attack_card(attack) for attack in resolution.foe_attacks]
         return cards
 
@@ -439,3 +460,7 @@ def _attack_card(attack: AttackRecord) -> RollCard:
     part = CardPart("Damage", str(attack.damage))
     title = f"{attack.attacker} → {attack.target}"
     return RollCard(title, "Hit" if hit else "Miss", hit, "Attack", (), (part,) if hit else ())
+
+
+def _list(value: object) -> list[object]:
+    return value if isinstance(value, list) else []

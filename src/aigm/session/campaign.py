@@ -13,13 +13,15 @@ with turns another session may have committed to the same file.
 from __future__ import annotations
 
 import copy
+import itertools
 import json
 import secrets
 import shutil
 import stat
 import tempfile
 import threading
-from collections.abc import Callable, Iterator, Sequence
+import tomllib
+from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -39,11 +41,12 @@ from aigm.core import (
     entity_name,
     entity_title,
     hexes,
+    initial,
 )
 from aigm.core.board import Board
 from aigm.core.board import reach as board_reach
-from aigm.core.clock import clock_label
-from aigm.core.delta import apply_recorded_delta
+from aigm.core.clock import clock_label, clock_part
+from aigm.core.delta import apply_recorded_delta, apply_recorded_in_place
 from aigm.core.hexes import HexBoard
 from aigm.dice import BACKGROUND, Dice
 from aigm.finds import IN_USE, in_use
@@ -59,39 +62,58 @@ from aigm.pipeline import (
     turn_seed,
 )
 from aigm.pipeline.bonds import LINE_WORDS, bonds_of, set_bond
+from aigm.pipeline.charts import AREA, AT, locate, vague
 from aigm.pipeline.companions import BOND, COMPANION
 from aigm.pipeline.deaths import dead
-from aigm.pipeline.extraction import LAST_PLACE
-from aigm.pipeline.intent import START_FOE
+from aigm.pipeline.details import FACTS, open_about
+from aigm.pipeline.extraction import LAST_PLACE, matters, shortened
+from aigm.pipeline.intent import START_FOE, place_foe_deltas
 from aigm.pipeline.items import ITEMS, carried
-from aigm.pipeline.jobs import STATUSES, jobs
+from aigm.pipeline.jobs import OPEN, STATUSES, jobs, next_step
 from aigm.pipeline.prepared import heard_rumors, start_goal, start_rumors
 from aigm.pipeline.relations import relationship, step
+from aigm.pipeline.sites import made_rumors
+from aigm.pipeline.story import latest_story
+from aigm.pipeline.threats import threat_line
 from aigm.ruleset import (
     JSON,
+    START_JOINS,
     AbilityLists,
     AbilityRow,
     AttackRecord,
     Bar,
+    Button,
     CharacterCreation,
     Choice,
     CreationError,
     CreationStep,
     ExtraBars,
     FightBoards,
+    GearSlots,
+    GearView,
     HexBoards,
     ItemHints,
     Panel,
     Pick,
     Resolution,
     RollCard,
+    RollPreviews,
     Ruleset,
-    SheetFacts,
+    RulesPackError,
+    SheetLayout,
+    SheetView,
     StateDelta,
+    TreasureDeck,
 )
 from aigm.session.loot import FindView, LootView, carried_finds, loot_view
 from aigm.session.settings import (
+    CARD,
+    START_KEY,
     SettingPack,
+    SettingPackError,
+    SoloStartError,
+    foe_entities,
+    list_rules_packs,
     load_setting,
     place_position,
     rules_pack_folder,
@@ -105,8 +127,10 @@ CREATION = "creation"
 """A player character's unfinished creation: the ruleset's draft and the dice used (#223)."""
 HIDDEN = (
     "notes",
+    FACTS,  # shown in the sheet's Details tab only (D-201)
     "sheet",
     "sheet_tries",
+    "more_tries",
     "relationship",
     "knows_player",
     "companionship",
@@ -194,6 +218,8 @@ class TurnView:
     """What the party gained or lost this turn, from the deltas code applied (issue #283)."""
     actor_name: str | None = None
     """Who acted this turn, for the story's turn heading (#565)."""
+    entered: EntityView | None = None
+    """The place this turn moved the party to, with its description then (D-177)."""
 
 
 @dataclass(frozen=True)
@@ -203,8 +229,6 @@ class WaitingView:
     turn: TurnView
     """The turn so far: the action and its roll slip, with no narration."""
     choices: tuple[Choice, ...]
-    rejection: str | None = None
-    """The AI as GM's reason for turning down the player's last answer."""
     defence: bool = False
     """The wait is for a defence against a foe's hit, not for the player's own roll."""
 
@@ -270,6 +294,8 @@ class EntityView:
     """Fighting the party now, or waiting to as a start's foe (issue #537)."""
     companion: bool = False
     """Travels with the party (D-067), so the bar lists them with it (issue #537)."""
+    dead: bool = False
+    """Has died: the plate says Dead instead of HP (issue #453)."""
 
     @property
     def title(self) -> str:
@@ -292,7 +318,12 @@ class SceneSnapshot:
     place_ancestors: dict[str, tuple[str, ...]] = field(default_factory=dict)
     player: EntityView | None = None
     clock: str | None = None
-    """Game time in the ruleset's two largest units, such as "Day 1, shift 2" (D-039)."""
+    """Game time in the ruleset's two largest units, such as "Day 3, evening" (D-039, D-204)."""
+    clock_part: tuple[int, int] | None = None
+    """The part of the day from 1 and the parts in a day, such as (3, 4), when the ruleset
+    names them; the page draws one mark per part (D-204)."""
+    threat: str | None = None
+    """The danger level where the party is, such as "Danger here: 3 of 6" (D-160)."""
 
     def display(self) -> SceneView:
         return SceneView(
@@ -335,6 +366,11 @@ class MapPoint:
     description: str
     x: float
     y: float
+    made: bool = False
+    """Put on the map in play (D-217): the picture prints no name for it, so its dot
+    stays shown on a map whose dots are hidden (D-103)."""
+    radius: float = 0.0
+    """A vague lead's soft circle, in percent of the picture's width, or 0 for a dot."""
 
 
 @dataclass(frozen=True)
@@ -348,6 +384,10 @@ class PersonView:
     score: int | None
     health: tuple[int, int] | None
     description: str
+    role: str | None = None
+    foe: bool = False
+    """Fighting the party now, or placed as a start's foe (issue #453)."""
+    dead: bool = False
 
 
 @dataclass(frozen=True)
@@ -407,6 +447,8 @@ class MapView:
     first. Their ``x`` and ``y`` are unused. Empty on a map."""
     beyond: bool = False
     """Whether the party is beyond the map, so the setting's map links back to the list."""
+    jobs: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    """The goals of the open jobs that lead to each place shown, by place ID (issue #585)."""
 
 
 @dataclass(frozen=True)
@@ -442,6 +484,55 @@ class TurnRolls:
 
 
 @dataclass(frozen=True)
+class SheetCard:
+    """One player character's sheet (D-157): the ruleset's layout with HP and bars."""
+
+    id: str
+    name: str
+    health: tuple[int, int] | None
+    bars: tuple[Bar, ...]
+    view: SheetView
+    dead: bool = False
+
+
+@dataclass(frozen=True)
+class AbilityOwner:
+    """One hero's part of the Abilities drawer (issue #584): the rows with a Use button,
+    under their group headings such as a spell school, then the rows used another way,
+    then the rows not possible now."""
+
+    id: str
+    name: str
+    bar: Bar | None
+    """The ruleset's first bar, such as willpower, shown by the hero's name."""
+    groups: tuple[tuple[str, tuple[AbilityRow, ...]], ...]
+    """``(heading, rows)`` of the rows with a usable Use button, in the ruleset's order;
+    the hero's own abilities have no heading."""
+    shut: tuple[AbilityRow, ...]
+    """Rows whose Use button is greyed, each with the ruleset's reason."""
+    notes: tuple[AbilityRow, ...] = ()
+    """Rows without a Use button, used another way, such as always on or named on a roll."""
+
+
+WAITING_REASON = "Not now: settle the waiting roll first."
+
+
+def sort_abilities(
+    rows: Sequence[AbilityRow],
+) -> tuple[
+    tuple[tuple[str, tuple[AbilityRow, ...]], ...], tuple[AbilityRow, ...], tuple[AbilityRow, ...]
+]:
+    """Split the drawer's rows into groups usable now, the rows not possible now and the
+    rows used another way (issue #584). The ruleset decides which, by giving a row a Use
+    button or not, and by greying the button with a reason."""
+    first = {group: n for n, group in reversed(list(enumerate(r.group for r in rows)))}
+    usable = sorted((r for r in rows if r.use and r.use.enabled), key=lambda r: first[r.group])
+    groups = tuple((g, tuple(rs)) for g, rs in itertools.groupby(usable, lambda r: r.group))
+    shut = tuple(r for r in rows if r.use and not r.use.enabled)
+    return groups, shut, tuple(r for r in rows if r.use is None)
+
+
+@dataclass(frozen=True)
 class SessionSummary:
     ruleset_id: str
     ruleset_name: str
@@ -455,20 +546,27 @@ class SessionSummary:
     player_id: str = ""
     item_hints: dict[str, str] = field(default_factory=dict)
     """How a player would use each carried item, where the ruleset says (issue #229)."""
-    sheet_facts: dict[str, tuple[tuple[str, str], ...]] = field(default_factory=dict)
-    """Each player character's figures the rules work out, such as damage bonuses (#565)."""
+    sheets: tuple[SheetCard, ...] = ()
+    """Each player character's sheet, the leader first (D-157)."""
     jobs: tuple[JobView, ...] = ()
     """The party's jobs, open ones first (D-064)."""
     rumors: tuple[tuple[str, str], ...] = ()
     """``(text, site)`` of each rumor the party has heard, in order (D-127)."""
-    abilities: tuple[tuple[str, str, int | None, tuple[AbilityRow, ...]], ...] = ()
-    """``(id, name, WP, rows)`` for each party member with abilities (D-093)."""
+    abilities: tuple[AbilityOwner, ...] = ()
+    """Each party member with abilities (D-093)."""
     bonds: tuple[tuple[str, str, str, str, str], ...] = ()
     """``(PC, other PC, other's name, level, line)`` for each pair in the party (D-102)."""
     loot: LootView | None = None
     """What the party can take here (issue #569), or ``None``."""
     special_items: dict[str, FindView] = field(default_factory=dict)
     """The special finds the party carries, by item name (D-134)."""
+    gear: dict[str, GearView] = field(default_factory=dict)
+    """Each player character's gear by slot, where the ruleset gives it (issue #582)."""
+    details: tuple[tuple[str, str, tuple[str, ...]], ...] = ()
+    """``(ID, name, facts)`` for each character and place with details the player added,
+    player characters first, then the place here, then other places by name (D-201)."""
+    open_question: bool = False
+    """Whether the latest turn ended with a question that invites a detail (D-201)."""
 
 
 @dataclass(frozen=True)
@@ -484,6 +582,13 @@ class JobView:
     steps: tuple[tuple[str, str, bool], ...]
     """``(step, done when, done)`` for each step."""
     reason: str = ""
+    place: str | None = None
+    """The name of the saved place the job leads to (issue #585)."""
+    map_link: tuple[str, bool] | None = None
+    """``(place ID, whole)``: the plotted place the Map marks for this job, and whether it is
+    on the setting's map rather than the site map the party is at."""
+    pinned: bool = False
+    next_step: str | None = None
 
 
 def create_campaign(
@@ -515,6 +620,48 @@ def campaign_rules_pack(path: Path) -> str | None:
         return store.campaign_rules_pack()
 
 
+def campaign_progress(path: Path) -> tuple[int, str | None]:
+    """Turns played and the party's place now, for the saved-campaign list (issue #452).
+    Read without the campaign lock or a replay, so a turn in progress never holds it up."""
+    with MemoryStore(path, read_only=True) as store:
+        return store.usage_totals().turns, store.place_now()
+
+
+@dataclass(frozen=True)
+class RulesChoice:
+    """One game rules option on the new-campaign form: a ruleset, with a rules pack that
+    fits it if it reads one (issue #452)."""
+
+    ruleset: str
+    pack: str | None
+    name: str
+
+    @property
+    def value(self) -> str:
+        return f"{self.ruleset}:{self.pack}" if self.pack else self.ruleset
+
+
+def rules_choices(data_dir: Path) -> list[RulesChoice]:
+    """Every ruleset, by its name; one that reads a rules pack once per pack that loads for
+    it, by the pack's name."""
+    choices = []
+    packs = list_rules_packs(data_dir)
+    for ruleset_id in registry.available():
+        if not registry.uses_rules_pack(ruleset_id):
+            choices.append(RulesChoice(ruleset_id, None, registry.load(ruleset_id).name))
+            continue
+        for pack in packs:
+            folder = rules_pack_folder(pack, data_dir)
+            try:
+                ruleset = registry.load(ruleset_id, folder)
+                with (folder / "rules.toml").open("rb") as file:
+                    name = tomllib.load(file).get("name")
+            except (RulesPackError, OSError, ValueError):
+                continue  # made for another ruleset, or broken
+            choices.append(RulesChoice(ruleset_id, pack, name or ruleset.name))
+    return choices
+
+
 def load_ruleset(
     ruleset_id: str, rules_pack: str | None = None, data_dir: Path | None = None
 ) -> Ruleset:
@@ -536,18 +683,30 @@ def _initialize_campaign(
 ) -> GameState:
     if len(more_names) + 1 > MAX_PARTY:
         raise ValueError(f"a party has at most {MAX_PARTY} player characters")
+    if setting is not None:
+        _check_cards(setting, ruleset)
     if start is not None and setting is None:
         raise KeyError("a start needs a setting")
     chosen = setting.find_start(start) if setting is not None and start is not None else None
-    player = Entity(PLAYER_ID, "character", ruleset.new_character({"name": name}))
-    members = [player] + [
-        Entity(f"pc{i}", "character", ruleset.new_character({"name": other}))
-        for i, other in enumerate(more_names, start=2)
+    if chosen is not None and chosen.solo and more_names:
+        raise SoloStartError(f"{chosen.title!r} is a solo start: make one character only")
+    if setting is not None:
+        setting = setting.for_start(start)  # a start may carry its own story (D-161)
+    typed = [name, *more_names]
+    # A blank name gets a stand-in; the Name step asks for the real one when building.
+    members = [
+        Entity(
+            PLAYER_ID if i == 1 else f"pc{i}",
+            "character",
+            ruleset.new_character({"name": typed_name or ("Hero" if i == 1 else f"Hero {i}")}),
+        )
+        for i, typed_name in enumerate(typed, start=1)
     ]
+    player = members[0]
     if build and isinstance(ruleset, CharacterCreation) and ruleset.creation_steps({}):
-        for member in members:  # each is made step by step before the first turn (#223)
-            # The name typed on the form fills the Name step; the player may change it (#564).
-            draft = {"name": member.attrs["name"], "party_size": len(members)}
+        for member, typed_name in zip(members, typed, strict=True):  # made before turn 1 (#223)
+            # A typed name fills the Name step; the player may change it (#564).
+            draft = {"party_size": len(members), **({"name": typed_name} if typed_name else {})}
             member.attrs[CREATION] = {"draft": draft, "n": 0, "rolls": []}
     scene = Scene(present=[m.id for m in members], summary=OPENING_SCENE)
     state = GameState(entities={m.id: m for m in members}, scene=scene)
@@ -568,13 +727,18 @@ def _initialize_campaign(
         # A prepared campaign's hidden record, rolled from the campaign seed (D-127).
         dice = Dice(turn_seed(seed, 0))
         record = {
-            "rumors": start_rumors(setting.rumors, dice),
+            "rumors": start_rumors(setting.rumors, dice, setting.rumors_in_order),
             "goal": start_goal(setting.goal, dice),
         }
+        if chosen is not None and chosen.own_story:  # which story to play, every turn (D-161)
+            record[START_KEY] = chosen.id
         state.campaign = {k: v for k, v in record.items() if v is not None} or None
         if setting.goal is not None and setting.goal.given:  # pieces the party starts with
             items = player.attrs.setdefault(ITEMS, {})
             items[setting.goal.item] = items.get(setting.goal.item, 0) + setting.goal.given
+        # Foes waiting where play begins are there before the first action (D-180).
+        for delta in place_foe_deltas(state, _waiting_foes(setting, len(members))):
+            apply_recorded_in_place(state, delta)
     with _campaign_lock(path):
         # Reserve the path exclusively so creating can never overwrite a campaign.
         path.touch(exist_ok=False)
@@ -592,6 +756,21 @@ def _initialize_campaign(
             path.unlink()
             raise
     return state
+
+
+def _check_cards(setting: SettingPack, ruleset: Ruleset) -> None:
+    """Every treasure a setting places by card ID is a special card in the rules pack
+    (issue #623)."""
+    for place in setting.places:
+        for row in place.attrs.get("specials") or []:
+            card = row.get(CARD) if isinstance(row, dict) else None
+            if card is None:
+                continue
+            if not isinstance(ruleset, TreasureDeck) or ruleset.treasure_card(card) is None:
+                raise SettingPackError(
+                    f"{place.id}: specials names the card {card!r}, which the rules pack's "
+                    "treasure deck has no special card with one item for"
+                )
 
 
 def new_pack_entities(setting: SettingPack, known: dict[str, bool]) -> list[Entity]:
@@ -632,6 +811,9 @@ _locks: dict[Path, threading.RLock] = {}
 _locks_guard = threading.Lock()
 _waiting: dict[Path, Waiting] = {}
 _refusals: dict[Path, tuple[int, str]] = {}
+_answers: dict[Path, tuple[int, str, str]] = {}
+"""The latest question to the GM per campaign: ``(turn, question, answer)``, shown until the
+next turn. Not saved: a question is not a turn (D-223)."""
 """The rules' reason for the latest refused turn, shown after the page reloads (#559)."""
 """Turns paused at a waiting roll, by campaign file. Kept in memory only, under the
 campaign's lock: a restart drops them and the player sends the action again (D-038)."""
@@ -653,10 +835,17 @@ class CampaignBusyError(RuntimeError):
 
 
 @contextmanager
-def campaign_access(path: Path) -> Iterator[None]:
-    """Keep a campaign available across a front end's sequence of session calls."""
-    with _campaign_lock(path):
+def campaign_access(path: Path, *, timeout: float = -1) -> Iterator[None]:
+    """Keep a campaign available across a front end's sequence of session calls.
+
+    With a ``timeout`` in seconds, raise ``CampaignBusyError`` if the campaign stays busy."""
+    lock = _campaign_lock(path)
+    if not lock.acquire(timeout=timeout):
+        raise CampaignBusyError
+    try:
         yield
+    finally:
+        lock.release()
 
 
 def delete_campaign(path: Path) -> None:
@@ -698,6 +887,13 @@ def delete_campaign(path: Path) -> None:
         lock.release()
 
 
+def _shared(rows: list[tuple[str, ...]]) -> tuple[str, tuple[str, ...]]:
+    """The parts every row has, joined with " · ", and what each row adds to them."""
+    shared = [part for part in rows[0] if all(part in row for row in rows)]
+    extra = tuple(" · ".join(p for p in row if p not in shared) for row in rows)
+    return " · ".join(shared), extra
+
+
 class CampaignSession:
     """A campaign that is open for play. Use :meth:`open` or :meth:`create`."""
 
@@ -714,6 +910,8 @@ class CampaignSession:
     ) -> None:
         self.path = path
         self.ruleset = ruleset
+        if setting is not None:  # the story of the start the campaign began at (D-161)
+            setting = setting.for_start((state.campaign or {}).get(START_KEY))
         self.setting = setting
         # Plotted places by the map they sit on: the site map of the nearest place above
         # them that has one, else the setting's map (None) (D-030, D-130).
@@ -736,6 +934,7 @@ class CampaignSession:
         self._state = state
         self._latest: Event | None = None
         self._locations: dict[int, tuple[EntityView, ...]] = {}
+        self._record_location(state)  # where the party starts, so turn 1 can show a move
         self._item_changes: dict[int, tuple[ItemChange, ...]] = {}
         self._providers_factory = providers_factory
         self._prompts = TurnPrompts.load()
@@ -1068,7 +1267,35 @@ class CampaignSession:
         it is in a fight, else the first player character."""
         with self._open():
             state = self._state
-        return self.ruleset.panel(actor or self._due(state), state.to_json())
+        actor = actor or self._due(state)
+        raw = state.to_json()
+        panel = self.ruleset.panel(actor, raw)
+        if panel is None:
+            return None
+        return replace(panel, buttons=tuple(self._with_roll(b, actor, raw) for b in panel.buttons))
+
+    def _with_roll(self, button: Button, actor: str, state: JSON) -> Button:
+        """The button with the roll a press makes, when the ruleset can tell (D-165): one
+        short line and its reasons, what every option shares on the button, the rest on
+        each option."""
+        if not isinstance(self.ruleset, RollPreviews) or not button.enabled or button.intent:
+            return button
+        values = [value for value, _ in button.options] or [None]
+        previews = [self.ruleset.roll_preview(actor, button.id, v, state) for v in values]
+        rolls, roll_extra = _shared([p.parts if p else () for p in previews])
+        whys, why_extra = _shared([p.reasons if p else () for p in previews])
+        return replace(
+            button,
+            roll=rolls,
+            option_rolls=roll_extra if button.options and any(roll_extra) else (),
+            why=whys,
+            option_whys=why_extra if button.options and any(why_extra) else (),
+        )
+
+    def in_fight(self) -> bool:
+        """Whether a fight is underway, in any ruleset (#181)."""
+        with self._open():
+            return self._state.fight is not None
 
     def turn_of(self) -> str | None:
         """The player character whose turn it is in a fight, or ``None`` (D-044)."""
@@ -1091,6 +1318,8 @@ class CampaignSession:
             label = f"I use {button.removeprefix('ability:')}"
         elif button.startswith("cast:"):  # a Cast button in the same drawer (D-101)
             label = f"I cast {button.removeprefix('cast:')}"
+        elif button.startswith("gear:"):  # Take in hand or Put away in the Items drawer (#582)
+            label = self._gear_label(button, actor)
         return self._play(label, wait=True, actor=actor, pressed=(button, option))
 
     @property
@@ -1114,7 +1343,7 @@ class CampaignSession:
         """Go on from the waiting roll with a choice's ``id``, or ``None`` to go on.
 
         Raises ``LookupError`` when no turn waits and ``IntentError`` for a pick
-        that isn't offered. A rejected answer keeps the turn waiting.
+        that isn't offered.
         """
         return self._go_on(choice, option, text)
 
@@ -1135,14 +1364,28 @@ class CampaignSession:
         if self.setting is not None:
             pipeline.names = self.setting.names
             pipeline.job_examples = self.setting.job_examples
+            pipeline.sparks = self.setting.sparks
             pipeline.boards = self.setting.boards
             pipeline.place_notes = self.setting.place_notes
+            party = len(self._state.pcs(self._player_id))
+            pipeline.place_foes = _waiting_foes(self.setting, party)
             pipeline.background = self.setting.background
+            pipeline.lore = self.setting.lore
             pipeline.rumors = self.setting.rumors
             pipeline.goal = self.setting.goal
             pipeline.gates = self.setting.gates
             pipeline.encounters = self.setting.encounters
+            pipeline.new_places = self.setting.new_places
+            pipeline.tables = self.setting.tables
+            pipeline.asks = self.setting.asks
             pipeline.omens = self.setting.omens
+            pipeline.hidden_plan = self.setting.plan
+            pipeline.adventure_kinds = self.setting.adventure_kinds
+            pipeline.secrets = self.setting.secrets
+            pipeline.threats = self.setting.threats
+            pipeline.waypoints = self.setting.waypoints
+            pipeline.pack_places = frozenset(p.id for p in self.setting.places)
+            pipeline.atlas = self.setting.atlas
         return pipeline
 
     def refusal(self, turn: int) -> str | None:
@@ -1203,7 +1446,7 @@ class CampaignSession:
             rolls=list(waiting.dice.log),
             llm_calls=waiting.calls,
         )
-        return WaitingView(self._view(so_far), waiting.choices, waiting.rejection, waiting.defence)
+        return WaitingView(self._view(so_far), waiting.choices, defence=waiting.defence)
 
     def latest(self) -> TurnView | None:
         """The most recent turn, or None before the first turn."""
@@ -1240,6 +1483,27 @@ class CampaignSession:
             pages=max(1, -(-total // per_page)),
             total_turns=total,
         )
+
+    def last_time(self) -> str:
+        """The newest story so far (D-085), for the "Last time" recap on return (#868).
+        Empty before the first one is written. No model call."""
+        with self._open() as store:
+            return latest_story(store, store.usage_totals().turns)
+
+    def ask(self, question: str) -> str:
+        """Answer a question to the GM outside the story (D-223): no turn, no dice, no time
+        passes, nothing saved. Raises ``CompletionError`` if the model fails."""
+        with self._open() as store:
+            if self._ended():
+                raise CampaignEndedError
+            answer = self._pipeline(store, question).answer(self._state, question, _for_player)
+            _answers[self.path.resolve()] = (self._state.turn, question, answer)
+        return answer
+
+    def asked(self) -> tuple[str, str] | None:
+        """The question asked since the latest turn and its answer, if this server saw it."""
+        kept = _answers.get(self.path.resolve())
+        return (kept[1], kept[2]) if kept and kept[0] == self._state.turn else None
 
     def usage(self) -> UsageView:
         """Turns played and model cost and tokens summed over the campaign."""
@@ -1281,22 +1545,31 @@ class CampaignSession:
         pcs = state.party or [self._player_id]
         extra = self.ruleset if isinstance(self.ruleset, ExtraBars) else None
 
+        fighters = _fighters(state)
         fight = state.fight if isinstance(state.fight, dict) else {}
-        fighters = [*fight.get("fighters", []), *fight.get("joining", [])]  # joiners too
 
         def view(eid: str) -> EntityView:
             entity = state.entities.get(eid)
             health = self.ruleset.health(entity.to_json()) if entity else None
             bars = extra.bars(entity.to_json()) if extra and entity and eid in pcs else ()
             ally = bool(entity and entity.attrs.get(COMPANION) is True)
-            marked = bool(entity and START_FOE in entity.attrs)
-            foe = eid not in pcs and not ally and (eid in fighters or marked)
             return replace(
-                _entity_view(state, eid), health=health, bars=bars, foe=foe, companion=ally
+                _entity_view(state, eid),
+                health=health,
+                bars=bars,
+                foe=_foe(state, eid, pcs),
+                companion=ally,
+                dead=dead(state, eid),
             )
 
         def shown(eid: str) -> bool:
-            """The dead leave the bar once they are out of the fight (issue #537)."""
+            """The dead leave the bar once they are out of the fight (issue #537). A start
+            foe hiding until a later round stays off it before play starts and while the
+            fight keeps it waiting (``late``), until it springs out (D-208)."""
+            entity = state.entities.get(eid)
+            if entity is not None and entity.attrs.get(START_JOINS):
+                if eid in fight.get("late", {}) or (state.turn == 0 and not fight):
+                    return False
             return eid in pcs or eid in fighters or not dead(state, eid)
 
         return SceneSnapshot(
@@ -1312,6 +1585,8 @@ class CampaignSession:
             },
             player=view(state.pcs(self._player_id)[0]),
             clock=clock_label(state.clock, self.ruleset.clock_units()),
+            clock_part=clock_part(state.clock, self.ruleset.clock_units()),
+            threat=threat_line(state, self.setting.threats) if self.setting else None,
         )
 
     def hex_view(self) -> HexView | None:
@@ -1352,13 +1627,13 @@ class CampaignSession:
             for eid in positions
             if eid in state.entities
         }
-        firsts = [names[e][:1].upper() for e in positions if e not in party and e in names]
+        firsts = [initial(names[e]) for e in positions if e not in party and e in names]
         markers, counts = [], dict.fromkeys(firsts, 0)
         left = data.get("left") or {}
         for eid, square in positions.items():
             if eid not in names:
                 continue
-            mark = names[eid][:1].upper() or "?"
+            mark = initial(names[eid]) or "?"
             if eid not in party and firsts.count(mark) > 1:
                 counts[mark] += 1
                 mark = str(counts[mark])
@@ -1381,6 +1656,31 @@ class CampaignSession:
     def board_picture(self, board_id: str) -> tuple[bytes, str] | None:
         return self.setting.read_board_picture(board_id) if self.setting is not None else None
 
+    def _points(self, holder: str | None, state: GameState) -> dict[str, MapPoint]:
+        """The plotted places on one map: the pack's, and on the setting's own map the
+        places made in play that code put on its world map (D-217)."""
+        points = self._map_points.get(holder, {})
+        atlas = self.setting.atlas if self.setting is not None else None
+        if holder is not None or atlas is None or len(atlas.maps) != 1:
+            return points  # a picture lines up with one grid only
+        (world,) = atlas.maps.values()
+        made = dict(points)
+        column = world.percent((1, 0))[0] - world.percent((0, 0))[0]
+        for entity in state.entities.values():
+            place = entity.kind == "place"
+            found = locate(state, atlas, entity.id, known=True) if place else None
+            if found is not None and entity.id not in made and AT in entity.attrs:
+                area = entity.attrs.get(AREA) if vague(state, entity.id) else None
+                made[entity.id] = MapPoint(
+                    entity.id,
+                    entity_title(entity.attrs) or entity.id,
+                    entity.place_description or "",
+                    *world.percent(found[1]),
+                    made=True,
+                    radius=column * area["radius"] if isinstance(area, dict) else 0.0,
+                )
+        return made
+
     def map_view(self, *, whole: bool = False) -> MapView | None:
         """The map of the site the party is at, or the setting's map when there is none or
         ``whole`` asks for it (D-030, D-130), with its plotted places and current marker."""
@@ -1395,16 +1695,34 @@ class CampaignSession:
                 for e in self._state.entities.values()
                 if e.kind == "place" and e.attrs.get("beyond") is True
             ]
+            open_jobs = jobs(self._state, OPEN)
+            leads = {j: self._state.place_chain(job.get("place")) for j, job in open_jobs.items()}
+
+        def marks(shown: Collection[str]) -> dict[str, tuple[str, ...]]:
+            """Each open job's goal under the most specific place of its chain shown here."""
+            goals: dict[str, tuple[str, ...]] = {}
+            for jid, places in leads.items():
+                if at := next((p.id for p in places if p.id in shown), None):
+                    goals[at] = (*goals.get(at, ()), open_jobs[jid]["goal"])
+            return goals
+
         beyond = beyond and setting.picture is not None  # past the setting's map (D-141)
         if beyond and not whole:
             here = chain[0].id
             found = sorted(found[::-1], key=lambda p: p.id != here)  # here, then newest
-            return MapView("Beyond the map", (), None, other=setting.name, found=tuple(found))
+            return MapView(
+                "Beyond the map",
+                (),
+                None,
+                other=setting.name,
+                found=tuple(found),
+                jobs=marks({p.id for p in found}),
+            )
         site = next((place for place in chain if place.id in setting.place_maps), None)
         if site is None and setting.picture is None:
             return None
         shown = None if site is None or (whole and setting.picture is not None) else site
-        points = self._map_points.get(shown.id if shown else None, {})
+        points = self._points(shown.id if shown else None, self._state)
         marker = next((points[place.id] for place in chain if place.id in points), None)
         if shown is None:
             other = entity_title(site.attrs) or site.id if site is not None else None
@@ -1416,10 +1734,65 @@ class CampaignSession:
                 None,
                 None if beyond else other,
                 beyond=beyond,
+                jobs=marks(points),
             )
         other = setting.name if setting.picture is not None else None
         name = entity_title(shown.attrs) or shown.id
-        return MapView(name, tuple(points.values()), marker, True, shown.id, other)
+        return MapView(
+            name, tuple(points.values()), marker, True, shown.id, other, jobs=marks(points)
+        )
+
+    def pin_job(self, job: str) -> None:
+        """Pin an accepted job on top of the Jobs drawer, or unpin with ``""`` (issue #585).
+        Kept beside the story, not in it (D-172). Raises ``ValueError`` for any other job."""
+        with self._open() as store:
+            if job and job not in jobs(self._state, ("accepted",)):
+                raise ValueError("Only a job the party has accepted can be pinned.")
+            store.set_pinned_job(job or None)
+
+    def _job_link(self, state: GameState, place: str | None) -> tuple[str, bool] | None:
+        """``(place ID, whole)`` for a job's place: the most specific place of its chain
+        plotted on the site map the party is at, else on the setting's map, if any."""
+        setting = self.setting
+        if setting is None or not setting.has_map_tab or state.beyond_map():
+            return None
+        here = state.place_chain(state.scene.location)
+        site = next((p.id for p in here if p.id in setting.place_maps), None)
+        whole = self._points(None, state) if setting.picture is not None else {}
+        for p in state.place_chain(place):
+            if site is not None and p.id in self._map_points.get(site, {}):
+                return p.id, False
+            if p.id in whole:
+                return p.id, True
+        return None
+
+    def _job_views(self, state: GameState) -> tuple[JobView, ...]:
+        """Every job: the pinned one first, then accepted, offered, done, failed and dropped
+        (D-064)."""
+        order = ("accepted", "offered", *(s for s in STATUSES if s not in OPEN))
+        with self._open() as store:
+            pinned = store.pinned_job()
+        views = []
+        for jid, job in jobs(state).items():
+            giver = state.entities.get(job["giver"])
+            place = state.entities.get(job.get("place") or "")
+            views.append(
+                JobView(
+                    jid,
+                    (entity_title(giver.attrs) if giver else None) or job["giver"],
+                    job["goal"],
+                    job["asked"],
+                    job["reward"],
+                    job["status"],
+                    tuple((s["text"], s["done_when"], s["done"]) for s in job["steps"]),
+                    job.get("reason", ""),
+                    (entity_title(place.attrs) or place.id) if place else None,
+                    self._job_link(state, job.get("place")),
+                    jid == pinned and job["status"] == "accepted",
+                    next_step(job),
+                )
+            )
+        return tuple(sorted(views, key=lambda v: (not v.pinned, order.index(v.status))))
 
     def people(self) -> list[PersonView]:
         """Everyone the player has met, newest first: anyone who has been in the scene with
@@ -1436,6 +1809,9 @@ class CampaignSession:
             place = state.entities.get(place_id)
             rel = relationship(state, eid)
             description = seen.get("description")
+            role = seen.get("role")
+            if isinstance(description, str) and not matters(entity.attrs):
+                description = shortened(description)  # one short line until they matter (D-152)
             people.append(
                 PersonView(
                     eid,
@@ -1445,6 +1821,9 @@ class CampaignSession:
                     rel["score"] if rel else None,
                     self.ruleset.health(entity.to_json()),
                     description if isinstance(description, str) else "",
+                    role.strip() if isinstance(role, str) and role.strip() else None,
+                    _foe(state, eid, pcs),
+                    dead(state, eid),
                 )
             )
         return people[::-1]
@@ -1452,6 +1831,7 @@ class CampaignSession:
     def summary(self) -> SessionSummary:
         with self._open():
             state = self._state
+            waiting = self._waiting_turn() is not None
         lead = state.pcs(self._player_id)[0]  # a successor leads once the first fell (#406)
         player = state.entities.get(lead)
         sheet = _for_player(player.attrs) if player else {}
@@ -1461,14 +1841,9 @@ class CampaignSession:
                 for item in carried(state.entities[pc].attrs):
                     if (line := self.ruleset.item_hint(item)) is not None:
                         hints[item] = line
-        facts = {
-            pc: self.ruleset.sheet_facts(state.entities[pc].attrs)
-            for pc in state.pcs(self._player_id)
-            if isinstance(self.ruleset, SheetFacts)
-        }
         return SessionSummary(
             item_hints=hints,
-            sheet_facts=facts,
+            sheets=tuple(self._sheet(state, pc) for pc in state.pcs(self._player_id)),
             ruleset_id=self.ruleset.id,
             ruleset_name=self.ruleset.name,
             turn=state.turn,
@@ -1477,28 +1852,74 @@ class CampaignSession:
             sheet=sheet,
             party=tuple(self._party(state)) if state.party else (),
             player_id=lead,
-            jobs=_job_views(state),
-            rumors=tuple(heard_rumors(state, self.setting.rumors if self.setting else ())),
-            abilities=self._abilities(state),
+            jobs=self._job_views(state),
+            rumors=(
+                *heard_rumors(state, self.setting.rumors if self.setting else ()),
+                *made_rumors(state),
+            ),
+            abilities=self._abilities(state, waiting),
             bonds=_bond_views(state),
             loot=loot_view(state, self.ruleset, state.pcs(self._player_id), lead),
             special_items=carried_finds(state, self.ruleset, state.pcs(self._player_id)),
+            gear=self._gear(state),
+            details=_details(state, state.pcs(self._player_id)),
+            open_question=open_about(state, state.turn + 1) is not None,
         )
 
-    def _abilities(
-        self, state: GameState
-    ) -> tuple[tuple[str, str, int | None, tuple[AbilityRow, ...]], ...]:
+    def _gear_label(self, button: str, actor: str | None) -> str:
+        """The story line for an Items drawer button: its label and the item's name."""
+        with self._open():
+            state = self._state
+        if not isinstance(self.ruleset, GearSlots):
+            return button
+        view = self.ruleset.gear_view(actor or self._due(state), state.to_json())
+        rows = (r for _, rows in view.slots for r in rows)
+        row = next((r for r in rows if r.move and r.move.id == button), None)
+        return f"{row.move.label}: {row.name}" if row and row.move else button
+
+    def _gear(self, state: GameState) -> dict[str, GearView]:
+        if not isinstance(self.ruleset, GearSlots):
+            return {}
+        raw = state.to_json()
+        return {pc: self.ruleset.gear_view(pc, raw) for pc in state.pcs(self._player_id)}
+
+    def _abilities(self, state: GameState, waiting: bool = False) -> tuple[AbilityOwner, ...]:
         if not isinstance(self.ruleset, AbilityLists):
             return ()
         raw = state.to_json()
         out = []
         for pc in state.party or [self._player_id]:
-            rows = self.ruleset.ability_rows(pc, raw)
+            rows = tuple(
+                replace(r, use=self._with_roll(r.use, pc, raw)) if r.use else r
+                for r in self.ruleset.ability_rows(pc, raw)
+            )
+            if waiting:  # no ability can be used until the waiting roll is settled
+                rows = tuple(
+                    replace(r, use=replace(r.use, enabled=False, reason=WAITING_REASON))
+                    if r.use and r.use.enabled
+                    else r
+                    for r in rows
+                )
             if rows:
                 attrs = state.entities[pc].attrs
-                wp = attrs.get("wp")
-                out.append((pc, entity_title(attrs) or pc, wp if type(wp) is int else None, rows))
+                bars = self.ruleset.bars(attrs) if isinstance(self.ruleset, ExtraBars) else ()
+                name = entity_title(attrs) or pc
+                out.append(AbilityOwner(pc, name, bars[0] if bars else None, *sort_abilities(rows)))
         return tuple(out)
+
+    def _sheet(self, state: GameState, pc: str) -> SheetCard:
+        attrs = state.entities[pc].attrs
+        # A special find in use shows by its name, as everywhere the player looks (D-136).
+        attrs = {**attrs, **{slot: row["find"] for slot, row in in_use(attrs).items()}}
+        ruleset = self.ruleset
+        return SheetCard(
+            pc,
+            entity_title(attrs) or pc,
+            ruleset.health(attrs),
+            ruleset.bars(attrs) if isinstance(ruleset, ExtraBars) else (),
+            ruleset.sheet_view(attrs) if isinstance(ruleset, SheetLayout) else SheetView(),
+            attrs.get("dead") is True,
+        )
 
     @staticmethod
     def _party(state: GameState) -> Iterator[tuple[str, str, JSON]]:
@@ -1522,6 +1943,7 @@ class CampaignSession:
         self._state.has_map = has_map
         self._latest = None
         self._locations.clear()
+        self._record_location(self._state)
         self._item_changes.clear()
         self._undos = _undos.get(self.path.resolve(), 0)
         self._catch_up(store)
@@ -1544,7 +1966,7 @@ class CampaignSession:
                 if event.turn == last:
                     break
                 old = {eid: _dump(before, eid) for eid in touched}
-                before = _replayed(before, event)
+                _replay(before, event)
                 seen.update({e: event.turn for e in touched if _dump(before, e) != old[e]})
             store.undo_turn(
                 last,
@@ -1558,15 +1980,18 @@ class CampaignSession:
 
     def _catch_up(self, store: MemoryStore) -> None:
         """Apply turns committed since this session last looked, in order."""
-        state = self._state
-        for event in store.iter_events(after_turn=state.turn):
+        state = None  # one copy for all the new turns, so a bad record leaves ours as it was
+        for event in store.iter_events(after_turn=self._state.turn):
+            if state is None:
+                state = self._state.copy()
             party = state.party or [self._player_id]
             before = {pc: carried(state.entities[pc].attrs) for pc in party}
-            state = _replayed(state, event)
+            _replay(state, event)
             self._item_changes[event.turn] = _item_changes(state, before)
             self._latest = event
             self._record_location(state)
-        self._state = state
+        if state is not None:
+            self._state = state
 
     def _record_location(self, state: GameState) -> None:
         if state.scene.location is not None:
@@ -1602,6 +2027,8 @@ class CampaignSession:
             if combat_test is None and not (player_attack or foe_attacks):
                 combat_test = own[0].label  # the action's own roll, after the foes' (#565)
         chain = self._locations.get(event.turn, ())
+        before = self._locations.get(event.turn - 1)
+        moved = bool(chain and before and chain[0].id != before[0].id)
         actor = event.action.actor if event.action is not None else None
         actor = (resolution.details.get("actor") if resolution else None) or actor
         known = self._state.entities.get(actor) if isinstance(actor, str) else None
@@ -1623,6 +2050,7 @@ class CampaignSession:
             roll_success=roll_success,
             location=chain[0] if chain else None,
             place_chain=chain,
+            entered=chain[0] if moved else None,
             attacks=(player_attack, *foe_attacks) if player_attack else foe_attacks,
             combat_test=combat_test,
             slip=slip,
@@ -1631,14 +2059,29 @@ class CampaignSession:
         )
 
 
+def _waiting_foes(setting: SettingPack, party: int) -> dict[str, list[Entity]]:
+    """Each place's waiting foes, made for a party of ``party`` (D-180)."""
+    return {
+        place: foe_entities(f"{place}_waiting_foe", foes, party)
+        for place, foes in setting.place_foes.items()
+    }
+
+
 def _replayed(state: GameState, event: Event) -> GameState:
-    """``state`` after ``event``'s logged deltas, as reopening a campaign applies them."""
-    for delta in event.resolution.deltas if event.resolution else ():
-        state = apply_recorded_delta(state, delta)
-    for delta in event.extracted:
-        state = apply_recorded_delta(state, delta)
-    state.turn = event.turn
+    """A copy of ``state`` after ``event``'s logged deltas."""
+    state = state.copy()
+    _replay(state, event)
     return state
+
+
+def _replay(state: GameState, event: Event) -> None:
+    """Apply ``event``'s logged deltas to ``state`` itself, as reopening a campaign does.
+    One copy per delta made a long campaign slow to open (issue #322)."""
+    for delta in event.resolution.deltas if event.resolution else ():
+        apply_recorded_in_place(state, delta)
+    for delta in event.extracted:
+        apply_recorded_in_place(state, delta)
+    state.turn = event.turn
 
 
 def _dump(state: GameState, eid: str) -> str | None:
@@ -1683,6 +2126,20 @@ def _cost_by_role(event: Event) -> tuple[RoleCost, ...]:
             old.output_tokens + call.output_tokens,
         )
     return tuple(totals.values())
+
+
+def _fighters(state: GameState) -> list[str]:
+    """Everyone in the fight, joiners too; empty outside a fight."""
+    fight = state.fight if isinstance(state.fight, dict) else {}
+    return [*fight.get("fighters", []), *fight.get("joining", [])]
+
+
+def _foe(state: GameState, eid: str, pcs: Collection[str]) -> bool:
+    """Fighting the party now, or waiting to as a start's foe (issues #537, #453)."""
+    entity = state.entities.get(eid)
+    if entity is None or eid in pcs or entity.attrs.get(COMPANION) is True:
+        return False
+    return START_FOE in entity.attrs or eid in _fighters(state)
 
 
 def _entity_view(state: GameState, entity_id: str) -> EntityView:
@@ -1742,31 +2199,32 @@ def _bond_side(attrs: JSON) -> str:
     return "; ".join([entity_title(attrs) or "unnamed", *parts])
 
 
+def _details(state: GameState, pcs: Sequence[str]) -> tuple[tuple[str, str, tuple[str, ...]], ...]:
+    """The details the player added (D-201), for the sheet."""
+    rows = []
+    for entity in state.entities.values():
+        facts = entity.attrs.get(FACTS)
+        if isinstance(facts, list) and (entity.id in pcs or entity.kind == "place"):
+            kept = tuple(f for f in facts if isinstance(f, str))
+            if kept:
+                rows.append((entity.id, entity_title(entity.attrs) or entity.id, kept))
+
+    def order(row: tuple[str, str, tuple[str, ...]]) -> tuple[int, str]:
+        rank = 0 if row[0] in pcs else 1 if row[0] == state.scene.location else 2
+        return rank, row[1].lower()
+
+    return tuple(sorted(rows, key=order))
+
+
 def _for_player(attrs: JSON) -> JSON:
     """A copy of a character's attributes the player may see: hidden ``notes`` and the
-    ``sheet`` are only for the AI and never reach the browser (D-032, D-068)."""
-    shown = {k: copy.deepcopy(v) for k, v in attrs.items() if k not in HIDDEN and k != IN_USE}
+    ``sheet`` are only for the AI and never reach the browser (D-032, D-068). A field whose
+    name starts with ``_`` is a ruleset's bookkeeping, such as a day's count of uses."""
+    shown = {
+        k: copy.deepcopy(v)
+        for k, v in attrs.items()
+        if k not in HIDDEN and k != IN_USE and not k.startswith("_")
+    }
     for slot, row in in_use(attrs).items():  # a special find by its name (D-136)
         shown[slot] = row["find"]
     return shown
-
-
-def _job_views(state: GameState) -> tuple[JobView, ...]:
-    """Every job, accepted first, then offered, done, failed and dropped (D-064)."""
-    order = ("accepted", "offered", *(s for s in STATUSES if s not in ("accepted", "offered")))
-    views = []
-    for jid, job in jobs(state).items():
-        giver = state.entities.get(job["giver"])
-        views.append(
-            JobView(
-                jid,
-                (entity_title(giver.attrs) if giver else None) or job["giver"],
-                job["goal"],
-                job["asked"],
-                job["reward"],
-                job["status"],
-                tuple((s["text"], s["done_when"], s["done"]) for s in job["steps"]),
-                job.get("reason", ""),
-            )
-        )
-    return tuple(sorted(views, key=lambda v: order.index(v.status)))

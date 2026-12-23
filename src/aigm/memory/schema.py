@@ -1,14 +1,16 @@
 """The SQLite schema for campaign memory.
 
-There is one current schema, no upgrade steps. A file made under another
-schema version is refused (D-034). Bump :data:`SCHEMA_VERSION` whenever the
-schema changes.
+There is one current schema. A file made under another schema version is
+refused (D-034), except versions 8 and 9: version 8's search index is rebuilt
+(issue #12), and both get the events' ``refused`` column (#867).
+Bump :data:`SCHEMA_VERSION` whenever the schema changes.
 """
 
 import sqlite3
 
-SCHEMA_VERSION = 8
-"""Versions 1–6 were the upgrade steps used before D-034. 8 adds ``rules_pack``."""
+SCHEMA_VERSION = 10
+"""Versions 1–6 were the upgrade steps used before D-034. 8 adds ``rules_pack``.
+9 keys search rows by rowid. 10 adds the events' ``refused`` column (#867)."""
 
 
 class OldCampaignError(ValueError):
@@ -21,30 +23,58 @@ class OldCampaignError(ValueError):
         )
 
 
-def _search_triggers(table: str, kind: str, key: str, *columns: str) -> tuple[str, ...]:
+# Each search row's rowid is found from its source row, so the triggers that
+# update or delete it look it up by rowid instead of scanning the index.
+# Events use their turn. Entities use the negated rowid of their row, which
+# stays put as long as the entities table is never VACUUMed or rebuilt.
+_SEARCH_SOURCES = {
+    "events": ("event", "turn", "{row}.turn", ("narration",)),
+    "entities": ("entity", "id", "-{row}.rowid", ("name", "label", "description")),
+}
+
+
+def _search_body(row: str, columns: tuple[str, ...]) -> str:
+    return " || ' ' || ".join(f"{row}.{column}" for column in columns)
+
+
+def _search_triggers(table: str) -> tuple[str, ...]:
     # Identifiers come from the fixed schema below.
+    kind, key, rowid, columns = _SEARCH_SOURCES[table]
+    old_rowid, new_rowid = rowid.format(row="OLD"), rowid.format(row="NEW")
+    old_body, new_body = _search_body("OLD", columns), _search_body("NEW", columns)
+    insert = (
+        f"INSERT INTO memory_search (rowid, kind, source_id, body) "
+        f"VALUES ({new_rowid}, '{kind}', NEW.{key}, {new_body});"
+    )
+    delete = f"DELETE FROM memory_search WHERE rowid = {old_rowid};"
     watched_columns = ", ".join((key, *columns))
-    old_body = " || ' ' || ".join(f"OLD.{column}" for column in columns)
-    new_body = " || ' ' || ".join(f"NEW.{column}" for column in columns)
     return (
-        f"""
-        CREATE TRIGGER {table}_search_insert AFTER INSERT ON {table} BEGIN
-            INSERT INTO memory_search VALUES ('{kind}', NEW.{key}, {new_body});
-        END
-        """,
+        f"CREATE TRIGGER {table}_search_insert AFTER INSERT ON {table} BEGIN {insert} END",
         f"""
         CREATE TRIGGER {table}_search_update AFTER UPDATE OF {watched_columns} ON {table}
-        WHEN OLD.{key} IS NOT NEW.{key} OR ({old_body}) IS NOT ({new_body}) BEGIN
-            DELETE FROM memory_search WHERE kind = '{kind}' AND source_id = OLD.{key};
-            INSERT INTO memory_search VALUES ('{kind}', NEW.{key}, {new_body});
-        END
+        WHEN OLD.{key} IS NOT NEW.{key} OR ({old_body}) IS NOT ({new_body})
+        BEGIN {delete} {insert} END
         """,
-        f"""
-        CREATE TRIGGER {table}_search_delete AFTER DELETE ON {table} BEGIN
-            DELETE FROM memory_search WHERE kind = '{kind}' AND source_id = OLD.{key};
-        END
-        """,
+        f"CREATE TRIGGER {table}_search_delete AFTER DELETE ON {table} BEGIN {delete} END",
     )
+
+
+# The Porter stemmer lets a search for "goblins" find "goblin" (D-033).
+_SEARCH = (
+    """
+    CREATE VIRTUAL TABLE memory_search USING fts5(
+        kind UNINDEXED, source_id UNINDEXED, body, tokenize = 'porter unicode61'
+    )
+    """,
+    *_search_triggers("events"),
+    *_search_triggers("entities"),
+    *(
+        f"INSERT INTO memory_search (rowid, kind, source_id, body) "
+        f"SELECT {rowid.format(row=table)}, '{kind}', {key}, {_search_body(table, columns)} "
+        f"FROM {table}"
+        for table, (kind, key, rowid, columns) in _SEARCH_SOURCES.items()
+    ),
+)
 
 
 _SCHEMA = (
@@ -75,7 +105,8 @@ _SCHEMA = (
         rolls TEXT NOT NULL,
         llm_calls TEXT NOT NULL,
         extracted TEXT NOT NULL,
-        narrator_input TEXT
+        narrator_input TEXT,
+        refused TEXT
     )
     """,
     """
@@ -89,14 +120,7 @@ _SCHEMA = (
         last_seen_turn INTEGER NOT NULL
     )
     """,
-    # The Porter stemmer lets a search for "goblins" find "goblin" (D-033).
-    """
-    CREATE VIRTUAL TABLE memory_search USING fts5(
-        kind UNINDEXED, source_id UNINDEXED, body, tokenize = 'porter unicode61'
-    )
-    """,
-    *_search_triggers("events", "event", "turn", "narration"),
-    *_search_triggers("entities", "entity", "id", "name", "label", "description"),
+    *_SEARCH,
     """
     CREATE TRIGGER campaign_event_append BEFORE INSERT ON events
     WHEN EXISTS (SELECT 1 FROM campaign)
@@ -108,20 +132,47 @@ _SCHEMA = (
 )
 
 
+_UPGRADABLE_VERSION = 8
+"""Version 8 found search rows by a full index scan; its index is rebuilt (issue #12)."""
+
+
+def _upgrade_search(connection: sqlite3.Connection) -> None:
+    for table in _SEARCH_SOURCES:
+        for event in ("insert", "update", "delete"):
+            connection.execute(f"DROP TRIGGER {table}_search_{event}")
+    connection.execute("DROP TABLE memory_search")
+    for statement in _SEARCH:
+        connection.execute(statement)
+
+
+def _add_refused(connection: sqlite3.Connection) -> None:
+    """Versions 8 and 9 had no ``refused`` column on events (#867)."""
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(events)")}
+    if "refused" not in columns:
+        connection.execute("ALTER TABLE events ADD COLUMN refused TEXT")
+
+
 def check_version(connection: sqlite3.Connection) -> None:
     """Refuse a file made under another schema version. A new, empty file passes."""
     version = connection.execute("PRAGMA user_version").fetchone()[0]
-    if version not in (0, SCHEMA_VERSION):
+    if version not in (0, _UPGRADABLE_VERSION, 9, SCHEMA_VERSION):
         raise OldCampaignError
 
 
 def create_schema(connection: sqlite3.Connection) -> None:
-    """Create the schema in a new file; a file that already has it is left alone."""
+    """Create the schema in a new file or upgrade a version 8 or 9 file; a current file is
+    left alone."""
     with connection:
         connection.execute("BEGIN IMMEDIATE")
         check_version(connection)
-        if connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION:
+        version = connection.execute("PRAGMA user_version").fetchone()[0]
+        if version == SCHEMA_VERSION:
             return
-        for statement in _SCHEMA:
-            connection.execute(statement)
+        if version == _UPGRADABLE_VERSION:
+            _upgrade_search(connection)
+        if version in (_UPGRADABLE_VERSION, 9):
+            _add_refused(connection)
+        else:
+            for statement in _SCHEMA:
+                connection.execute(statement)
         connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")

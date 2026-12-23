@@ -7,10 +7,12 @@ import pytest
 
 from aigm import registry
 from aigm.core import SCENE_TARGET, DeltaError, Entity, GameState, Scene, apply_delta
+from aigm.core.delta import apply_recorded_delta
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, TurnResult, replay
 from aigm.pipeline.extraction import EXTRACTOR_SCHEMA, MISSING_CAME_ALONG
+from aigm.pipeline.minds import people_brief
 from aigm.ruleset import StateDelta
 from aigm.session import CampaignSession
 
@@ -110,7 +112,9 @@ def test_npc_who_comes_along_or_leaves(tmp_path: Path) -> None:
     session = new_session(tmp_path)
     for text in ("I enter the library", "Ines follows me to the pier"):
         session.play_turn(text)
-    assert scene_of(session) == Scene("pier", ["player", "ines"], scene_of(session).summary)
+    assert scene_of(session) == Scene(
+        "pier", ["player", "ines"], scene_of(session).summary, came_from="library"
+    )
 
     session.play_turn("Ines walks off")
     assert scene_of(session).location == "pier"
@@ -172,8 +176,8 @@ def _with_stranger() -> GameState:
 
 def test_extractor_must_report_came_along() -> None:
     # D-021: the schema forces the model to decide who comes along every turn.
-    assert EXTRACTOR_SCHEMA["required"] == ["deltas", "scene"]
-    assert EXTRACTOR_SCHEMA["properties"]["scene"]["required"] == ["came_along"]
+    assert EXTRACTOR_SCHEMA["required"] == ["deltas", "scene", "happened"]
+    assert EXTRACTOR_SCHEMA["properties"]["scene"]["required"] == ["came_along", "shown"]
     system = TurnPrompts.load().extractor.system
     assert "`came_along`: always include this list" in system
     assert "must have a `label`" in system
@@ -357,9 +361,128 @@ def test_scene_delta_errors(delta: StateDelta, message: str) -> None:
 
 def test_scene_deltas_apply_purely() -> None:
     before = _state()
+    before.add(Entity("sailor", "character", {"name": "Sailor"}))
     after = apply_delta(before, StateDelta("set", SCENE_TARGET, "location", None))
-    after = apply_delta(after, StateDelta("add", SCENE_TARGET, "present", "dock"))
+    after = apply_delta(after, StateDelta("add", SCENE_TARGET, "present", "sailor"))
     assert before.scene == Scene("inn", ["pc", "barkeep"])
-    assert after.scene == Scene(None, ["pc", "barkeep", "dock"])
+    assert after.scene == Scene(None, ["pc", "barkeep", "sailor"])
     removed = apply_delta(before, StateDelta("remove", "inn", "", None))
     assert removed.scene.location is None
+
+
+def test_opening_summary_goes_only_to_turn_one(tmp_path: Path) -> None:
+    """The start's text is sent on turn 1 only; later turns leave it out (#321)."""
+    recorded: list[Providers] = []
+
+    def recording(text: str) -> Providers:
+        recorded.append(scripted(text))
+        return recorded[-1]
+
+    session = CampaignSession.create(
+        tmp_path / "c.sqlite3", "simple_d6", "Ash", 3, providers_factory=recording
+    )
+    summary = scene_of(session).summary
+    assert summary
+    for text in ("I enter the library", "What is your favourite food?"):
+        session.play_turn(text)
+    first, second = (
+        [
+            m["content"]
+            for p in (r.intent, r.narrator, r.extractor)
+            for c in p.calls
+            for m in c.messages
+        ]
+        for r in recorded
+    )
+    assert any(summary in content for content in first)
+    assert not any(summary in content for content in second)
+
+
+@pytest.mark.parametrize("kind", ["character", "item", "faction", "job"])
+def test_the_scene_cannot_move_to_anything_but_a_place(kind: str) -> None:
+    """Moving the scene to a non-place is dropped with a reason; the location stays (#320)."""
+    state = _state()
+    state.add(Entity("olla", kind, {"name": "Olla"}))
+    result = _run({"deltas": [], "scene": {"location": "olla", "came_along": []}}, state)
+    assert result.state.scene.location == "inn"
+    assert any("must be a place" in d.reason for d in result.dropped)
+
+
+@pytest.mark.parametrize("kind", ["place", "faction", "job"])
+def test_only_people_and_things_can_arrive(kind: str) -> None:
+    """A place, faction or job in ``arrived`` is dropped with a reason (#320)."""
+    state = _state()
+    state.add(Entity("thing", kind, {"name": "Thing"}))
+    result = _run({"deltas": [], "scene": {"arrived": ["thing"]}}, state)
+    assert "thing" not in result.state.scene.present
+    assert any("character or item" in d.reason for d in result.dropped)
+
+
+def test_old_saves_with_a_person_as_location_still_load() -> None:
+    state = _state()
+    replayed = apply_recorded_delta(state, StateDelta("set", SCENE_TARGET, "location", "barkeep"))
+    assert replayed.scene.location == "barkeep"
+
+
+def _with_companion(**attrs: object) -> GameState:
+    state = _state()
+    record = {"agreed_by": "pc", "approves": "a", "disapproves": "b", "goal": "c", "step": 0}
+    state.entities["barkeep"].attrs.update(
+        {"companion": True, "companionship": record, "hp": 3, **attrs}
+    )
+    return state
+
+
+def test_a_companion_follows_a_move_by_code() -> None:
+    """An empty ``came_along`` no longer leaves a companion behind (#319)."""
+    result = _run(
+        {"deltas": [], "scene": {"location": "dock", "came_along": []}}, _with_companion()
+    )
+    assert result.state.scene.location == "dock"
+    assert result.state.scene.present == ["pc", "barkeep"]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [{"scene": {"left": ["barkeep"]}}, {"parts": [{"id": "barkeep"}]}],
+    ids=["left", "parts"],
+)
+def test_a_companion_who_leaves_or_parts_stays_behind(extra: dict) -> None:
+    scene = {"location": "dock", "came_along": [], **extra.get("scene", {})}
+    report = {"deltas": [], **{k: v for k, v in extra.items() if k != "scene"}, "scene": scene}
+    result = _run(report, _with_companion())
+    assert result.state.scene.present == ["pc"]
+
+
+@pytest.mark.parametrize("attrs", [{"hp": 0}, {"dead": True}], ids=["down", "dead"])
+def test_a_down_or_dead_companion_stays_where_they_are(attrs: dict) -> None:
+    result = _run(
+        {"deltas": [], "scene": {"location": "dock", "came_along": []}}, _with_companion(**attrs)
+    )
+    assert "barkeep" not in result.state.scene.present
+
+
+def test_the_people_brief_names_a_companion_away_from_the_party() -> None:
+    state = _with_companion(last_place="inn")
+    state.scene = Scene("dock", ["pc"])
+    brief = people_brief(state, ["pc"], {})
+    assert brief == "- Barkeep (barkeep) is a companion but away from the party, last seen at Inn."
+
+
+def test_a_malformed_parts_row_does_not_stop_the_turn() -> None:
+    result = _run({"deltas": [], "scene": {}, "parts": [{"id": []}]}, _with_companion())
+    assert result.state.scene.present == ["pc", "barkeep"]
+
+
+def test_a_finished_errand_does_not_hide_the_away_line() -> None:
+    state = _with_companion(last_place="inn", errand=None)
+    state.scene = Scene("dock", ["pc"])
+    assert "away from the party" in people_brief(state, ["pc"], {})
+
+
+def test_a_companion_without_a_bond_follows_too() -> None:
+    """A befriended animal or summoned helper has the flag but no bond record."""
+    state = _state()
+    state.entities["barkeep"].attrs["companion"] = True
+    result = _run({"deltas": [], "scene": {"location": "dock", "came_along": []}}, state)
+    assert result.state.scene.present == ["pc", "barkeep"]

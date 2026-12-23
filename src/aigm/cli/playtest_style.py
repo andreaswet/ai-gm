@@ -27,12 +27,8 @@ STYLE_KINDS = (
     "ominous ending",
     "spent in scene",
 )
-BANNED = re.compile(
-    r"[\u2014\u2013]|\b(?:delve|delves|delving|tapestry|testament|vibrant|intricate|palpable"
-    r"|pivotal|suddenly|somehow)\b",
-    re.IGNORECASE,
-)
-"""Dashes and overused words a turn must not contain (D-071)."""
+BANNED = re.compile(r"[\u2014\u2013]")
+"""Dashes a turn must not contain (D-071; the word list was dropped in D-190)."""
 OMINOUS = re.compile(
     r"\b(?:something|someone|somewhere|watching|watched|waiting|unseen|shadows?|darkness"
     r"|lurk\w*|ominous|foreboding|not alone|yet to come|little do|unaware|stirs?)\b",
@@ -61,7 +57,7 @@ def evaluate_style(
     spent: dict[str | None, set[str]] | None = None,
 ) -> TurnStyle:
     """Check narration and record its sentences for subsequent turns in this run. ``spent``
-    keeps the three-word phrases already used at each place, for D-071's "spent for the
+    keeps the five-word phrases already used at each place, for D-071's "spent for the
     scene" check."""
     player_name = player.strip()
     player_name = player_name[:1].upper() + player_name[1:]
@@ -176,13 +172,14 @@ def _speaker_name(text: str) -> str:
 
 
 def _phrases(prose: list[str]) -> set[str]:
-    """Three-word phrases in the narration (not dialogue) with at least two content words:
-    props, habits and comparisons a later turn in the same place shouldn't reuse (D-071)."""
+    """Five-word phrases in the narration (not dialogue) with at least four content words:
+    props, habits and comparisons a later turn in the same place shouldn't reuse (D-071).
+    Shorter phrases caught place words a scene must repeat, such as "the far bank" (#875)."""
     found = set()
     for paragraph in prose:
         words = [w.casefold() for w in WORD.findall(QUOTED_TEXT.sub(" ", paragraph))]
-        for i in range(len(words) - 2):
-            three = words[i : i + 3]
-            if sum(w not in STOP for w in three) >= 2:
-                found.add(" ".join(three))
+        for i in range(len(words) - 4):
+            five = words[i : i + 5]
+            if sum(w not in STOP for w in five) >= 4:
+                found.add(" ".join(five))
     return found

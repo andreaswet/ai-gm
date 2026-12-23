@@ -216,8 +216,8 @@ def special_shot(
     shot = rule.shot
     if shot.holder and not any(k.lower() == shot.holder.lower() for k in items):
         raise IntentError(f"the {key} must be carried in a {shot.holder}")
-    if why := overfull(rules, items):  # more shots than their holders take
-        raise IntentError(f"the {why}: put the rest away first")
+    # Shots past the holder's room count as packed away: the hero shoots from those that
+    # fit, and there is always one that fits while one is carried (issue #621).
     if shot.lit and not has_fire(rules, char, params):
         raise IntentError(f"lighting the {key} needs a fire at hand")
     return key, shot
@@ -534,7 +534,7 @@ def attack_fields(rules: D20) -> JSON:
 
 def specs(rules: D20) -> list[JSON]:
     """Actions for a barbed shot's line, when the pack has one."""
-    from aigm.rulesets.d20 import _action_spec
+    from aigm.rulesets.d20.schema import _action_spec
 
     if not any(r.shot is not None and r.shot.barbed for r in rules.pack.items.values()):
         return []

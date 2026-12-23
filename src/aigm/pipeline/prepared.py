@@ -8,6 +8,10 @@ Rumors are released by code. At creation code shuffles them with seeded dice; a 
 available at a time. A present person may tell the one the brief offers, and the
 extractor's ``rumors_heard`` marks it heard. When no available rumor is left unheard, the
 next ones open. A rumor whose site the party has already reached is passed over.
+
+A pack may keep its rumors in the listed order (D-156), such as a series of missions: none
+is shuffled, one is open at a time, and the next opens once the last one has been heard and
+its site reached after that. A site reached early never skips a mission.
 """
 
 from __future__ import annotations
@@ -63,20 +67,25 @@ def notes_brief(
     return f"\n{guide}\n" + "\n".join(lines)
 
 
-def start_rumors(rumors: Sequence[Rumor], dice: Dice) -> JSON | None:
-    """The campaign's rumor record at creation: a seeded order, the first few open."""
+def start_rumors(rumors: Sequence[Rumor], dice: Dice, in_order: bool = False) -> JSON | None:
+    """The campaign's rumor record at creation: a seeded order, the first few open; or the
+    listed order with one open (D-156)."""
     if not rumors:
         return None
     order = [r.id for r in rumors]
-    for i in range(len(order) - 1, 0, -1):  # Fisher-Yates with logged dice (golden rule 3)
-        (j,) = dice.roll(1, i + 1, label=BACKGROUND + "rumor order")
+    for i in range(len(order) - 1, 0, -1) if not in_order else ():
+        (j,) = dice.roll(1, i + 1, label=BACKGROUND + "rumor order")  # Fisher-Yates, logged dice
         order[i], order[j - 1] = order[j - 1], order[i]
     record: JSON = {"order": order, "open": 0, "heard": [], "reached": []}
+    if in_order:
+        record |= {"in_order": True, "done": []}
     return _released(record, {r.id: r.site for r in rumors})
 
 
 def _available(record: JSON, sites: Mapping[str, str]) -> list[str]:
     heard, reached = set(record["heard"]), set(record["reached"])
+    if record.get("in_order"):
+        return [rid for rid in record["order"][: record["open"]] if rid not in heard]
     return [
         rid
         for rid in record["order"][: record["open"]]
@@ -85,11 +94,26 @@ def _available(record: JSON, sites: Mapping[str, str]) -> list[str]:
 
 
 def _released(record: JSON, sites: Mapping[str, str]) -> JSON:
-    """Open the next rumors while none is left to hear."""
+    """Open the next rumors while none is left to hear; in listed order, the next one once
+    the last is done (heard, then its site reached) or gone from the pack."""
     record = {**record}
+    if record.get("in_order"):
+        order, done = record["order"], set(record["done"])
+        while record["open"] < len(order) and (
+            record["open"] == 0 or (last := order[record["open"] - 1]) in done or last not in sites
+        ):
+            record["open"] += 1
+        return record
     while not _available(record, sites) and record["open"] < len(record["order"]):
         record["open"] = min(record["open"] + RUMORS_OPEN, len(record["order"]))
     return record
+
+
+def _briefed_at(state: GameState, where: str | None) -> str | None:
+    """The place a briefing is given: the location-scale place around ``where`` (a town,
+    an inn), so a return to any room of it counts; else ``where`` itself."""
+    chain = state.place_chain(where)
+    return next((p.id for p in chain if p.scale == "location"), where)
 
 
 def _record(state: GameState) -> JSON | None:
@@ -132,10 +156,12 @@ def rumor_deltas(
     rumors: Sequence[Rumor],
     pcs: Collection[str],
     was_here: Collection[str] = (),
+    told_at: str | None = None,
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
     """Code's change to the rumor record this turn: rumors told, sites reached, and the next
     rumors opened. A teller must be present, or have been before anyone left this turn
-    (``was_here``). Rejected rows come back with why."""
+    (``was_here``). ``told_at`` is where the party was when the talk happened, before any
+    move this turn (default: the scene now). Rejected rows come back with why."""
     record = _record(state)
     if record is None:
         return [], []
@@ -152,15 +178,67 @@ def rumor_deltas(
             bad.append((row, "a rumor is told by a person present, not the party"))
         else:
             new["heard"].append(rid)
+            if new.get("in_order"):  # where the briefing was given (D-159)
+                new["heard_at"] = {
+                    **new.get("heard_at", {}),
+                    rid: _briefed_at(state, told_at or state.scene.location),
+                }
     here = {place.id for place in state.place_chain(state.scene.location)}
     new["reached"] += sorted(
         {site for site in sites.values() if site in here} - set(new["reached"])
     )
+    if new.get("in_order"):  # a mission is done once its site is reached after it was heard
+        new["done"] = [
+            *new["done"],
+            *(r for r in new["heard"] if sites.get(r) in here and r not in new["done"]),
+        ]
+        # Finished: the site was reached, and the party is back where the briefing was
+        # given (D-159). Code keeps the turn, for advancement.
+        finished = dict(new.get("finished", {}))
+        for rid in new["done"]:
+            back = new.get("heard_at", {}).get(rid) in here and sites.get(rid) not in here
+            if rid not in finished and back:
+                finished[rid] = state.turn
+        if finished:
+            new["finished"] = finished
     new = _released(new, sites)
     if new == record:
         return [], bad
     campaign = {**(state.campaign or {}), "rumors": new}
     return [StateDelta("set", CAMPAIGN_TARGET, "", campaign)], bad
+
+
+def lead_sites(state: GameState, rumors: Sequence[Rumor]) -> list[str]:
+    """Saved sites of heard rumors the party has not reached yet, in the order heard (D-177);
+    in listed order, of the missions not yet done."""
+    record = _record(state)
+    if record is None:
+        return []
+    sites = _sites(rumors)
+    gone = set(record.get("done", [])) if record.get("in_order") else None
+    reached = set(record["reached"])
+    return [
+        site
+        for rid in record["heard"]
+        if (site := sites.get(rid)) in state.entities
+        and (rid not in gone if gone is not None else site not in reached)
+    ]
+
+
+def leads_brief(state: GameState, sites: Sequence[str], guide: str) -> str:
+    """Brief text naming the saved places the party's leads go to, with their descriptions,
+    after ``guide``, the leads prompt. A site the party is in already is left out (D-177)."""
+    here = {place.id for place in state.place_chain(state.scene.location)}
+    lines = []
+    for site in sites:
+        place = state.entities.get(site)
+        if place is None or site in here:
+            continue
+        line = f"- {display_name(site, entity_title(place.attrs))}"
+        if description := place.place_description:
+            line += f": {description}"
+        lines.append(line)
+    return f"\n{guide}\n" + "\n".join(lines) if lines else ""
 
 
 def heard_rumors(state: GameState, rumors: Sequence[Rumor]) -> list[tuple[str, str]]:

@@ -1,0 +1,1 @@
+Code rolled on the setting's $name table for this turn (D-186): $text. Tell what the roll shows and keep everything it says; anything in brackets belongs to the item before it. Treasure cards the roll gave are already laid here by code and appear in the items list: describe only those, and add no other loot.

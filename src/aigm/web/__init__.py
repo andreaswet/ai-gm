@@ -8,6 +8,7 @@ import secrets
 import sqlite3
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
+from datetime import datetime
 from hashlib import sha256
 from math import ceil
 from pathlib import Path
@@ -17,7 +18,7 @@ from urllib.parse import quote
 
 import uvicorn
 from fastapi import FastAPI, Form, HTTPException, Request, Response
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from python_multipart.exceptions import MultipartParseError
@@ -33,6 +34,7 @@ from aigm.session import (
     BOND_LEVELS,
     INTENT_ERROR_MESSAGE,
     MAX_PARTY,
+    OPENING_SCENE,
     PORTRAIT_LIMIT,
     RULES_ERROR_MESSAGE,
     SETTING_UPLOAD_LIMIT,
@@ -41,6 +43,7 @@ from aigm.session import (
     CampaignEndedError,
     CampaignSession,
     CreationError,
+    CreationView,
     IntentError,
     OldCampaignError,
     PortraitError,
@@ -49,25 +52,29 @@ from aigm.session import (
     SettingPackError,
     SettingUploadNoSpace,
     SettingUploadTooLarge,
+    SoloStartError,
     TurnView,
     TurnWaitingError,
     campaign_access,
+    campaign_progress,
     campaign_rules_pack,
     config_path,
     data_directory,
     delete_campaign,
     delete_portraits,
+    initial,
     install_rules_archive,
     install_setting_archive,
-    list_rules_packs,
     list_settings,
     live_providers,
     load_setting,
     picture_slug,
     portrait_ids,
+    question_text,
     read_portrait,
     read_rules_picture,
     remove_portrait,
+    rules_choices,
     rules_picture_sizes,
     rules_pictures,
     save_portrait,
@@ -75,6 +82,17 @@ from aigm.session import (
 from aigm.web.board import board_svg, board_tags, hex_svg, plain_svg
 
 from .auth import COOKIE_NAME, SESSION_SECONDS, Auth
+from .devnotes import (
+    NOTE_LIMIT,
+    PICTURE_LIMIT,
+    RECENT,
+    NoteError,
+    NoteStore,
+    browser_errors,
+    new_note_id,
+    store_from_env,
+    watch_errors,
+)
 from .markup import narration_blocks
 from .storage import StorageLimits, StorageMonitor, storage_entries
 
@@ -99,15 +117,39 @@ TESTING_COOKIE = "aigm_testing"
 """Browser cookie for testing mode (D-020): display only, for every campaign."""
 TESTING_SECONDS = 365 * 24 * 60 * 60
 LOG = logging.getLogger(__name__)
+QUESTION_LIMIT = 2000
+"""The longest question to the GM, in characters (D-223)."""
 PackInstaller = Callable[..., None]
 """Installs an uploaded pack ZIP: ``(source, data_dir, *, available_bytes)``."""
 Field = Annotated[str, Form()]
 SETTING_FORM_LIMIT = SETTING_UPLOAD_LIMIT + 64 * 1024  # Multipart framing and CSRF field.
 PORTRAIT_FORM_LIMIT = PORTRAIT_LIMIT + 64 * 1024
-BAD_PICK_MESSAGE = "Pick one of the options and write a short answer, then try again."
+DEVNOTE_FORM_LIMIT = PICTURE_LIMIT + 64 * 1024
+NOTE_WAIT = 2.0
+"""Seconds a developer note waits for a busy campaign before it goes without its state."""
+CAMPAIGN_PAGE = re.compile(r"/campaigns/([^/]+)")
+BAD_PICK_MESSAGE = "Pick one of the options, or write the short answer asked for, then try again."
 
 
-def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
+def _after_pick(view: CreationView, step: str, choice: str, detail: bool) -> str:
+    """Where the creator lands after a pick (D-174): the next open step on the same page, else
+    the picked option's description, else the picked card."""
+    steps = view.steps
+    here = next((s for s in steps if s.id == step), None)
+    if here is not None and here.panel:
+        for other in steps:
+            if other.panel == here.panel and other.id != step and other.open and other.options:
+                return f"#step-{quote(other.id)}"
+    if here is None or all(o.id != choice for o in here.options):
+        return ""  # typed text
+    return f"&pick={quote(choice)}#{'detail' if detail else 'picked'}"
+
+
+def create_app(
+    *, providers_factory: ProvidersFactory | None = None, note_store: NoteStore | None = None
+) -> FastAPI:
+    """The web app. ``note_store`` saves developer notes (D-188); by default it comes from
+    the environment, and without one the note window is left out of every page."""
     password = os.environ.get("AIGM_PASSWORD")
     secret_key = os.environ.get("AIGM_SECRET_KEY")
     if not password or not secret_key:
@@ -119,6 +161,8 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
     storage_monitor = StorageMonitor(data_dir, StorageLimits.load(config))
     upload_lock = Lock()  # One upload checks free space and writes at a time.
     factory = providers_factory
+    if note_store is None:
+        note_store = store_from_env()
     if factory is None:
         providers = live_providers(config)
         factory = lambda _text: providers  # noqa: E731
@@ -126,11 +170,17 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     templates = Jinja2Templates(directory=ASSETS / "templates")
     templates.env.filters["narration_blocks"] = narration_blocks
+    templates.env.filters["initial"] = initial
     # Browsers keep static files for a day; a changed file gets a new address.
     assets = sorted((ASSETS / "static").glob("*.*"))
     templates.env.globals["asset_version"] = sha256(
         b"".join(asset.read_bytes() for asset in assets)
     ).hexdigest()[:8]
+    templates.env.globals["devnotes"] = note_store is not None
+    if note_store is not None:
+        watch_errors()
+        # Again once uvicorn has set up its loggers, which drops their earlier handlers.
+        app.router.on_startup.append(watch_errors)
     app.mount("/static", StaticFiles(directory=ASSETS / "static"), name="static")
 
     @app.middleware("http")
@@ -223,33 +273,56 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
     def campaigns(request: Request) -> Response:
         return campaign_list(request)
 
-    def campaign_list(
+    def campaign_list(request: Request, *, error: str = "", status_code: int = 200) -> Response:
+        files, _ = storage_entries(data_dir)
+        saved = []
+        for path in files:
+            if path.suffix != ".sqlite3" or not CAMPAIGN_NAME.fullmatch(path.stem):
+                continue
+            try:  # last played: the file changes with every turn (issue #452)
+                played = path.stat().st_mtime
+                turns, place = campaign_progress(path)
+            except (OSError, sqlite3.Error, ValueError):
+                saved.append((0.0, path.stem, ""))
+                continue
+            when = datetime.fromtimestamp(played).strftime("%-d %b %Y")
+            note = f"Last played {when}" if turns else "Not started yet"
+            saved.append((played, path.stem, " · ".join(filter(None, (note, place)))))
+        settings, _ = list_settings(data_dir)  # pack errors show on /admin only (D-166)
+        return render(
+            request,
+            "campaigns.html",
+            campaigns=[(name, note) for _, name, note in sorted(saved, reverse=True)],
+            rules=rules_choices(data_dir),
+            settings=settings,
+            max_party=MAX_PARTY,
+            error=error,
+            status_code=status_code,
+        )
+
+    @app.get("/admin")
+    def admin(request: Request) -> Response:
+        return admin_page(request)
+
+    def admin_page(
         request: Request,
         *,
-        error: str = "",
         upload_errors: tuple[str, ...] = (),
         upload_kind: str = "setting",
         status_code: int = 200,
     ) -> Response:
-        files, folders = storage_entries(data_dir)
-        sizes = {
-            path.stem: size
-            for path, size in files.items()
-            if path.suffix == ".sqlite3" and CAMPAIGN_NAME.fullmatch(path.stem)
-        }
+        """Setting and rules pack uploads and server storage, away from the players' list."""
+        _, folders = storage_entries(data_dir)
         settings, setting_errors = list_settings(data_dir)
         return render(
             request,
-            "campaigns.html",
-            campaign_sizes=dict(sorted(sizes.items())),
+            "admin.html",
             folder_sizes=folders,
-            rulesets=available(),
-            rules_packs=list_rules_packs(data_dir),
+            rules_packs=rules_choices(data_dir),
             settings=settings,
             setting_errors=setting_errors,
             upload_errors=upload_errors,
             upload_kind=upload_kind,
-            error=error,
             status_code=status_code,
         )
 
@@ -296,7 +369,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         """Install an uploaded setting or rules pack ZIP, or show what is wrong with it."""
 
         def refuse(*problems: str, status_code: int = 400) -> Response:
-            return campaign_list(
+            return admin_page(
                 request, upload_errors=problems, upload_kind=kind, status_code=status_code
             )
 
@@ -326,7 +399,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                 LOG.exception("Could not install %s pack", kind)
                 return refuse(f"Could not install the {kind} pack.", status_code=500)
             anchor = "#settings-heading" if kind == "setting" else "#rules-heading"
-            return RedirectResponse(request.url_for("campaigns").path + anchor, status_code=303)
+            return RedirectResponse(request.url_for("admin").path + anchor, status_code=303)
 
         form = await upload_form(request, SETTING_FORM_LIMIT, max_fields=1)
         if not isinstance(form, FormData):
@@ -349,6 +422,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         name: Field = "",
         ruleset: Field = "",
         character: Field = "",
+        heroes: Field = "1",
         setting: Field = "",
         rules: Field = "",
         start: Field = "",
@@ -360,7 +434,12 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             path = campaign_path(name)
         except HTTPException as exc:
             return campaign_list(request, error=exc.detail, status_code=exc.status_code)
+        ruleset, _, pack = ruleset.partition(":")  # the form's rules: ruleset and pack (#452)
+        rules = rules or pack
+        # The form asks how many heroes; creation names them. Typed names still work for scripts.
         names = [part.strip() for part in character.split(",") if part.strip()]
+        if not names and heroes in {str(n) for n in range(1, MAX_PARTY + 1)}:
+            names = [""] * int(heroes)  # checked first: no huge list from a forged form
         if (
             ruleset not in available()
             or not 1 <= len(names) <= MAX_PARTY
@@ -368,7 +447,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         ):
             return campaign_list(
                 request,
-                error=f"Choose a ruleset and enter 1 to {MAX_PARTY} character names.",
+                error=f"Choose rules and 1 to {MAX_PARTY} heroes.",
                 status_code=400,
             )
         try:
@@ -387,6 +466,12 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         except KeyError:  # a start from another setting, or with none (#233)
             return campaign_list(
                 request, error="Choose a start from the chosen setting.", status_code=400
+            )
+        except SoloStartError:
+            return campaign_list(
+                request,
+                error="That start is for one hero. Choose 1 hero.",
+                status_code=400,
             )
         except (SettingPackError, RulesPackError) as exc:
             return campaign_list(request, error=str(exc), status_code=400)
@@ -450,8 +535,8 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         return RedirectResponse(request.url_for("campaigns").path, status_code=303)
 
     @contextmanager
-    def open_campaign(path: Path) -> Iterator[CampaignSession]:
-        with campaign_access(path):
+    def open_campaign(path: Path, *, timeout: float = -1) -> Iterator[CampaignSession]:
+        with campaign_access(path, timeout=timeout):
             try:
                 session = CampaignSession.open(path, providers_factory=factory, data_dir=data_dir)
             except (SettingPackError, RulesPackError) as exc:
@@ -496,11 +581,21 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             if board is not None and board.picture
             else None
         )
+        portraits = portrait_ids(data_dir, name)
+        faces = (
+            {
+                m.id: request.url_for("portrait", name=name, character=m.id).path
+                for m in board.markers
+                if m.id in portraits
+            }
+            if board is not None
+            else {}
+        )
         return render(
             request,
             "play.html",
             board=board,
-            board_svg=board_svg(board, art) if board is not None else None,
+            board_svg=board_svg(board, art, faces) if board is not None else None,
             hex_svg=hex_svg(sea) if sea is not None else None,
             hex_note=sea.note if sea is not None else "",
             board_tags=board_tags(board.board) if board is not None else [],
@@ -510,16 +605,33 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             waiting=session.waiting(),
             ended=session.ended,
             successors=session.successors(),
-            panel=session.panel(panel_actor),
+            # Nothing to rest from before turn 1; a start in a fight keeps its panel (#452).
+            panel=session.panel(panel_actor) if history or session.turn_of() else None,
             panel_actor=panel_actor,
+            first_moves=not history and summary.scene == OPENING_SCENE,
             turn_of=session.turn_of(),
+            in_fight=session.in_fight(),
             latest=latest,
             usage=session.usage(),
+            recap="" if session.ended else session.last_time(),  # "Last time" (#868)
+            asked=None if session.waiting() else session.asked(),  # D-223
             narrator=session.narrator_input(),
             scene=scene,
+            # The place's description shows in the turn that arrived there, when that turn
+            # is on screen; otherwise at the top (D-177).
+            arrived_here=bool(
+                scene.location
+                and any(
+                    t.entered
+                    and t.entered.id == scene.location.id
+                    and t.entered.description == scene.location.description
+                    for t in history
+                )
+            ),
+            profiles={p.id: p for p in session.people() if p.id in {e.id for e in scene.present}},
             scene_now=scene.display(),
             has_map=session.map_view() is not None,
-            portraits=portrait_ids(data_dir, name),
+            portraits=portraits,
             error=error,
             action=action,
             status_code=status_code,
@@ -563,7 +675,12 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             return play_page(request, name, session, intent_turn=intent_turn, rules_turn=rules_turn)
 
     def creator_page(
-        request: Request, name: str, session: CampaignSession, pc: str, error: str = ""
+        request: Request,
+        name: str,
+        session: CampaignSession,
+        pc: str,
+        error: str = "",
+        at: str = "",
     ) -> Response:
         try:
             view = session.creation(pc)
@@ -571,7 +688,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             raise HTTPException(404, "No character is being made here.") from exc
         pages = [s for s in view.steps if not s.summary]
         ids = [s.id for s in pages]
-        step_id = request.query_params.get("step")
+        step_id = at or request.query_params.get("step")  # a refused pick stays on its page
         if step_id not in ids:  # the first step with choices left, else the first
             step_id = next((s.id for s in pages if s.open), ids[0])
         step = pages[ids.index(step_id)]
@@ -620,6 +737,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             panel=panel,
             nav=nav,
             shown=shown,
+            pick=pick,
             picked_names=picked_names,
             pictures=pictures,
             stats=stats,
@@ -640,6 +758,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         action: Field = "",
         step: Field = "",
         choice: Field = "",
+        show: Field = "",
         csrf: Field = "",
     ) -> Response:
         verify_form(request, csrf)
@@ -649,12 +768,17 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             except KeyError as exc:
                 raise HTTPException(404, "No character is being made here.") from exc
             except CreationError as exc:
-                return creator_page(request, name, session, pc, error=str(exc))
+                return creator_page(request, name, session, pc, error=str(exc), at=step)
             if action == "finish":
                 location = request.url_for("play", name=name).path
             else:
                 location = request.url_for("creator", name=name, pc=pc).path
-                location += f"?step={quote(step)}" if action == "choose" else ""
+                if action == "roll_rest":
+                    location += "?pick=#detail"  # show what was rolled (D-174)
+                if action == "choose":
+                    location += f"?step={quote(step)}" + _after_pick(
+                        session.creation(pc), step, choice, bool(show)
+                    )
             return RedirectResponse(location, status_code=303)
 
     @app.get("/campaigns/{name}/rules/pictures/{file}")
@@ -684,10 +808,28 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
     @app.get("/campaigns/{name}/people")
     def campaign_people(request: Request, name: str) -> Response:
         with open_campaign(existing_campaign_path(name)) as session:
-            people = session.people()
-            has_map = session.map_view() is not None
+            return people_page(request, name, session)
+
+    def people_page(
+        request: Request,
+        name: str,
+        session: CampaignSession,
+        *,
+        status_code: int = 200,
+        error: str = "",
+        error_for: str = "",
+    ) -> Response:
         return render(
-            request, "people.html", name=name, people=people, active_tab="people", has_map=has_map
+            request,
+            "people.html",
+            status_code=status_code,
+            name=name,
+            people=session.people(),
+            active_tab="people",
+            has_map=session.map_view() is not None,
+            portraits=portrait_ids(data_dir, name),
+            error=error,
+            error_for=error_for,
         )
 
     @app.get("/campaigns/{name}/map/picture")
@@ -736,12 +878,21 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
 
     @app.post("/campaigns/{name}/portrait")
     async def portrait_upload(request: Request, name: str) -> Response:
-        """Upload, replace or remove a player character's portrait (D-066)."""
+        """Upload, replace or remove a portrait of a hero (D-066) or someone met (D-153)."""
+        people = request.query_params.get("back") == "people"  # sent from the People tab
         form = await upload_form(request, PORTRAIT_FORM_LIMIT, max_fields=3)
         if not isinstance(form, FormData):
             problem = "The picture must be 2 MB or smaller." if form else "Invalid upload form."
+            # The form was not read, so the People tab's card comes from the address.
             return await run_in_threadpool(
-                change_portrait, request, name, "", None, problem, 413 if form else 400
+                change_portrait,
+                request,
+                name,
+                request.query_params.get("person", "") if people else "",
+                None,
+                problem,
+                413 if form else 400,
+                people=people,
             )
         try:
             token = form.get("csrf")
@@ -749,14 +900,25 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             character = form.get("character")
             character = character if isinstance(character, str) else ""
             if form.get("remove") == "on":
-                return await run_in_threadpool(change_portrait, request, name, character, None)
+                return await run_in_threadpool(
+                    change_portrait, request, name, character, None, people=people
+                )
             upload = form.get("picture")
             if not isinstance(upload, UploadFile) or not upload.filename:
                 return await run_in_threadpool(
-                    change_portrait, request, name, character, None, "Choose a picture.", 400
+                    change_portrait,
+                    request,
+                    name,
+                    character,
+                    None,
+                    "Choose a picture.",
+                    400,
+                    people=people,
                 )
             data = await upload.read()
-            return await run_in_threadpool(change_portrait, request, name, character, data)
+            return await run_in_threadpool(
+                change_portrait, request, name, character, data, people=people
+            )
         finally:
             await form.close()
 
@@ -767,15 +929,34 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         data: bytes | None,
         problem: str = "",
         status_code: int = 400,
+        *,
+        people: bool = False,
     ) -> Response:
-        """Save ``data`` as the portrait, or remove it when ``data`` is ``None``."""
+        """Save ``data`` as the portrait, or remove it when ``data`` is ``None``. With
+        ``people`` the upload came from the People tab, so the answer goes back there."""
         with open_campaign(existing_campaign_path(name)) as session:
+
+            def refuse(error: str, status_code: int) -> Response:
+                if people:
+                    return people_page(
+                        request,
+                        name,
+                        session,
+                        status_code=status_code,
+                        error=error,
+                        error_for=character,
+                    )
+                return play_page(request, name, session, status_code=status_code, error=error)
+
             if problem:
-                return play_page(request, name, session, status_code=status_code, error=problem)
+                return refuse(problem, status_code)
             summary = session.summary()
             characters = {pc for pc, _, _ in summary.party} or {summary.player_id}
+            characters |= {person.id for person in session.people()}  # NPCs and foes (D-153)
             try:
-                if character not in characters:
+                # A picture can always be removed, even once its NPC is gone from the game.
+                gone = data is None and character in portrait_ids(data_dir, name)
+                if character not in characters and not gone:
                     raise PortraitError("Unknown character.")
                 if data is None:
                     remove_portrait(data_dir, name, character)
@@ -785,21 +966,101 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                         if room is not None and room >= len(data):
                             save_portrait(data_dir, name, character, data)
                     if room is None or room < len(data):
-                        return play_page(
-                            request,
-                            name,
-                            session,
-                            status_code=507,
-                            error="Server storage is too full to keep this picture.",
-                        )
+                        return refuse("Server storage is too full to keep this picture.", 507)
             except PortraitError as exc:
-                return play_page(request, name, session, status_code=400, error=str(exc))
+                return refuse(str(exc), 400)
             except OSError:
                 LOG.exception("Could not change a portrait for campaign %s", name)
-                return play_page(
-                    request, name, session, status_code=500, error="Could not save the picture."
-                )
+                return refuse("Could not save the picture.", 500)
+        if people:
+            location = request.url_for("campaign_people", name=name).path
+            return RedirectResponse(f"{location}#person-{character}", status_code=303)
         return RedirectResponse(request.url_for("play", name=name).path, status_code=303)
+
+    def note_context(page: str) -> dict[str, object]:
+        """The game state behind the page a developer note was written on."""
+        match = CAMPAIGN_PAGE.match(page)
+        if match is None or CAMPAIGN_NAME.fullmatch(match[1]) is None:
+            return {}
+        name = match[1]
+        try:
+            # A turn holds the campaign while the models answer; don't wait for it.
+            with open_campaign(existing_campaign_path(name), timeout=NOTE_WAIT) as session:
+                summary = session.summary()
+                scene = session.scene_snapshot()
+                latest = session.history(limit=1)
+        except CampaignBusyError:
+            return {"campaign": name, "busy": True}
+        except Exception:  # A note about a broken campaign must still be saved.
+            LOG.exception("Could not read campaign %s for a developer note", name)
+            return {"campaign": name}
+        last = latest[-1] if latest else None
+        place = scene.location
+        return {
+            "campaign": name,
+            "ruleset": summary.ruleset_id,
+            "turn": summary.turn,
+            "place": (place.name or place.id) if place else None,
+            "place_id": place.id if place else None,
+            "scene": summary.scene,
+            "last_action": last.player_input if last else None,
+            "last_outcome": last.outcome if last else None,
+        }
+
+    def save_note(note: str, page: str, picture: bytes | None, errors: list[str]) -> Response:
+        assert note_store is not None
+        note_id = new_note_id()
+        record: dict[str, object] = {
+            "id": note_id,
+            "status": "new",
+            "written_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "note": note,
+            "page": page,
+            "picture": f"notes/{note_id}.jpg" if picture else None,
+            **note_context(page),
+            "server_errors": list(RECENT.lines),
+            "browser_errors": errors,
+            "app_version": os.environ.get("FLY_IMAGE_REF") or None,
+        }
+        try:
+            note_store(note_id, record, picture)
+        except NoteError:
+            LOG.warning("Could not save developer note %s", note_id, exc_info=True)
+            return JSONResponse({"saved": False}, status_code=502)
+        return JSONResponse({"saved": True, "id": note_id})
+
+    @app.post("/devnotes")
+    async def devnote(request: Request) -> Response:
+        """Save a developer note with a picture of the page (D-188)."""
+        if note_store is None:
+            raise HTTPException(404, "Not found.")
+        form = await upload_form(request, DEVNOTE_FORM_LIMIT, max_fields=5)
+        if not isinstance(form, FormData):
+            return JSONResponse({"saved": False}, status_code=413 if form else 400)
+        try:
+            token = form.get("csrf")
+            verify_form(request, token if isinstance(token, str) else "")
+            note = form.get("note")
+            note = note.strip() if isinstance(note, str) else ""
+            if not note or len(note) > NOTE_LIMIT:
+                return JSONResponse({"saved": False}, status_code=400)
+            page = form.get("page")
+            picture = None
+            upload = form.get("picture")
+            if isinstance(upload, UploadFile):
+                picture = await upload.read()
+                if not picture.startswith(b"\xff\xd8"):  # JPEG only
+                    picture = None
+            errors = form.get("errors")
+            return await run_in_threadpool(
+                save_note,
+                note,
+                page[:300] if isinstance(page, str) else "",
+                picture,
+                browser_errors(errors if isinstance(errors, str) else ""),
+            )
+        finally:
+            await form.close()
 
     @app.get("/campaigns/{name}/story")
     def story(request: Request, name: str, page: int = 1) -> Response:
@@ -846,20 +1107,62 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             location += f"?intent_turn={result.turn}"
         return RedirectResponse(f"{location}#latest-turn", status_code=303)
 
+    def already_played(session: CampaignSession, after: str) -> bool:
+        """A turn form names the turn its page showed (issue #800). Sent again once a turn
+        has been played since, by a retry or a second press, it plays nothing more."""
+        return after.isdigit() and int(after) != session.summary().turn
+
     @app.post("/campaigns/{name}/turn")
     def turn(
-        request: Request, name: str, action: Field = "", actor: Field = "", csrf: Field = ""
+        request: Request,
+        name: str,
+        action: Field = "",
+        actor: Field = "",
+        after: Field = "",
+        csrf: Field = "",
+        who: Annotated[list[str], Form()] = [],  # noqa: B006 - FastAPI copies form defaults
+        order: Annotated[list[str], Form()] = [],  # noqa: B006
     ) -> Response:
         verify_form(request, csrf)
         path = existing_campaign_path(name)
         if (refusal := storage_refusal(request, name, action)) is not None:
             return refusal
         with open_campaign(path) as session:
+            if already_played(session, after):
+                return after_turn(request, name, None)  # show the turn already played
             if (pc := session.creating()) is not None:  # characters first (#223)
                 return RedirectResponse(
                     request.url_for("creator", name=name, pc=pc).path, status_code=303
                 )
+            if who:  # the Orders drawer: one order per hero, sent as one turn (#181)
+                names = {pc: pc_name for pc, pc_name, _ in session.summary().party}
+                given = [
+                    (pc, " ".join(text.split()))
+                    for pc, text in zip(who, order, strict=False)
+                    if pc in names and text.strip()
+                ]
+                if session.in_fight():  # in a fight each hero acts at their card
+                    return play_page(
+                        request,
+                        name,
+                        session,
+                        status_code=409,
+                        error="Orders are for turns outside a fight.",
+                    )
+                if not given:
+                    return play_page(
+                        request,
+                        name,
+                        session,
+                        status_code=400,
+                        error="Write an order for at least one hero.",
+                    )
+                # The first hero with an order leads; the story labels the turn with them.
+                action = "\n".join(f"{names[pc]}: {text}" for pc, text in given)
+                actor = given[0][0]
             text = action.strip()
+            if (question := question_text(text)) is not None:  # a question to the GM (D-223)
+                return ask_gm(request, name, session, action, question)
             if not 1 <= len(text) <= 8000:
                 return play_page(
                     request,
@@ -888,6 +1191,36 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                     error="The turn could not be completed. Try again.",
                 )
         return after_turn(request, name, result)
+
+    def ask_gm(
+        request: Request, name: str, session: CampaignSession, action: str, question: str
+    ) -> Response:
+        """Answer a line that starts with "?" outside the story, then show the play page
+        with the answer under the latest turn. Nothing is played or saved (D-223)."""
+        if not 1 <= len(question) <= QUESTION_LIMIT:
+            return play_page(
+                request,
+                name,
+                session,
+                action=action,
+                status_code=400,
+                error=f"Write a question of up to {QUESTION_LIMIT:,} characters after the ?.",
+            )
+        try:
+            session.ask(question)
+        except CampaignEndedError as exc:
+            return play_page(request, name, session, status_code=409, error=str(exc))
+        except Exception as exc:  # provider SDK failures can cross this boundary too
+            LOG.warning("Question failed for campaign %s: %s", name, exc)
+            return play_page(
+                request,
+                name,
+                session,
+                action=action,
+                status_code=503,
+                error="The question could not be answered. Try again.",
+            )
+        return RedirectResponse(request.url_for("play", name=name).path + "#asked", status_code=303)
 
     @app.post("/campaigns/{name}/undo")
     def undo(request: Request, name: str, turn: Field = "", csrf: Field = "") -> Response:
@@ -956,6 +1289,17 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                 return play_page(request, name, session, status_code=400, error=str(exc))
         return RedirectResponse(request.url_for("play", name=name).path, status_code=303)
 
+    @app.post("/campaigns/{name}/pin")
+    def pin_job(request: Request, name: str, job: Field = "", csrf: Field = "") -> Response:
+        """Pin a job on top of the Jobs drawer, or unpin it (issue #585). No turn is played."""
+        verify_form(request, csrf)
+        with open_campaign(existing_campaign_path(name)) as session:
+            try:
+                session.pin_job(job)
+            except ValueError as exc:
+                return play_page(request, name, session, status_code=400, error=str(exc))
+        return RedirectResponse(request.url_for("play", name=name).path + "#jobs", status_code=303)
+
     @app.post("/campaigns/{name}/press")
     def press(
         request: Request,
@@ -963,6 +1307,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         button: Field = "",
         option: Field = "",
         actor: Field = "",
+        after: Field = "",
         csrf: Field = "",
     ) -> Response:
         """Play a turn from a fight panel button; it goes straight to the ruleset (D-035)."""
@@ -971,6 +1316,8 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         if (refusal := storage_refusal(request, name)) is not None:
             return refusal
         with open_campaign(path) as session:
+            if already_played(session, after):
+                return after_turn(request, name, None)
             party = {pc for pc, _, _ in session.summary().party}
             try:
                 result = session.press_turn(

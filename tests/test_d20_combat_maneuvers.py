@@ -87,8 +87,8 @@ def test_monster_attacks_cannot_be_parried_and_monsters_cannot_be_shoved() -> No
     game["fight"]["cards"] = {"p": 2, "raider": 1}
     hold = Action("hold", "p", foes=FOES)
     offered = RULES.defence_choices(hold, None, game, Dice(18), phase="before")
-    assert not offered[0].enabled and "not parried" in offered[0].reason
-    assert offered[1].enabled
+    assert [c.id for c in offered] == ["dodge", "take"]  # no parry offered (issue #619)
+    assert offered[0].enabled
     forged = Resolution(True, "", details={"picks": [{"choice": "parry", "phase": "before"}]})
     hit = RULES.resolve_attacks(hold, forged, game, Dice(18), phase="before")
     assert hit.details["attacks"][0]["hit"] and hit.details["attacks"][0]["defence"] is None

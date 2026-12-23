@@ -166,3 +166,44 @@ def test_a_character_who_cannot_fight_cannot_move_even_when_typed() -> None:
     for state in (down, bound):
         with pytest.raises(IntentError, match="can't move now|can only try to rally"):
             RS.resolve(typed, state, Dice(1))
+
+
+def _refusal(state: dict) -> str | None:
+    return RS.departure_refusal(state, state, ["pc"], "mill")
+
+
+def test_a_foe_in_reach_keeps_the_party_from_walking_off() -> None:
+    """#821: only a foe who can fight and stands in reach holds the party in the scene."""
+    assert "Orc is still within reach" in (_refusal(_state(0)) or "")
+    assert _refusal(_state(25)) is None  # moved away out of its reach
+    beaten = _state(0)
+    beaten["entities"]["orc"]["hp"] = 0
+    assert _refusal(beaten) is None
+    assert _refusal({**_state(0), "fight": None}) is None
+
+
+def test_a_flight_from_a_foe_in_reach_is_moving_away() -> None:
+    """#837: a typed flight in a fight is the move away, with its evade roll in melee."""
+    flight = RS.flight("pc", _state(0))
+    assert flight is not None and (flight.kind, flight.params) == ("move", {"flee": True})
+    assert RS.flight("pc", {**_state(0), "fight": None}) is None
+
+
+def test_a_flight_that_ends_out_of_reach_gets_away() -> None:
+    """D-227: moving away on a flight, out of every foe's reach, gets the party away."""
+    state = _state(0)
+    away = RS.resolve(RS.flight("pc", state), state, Dice(1))
+    assert away.details["escaped"] is True and "gets away" in away.summary
+    plain = RS.resolve(Action("move", "pc"), state, Dice(1))  # a step back, no flight
+    assert "escaped" not in plain.details
+
+
+def test_a_flight_toward_a_place_still_moves_away_from_the_foes() -> None:
+    """Play-test 2026-12-23, turn 24: "run back toward the market" came with the market as
+    the move's target; a flight moves away from every foe whatever it is aimed at."""
+    state = _state(0)
+    flight = RS.flight("pc", state)
+    assert flight is not None
+    toward = replace(flight, params={**flight.params, "toward": "reedcross"})
+    away = RS.resolve(toward, state, Dice(1))
+    assert away.details["escaped"] is True and "moves away from the foes" in away.summary

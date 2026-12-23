@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from aigm import registry
-from aigm.core import Entity, Scene, display_name, entity_title
+from aigm.core import Entity, Scene, display_name, entity_title, initial
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import EntityRecord, MemoryStore
 from aigm.pipeline import Providers, TurnPrompts
@@ -132,3 +132,12 @@ def test_memory_search_finds_an_entity_by_its_label(tmp_path: Path) -> None:
     with MemoryStore(tmp_path / "campaign.sqlite") as store:
         store.save_entity(smith, last_seen_turn=1)
         assert store.retrieve(Scene(), "burly", 5).hits == (EntityRecord(smith, 1),)
+
+
+def test_a_badge_initial_skips_a_leading_article() -> None:
+    """Issue #453: "the smith" gets "S" on its badge, not "T"."""
+    assert initial("the smith") == "S"
+    assert initial("a goblin archer") == "G"
+    assert initial("An old woman") == "O"
+    assert initial("The") == "T"  # a name that is only the word stays as it is
+    assert initial("wren") == "W" and initial("") == ""

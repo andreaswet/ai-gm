@@ -18,7 +18,10 @@ from aigm.pipeline import Providers, TurnPrompts, replay
 from aigm.pipeline.extraction import check_extracted
 from aigm.pipeline.minds import people_brief
 from aigm.pipeline.people import (
+    FIRST,
+    LATER,
     MORE,
+    MORE_TRIES,
     PUBLIC,
     SHEET,
     check_more,
@@ -45,17 +48,17 @@ SHEET_ONE = {
     "voice": "Short words, long silences.",
     "fighting": "Swings a hammer like he means it.",
     "temperament": "stubborn",
-    "past": "He lost an eye to a bad pour. He trusts nothing he hasn't tested.",
-    "core": "Up before dawn, humming off key.",
     "wants": "To make one blade worth a song.",
-    "moment_of_truth": "He bars the door and hands out every blade he has.",
     "manner": "Gruff with strangers, gentle with apprentices, stammers when sincere.",
-    "offers": "Repairs and an introduction to the reeve.",
     "secret": "He still owes the reeve for the forge.",
-    "romance": "guarded after an old hurt",
     "roots": ["forge"],
 }
 SHEET_TWO = {
+    "past": "He lost an eye to a bad pour. He trusts nothing he hasn't tested.",
+    "core": "Up before dawn, humming off key.",
+    "moment_of_truth": "He bars the door and hands out every blade he has.",
+    "offers": "Repairs and an introduction to the reeve.",
+    "romance": "guarded after an old hurt",
     "trusted": "Lets you use the forge at night.",
     "teaches": "Smithing, for a week of hauling coal.",
     "likes": "Honest work.",
@@ -148,8 +151,8 @@ def test_naming_a_character_writes_a_hidden_sheet(tmp_path: Path) -> None:
     sheet = smith[SHEET]
     assert sheet["step"] == 1 and sheet["turn"] == 1 and sheet["roots"] == ["forge"]
     assert sheet["personality"]["name"] and sheet["personality"]["wins_over"]
-    assert smith["description"].startswith(SHEET_ONE["looks"])
-    assert smith["description"].endswith("Temperament: stubborn.")
+    # One short line until they matter (D-152): the looks, as he had no description yet.
+    assert smith["description"] == SHEET_ONE["looks"]
     assert SHEET not in _for_player(smith)
     # Tova's sheet named herself as a root, which code rejects; she is tried again later.
     assert SHEET not in session._state.entities["tova"].attrs
@@ -205,24 +208,36 @@ def _state() -> GameState:
 def test_code_checks_every_field_and_root() -> None:
     state = _state()
     assert check_sheet(SHEET_ONE, state, "brannoc") is None
-    for key in (*PUBLIC, "past", "core", "wants", "moment_of_truth", "manner", "roots"):
+    for key in (*FIRST, "roots"):
         missing = {k: v for k, v in SHEET_ONE.items() if k != key}
         assert check_sheet(missing, state, "brannoc") is not None, key
     assert "root" in (check_sheet({**SHEET_ONE, "roots": ["nowhere"]}, state, "brannoc") or "")
     assert check_sheet({**SHEET_ONE, "roots": []}, state, "brannoc")
     assert check_sheet({**SHEET_ONE, "looks": "x " * 31}, state, "brannoc")
-    assert check_sheet({**SHEET_ONE, "romance": "smitten"}, state, "brannoc")
-    assert check_sheet({**SHEET_ONE, "offers": "x " * 31}, state, "brannoc")
-    no_extras = {k: v for k, v in SHEET_ONE.items() if k not in ("secret", "romance", "offers")}
-    assert check_sheet(no_extras, state, "brannoc") is None
+    assert check_sheet({**SHEET_ONE, "secret": "x " * 31}, state, "brannoc")
+    no_secret = {k: v for k, v in SHEET_ONE.items() if k != "secret"}
+    assert check_sheet(no_secret, state, "brannoc") is None
     assert check_more(SHEET_TWO, state, "brannoc") is None
     assert check_more({**SHEET_TWO, "link": "brannoc"}, state, "brannoc")
-    assert check_more({k: v for k, v in SHEET_TWO.items() if k != "likes"}, state, "brannoc")
-    bare = {k: v for k, v in SHEET_TWO.items() if k not in ("teaches", "link")}
-    assert check_more(bare, state, "brannoc") is None  # both optional (#263)
+    for key in (*LATER, "likes"):  # step 2 writes the rest of the sheet (D-154)
+        assert check_more({k: v for k, v in SHEET_TWO.items() if k != key}, state, "brannoc")
+    assert check_more({**SHEET_TWO, "romance": "smitten"}, state, "brannoc")
+    assert check_more({**SHEET_TWO, "offers": "x " * 31}, state, "brannoc")
+    optional = ("teaches", "link", "offers", "romance")
+    bare = {k: v for k, v in SHEET_TWO.items() if k not in optional}
+    assert check_more(bare, state, "brannoc") is None  # all optional (#263)
     assert check_more({**SHEET_TWO, "teaches": "x " * 31}, state, "brannoc")
     (saved,) = more_deltas("brannoc", {}, bare)
     assert "teaches" not in saved.value and "link" not in saved.value
+
+
+def test_step_one_is_short_and_step_two_fills_in_the_rest() -> None:  # D-154
+    (sheet,) = sheet_deltas("brannoc", {**SHEET_ONE, **SHEET_TWO}, {}, 1, "The smith.")
+    assert set(LATER).isdisjoint(sheet.value) and "offers" not in sheet.value
+    old = {**sheet.value, "past": "Written before D-154."}
+    grown, _ = more_deltas("brannoc", old, SHEET_TWO)
+    assert grown.value["past"] == "Written before D-154."  # what was written stays
+    assert grown.value["core"] == SHEET_TWO["core"] and grown.value["step"] == 2
 
 
 def test_the_extractor_cannot_write_a_sheet() -> None:
@@ -263,10 +278,15 @@ def test_meeting_them_again_adds_step_two_once(tmp_path: Path) -> None:
     assert script.used() == []
     session.play_turn("I go to the marsh")
     session.play_turn("I go back to the forge")
-    assert script.used() == ["trusted"]
+    assert script.used() == ["past"]
     sheet = session._state.entities["brannoc"].attrs[SHEET]
     assert sheet["step"] == 2 and sheet["link"] == "tova"
-    assert sheet["past"] == SHEET_ONE["past"]  # step 1 stays as written
+    assert sheet["wants"] == SHEET_ONE["wants"]  # step 1 stays as written
+    assert sheet["past"] == SHEET_TWO["past"]  # the rest comes now (D-154)
+    # Now he matters: his short line, then voice, fighting and temperament (D-152).
+    text = session._state.entities["brannoc"].attrs["description"]
+    assert text.startswith(SHEET_ONE["looks"]) and text.endswith("Temperament: stubborn.")
+    assert SHEET_ONE["voice"] in text and SHEET_ONE["public_life"] not in text
     session.play_turn("I go to the marsh")
     session.play_turn("I go back to the forge")
     assert script.used() == []  # step 2 is written once
@@ -335,8 +355,11 @@ def test_the_brief_shows_manner_and_offers() -> None:  # issue #263
     state = _state()
     for delta in sheet_deltas("brannoc", SHEET_ONE, {}, 1):
         state.entities["brannoc"].attrs[delta.path] = delta.value
+    sheet = state.entities["brannoc"].attrs[SHEET]
+    for delta in more_deltas("brannoc", sheet, SHEET_TWO, "The smith."):
+        state.entities["brannoc"].attrs[delta.path] = delta.value
     brief = people_brief(state, ["pc"], {})
-    assert SHEET_ONE["manner"] in brief and SHEET_ONE["offers"] in brief
+    assert SHEET_ONE["manner"] in brief and SHEET_TWO["offers"] in brief
 
 
 def test_a_sheet_that_keeps_failing_stops_after_two_tries(tmp_path: Path) -> None:
@@ -389,3 +412,46 @@ def test_a_first_meeting_in_the_same_scene_writes_no_second_sheet(
         calls += len(script.used())
     assert session._state.entities["brannoc"].attrs.get("relationship")
     assert calls == 1
+
+
+def test_step_one_keeps_a_description_the_person_already_has() -> None:  # D-152
+    deltas = sheet_deltas("brannoc", SHEET_ONE, {}, 1, "The smith, gruff.")
+    assert [d.path for d in deltas] == [SHEET]
+
+
+def test_the_people_tab_cuts_an_old_long_text_until_they_matter(tmp_path: Path) -> None:
+    session = game(tmp_path, Script([SHEET_ONE, SHEET_ONE]))
+    session.play_turn("I walk into the forge")
+    attrs = session._state.entities["brannoc"].attrs
+    long = "A broad smith at the forge. " + "He told the player a long story. " * 6
+    attrs["description"] = long  # saved before D-152
+    assert {p.id: p.description for p in session.people()}["brannoc"] == (
+        "A broad smith at the forge. " + "He told the player a long story. " * 3
+    ).strip()
+    attrs[SHEET] = {**attrs[SHEET], "step": 2}
+    assert {p.id: p.description for p in session.people()}["brannoc"] == long
+
+
+def test_step_two_keeps_a_lasting_change_in_the_short_line() -> None:  # D-152
+    old = {**{k: SHEET_ONE[k] for k in PUBLIC}, "step": 1}
+    _, grown = more_deltas("brannoc", old, SHEET_TWO, "The one-armed smith.")
+    assert grown.value.startswith("The one-armed smith. " + SHEET_ONE["voice"])
+    _, full = more_deltas("brannoc", old, SHEET_TWO)
+    assert full.value.startswith(SHEET_ONE["looks"])
+    # A save from before D-152 already holds every public field: nothing is added twice.
+    _, again = more_deltas("brannoc", old, SHEET_TWO, full.value)
+    assert again.value == full.value
+    _, capped = more_deltas("brannoc", old, SHEET_TWO, "Old text. " * 60)
+    assert len(capped.value.split()) <= 100
+
+
+def test_step_two_needs_no_field_an_older_sheet_has_and_stops_after_two_tries() -> None:
+    state = _state()
+    state.entities["brannoc"].attrs[SHEET] = {"step": 1, "turn": 0, "past": "Old."}
+    no_past = {k: v for k, v in SHEET_TWO.items() if k != "past"}
+    assert check_more(no_past, state, "brannoc") is None  # D-154
+    before = state.copy()
+    state.turn = 1
+    assert need_more(before, state, ["pc"], also=["brannoc"]) == ["brannoc"]
+    state.entities["brannoc"].attrs[MORE_TRIES] = 2
+    assert need_more(before, state, ["pc"], also=["brannoc"]) == []

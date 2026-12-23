@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 from aigm.core.names import entity_title
 from aigm.finds import records
-from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta
+from aigm.ruleset import JSON, Action, IntentError, Resolution
 from aigm.rulesets.d20 import treasure
 
 if TYPE_CHECKING:
@@ -28,8 +28,19 @@ SHAKEN = ("hit", "fight")
 
 
 def held(char: JSON) -> str | None:
+    """The lit light the character holds: none once it is dropped or given away."""
     lit = char.get(LIT)
-    return lit.get("item") if isinstance(lit, dict) else None
+    item = lit.get("item") if isinstance(lit, dict) else None
+    if item and (item == char.get("weapon") or (char.get("items") or {}).get(item)):
+        return item
+    return None
+
+
+def tidy(state: JSON, changes: _Changes) -> None:
+    """Put out a light its bearer no longer holds, so it isn't lit if picked up again."""
+    for eid, char in state["entities"].items():
+        if char.get(LIT) is not None and held(char) is None:
+            changes.set(eid, LIT, None)
 
 
 def in_hand(char: JSON) -> str:
@@ -39,7 +50,7 @@ def in_hand(char: JSON) -> str:
 
 
 def schema(rules: D20) -> list[JSON]:
-    from aigm.rulesets.d20 import _action_spec
+    from aigm.rulesets.d20.schema import _action_spec
 
     names = [k for k, r in rules.pack.items.items() if r.light is not None]
     if not names:
@@ -82,11 +93,12 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     if action.params.get("out"):
         if held(char) != item:
             raise IntentError(f"{name}'s {item.lower()} isn't lit")
-        return Resolution(
-            True,
-            f"{name} puts out the {item.lower()}",
-            [StateDelta("set", action.actor, LIT, None)],
-        )
+        changes = _Changes(state)
+        if rule.light.get("fuel"):
+            changes.set(action.actor, LIT, None)
+            return Resolution(True, f"{name} puts out the {item.lower()}", changes.deltas)
+        _out(rules, changes, action.actor, "")  # a torch or candle put out is spent
+        return Resolution(True, f"{name} puts out the {item.lower()}: it is spent", changes.deltas)
     if not (char.get("items") or {}).get(item):
         raise IntentError(f"{name} carries no {item.lower()}")
     if held(char):
@@ -141,7 +153,11 @@ def _out(rules: D20, changes: _Changes, eid: str, why: str) -> str:
     changes.set(eid, LIT, None)
     rule = rules.pack.items[item]
     assert rule.light is not None
-    if not rule.light.get("fuel"):
+    if rule.light.get("fuel"):
+        pass
+    elif changes[eid].get("weapon") == item:  # the one in hand, not a spare in the pack
+        changes.set(eid, "weapon", None)
+    else:
         _use(changes, eid, item)
     return f"{changes.name(eid)}'s {item.lower()} goes out {why}"
 

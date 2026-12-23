@@ -143,3 +143,23 @@ def test_the_gm_pick_runs_through_the_pipeline_and_replays(tmp_path: Path) -> No
     with MemoryStore(tmp_path / "r.sqlite") as store:
         again = replay(result.event, game, ruleset=RS, memory=store, prompts=prompts, player_id="p")
     assert again.state.to_json() == result.state.to_json()
+
+
+def test_a_foe_breaks_where_the_setting_says() -> None:
+    from aigm.rulesets.d20 import monsters
+
+    assert monsters.cowardly({"foe_breaks": "first_blood", "hp": 7, "max_hp": 8})
+    assert not monsters.cowardly({"foe_breaks": "first_blood", "hp": 8, "max_hp": 8})
+    assert monsters.cowardly({"foe_breaks": "half", "hp": 4, "max_hp": 8})
+    assert not monsters.cowardly({"foe_breaks": "half", "hp": 5, "max_hp": 8})
+    assert not monsters.cowardly({"foe_breaks": "never", "hp": 1, "max_hp": 8})
+    assert not monsters.cowardly({"foe_breaks": "never", "cowardly": True, "hp": 1, "max_hp": 8})
+    # It flees at its turn, by code, and is not put to the AI's morale pick.
+    action = RS.press("p", "hold", None, _state())
+    for point in ("never", "half", "first_blood"):
+        state = _state(foe_breaks=point)
+        assert RS.foe_target(action, Resolution(True, ""), state, Dice(1)) is None
+    out = _turn(_state(foe_breaks="half"), None, Dice(1))
+    assert out.details["gave_up"] == [
+        {"name": "Rook", "how": "flee", "reason": "it has had enough"}
+    ]

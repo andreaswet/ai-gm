@@ -95,9 +95,8 @@ def test_a_monster_attack_can_be_dodged_but_not_parried() -> None:
         choices = RS.defence_choices(action, Resolution(True, ""), state, Dice(seed), "before")
         if choices:
             break
-    parry, dodge, take = choices
-    assert not parry.enabled and "not parried" in parry.reason
-    assert dodge.enabled and take.enabled
+    dodge, take = choices  # no parry is offered (issue #619)
+    assert dodge.id == "dodge" and dodge.enabled and take.enabled
 
 
 def test_monster_damage_uses_its_dice_less_armor_unless_the_row_ignores_it() -> None:
@@ -140,7 +139,7 @@ def test_a_fear_row_makes_a_fear_attack_that_cannot_be_dodged() -> None:
     pause = RS.defence_choices(action, Resolution(True, ""), state, Scripted(5), "before")
     assert pause == []
     tail = RS.defence_choices(action, Resolution(True, ""), state, Scripted(1), "before")
-    assert [c.id for c in tail] == ["parry", "dodge", "take"]
+    assert [c.id for c in tail] == ["dodge", "take"]
 
 
 def test_natural_armor_resistance_and_immunity() -> None:

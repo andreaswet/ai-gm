@@ -43,7 +43,7 @@ RENDER_CASES = {
 SNAPSHOT_CASES = [
     (
         "intent",
-        12,
+        14,
         {
             **RENDER_CASES["intent"],
             "entities": INTENT_ENTITIES,
@@ -51,19 +51,8 @@ SNAPSHOT_CASES = [
             "people": "People here. Each acts only on what is listed under them:\n- Rowan (rowan)",
         },
     ),
-    ("narrator", 8, {**RENDER_CASES["narrator"], "people": "(none)"}),
-    ("extractor", 20, RENDER_CASES["extractor"]),
-    (
-        "judge",
-        1,
-        {
-            "scene": SCENE,
-            "player_input": PLAYER_INPUT,
-            "question": "Is the explanation reasonable for that condition?",
-            "option": "Scared",
-            "answer": "Rowan's glare unsettles Mira.",
-        },
-    ),
+    ("narrator", 14, {**RENDER_CASES["narrator"], "people": "(none)", "sheets": "(none)"}),
+    ("extractor", 28, RENDER_CASES["extractor"]),
     (
         "foe",
         3,
@@ -88,7 +77,7 @@ SNAPSHOT_CASES = [
     ),
     (
         "sheet",
-        3,
+        4,
         {
             "person": json.dumps({"id": "rowan", "name": "Rowan", "label": "the gatekeeper"}),
             "seed": json.dumps({"personality": {"name": "Gossip"}, "kin": "hill-folk"}),
@@ -98,7 +87,7 @@ SNAPSHOT_CASES = [
     ),
     (
         "sheet_more",
-        2,
+        3,
         {
             "person": json.dumps({"id": "rowan", "name": "Rowan"}),
             "characters": json.dumps({"mira": "Mira"}),
@@ -113,6 +102,27 @@ SNAPSHOT_CASES = [
             "turns": "Turn 5: Olla hands you the cellar key.",
         },
     ),
+    (
+        "prep",
+        7,
+        {
+            "today": "3",
+            "party": "Wren",
+            "here": "Mill",
+            "places": "- mill: Mill",
+            "people": "- miller: Hob",
+            "threats": "(none yet)",
+            "story": "(none yet)",
+            "changes": "Mill (mill):\n- Day 2: Hob died",
+            "groups": "- guild: The Guild, standing -2 (Unfriendly); wants: the mill by day 9",
+            "recent_kinds": "- threat: cult, ruin: faith, site: holy place, role: fanatic",
+            "campaign_wanted": "2",
+            "more_moves": "none",
+            "site_roll": "Natural cave (Damp walls)",
+            "play_mix": "Of the last 20 turns: 4 fighting, 10 talking, 6 other things.",
+            "player_facts": "- wren (Wren): Wren's father drowned in the mill race.",
+        },
+    ),
 ]
 
 
@@ -120,31 +130,68 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
     kept = {path.name for path in Path(__file__).parents[1].joinpath("prompts").glob("*.v*.md")}
     loaded = TurnPrompts.load()
     assert kept == {
-        "intent.v12.md",
-        "narrator.v8.md",
-        "narrator.v12.md",  # a candidate until it beats v8 in play-tests (D-071)
-        "extractor.v20.md",
-        "judge.v1.md",
+        "intent.v14.md",
+        "narrator.v14.md",
+        "extractor.v28.md",
         "foe.v3.md",
         "foe_choice.v3.md",
-        "sheet.v3.md",
-        "sheet_more.v2.md",
+        "sheet.v4.md",
+        "sheet_more.v3.md",
         "summary.v1.md",
+        "prep.v7.md",
+        "changed.v1.md",
+        "ending.v1.md",
+        "secrets.v1.md",
+        "secrets_report.v1.md",
         "anthropic-respond.v1.md",
         "jobs.v1.md",
+        "open_only.v1.md",
+        "open_fields.v1.md",
         "bonds.v1.md",
         "bond_line.v1.md",
         "gm_notes.v1.md",
+        "lore.v1.md",
+        "lore_change.v1.md",
         "rumors.v1.md",
+        "leads.v1.md",
+        "map.v1.md",
+        "false_leads.v1.md",
+        "sparks.v1.md",
+        "spark_examples.v1.md",
         "piece.v1.md",
         "shut.v1.md",
         "find.v1.md",
         "named.v1.md",
         "clue.v1.md",
         "trap.v1.md",
+        "tell.v1.md",
+        "threat_sign.v1.md",
+        "foes_near.v1.md",
+        "cost.v1.md",
+        "foe_purpose.v1.md",
+        "foe_purpose_end.v1.md",
         "grimoire.v1.md",
-        "encounter.v1.md",
+        "encounter.v2.md",
         "omen.v1.md",
+        "new_place.v1.md",
+        "law.v1.md",
+        "plan.v1.md",
+        "task.v1.md",
+        "way.v1.md",
+        "path.v1.md",
+        "move.v1.md",
+        "detail.v1.md",
+        "obstacle.v1.md",
+        "barred.v1.md",
+        "task_trap.v1.md",
+        "asked.v1.md",
+        "order.v1.md",
+        "plan_report.v1.md",
+        "focus.v1.md",
+        "errand.v1.md",
+        "question.v1.md",
+        "refused.v1.md",
+        "ruled.v1.md",
     }
     assert loaded == TurnPrompts(
         *(load_prompt(name, version) for name, version, _ in SNAPSHOT_CASES)
@@ -153,21 +200,22 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
 
 @pytest.mark.parametrize(("name", "version", "slots"), SNAPSHOT_CASES)
 def test_rendered_prompt_snapshot(name: str, version: int, slots: dict[str, str]) -> None:
-    system, user = load_prompt(name, version).render(**slots)
-    assert (system["role"], user["role"]) == ("system", "user")
-    rendered = f"{system['content']}\n\n---\n\n{user['content']}\n"
+    system, *users = load_prompt(name, version).render(**slots)
+    assert [m["role"] for m in (system, *users)] == ["system"] + ["user"] * len(users)
+    user = "\n\n=== cache ===\n\n".join(m["content"] for m in users)
+    rendered = f"{system['content']}\n\n---\n\n{user}\n"
     assert rendered == (SNAPSHOTS / f"{name}.v{version}.md").read_text(encoding="utf-8")
 
 
 def test_default_narrator_prompt_forbids_a_closing_question() -> None:
-    assert "never with a question to the player." in TurnPrompts.load().narrator.system
+    assert "or with a question to the player." in TurnPrompts.load().narrator.system
 
 
-def test_default_narrator_prompt_has_people_decide_and_no_generic_address() -> None:
+def test_default_narrator_prompt_has_people_decide() -> None:
     system = " ".join(TurnPrompts.load().narrator.system.split())  # issue #230
     assert "they settle it this turn" in system
     assert "A task someone agreed to is started this turn." in system
-    assert '"traveller", "stranger", "adventurer" or "friend"' in system
+    assert "traveller" not in system and "tapestry" not in system  # D-189
 
 
 def test_default_extractor_prompt_offers_three_entity_kinds() -> None:
@@ -180,7 +228,7 @@ def test_default_extractor_prompt_offers_three_entity_kinds() -> None:
 
 def test_default_intent_prompt_lists_foes_with_danger_words() -> None:
     intent = TurnPrompts.load().intent
-    assert intent == load_prompt("intent", 12)
+    assert intent == load_prompt("intent", 14)
     assert "## Last turn\n$recent" in intent.user
     for instruction in (
         "risky or uncertain attempt whose outcome matters",
@@ -200,9 +248,11 @@ def test_load_prompt_requires_known_revision() -> None:
 
 def test_render_prompt_requires_all_slots() -> None:
     with pytest.raises(KeyError, match="brief"):
-        load_prompt("narrator", 8).render(player_input=PLAYER_INPUT, scene=SCENE, memory=MEMORY)
+        load_prompt("narrator", 14).render(
+            player_input=PLAYER_INPUT, scene=SCENE, memory=MEMORY, sheets="(none)"
+        )
     with pytest.raises(KeyError, match="recent"):
-        load_prompt("intent", 12).render(**RENDER_CASES["intent"], entities=INTENT_ENTITIES)
+        load_prompt("intent", 14).render(**RENDER_CASES["intent"], entities=INTENT_ENTITIES)
 
 
 def test_load_prompt_rejects_path_names() -> None:

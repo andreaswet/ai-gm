@@ -10,7 +10,7 @@ import pytest
 
 from aigm import registry
 from aigm.dice import Dice
-from aigm.ruleset import Action, Foe, IntentError, RulesPackError, StateDelta
+from aigm.ruleset import Action, CardDie, Foe, IntentError, RulesPackError, StateDelta
 from aigm.rulesets.d20_dr import D20DR, with_rules_pack
 from aigm.rulesets.d20_dr import sheet as sh
 from aigm.rulesets.d20_dr.pack import load_rules_pack
@@ -80,6 +80,7 @@ def test_a_test_is_d20_plus_ability_against_the_dr(rs):
     assert result.success == (test["d20"] + 2 >= 12)
     cards = rs.roll_cards(result)
     assert cards[0].versus is not None and cards[0].versus.target == "DR 12"
+    assert cards[0].dice == (CardDie(20, test["d20"]),)  # the die to spin (D-155)
 
 
 def test_unknown_difficulty_or_ability_is_an_intent_error(rs):

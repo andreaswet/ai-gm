@@ -13,6 +13,7 @@ from aigm.core import FIGHT_TARGET
 from aigm.dice import Dice, Roll
 from aigm.ruleset import (
     Action,
+    CardDie,
     CardHealth,
     CardPart,
     CardVersus,
@@ -115,7 +116,7 @@ def test_a_prone_foe_gives_a_boon_and_an_extra_die_of_damage() -> None:
     state = _state(hp=20, max_hp=20)
     state["fight"] = fights.with_prone(state["fight"], "orc", True)
     result = _attack(state, Scripted(5, 14, 4, 3, 6))  # a boon keeps the lower die: 5
-    assert ["Boon", "Orc is prone"] in result.details["slip"] and result.success
+    assert ["Boon", "prone"] in result.details["slip"] and result.success
     assert result.details["attack"]["damage"] == 4 + 3 + 6
 
 
@@ -132,6 +133,8 @@ def test_a_critical_hit_doubles_the_dice_unless_a_piercing_weapon_ignores_armor(
         ("crit_armor", False),
     ]
     assert "piercing" in offered[2].reason
+    # Double dice is what Continue does, so the page shows it in Continue's place (#451).
+    assert [c.default for c in offered] == [True, False, False]
     double = RS.choose(action, result, Pick("crit_damage"), state, Scripted())
     assert _hp_after(double) == 20 - 10 and double.details["attack"]["damage"] == 10
     assert RS.choices(action, double, state) == []
@@ -257,6 +260,7 @@ def test_a_hit_on_the_player_character_offers_parry_dodge_and_take_it() -> None:
         ("dodge", True),
         ("take", True),
     ]
+    assert [c.default for c in offered] == [False, False, True]  # a skipped defence takes it
     _, none = _foe_hits(_order(_state(attack=1)), ask=True, dice=Scripted(15))  # a miss
     assert none == []
     unarmed = _order(_state())
@@ -370,12 +374,8 @@ def test_a_parry_or_dodge_spends_the_action_so_only_one_per_round() -> None:
     picks.details["targets"] = [{"foe": "orc", "target": "pc", "phase": "before"}]
     # Orc hits (5), parry succeeds (3); orc two hits (5): no reaction left.
     offered = RS.defence_choices(action, picks, _two_orcs(), Scripted(5, 3, 5), phase="before")
-    assert [(c.id, c.enabled) for c in offered] == [
-        ("parry", False),
-        ("dodge", False),
-        ("take", True),
-    ]
-    assert "already used their action" in offered[0].reason
+    # No reaction left: only Take it is offered (issue #619).
+    assert [(c.id, c.enabled) for c in offered] == [("take", True)]
     both = RS.resolve_attacks(
         action,
         _with_steps("parry", "step:0", "dodge"),
@@ -397,7 +397,7 @@ def _moved(state: dict, action: bool = False) -> dict:
 def test_after_attacking_there_is_no_parry_or_dodge_left() -> None:
     action = Action("attack", "pc", {"target": "orc"}, foes=(Foe("orc"),))
     offered = RS.defence_choices(action, _with_picks(()), _order(_moved(_state())), Scripted(5))
-    assert [c.enabled for c in offered] == [False, False, True]
+    assert [c.id for c in offered] == ["take"]
     # With movement left the turn goes on (D-056): the orc doesn't strike yet.
     assert RS.defence_choices(action, _with_picks(()), _order(_state()), Scripted(5)) == []
 
@@ -485,12 +485,23 @@ def test_shove_needs_a_strength_bonus_at_least_the_targets() -> None:
     assert "shove" not in [c.id for c in RS.choices(action, result, strong)]
 
 
+def test_double_dice_ends_the_pause_as_continue_does_even_with_a_shove_open() -> None:
+    state = _state(MIG=11, hp=20, max_hp=20)
+    action = RS.press("pc", "attack", "orc", state)
+    result = RS.resolve(action, state, Scripted(1, 4, 6, 3))  # a critical hit, the orc stands
+    offered = [c.id for c in RS.choices(action, result, state)]
+    assert offered[0] == "crit_damage" and "shove" in offered
+    # The default button stands in for Continue (D-163): no second pause offers Shove again.
+    double = RS.choose(action, result, Pick("crit_damage"), state, Scripted())
+    assert RS.choices(action, double, state) == []
+
+
 def test_a_turn_that_is_over_leaves_no_parry_or_dodge_even_after_a_move_or_a_hold() -> None:
     for kind in ("hold", "move"):
         action = Action(kind, "pc", foes=(Foe("orc"),))
         state = _order(_moved(_state(), action=True))
         offered = RS.defence_choices(action, _with_picks(()), state, Scripted(5))
-        assert [c.enabled for c in offered] == [False, False, True], kind
+        assert [c.id for c in offered] == ["take"], kind
 
 
 def test_find_weak_spot_needs_a_piercing_weapon_and_ignores_armor_at_a_bane() -> None:
@@ -556,24 +567,22 @@ def test_a_failed_attack_can_be_pushed_for_one_new_try() -> None:
     missed = RS.resolve(action, state, Scripted(15))  # Blades 12: a miss
     (push,) = RS.choices(action, missed, state)
     assert push.id == "push" and "worn" in dict(push.options)
-    pushed = RS.choose(
-        action, missed, Pick("push", "worn", "one more try"), state, Scripted(5, 4, 3)
-    )
+    pushed = RS.choose(action, missed, Pick("push", "worn"), state, Scripted(5, 4, 3))
     assert pushed.success and pushed.details["attack"]["damage"] == 7
     assert pushed.details["pushed"]["condition"] == "worn" and _hp_after(pushed) == 12 - 7
     assert any(d.path == "conditions" and d.value == "worn" for d in pushed.deltas)
     assert RS.choices(action, pushed, state) == []  # only one push
     earlier = replace_details(missed, attacks=[{"attacker": "x"}], harm=[{"name": "Wren"}])
-    kept = RS.choose(action, earlier, Pick("push", "worn", "z"), state, Scripted(5, 4, 3))
+    kept = RS.choose(action, earlier, Pick("push", "worn"), state, Scripted(5, 4, 3))
     assert kept.details["attacks"] == [{"attacker": "x"}] and kept.details["harm"] == [
         {"name": "Wren"}
     ]
     brief = RS.narration_brief(pushed)
-    assert "first try failed" in brief and "one more try" in brief and "worn" in brief
-    again = RS.choose(action, missed, Pick("push", "worn", "x"), state, Scripted(16))
+    assert "first try failed" in brief and "pushing on leaves them worn" in brief
+    again = RS.choose(action, missed, Pick("push", "worn"), state, Scripted(16))
     assert not again.success and RS.choices(action, again, state) == []
     with pytest.raises(IntentError):
-        RS.choose(action, missed, Pick("push", "nonsense", "x"), state, Scripted(5))
+        RS.choose(action, missed, Pick("push", "nonsense"), state, Scripted(5))
 
 
 def test_a_hit_or_a_natural_20_offers_no_push() -> None:
@@ -593,10 +602,10 @@ def test_a_failed_topple_can_be_pushed_but_keeps_the_foes_roll() -> None:
     assert not lost.success
     (push,) = RS.choices(action, lost, state)
     # Only the player's dice are rolled again: 4 beats nothing against the foe's 3.
-    still = RS.choose(action, lost, Pick("push", "worn", "again"), state, Scripted(4, 18))
+    still = RS.choose(action, lost, Pick("push", "worn"), state, Scripted(4, 18))
     assert not still.success and still.details["pushed"]["condition"] == "worn"
     assert RS.choices(action, still, state) == []
-    won = RS.choose(action, lost, Pick("push", "worn", "again"), state, Scripted(2))
+    won = RS.choose(action, lost, Pick("push", "worn"), state, Scripted(2))
     assert won.success and any(d.target == FIGHT_TARGET for d in won.deltas)
 
 
@@ -612,7 +621,7 @@ def test_the_pushed_condition_is_a_bane_on_a_later_critical_extra_attack() -> No
     action = Action("attack", "pc", {"target": "orc"})
     missed = RS.resolve(action, state, Scripted(15))
     # The push re-roll: a natural 1 (a critical hit), a d8, a d4 and the doubled d8.
-    pushed = RS.choose(action, missed, Pick("push", "worn", "z"), state, Scripted(1, 4, 6, 3))
+    pushed = RS.choose(action, missed, Pick("push", "worn"), state, Scripted(1, 4, 6, 3))
     assert pushed.details["crit"]
     # Worn (MIG) is a bane on Blades (MIG): two d20 are rolled for the extra attack (3, 19: a miss).
     extra = RS.choose(action, pushed, Pick("crit_attack", "imp"), state, Scripted(3, 19))
@@ -678,6 +687,21 @@ def test_a_miss_and_a_boon_show_every_die_and_which_was_kept() -> None:
     assert lines[-1] == ("Kept the lowest", "15")
     result.details.update(roll=17, boons=[], banes=["Orc is far"])
     assert RS.roll_cards(result)[0].parts[0].lines[-1] == ("Kept the highest", "17")
+
+
+def test_the_players_own_cards_name_their_dice_and_a_foes_do_not() -> None:
+    """D-155: the d20 and each damage die as they landed; an old save shows the kept d20."""
+    result = _attack(_state(armor="Leather"), Scripted(5, 4, 3))
+    (card,) = RS.roll_cards(result)
+    assert card.dice == (CardDie(20, 5), CardDie(8, 4), CardDie(4, 3))
+    del result.details["damage_dice"]
+    assert RS.roll_cards(result)[0].dice == (CardDie(20, 5),)
+    result.details.update(dice=[17, 5, "junk"], damage_dice=[[8, 4], "junk", [6]])
+    assert RS.roll_cards(result)[0].dice == (CardDie(20, 17), CardDie(20, 5), CardDie(8, 4))
+    (miss,) = RS.roll_cards(_attack(_state(), Scripted(15)))
+    assert miss.dice == (CardDie(20, 15),)
+    _, taken = _foe_hits(_order(_state()), "take")
+    assert RS.roll_cards(taken)[0].dice == ()
 
 
 def test_a_foe_attack_shows_the_defence_roll_and_the_hp_it_cost() -> None:

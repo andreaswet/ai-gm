@@ -186,3 +186,17 @@ def test_the_fight_panel_offers_two_foe_strikes() -> None:
         "also": "imp",
     }
     assert not buttons["attack_ability:Both hands"].enabled
+
+
+def test_a_frenzy_ends_worn_when_the_party_gets_away() -> None:
+    """D-227: a flight that gets away ends the fight, and what ends with it wears off."""
+    state = _state("Red mist")
+    state["entities"]["pc"]["frenzy"] = "Red mist"
+    state["fight"] = fights.with_distance(state["fight"], "imp", 30)
+    flight = RS.flight("pc", state)
+    away = RS.resolve(flight, state, Dice(1))
+    assert away.details["escaped"] is True
+    after = RS.resolve_attacks(flight, away, state, Dice(1))
+    sets = {(d.target, d.path): d.value for d in after.deltas if d.op == "set"}
+    assert sets[("pc", "frenzy")] is None and sets[(FIGHT_TARGET, "")] is None
+    assert after.details["outcome"] == "escaped"

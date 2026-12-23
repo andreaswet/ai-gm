@@ -9,7 +9,7 @@ import pytest
 
 from aigm.dice import Dice, Roll
 from aigm.ruleset import Action, Foe, IntentError, StateDelta
-from aigm.rulesets.d20 import D20, equipment
+from aigm.rulesets.d20 import D20, equipment, schema
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20.pack import load_rules_pack
 
@@ -67,8 +67,8 @@ def _apply(state: dict, deltas: list[StateDelta]) -> dict:
 def test_the_attack_fields_appear_only_when_the_pack_switches_them_on(
     rules: D20, tmp_path: Path
 ) -> None:
-    assert "aim" in rules._special_fields()
-    assert _load(tmp_path, on=False)._special_fields() == {}
+    assert "aim" in schema.special_fields(rules.pack)
+    assert schema.special_fields(_load(tmp_path, on=False).pack) == {}
 
 
 def test_aiming_waits_and_gives_a_boon_on_the_next_shot_at_that_target(rules: D20) -> None:

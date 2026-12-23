@@ -21,6 +21,7 @@ from string import Template
 
 from aigm.core import GameState
 from aigm.core.names import entity_title
+from aigm.core.standing import COLD, cold
 from aigm.pipeline.extraction import JOB, _names
 from aigm.ruleset import JSON, StateDelta
 
@@ -53,6 +54,7 @@ JOB_OFFERS_SCHEMA: JSON = {
                 },
             },
             "reward": _TEXT,
+            "place": _TEXT,
             "quote": _TEXT,
         },
     },
@@ -135,6 +137,8 @@ def _offer(
         return "a job's giver must be present"
     if giver in givers:
         return "the giver already has an open job"
+    if cold(person.attrs):  # standing counts (D-219)
+        return COLD
     texts = {key: _text(row.get(key), key) for key in ("asked", "goal", "reward")}
     if bad := [key for key, text in texts.items() if text is None]:
         return f"{', '.join(bad)} must be text within {JOB} word limits"
@@ -148,7 +152,16 @@ def _offer(
         if text is None or done_when is None:
             return "each step needs a short step and done_when line"
         made.append({"text": text, "done_when": done_when, "done": False})
-    return {"kind": JOB, "giver": giver, **texts, "steps": made, "status": "offered"}
+    record = {"kind": JOB, "giver": giver, **texts, "steps": made, "status": "offered"}
+    place = row.get("place")
+    if isinstance(place, str) and (found := state.entities.get(place)) and found.kind == "place":
+        record["place"] = place  # only a saved place, so the Map can mark it (issue #585)
+    return record
+
+
+def next_step(job: JSON) -> str | None:
+    """The first step of ``job`` that is not done, or ``None`` when all are."""
+    return next((s["text"] for s in job["steps"] if not s["done"]), None)
 
 
 def _new_id(state: GameState, taken: Collection[str]) -> str:
@@ -279,6 +292,10 @@ def job_deltas(
     deltas += [StateDelta("set", jid, "steps", marks) for jid, marks in steps.items()]
     deltas += [StateDelta("set", jid, "status", new) for jid, new in status.items()]
     deltas += [StateDelta("set", jid, "reason", why) for jid, why in reasons.items()]
+    # When a job was finished, for advancement (D-159).
+    deltas += [
+        StateDelta("set", j, "done_turn", state.turn) for j, s in status.items() if s == "done"
+    ]
     return deltas, bad
 
 

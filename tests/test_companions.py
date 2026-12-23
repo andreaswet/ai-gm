@@ -128,3 +128,14 @@ def test_a_companion_joins_walks_the_ladder_and_stays_where_they_left(tmp_path: 
     assert brannoc.attrs[COMPANION] is False
     assert "brannoc" not in session._state.scene.present
     assert brannoc.attrs[LAST_PLACE] == "forge"
+
+
+def test_someone_who_thinks_little_of_the_party_wont_join() -> None:
+    """D-219: below Neutral, no join; no score yet counts as Neutral."""
+    state = _state()
+    state.entities["brannoc"].attrs["relationship"] = {"score": -30}
+    deltas, bad = companion_deltas({"joins": [JOIN]}, state, ["player"])
+    assert deltas == [] and "think well enough" in bad[0][1]
+    state.entities["brannoc"].attrs["relationship"] = {"score": -19}
+    deltas, bad = companion_deltas({"joins": [JOIN]}, state, ["player"])
+    assert bad == [] and deltas

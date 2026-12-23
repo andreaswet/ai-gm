@@ -102,6 +102,13 @@ def test_pathfinding_gets_a_bane_without_a_chart_and_a_boon_with_a_far_glass() -
     ]
 
 
+def test_a_pathfinder_who_stays_behind_leaves_the_hero_to_find_the_way() -> None:
+    # A ferryman named as the pathfinder is not travelling: the hero leads (#874).
+    result = _go(_state(), Scripted(5, 5), terrain="open", pathfinder="osk", **_start())
+    assert ["Wren", "Tracking 5 against 12"] in result.details["slip"]
+    assert "12 km covered" in result.summary
+
+
 def test_a_natural_success_doubles_the_distance() -> None:
     result = _go(_state(items={"Chart": 1}), Scripted(1), terrain="open", **_start())
     assert result.details["km"] == 24 and "shortcut" in result.summary
@@ -205,6 +212,21 @@ def test_the_encounter_die_comes_from_the_pack() -> None:
     assert journey.read(_raw(), SKILLS, CONDITIONS).encounter is None
     with pytest.raises(ValueError, match="encounter"):
         journey.read({**_raw(), "encounter": 1}, SKILLS, CONDITIONS)
+
+
+def test_the_pack_can_widen_the_encounter_faces_to_the_books_odds() -> None:
+    raw = {**_raw(), "encounter": 12, "encounter_on": 6}
+    assert journey.read(raw, SKILLS, CONDITIONS).encounter_on == 6
+    assert journey.read(_raw(), SKILLS, CONDITIONS).encounter_on == 1
+    for bad in (0, 12, "6"):
+        with pytest.raises(ValueError, match="encounter_on"):
+            journey.read({**raw, "encounter_on": bad}, SKILLS, CONDITIONS)
+    rules = copy.copy(RS)
+    assert RS.pack.journey is not None
+    rule = replace(RS.pack.journey, encounter=12, encounter_on=6)
+    rules.pack = replace(RS.pack, journey=rule)
+    assert _go(_state(), Scripted(6), rules=rules, **_start()).details["encounter"] is True
+    assert "encounter" not in _go(_state(), Scripted(7), rules=rules, **_start()).details
 
 
 SKILLS = {"Tracking": "WIS"}
@@ -378,3 +400,103 @@ def test_a_mishap_ending_in_a_full_stop_gives_no_double_period() -> None:
     state = _state(items={"Chart": 1})
     lost = _go(state, Scripted(20, 2, 20), rules=rules, terrain="open", **_start())
     assert "Going round in circles" in lost.summary and ".." not in lost.summary
+
+
+def _map() -> dict:
+    """Two sites on the map, one with a dock inside it, and a made-up place off the map."""
+    state = _state()
+    state["entities"].update(
+        {
+            "vale": {"kind": "place", "name": "Vale", "scale": "region"},
+            "ford": {"kind": "place", "name": "Ford", "scale": "location", "inside": "vale"},
+            "mill": {"kind": "place", "name": "Mill", "scale": "location", "inside": "vale"},
+            "dock": {"kind": "place", "name": "Dock", "scale": "area", "inside": "ford"},
+            "hut": {"kind": "place", "name": "Hut", "scale": "location", "inside": "vale"},
+        }
+    )
+    state["entities"]["ford"]["position"] = {"x": 10, "y": 10}
+    state["entities"]["mill"]["position"] = {"x": 60, "y": 40}
+    state["scene"]["location"] = "ford"
+    return state
+
+
+def test_another_site_on_the_map_is_a_journey_away() -> None:
+    """#822: the narration alone can't take the party to another site on the map."""
+    state = _map()
+    assert "Mill is another site" in (RS.departure_refusal(state, state, ["p"], "mill") or "")
+    assert RS.departure_refusal(state, state, ["p"], "dock") is None  # inside the same site
+    assert RS.departure_refusal(state, state, ["p"], "hut") is None  # not on the map
+    later = {**state, "clock": state["clock"] + SHIFT}  # a cut in the story passed time
+    assert RS.departure_refusal(state, later, ["p"], "mill") is None
+    at_dock = {**state, "scene": {**state["scene"], "location": "dock"}}
+    assert RS.departure_refusal(at_dock, at_dock, ["p"], "mill") is not None
+    rules = copy.copy(RS)
+    rules.pack = replace(RS.pack, journey=None)  # a pack without journeys moves as before
+    assert rules.departure_refusal(state, state, ["p"], "mill") is None
+
+
+def test_a_narrated_arrival_at_another_town_is_refused(tmp_path: Path) -> None:
+    """#822: a freeform turn whose narration crosses the map leaves the party where it was."""
+    playtests = Path(__file__).resolve().parents[1] / "playtests"
+    data = tmp_path / "data"
+    shutil.copytree(playtests / "rules" / "sample", data / "rules" / "sample")
+    shutil.copytree(playtests / "settings" / "brackenreach", data / "settings" / "brackenreach")
+
+    def providers(text: str) -> Providers:
+        usage = Usage(0, 0, 0)
+        extracted = {"deltas": [], "scene": {"location": "reedcross", "came_along": []}}
+        return Providers(
+            FakeProvider([Completion('{"kind":"freeform"}', usage)]),
+            FakeProvider([Completion("You arrive in Reedcross.", usage)]),
+            FakeProvider([Completion(json.dumps(extracted), usage)]),
+        )
+
+    session = CampaignSession.create(
+        tmp_path / "c.sqlite3",
+        "d20",
+        "Wren",
+        4,
+        providers_factory=providers,
+        rules_pack="sample",
+        setting_id="brackenreach",
+        data_dir=data,
+    )
+    session.play_turn("I go to Reedcross")
+    assert session._state.scene.location == "alderbank"
+
+
+def test_a_party_part_way_along_is_under_way() -> None:
+    assert RS.under_way(_state()) is False
+    assert RS.under_way(_state(journey={"to": "Fenmouth", "km": 50, "done": 12})) is True
+    assert RS.under_way(_state(journey=None)) is False
+
+
+def test_a_walk_inside_the_same_site_is_no_journey() -> None:
+    """#842: forge to ferry dock inside one village moves the party with no shift of travel,
+    game time or encounter roll; another site is still a journey."""
+    state = _state(travelled={"day": 0, "shifts": 2})
+    town = {"kind": "place", "name": "Alderbank", "scale": "location", "position": [0, 0]}
+    state["entities"].update(
+        alderbank=town,
+        forge={"kind": "place", "name": "the forge", "inside": "alderbank"},
+        landing={"kind": "place", "name": "East Landing", "inside": "alderbank"},
+        reedcross={**town, "name": "Reedcross", "position": [1, 0]},
+    )
+    state["scene"]["location"] = "forge"
+    walk = _go(state, Dice(1), to="East Landing", km=1, reason="down the lane")
+    assert walk.summary == "Wren walks to East Landing, inside Alderbank: no journey"
+    paths = {d.path: d.value for d in walk.deltas}
+    assert paths["location"] == "landing" and journey.TRAVELLED not in paths
+    assert not [d for d in walk.deltas if d.target == CLOCK_TARGET] and not walk.details["slip"]
+    with pytest.raises(IntentError, match="forced march"):
+        _go(state, Dice(1), to="Reedcross", km=1, reason="over the river")
+    # Codex on PR 894: a load too heavy still holds them on a short walk.
+    laden = copy.deepcopy(state)
+    laden["entities"]["p"]["items"] = {"Iron anvil": 3}
+    stuck = _go(laden, Scripted(20), to="East Landing", km=1, reason="down the lane")
+    assert not stuck.success and "location" not in {d.path for d in stuck.deltas}
+    # Codex on PR 894: under way, the scene's place is where the journey began.
+    state["entities"]["p"][journey.JOURNEY] = {"to": "Reedcross", "km": 30, "done": 12}
+    state["entities"]["p"][journey.TRAVELLED] = {"day": 0, "shifts": 1}
+    back = _go(state, Dice(1), to="East Landing", km=1, reason="turn back")
+    assert "sets out for East Landing" in back.summary

@@ -212,11 +212,13 @@ no_parry = true
 no_damage_bonus = false
 metal = true
 
-# A shield: a one-handed parrying item named as a character's shield.
+# A shield: a one-handed parrying item named as a character's shield. With shield = true,
+# Take in hand puts it in the shield hand, beside a one-handed weapon.
 [weapons.Buckler]
 skill = "Blades"
 damage = 4
 type = "blunt"
+shield = true
 
 # A small blade for sneak attacks.
 # A lance: only from a combat-trained mount (issue #413).
@@ -695,6 +697,14 @@ kin = true
 crown = 100
 mark = 10
 penny = 1
+
+# Optional: the skill a person sent off on an errand rolls, by kind (D-149). Kinds
+# without a row use npc_skill.
+[errands]
+ask = "Pleading"
+buy = "Pleading"
+scout = "Sneaking"
+deliver = "Tracking"
 
 # Optional: carrying capacity (issue #323). Capacity = the attribute / divide, rounded up;
 # over it, roll that attribute to move in a fight or walk a shift. Every coins_per_row coins
@@ -1196,7 +1206,8 @@ snore = 4
 [services."Private room"]
 price = 10
 effect = "lodging"
-# Optional (#366): sessions and advancement. End session is offered after this many turns.
+# Optional (#366): sessions and advancement. End session comes after a finished mission,
+# a finished job after this many turns, or twice this many turns (D-159).
 [experience]
 turns = 3
 # A teacher needs this skill and more than the student; a shift of lessons costs this much.

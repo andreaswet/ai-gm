@@ -60,7 +60,7 @@ def test_a_free_parry_works_after_the_action_is_spent_and_keeps_it() -> None:
     state = _state("Iron guard")
     state["fight"] = {**state["fight"], "reacted": ["pc"]}
     offered = _choices(state)
-    assert not offered["parry"].enabled
+    assert "parry" not in offered and "dodge" not in offered  # action spent (issue #619)
     assert offered["parry+Iron guard"].enabled and "doesn't use your action" in (
         offered["parry+Iron guard"].hint
     )
@@ -91,7 +91,7 @@ def test_a_shield_wall_parries_a_monster() -> None:
     state = _state("Shield wall", creature="monster")
     state["entities"]["pc"]["shield"] = "Buckler"
     offered = _choices(state)
-    assert not offered["parry"].enabled and offered["parry+Shield wall"].enabled
+    assert "parry" not in offered and offered["parry+Shield wall"].enabled
     result = _play(state, ("parry+Shield wall", None))
     assert result.details["attacks"][0]["defence"] == "parry"
 
@@ -187,3 +187,29 @@ def test_a_shot_parried_with_a_blade() -> None:
     assert not offered["parry"].enabled and offered["parry+Turn the bolt"].enabled
     result = _play(state, ("parry+Turn the bolt", None))
     assert result.details["attacks"][0]["defence"] == "parry"
+
+
+def _armed(case: str) -> dict:
+    names = ("Iron guard", "Light feet", "Slippery", "Shield wall", "Turn the bolt")
+    state = _state(*names, creature="monster") if case == "monster" else _state(*names)
+    state["entities"]["pc"]["shield"] = "Buckler"
+    if case == "acted":
+        state["fight"] = {**state["fight"], "reacted": ["pc"]}
+    return state
+
+
+@pytest.mark.parametrize("case", ["monster", "acted"])
+def test_every_defence_offered_is_one_the_rules_accept(case: str) -> None:
+    # Issue #619: a blow that can only be dodged, or a hero whose action is spent, is not
+    # offered moves the rules then refuse.
+    offered = RS.defence_choices(HOLD, AT_PC, _armed(case), Dice(4), phase="before")
+    ids = [c.id for c in offered]
+    assert all(c.enabled for c in offered), [(c.id, c.reason) for c in offered]
+    if case == "monster":
+        assert "parry" not in ids and "parry+Iron guard" not in ids and "dodge" in ids
+        assert "parry+Shield wall" in ids  # a shield wall still parries a monster
+    else:
+        assert "parry" not in ids and "dodge" not in ids and "parry+Iron guard" in ids
+    for choice in offered:
+        option = choice.options[0][0] if choice.options else None
+        _play(_armed(case), (choice.id, option))  # refused moves would raise

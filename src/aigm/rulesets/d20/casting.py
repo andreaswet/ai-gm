@@ -540,7 +540,7 @@ def choices(rules: D20, action: Action, resolution: Resolution, state: JSON) -> 
         ]
     if "pushed" in details or details.get("natural") == NATURAL_FAILURE:
         return []
-    return rules._push_choice(action, details, state)
+    return rules._push_choice(action, state)
 
 
 def choose(
@@ -641,9 +641,11 @@ def two_spells(rules: D20, actor: str, params: JSON, state: JSON) -> abilities.A
     return None
 
 
-def rows(rules: D20, actor: str, state: JSON) -> list[tuple[str, str, str, Button | None, str]]:
+def rows(
+    rules: D20, actor: str, state: JSON
+) -> list[tuple[str, str, str, Button | None, str, str]]:
     """Each spell the character knows for the Abilities drawer: name, text, cost, a Cast
-    button and a note."""
+    button, a note and the school it is cast with (issue #584)."""
     pack = rules.pack
     if pack.magic is None:
         return []
@@ -687,7 +689,9 @@ def rows(rules: D20, actor: str, state: JSON) -> list[tuple[str, str, str, Butto
                 reason = "There is no one to cast it at."
         label = f"Cast {name}" + (" from the grimoire" if grimoire else "")
         button = Button(f"cast:{name}", label, enabled=not reason, reason=reason, options=options)
-        out.append((name, spell.text, cost, button, note))
+        school = magic.school_of(pack.magic, spell, char.get("skills") or {})
+        school = school or ("" if spell.school == magic.GENERAL else spell.school)
+        out.append((name, spell.text, cost, button, note, school))
     return out
 
 

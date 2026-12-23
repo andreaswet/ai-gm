@@ -1,0 +1,65 @@
+# A made-up island setting for map tests and the sea play-test (D-217). No published content.
+name = "The Saltreach"
+start = "gullhaven"
+maps = ["isles.toml"]
+
+[[places]]
+id = "saltreach"
+name = "The Saltreach"
+scale = "region"
+description = "A warm sea of green islands, reefs and small harbours, where every captain trades in rumours."
+
+[[places]]
+id = "gull_island"
+name = "Gull Island"
+scale = "region"
+description = "A forested island loud with seabirds, its only harbour on the eastern shore."
+
+[[places]]
+id = "gullhaven"
+name = "Gullhaven"
+scale = "location"
+inside = "gull_island"
+description = "A harbour town of tarred jetties, a rope walk and a tavern full of sailors between ships."
+
+[[places]]
+id = "thornkey"
+name = "Thornkey"
+scale = "region"
+description = "A hilly island of thorn scrub and goat paths, east across the reef."
+
+[[places]]
+id = "thorn_landing"
+name = "Thorn Landing"
+scale = "location"
+inside = "thornkey"
+description = "A stone quay below the hills, with a customs shed and a handful of fishers' huts."
+
+[[people]]
+id = "marra_quill"
+name = "Marra Quill"
+label = "the tavern keeper"
+description = "A broad, sunburned tavern keeper who hears every rumour that comes ashore."
+home = "gullhaven"
+
+# Made-up examples for sparks (D-225): the AI reads a few rows for tone; none is rolled.
+[sparks]
+examples = ["sea_rumors", "port_folk"]
+
+[[tables]]
+id = "sea_rumors"
+rows = [
+  { text = "A pearl diver swears the old lighthouse keeper still signals ships that sank years ago." },
+  { text = "Two captains owe the same harbour master a debt, and only one ship may leave on the tide." },
+  { text = "Barrels of good wine wash up on the reef every new moon, and nobody claims them." },
+  { text = "A fisherman's net came up with a brass sextant engraved with a navy crest." },
+]
+
+[[tables]]
+id = "port_folk"
+rows = [
+  { text = "A rope maker with tar-black hands who hums sea shanties out of tune and lends money at fair rates." },
+  { text = "A retired gunner, deaf in one ear, who wants one last voyage to see his daughter." },
+  { text = "A sharp young clerk who copies charts for the governor and sells the spare copies." },
+]
+

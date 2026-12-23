@@ -12,4 +12,4 @@
 
 **Why:** Book p. 102: roll for random encounters once a shift, or when the GM sees fit, and some happen at night in camp. The human chose to follow that timing without the table (2026-12-10). Rolling in code keeps encounters from depending on the model remembering to add them (golden rule 7), while the model keeps the part it does well: making up a fitting meeting.
 
-**Status:** accepted
+**Status:** superseded by D-206 (how often, and table or made up)

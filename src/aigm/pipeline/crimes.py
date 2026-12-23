@@ -3,10 +3,13 @@
 Each crime is kept on its place's record under ``attrs["crimes"]``, which only code
 writes (golden rule 7). A crime has a number, ``what`` was done, the ``victim`` when
 saved, ``known_by`` (character IDs or ``common in <place ID>``, as D-070's secrets) and a
-``status``: suspected, wanted or settled. The extractor reports three lists:
+``status``: suspected, wanted, owed (a fine still owed to the law, D-143) or settled.
+Each has a ``kind`` from :data:`KINDS`, which code maps to a size for the law (D-143).
+The extractor reports three lists:
 
 - ``crimes``: the player did something unlawful this turn. ``seen_by`` names the saved
-  characters who saw it, or ``nobody``; ``guard`` says a guard was among them.
+  characters who saw it, or ``nobody``; ``guard`` says a guard was among them. One act
+  may be two crimes.
 - ``crimes_told``: someone was told about a crime, or it became common talk in a place.
   Told to a guard (``guard``), the crime becomes wanted.
 - ``crimes_settled``: a fine paid, a pardon, a sentence served. It leaves the brief.
@@ -26,7 +29,18 @@ from aigm.ruleset import JSON, StateDelta
 CRIMES = "crimes"
 COMMON = "common in "
 """Who knows: character IDs or common talk in a place, as for secrets (D-070)."""
-STATUSES = ("suspected", "wanted", "settled")
+STATUSES = ("suspected", "wanted", "owed", "settled")
+KINDS = {
+    "theft": "minor",
+    "damage": "minor",
+    "other": "minor",
+    "fraud": "serious",
+    "bribery": "serious",
+    "assault": "serious",
+    "kidnapping": "grave",
+    "killing": "grave",
+}
+"""Each kind of crime and its size, which the ruleset prices (D-143)."""
 LIMITS = {"what": 15, "reason": 25}
 SHOWN = 5
 """The most crimes listed for a place or a person: the newest."""
@@ -40,9 +54,10 @@ CRIME_SCHEMAS: JSON = {
         "description": "Crimes the player did this turn.",
         "items": {
             "type": "object",
-            "required": ["what", "place", "seen_by"],
+            "required": ["what", "kind", "place", "seen_by"],
             "properties": {
                 "what": _TEXT,
+                "kind": {"enum": list(KINDS)},
                 "place": _TEXT,
                 "victim": _TEXT,
                 "seen_by": {"anyOf": [{"const": NOBODY}, {"type": "array", "items": _TEXT}]},
@@ -79,6 +94,11 @@ def common_in(known: object, places: Collection[str]) -> bool:
     )
 
 
+def size(crime: JSON) -> str:
+    """How bad a crime is: minor, serious or grave. Saved before kinds were kept: minor."""
+    return KINDS.get(str(crime.get("kind")), "minor")
+
+
 def crimes(state: GameState, pid: str) -> list[JSON]:
     value = state.entities[pid].attrs.get(CRIMES) if pid in state.entities else None
     return [c for c in value if isinstance(c, dict)] if isinstance(value, list) else []
@@ -105,10 +125,11 @@ def _rows(data: JSON, key: str, bad: list[tuple[object, str]]) -> list[object]:
 
 
 def crime_deltas(
-    report: object, state: GameState, pcs: Collection[str]
+    report: object, state: GameState, pcs: Collection[str], today: int | None = None
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
     """Code's changes from the extractor's crime lists, and the rejected rows with why.
-    A saved crime changes at most once a turn."""
+    A saved crime changes at most once a turn. ``today`` is the game day a new crime
+    happened on, from which code rolls whether it comes to light (D-143)."""
     data = report if isinstance(report, dict) else {}
     bad: list[tuple[object, str]] = []
     changed: dict[str, list[JSON]] = {}
@@ -130,10 +151,13 @@ def crime_deltas(
             info.get("victim"),
         )
         seen = [] if seen == NOBODY else seen
+        kind = info.get("kind", "other")
         if rows is None:
             bad.append((row, "a crime needs the ID of a saved place"))
         elif what is None:
             bad.append((row, f"what must be one line of at most {LIMITS['what']} words"))
+        elif kind not in KINDS:
+            bad.append((row, f"kind must be one of {', '.join(KINDS)}"))
         elif victim is not None and not _character(state, victim, pcs):
             bad.append((row, "the victim must be a saved non-player character"))
         elif not isinstance(seen, list) or not all(_character(state, s, pcs) for s in seen):
@@ -144,11 +168,14 @@ def crime_deltas(
             record: JSON = {
                 "n": len(rows) + 1,
                 "what": what,
+                "kind": kind,
                 "known_by": list(dict.fromkeys(seen)),
                 "status": "wanted" if info.get("guard") is True else "suspected",
             }
             if victim is not None:
                 record["victim"] = victim
+            if today is not None and not seen:
+                record["checked"] = today
             rows.append(record)
             touched.add((info["place"], record["n"]))
 
@@ -179,7 +206,7 @@ def crime_deltas(
         else:
             if to not in found["known_by"]:
                 found["known_by"] = [*found["known_by"], to]
-            if info.get("guard") is True:
+            if info.get("guard") is True and found.get("status") == "suspected":
                 found["status"] = "wanted"
 
     for row in _rows(data, "crimes_settled", bad):

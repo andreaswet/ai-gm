@@ -492,3 +492,12 @@ def test_armor_free_damage_stays_on_a_critical_recount(rules: D20) -> None:
     weapon = rules._struck_with(state["entities"]["pc"], result.details)
     single = rules._single(weapon, result, state)
     assert through and single.details["attack"]["damage"] >= through
+
+
+def test_a_second_shot_at_a_downed_foe_is_refused_with_a_reason(rules: D20) -> None:
+    # Issue #622: the second arrow was dropped without a word.
+    state = _state(rules, weapon="Sling", items={"Stones": 5})
+    state["entities"]["imp"] = {**state["entities"]["orc"], "name": "Imp", "hp": 0}
+    state["scene"]["present"].append("imp")
+    with pytest.raises(IntentError, match="Imp can't be the second target"):
+        _attack(rules, state, Dice(4), "Stone after stone", also="imp")

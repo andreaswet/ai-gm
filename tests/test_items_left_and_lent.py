@@ -62,3 +62,13 @@ def test_the_extractor_cannot_write_a_places_items_or_a_loan() -> None:
         StateDelta("create", "osk", "borrowed", []),
     ]
     assert all(check_extracted(delta, state, ["pc"]) for delta in rows)
+
+
+def test_the_brief_tells_the_narrator_what_the_party_carries() -> None:
+    """Evening play-test: Mira "paid" coppers she never had, because the narrator wasn't
+    told what she carries."""
+    state = _state()
+    assert "Wren carries: Iron key." in items_brief(state, ["pc"])
+    state.entities["pc"].attrs[ITEMS] = {}
+    assert "Wren carries: nothing, and no coins." in items_brief(state, ["pc"])
+    assert "Osk carries" not in items_brief(state, ["pc"])

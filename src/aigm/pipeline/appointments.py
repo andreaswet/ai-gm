@@ -19,6 +19,7 @@ from collections.abc import Collection
 from aigm.core import GameState
 from aigm.core.clock import clock_label
 from aigm.core.names import entity_title
+from aigm.pipeline.people import words
 from aigm.ruleset import JSON, ClockUnit, StateDelta
 
 APPOINTMENT = "appointment"
@@ -31,6 +32,7 @@ SOON = 1
 """How far ahead the brief looks: this many of the ruleset's largest clock unit."""
 
 _TEXT: JSON = {"type": "string"}
+
 APPOINTMENT_SCHEMAS: JSON = {
     "appointments": {
         "type": "array",
@@ -39,7 +41,7 @@ APPOINTMENT_SCHEMAS: JSON = {
             "type": "object",
             "required": ["what", "when", "quote"],
             "properties": {
-                "what": _TEXT,
+                "what": words(LIMITS["what"]),
                 "where": _TEXT,
                 "who": {"type": "array", "items": _TEXT},
                 "when": {
@@ -47,7 +49,7 @@ APPOINTMENT_SCHEMAS: JSON = {
                     "required": ["amount", "unit"],
                     "properties": {"amount": {"type": "integer", "minimum": 1}, "unit": _TEXT},
                 },
-                "quote": _TEXT,
+                "quote": words(QUOTE_LIMIT),
             },
         },
     },
@@ -60,7 +62,7 @@ APPOINTMENT_SCHEMAS: JSON = {
             "properties": {
                 "appointment": _TEXT,
                 "status": {"enum": list(CLOSED)},
-                "reason": _TEXT,
+                "reason": words(LIMITS["reason"]),
             },
         },
     },
@@ -203,6 +205,7 @@ def clock_text(clock: int, units: tuple[ClockUnit, ...]) -> str:
     sizes = [f"{units[0].name} (the smallest)"]
     sizes += [
         f"1 {big.name} = {big.size // small.size} {small.name}"
+        + (f" ({', '.join(small.names)})" if small.names else "")
         for small, big in zip(units, units[1:], strict=False)
     ]
     return f"Now: {clock_label(clock, units)}. Units: {'; '.join(sizes)}."

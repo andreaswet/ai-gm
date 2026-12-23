@@ -113,10 +113,13 @@ from aigm.core.names import entity_label, entity_name, entity_title
 from aigm.dice import BACKGROUND, Dice
 from aigm.finds import DROPPED, IN_USE, SLOTS, in_use, records
 from aigm.ruleset import (
+    BREAK_POINTS,
     CREATURE_WORDS,
     DANGER_WORDS,
     JSON,
     START_FOE,
+    START_JOINS,
+    TYPED,
     AbilityRow,
     Action,
     AttackRecord,
@@ -129,13 +132,17 @@ from aigm.ruleset import (
     FindLines,
     Foe,
     FoeTurn,
+    GearView,
     IntentError,
     Panel,
     PanelRow,
     Pick,
     Resolution,
     RollCard,
+    RollPreview,
+    SheetView,
     StateDelta,
+    StoryOnly,
     UnknownTargetError,
 )
 from aigm.rulesets.d20 import (
@@ -166,6 +173,8 @@ from aigm.rulesets.d20 import (
     person_stats,
     prisoners,
     riding,
+    schema,
+    sheet_view,
     study,
     surroundings,
     tools,
@@ -187,25 +196,28 @@ from aigm.rulesets.d20.pack import (
     load_rules_pack,
     shields,
 )
+from aigm.rulesets.d20.schema import FREE_ACTIONS, MASTER_FEATURES
 
 logger = logging.getLogger(__name__)
 
 NATURAL_SUCCESS = 1
 NATURAL_FAILURE = 20
+SENTENCES = {"minor": (50, 1), "serious": (300, 7), "grave": (1000, 30)}
+ERRAND_LEAD = 5
+"""How far over the chance an errand's roll still brings back a lead (D-149)."""
+"""What the law asks for a crime of each size: a fine in the smallest coin, and days in
+the cells (D-143)."""
 CLOCK_UNITS = (
     ClockUnit("round", 1),
     ClockUnit("stretch", 90),
-    ClockUnit("shift", 90 * 24),
+    ClockUnit("shift", 90 * 24, ("morning", "afternoon", "evening", "night")),
     ClockUnit("day", 90 * 24 * 4),
 )
-"""Rounds of 10 seconds; 90 make a stretch, 24 stretches a shift, 4 shifts a day."""
+"""Rounds of 10 seconds; 90 make a stretch, 24 stretches a shift, 4 shifts a day, named
+morning, afternoon, evening and night (D-204)."""
 ROUND, STRETCH, SHIFT, DAY = (unit.size for unit in CLOCK_UNITS)
 ACTIVITY_TIME = {"stretch": STRETCH, "shift": SHIFT}
-SHIFT_NAMES = ("morning", "day", "evening", "night")
-TIME_FIELDS = {
-    "unit": {"enum": list(ACTIVITY_TIME)},
-    "reason": {"type": "string", "description": "Why this activity takes that long."},
-}
+SHIFT_NAMES = CLOCK_UNITS[2].names
 
 
 @dataclass(frozen=True)
@@ -329,21 +341,14 @@ CODE_ONLY = (
 """Sheet entries the rules write; the extractor may not create them (D-036). The pack's
 attributes are code-only too (issue #315)."""
 DEFENCES = ("parry", "dodge", "take", "sacrifice")
-MASTER_FEATURES = (
-    "piercing",
-    "toppling",
-    "subtle",
-    "no_parry",
-    "wounding",
-    "articulated",
-    "entangling",
-    "penetrating",
-)
-"""The features a weapon-mastery ability may lend a weapon for one attack (D-140)."""
 ABILITY = "ability:"
 """A push option that uses a ``free_push`` ability instead of a condition (D-108)."""
 CLOSE_SHOT = 2
 """Meters within which a shot at the target has a bane (issue #338)."""
+FLEE = "flee"
+"""A move's param: the player's words leave the fight (#837, D-227)."""
+ESCAPED = "escaped"
+"""A move's detail: the flight left the party out of every foe's reach (D-227)."""
 ACTIONS = (
     "test",
     "attack",
@@ -383,13 +388,16 @@ GM_CALLS = (
     "lay_to_rest",
 )
 """Hazards the GM calls (issues #363, #364): like fear, they don't use anyone's action."""
-FREE_ACTIONS = {"crouch": "drops prone", "stand": "gets back on their feet"}
-"""Free actions a player character may take once each on their own turn (D-056)."""
+# How the fight panel groups its buttons (D-200); every other button is listed last.
+PANEL_GROUPS = {
+    **dict.fromkeys(
+        ("attack", "shoot", "topple", "weak_spot", "disarm", "grapple", "attack_close"), "attack"
+    ),
+    **dict.fromkeys(("move_away", "dash_away", "crouch", "escape"), "defend"),
+}
 SHOVES = {"farther": 2, "same": 0, "closer": -2}
 """A shove's change to the foe's distance, in meters."""
 SHOVE_WORDS = {"farther": "back 2 m", "same": "2 m to the side", "closer": "2 m closer"}
-REASONS = "Circumstances in the scene that {verb} the attempt, one short plain reason each \
-(no numbers). Leave out conditions and help: the rules add those."
 
 
 @dataclass(frozen=True)
@@ -451,6 +459,24 @@ def _rolled(target: int, kept: int) -> D20Roll:
     return D20Roll(target, (kept,), kept, success)
 
 
+def _setback(result: Resolution, state: JSON, sneak: str | None = None) -> Resolution:
+    """``result`` with its ``setback`` for the rolls that stand (D-187): 1 for a failed roll
+    outside a fight, 2 when any of its rolls (the actor's, a group member's, each fear test,
+    each roll of a cooking or a camp) is a demon, none otherwise, so a push sets it anew.
+    A failed roll of the ``sneak`` skill also makes the same ``noise`` (D-220)."""
+    details = {k: v for k, v in result.details.items() if k not in ("setback", "noise")}
+    rows = [r for key in ("group", "fear") for r in details.get(key) or [] if isinstance(r, dict)]
+    kept = [details.get("roll"), *(details.get("rolled") or [])]
+    kept += [r["roll"] for r in rows if "roll" in r]
+    rolled = "roll" in details or bool(details.get("rolled")) or any("roll" in r for r in rows)
+    if rolled and not result.success and not state.get("fight"):
+        demon = details.get("natural") == NATURAL_FAILURE or NATURAL_FAILURE in kept
+        details["setback"] = 2 if demon else 1
+        if sneak is not None and details.get("skill") == sneak:
+            details["noise"] = details["setback"]
+    return result if details == result.details else replace(result, details=details)
+
+
 def _ties(mine: D20Roll, theirs: D20Roll) -> bool:
     """Whether an open opposed roll must be rolled again."""
     return mine.success == theirs.success and (not mine.success or mine.kept == theirs.kept)
@@ -493,16 +519,12 @@ def _injury_deadline(injury: JSON, clock: int) -> int | None:
     return clock + days * DAY if _whole(days, 0) else None
 
 
-def _push_reason(pushed: JSON) -> str:
-    return f" ({pushed['reason']})" if pushed["reason"] else ""
-
-
 def _push_label(pushed: JSON) -> str:
     if "condition" in pushed:
-        return f"{pushed['condition'].capitalize()}: {pushed['reason']}"
+        return pushed["condition"].capitalize()
     if "ability" in pushed:
-        return f"{pushed['ability']}, {pushed['cost']} WP{_push_reason(pushed)}"
-    return f"{pushed['cost']} {pushed['resource'].upper()}{_push_reason(pushed)}"
+        return f"{pushed['ability']}, {pushed['cost']} WP"
+    return f"{pushed['cost']} {pushed['resource'].upper()}"
 
 
 def _gm_call(kind: str):  # noqa: ANN202 - the module that runs a GM call
@@ -513,16 +535,6 @@ def _gm_call(kind: str):  # noqa: ANN202 - the module that runs a GM call
     if kind == "see_through":
         return knacks
     return perils if kind in ("fall", "water") else needs if kind == "cold" else hazards
-
-
-def _action_spec(kind: str, description: str, fields: JSON, *required: str) -> JSON:
-    return {
-        "description": description,
-        "properties": {
-            "kind": {"const": kind},
-            "params": {"properties": fields, "required": list(required)},
-        },
-    }
 
 
 def _hp(char: JSON, name: str) -> int:
@@ -638,6 +650,11 @@ def _swap(fight: JSON, who: str, other: str, card: int | None = None) -> JSON:
     return {**fight, "cards": swapped, "waited": waited, **({"more": more} if more else {})}
 
 
+def _standing(word: str) -> str:
+    """The panel row's state word, left out when the HP beside it already says it (D-200)."""
+    return "" if word in ("unhurt", "wounded") else f", {word}"
+
+
 def _cards_word(cards: list[int]) -> str:
     """``card 3``, or ``cards 3, 8`` for a monster with several still to use (D-062)."""
     return f"card{'s' if len(cards) > 1 else ''} {', '.join(map(str, cards))}"
@@ -714,8 +731,19 @@ class _Changes:
         return entity_title(self[entity_id]) or entity_id
 
     def set(self, entity_id: str, path: str, value: object) -> None:
-        if path == "dead" and value is True and not self[entity_id].get("dead"):
-            self.set(entity_id, "died_at", self.clock)  # for bringing back the dead (D-101)
+        if path == "dead" and value is True:
+            self.kill(entity_id)
+            return
+        self._put(entity_id, path, value)
+
+    def kill(self, entity_id: str, at: int | None = None) -> None:
+        """Dead, timed for bringing back the dead (D-101): now, or ``at`` for a death partway
+        through a stretch of passing time (issue #802). A second death keeps the first time."""
+        if not self[entity_id].get("dead"):
+            self._put(entity_id, "died_at", self.clock if at is None else at)
+        self._put(entity_id, "dead", True)
+
+    def _put(self, entity_id: str, path: str, value: object) -> None:
         self[entity_id][path] = value
         self.deltas.append(StateDelta("set", entity_id, path, value))
 
@@ -806,10 +834,80 @@ class D20:
     def coin_units(self) -> dict[str, int]:
         return dict(self.pack.money)
 
+    def order_test(self, actor: str, companion: str) -> Action | None:
+        """A risky order is a persuasion roll (D-035, D-146)."""
+        skill = self.pack.npc.persuasion if self.pack.npc else None
+        return Action("test", actor, {"skill": skill}) if skill else None
+
+    def errand(self, person: str, kind: str, state: JSON, dice: Dice) -> tuple[str, str]:
+        """Roll under the person's skill for the kind (the pack's ``[errands]``), else the
+        NPC chance: a 1 or under is done, up to 5 over is a lead, a 20 has them caught
+        (D-149)."""
+        char = state["entities"].get(person, {})
+        skill = self.pack.errands.get(kind)
+        chance = self.pack.npc_skill
+        if skill is not None:
+            try:
+                chance = self._target(char, skill, entity_title(char) or person, npc=True)[1]
+            except (IntentError, ValueError):  # a school they have no rank in (D-101)
+                chance = self.pack.npc_skill
+        (roll,) = dice.roll(1, SIDES, label=f"errand: {kind}")
+        if roll == SIDES:
+            outcome = "held"
+        elif roll == 1 or roll <= chance:
+            outcome = "done"
+        else:
+            outcome = "part" if roll <= chance + ERRAND_LEAD else "failed"
+        return outcome, f"rolled {roll} against {chance}"
+
+    def hired(self, person: str, state: JSON) -> bool:
+        """A bodyguard whose hire still runs (D-149)."""
+        hire = state["entities"].get(person, {}).get(trade.HIRED)
+        return isinstance(hire, dict) and hire.get("until", 0) > state.get("clock", 0)
+
+    def task_action(self, actor: str, roll: str) -> Action | None:
+        """A task's try is an ordinary test of the skill or attribute (D-145)."""
+        rolls = (*self.pack.skills, *self.pack.attributes)
+        return Action("test", actor, {"skill": roll}) if roll in rolls else None
+
+    def task_points(
+        self, actor: str, points: Mapping[str, int], state: JSON, most: bool = False
+    ) -> list[StateDelta] | None:
+        """HP (never to 0) or WP a task's try costs (D-145)."""
+        sheet_ = state["entities"].get(actor, {})
+        deltas = []
+        for key, amount in points.items():
+            have, floor = sheet_.get(key), int(key == "hp")
+            if key not in ("hp", "wp") or type(have) is not int:
+                return None
+            if have - amount < floor and not most:
+                return None
+            if (left := max(have - amount, min(have, floor))) != have:
+                deltas.append(StateDelta("set", actor, key, left))
+        return deltas
+
+    def task_time(
+        self, actor: str, amount: int, state: JSON, dice: Dice
+    ) -> tuple[list[StateDelta], list[str]]:
+        """A task's time runs the clock like any activity: injuries, lights, effects."""
+        changes = _Changes(state)
+        details = self._elapse(state, changes, amount, dice, actor)
+        lines = [*details.get("injuries_healed", []), *details.get("hazard_lines", [])]
+        return changes.deltas, [str(line) for line in lines]
+
+    def sentence(self, size: str) -> tuple[int, int]:
+        """The law's fine in the smallest coin and the days in the cells (D-143). Our own
+        amounts, sized for a pack whose smallest coin is a tenth of the next."""
+        fine, days = SENTENCES.get(size, SENTENCES["minor"])
+        return fine, days * CLOCK_UNITS[-1].size
+
     def draw_treasure(self, count: int, drawn: Sequence[str], dice: Dice) -> list[Find]:
         pack = self.pack
         schools = pack.magic.schools if pack.magic else ()
         return treasure.draw(pack.treasures, count, drawn, dice, pack.spells, schools)
+
+    def treasure_card(self, card_id: str) -> Find | None:
+        return treasure.placed(self.pack.treasures, card_id)
 
     def spring_trap(self, trap: JSON, victim: str, state: JSON, dice: Dice) -> Resolution:
         return hazards.spring_trap(self, trap, victim, state, dice)
@@ -877,16 +975,19 @@ class D20:
         return person_stats.stats(self.pack, picks)
 
     def creation_steps(self, draft: JSON) -> list[CreationStep]:
+        draft = creation.with_defaults(self.pack, draft)
         return creation.with_load_warning(self.pack, draft, creation.steps(self.pack, draft))
 
     def apply_creation_choice(self, draft: JSON, step: str, choice: str, dice: Dice) -> JSON:
-        return creation.apply(self.pack, draft, step, choice, dice)
+        return creation.apply(
+            self.pack, creation.with_defaults(self.pack, draft), step, choice, dice
+        )
 
     def roll_rest(self, draft: JSON, dice: Dice) -> JSON:
-        return creation.roll_rest(self.pack, draft, dice)
+        return creation.roll_rest(self.pack, creation.with_defaults(self.pack, draft), dice)
 
     def finish(self, draft: JSON) -> JSON:
-        sheet = creation.finish(self.pack, draft)
+        sheet = creation.finish(self.pack, creation.with_defaults(self.pack, draft))
         # Passive abilities, such as more max HP, apply as they're added (D-093).
         return abilities.grant(self.pack.abilities, {**sheet, "abilities": []}, sheet["abilities"])
 
@@ -927,714 +1028,7 @@ class D20:
         return abilities.grant(pack.abilities, sheet, pack.character.get("abilities", []))
 
     def action_schema(self) -> JSON:
-        improvised = [k for k, w in self.pack.weapons.items() if w.improvised]
-        skill = {"enum": [*self.pack.skills, *self.pack.attributes]}
-        costly = ""
-        if self.pack.npc and self.pack.npc.persuasion:
-            costly = (
-                f" Someone asked with {self.pack.npc.persuasion} for something that costs them "
-                f"dearly resists with {self.pack.wp_attribute}."
-            )
-        multi_type = {
-            name: weapon.types
-            for name, weapon in self.pack.weapons.items()
-            if len(weapon.types) > 1
-        }
-        unarmed = self.pack.unarmed
-        unarmed_hint = f" Use {unarmed!r} for an unarmed strike." if unarmed in multi_type else ""
-        damage_type = {
-            "enum": sorted({kind for kinds in multi_type.values() for kind in kinds}),
-            "description": (
-                "For a strike with a weapon that has multiple damage types, choose one based "
-                "on how the player describes the strike. Leave this out for toppling. "
-                f"Choices by weapon: {json.dumps(multi_type, sort_keys=True)}.{unarmed_hint}"
-            ),
-        }
-        trader: JSON = (
-            {
-                "trader": {
-                    "type": "string",
-                    "description": f"For a {self.pack.trade.skill} roll before a deal: the "
-                    "exact ID of who the deal is with.",
-                }
-            }
-            if self.pack.trade.skill and self.pack.money
-            else {}
-        )
-        return {
-            "oneOf": [
-                {
-                    "description": "Roll a d20 equal to or under a skill, or under an "
-                    "attribute when no skill fits.",
-                    "properties": {
-                        "kind": {"const": "test"},
-                        "params": {
-                            "required": ["skill"],
-                            "properties": {
-                                "skill": skill,
-                                "time": {
-                                    "type": "object",
-                                    "description": "Outside a fight, when the attempt takes time.",
-                                    "properties": TIME_FIELDS,
-                                    "required": list(TIME_FIELDS),
-                                },
-                                "boons": {
-                                    "type": "array",
-                                    "items": {"type": "string"},
-                                    "description": REASONS.format(verb="help"),
-                                },
-                                **self._roll_ability_fields(),
-                                **self._finery_field(),
-                                "banes": {
-                                    "type": "array",
-                                    "items": {"type": "string"},
-                                    "description": REASONS.format(verb="hinder"),
-                                },
-                                "helper": {
-                                    "type": "string",
-                                    "description": "One character present who helps "
-                                    "the actor with this attempt, if any: their exact ID.",
-                                },
-                                **trader,
-                                **self._item_params(),
-                                "passive": {
-                                    "type": "boolean",
-                                    "description": "True when the game master calls for "
-                                    "the roll rather than the player trying something, such "
-                                    "as noticing a threat in time. It can't be pushed and "
-                                    "nobody helps; each player character concerned rolls "
-                                    "on their own (the others in also).",
-                                },
-                                "group": {
-                                    "type": "array",
-                                    "items": {"type": "string"},
-                                    "description": "Outside fights: the exact IDs of the "
-                                    "other player characters who make the same attempt "
-                                    "together with the actor in one go, such as sneaking "
-                                    "past as a group. Each rolls; one failure fails them all.",
-                                },
-                                "opponent": {
-                                    "type": "object",
-                                    "required": ["id", "skill"],
-                                    "description": "Only when a character present "
-                                    "actively works against the attempt, such as a guard "
-                                    "searching for a sneaking thief: their exact ID and "
-                                    "the skill or attribute they roll. Set open to true "
-                                    "when neither side acts first, such as a race." + costly,
-                                    "properties": {
-                                        "id": {"type": "string"},
-                                        "skill": skill,
-                                        "open": {"type": "boolean", "default": False},
-                                    },
-                                },
-                            },
-                        },
-                    },
-                },
-                {
-                    "description": "Attack a foe in a fight, in melee or with a shot or "
-                    "throw. Choose topple, or select disarm, grapple or find weak spot when "
-                    "the player attempts it.",
-                    "properties": {
-                        "kind": {"const": "attack"},
-                        "params": {
-                            "required": ["target"],
-                            "properties": {
-                                "target": {
-                                    "type": "string",
-                                    "description": "The exact ID of the foe.",
-                                },
-                                "topple": {
-                                    "type": "boolean",
-                                    "description": "True to topple instead of striking.",
-                                },
-                                "maneuver": {"enum": ["disarm", "grapple", "weak_spot"]},
-                                **self._attack_ability_field(),
-                                **self._special_fields(),
-                                **kit.attack_fields(self),
-                                "helper": {
-                                    "type": "string",
-                                    "description": "One character present, not a foe, who "
-                                    "helps with this attack, if any: their exact ID. It "
-                                    "uses up their own turn this round.",
-                                },
-                                "ranged": {
-                                    "type": "boolean",
-                                    "description": "True to shoot or throw the weapon in "
-                                    "hand instead of striking in melee.",
-                                },
-                                "from_above": {
-                                    "type": "boolean",
-                                    "description": "For a shot only, as game master: true "
-                                    "when the shooter is up high and aims at a huge foe's "
-                                    "weak spot on top (a bane, double damage).",
-                                },
-                                "obscured": {
-                                    "enum": ["partly", "hidden"],
-                                    "description": "For a shot only, as game master: "
-                                    "partly when a friend, foe or cover is in the way, "
-                                    "hidden when the target can't be seen at all. Leave out "
-                                    "for a clear shot.",
-                                },
-                                "obscured_reason": {"type": "string"},
-                                **surroundings.schema(),
-                                "shield": {
-                                    "type": "boolean",
-                                    "description": "True when the player strikes with their "
-                                    "shield instead of the weapon in hand.",
-                                },
-                                "armed": {
-                                    "type": "boolean",
-                                    "description": "True only when the player's words send "
-                                    "a companion in with weapons drawn. Otherwise companions "
-                                    "fight a brawl bare-handed.",
-                                },
-                                **({"damage_type": damage_type} if multi_type else {}),
-                            },
-                        },
-                    },
-                },
-                {
-                    "description": "Rally a character at 0 HP so they can act again (the "
-                    "actor, or another player character).",
-                    "properties": {
-                        "kind": {"const": "rally"},
-                        "params": {
-                            "properties": {
-                                "target": {"type": "string", "description": "Their exact ID."},
-                                "too_far": {
-                                    "type": "boolean",
-                                    "description": "As game master: true when the actor is "
-                                    "out of earshot (beyond a shout across a room), with "
-                                    "too_far_reason.",
-                                },
-                                "too_far_reason": {"type": "string"},
-                            }
-                        },
-                    },
-                },
-                {
-                    "description": "Tend a character at 0 HP to save their life, or stanch "
-                    "a bleeding wound.",
-                    "properties": {
-                        "kind": {"const": "save_life"},
-                        "params": {
-                            "required": ["target"],
-                            "properties": {
-                                "target": {"type": "string", "description": "Their exact ID."},
-                                "too_far": {
-                                    "type": "boolean",
-                                    "description": "As game master: true when the actor is "
-                                    "not right beside them, with too_far_reason.",
-                                },
-                                "too_far_reason": {"type": "string"},
-                            },
-                        },
-                    },
-                },
-                *(
-                    [
-                        {
-                            "description": "Use up one item the character carries on "
-                            "themselves or on someone present, such as drinking or giving "
-                            "a potion, oiling worn armor or the weapon in hand, or fixing a "
-                            "fitting to the weapon or shield in hand.",
-                            "properties": {
-                                "kind": {"const": "use_item"},
-                                "params": {
-                                    "required": ["item"],
-                                    "properties": {
-                                        "item": {
-                                            "type": "string",
-                                            "description": "The item's name as carried: "
-                                            "one of the rules' items, or a special find.",
-                                        },
-                                        "condition": {
-                                            "type": "string",
-                                            "description": "For a potion that cures: the "
-                                            "condition to end, when not poisoned.",
-                                        },
-                                        "wp_from": {
-                                            "type": "string",
-                                            "description": "For a spell potion: a carried "
-                                            "find that stores WP, to pay from.",
-                                        },
-                                        "spell_item": {
-                                            "type": "string",
-                                            "description": "For a spell potion whose spell "
-                                            "works on an item: that item. Any other field "
-                                            "of the cast action (power, target, direction, "
-                                            "keep...) is passed to the spell as is.",
-                                        },
-                                        "targets": {
-                                            "type": "array",
-                                            "items": {"type": "string"},
-                                            "description": "The exact IDs of who gets "
-                                            "one each, when not only the actor: one to "
-                                            "Kerri and one to Ilse names both.",
-                                        },
-                                        **(
-                                            {"fire_near": kit.FIRE_NEAR}
-                                            if any(r.oil for r in self.pack.items.values())
-                                            else {}
-                                        ),
-                                    },
-                                },
-                            },
-                        }
-                    ]
-                    if any(r.heal or r.oil or r.fitting for r in self.pack.items.values())
-                    or (self.pack.poison and self.pack.poison.antidote)
-                    or self.pack.treasures
-                    else []
-                ),
-                *(
-                    [
-                        _action_spec(
-                            "identify",
-                            "Roll to identify the spell a special find the character holds "
-                            "(a magic weapon, ring, staff, scroll, potion), needed before "
-                            "casting it with cast from_item; or to tell what an unknown find "
-                            "(such as an unknown bottle) holds.",
-                            {"item": {"type": "string", "description": "The find's name."}},
-                            "item",
-                        )
-                    ]
-                    if self.pack.treasures
-                    else []
-                ),
-                _action_spec(
-                    "pick_up",
-                    "Pick up a weapon or item from the ground in a fight, or take a weapon "
-                    "out of the inventory into hand: an action. With no item, the weapon "
-                    "a mishap knocked away."
-                    + (
-                        " When you judge the scene has something to hand (a stool, a bottle, "
-                        f"a rock), it can be grabbed as one of: {', '.join(improvised)}."
-                        if improvised
-                        else ""
-                    ),
-                    {"item": {"type": "string", "description": "Its name."}},
-                ),
-                *gear.schema(self),
-                *equipment.marbles_spec(self),
-                *kit.specs(self),
-                _action_spec(
-                    "carry",
-                    "Lift a person to carry them, such as a fallen friend. A carrier can't "
-                    "fight and is over-encumbered.",
-                    {"target": {"type": "string", "description": "Their exact ID."}},
-                    "target",
-                ),
-                _action_spec("put_down", "Put down the person the actor carries.", {}),
-                *prisoners.action_specs(),
-                {
-                    "description": "End the character's turn in a fight (only while a fight "
-                    "is on): they hold back, or are done after moving or acting.",
-                    "properties": {"kind": {"const": "hold"}, "params": {"properties": {}}},
-                },
-                *(
-                    {
-                        "description": f"In a fight, the character {words}: free, on their "
-                        "own turn, once a turn.",
-                        "properties": {"kind": {"const": kind}, "params": {"properties": {}}},
-                    }
-                    for kind, words in FREE_ACTIONS.items()
-                ),
-                {
-                    "description": "Move in a fight (only while a fight is on): toward one "
-                    "foe, or away from all of them when no foe is named, with the movement "
-                    "left this turn. Moving doesn't end the turn: the character can move, "
-                    "act and move again. Leaving melee takes a roll, which the rules call "
-                    "for.",
-                    "properties": {
-                        "kind": {"const": "move"},
-                        "params": {
-                            "properties": {
-                                "toward": {
-                                    "type": "string",
-                                    "description": "The exact ID of the foe to close in on.",
-                                },
-                                "to": {
-                                    "type": "string",
-                                    "description": "Only on a fight board: the square to "
-                                    "move to, like D8, from the board in the scene. Code "
-                                    "finds the way and checks the movement left.",
-                                },
-                                "dash": {
-                                    "type": "boolean",
-                                    "description": "True to dash: twice as far, using "
-                                    "the character's action.",
-                                },
-                                **(
-                                    {
-                                        "retreat": {
-                                            "type": "boolean",
-                                            "description": "With a shield: back away from "
-                                            "melee as the action, with no free attacks.",
-                                        }
-                                    }
-                                    if self.pack.gear.special_attacks
-                                    else {}
-                                ),
-                                **tools.DOOR_FIELDS,
-                                "leap": {
-                                    "type": "integer",
-                                    "description": "Meters of a leap on the way, over a "
-                                    "gap or an obstacle; code calls the roll.",
-                                },
-                                **surroundings.schema(),
-                            },
-                        },
-                    },
-                },
-                *self._recovery_actions(),
-                *self._ability_action(),
-                *casting.schema(self),
-                *lights.schema(self),
-                *tools.mend_schema(self),
-                *riding.schema(self),
-                *study.schema(self),
-                *self._trade_actions(),
-                _action_spec("escape", "Try to escape a grapple.", {}),
-                *(
-                    [
-                        _action_spec(
-                            "break_free",
-                            "Try to break free of a spell or a monster that holds the actor.",
-                            {"helper": {"type": "string"}},
-                        )
-                    ]
-                    if self.pack.spells
-                    or any(a.effect == "held" for f in self.pack.foes.values() for a in f.attacks)
-                    else []
-                ),
-                _action_spec("release", "Release the foe the actor is grappling.", {}),
-                _action_spec(
-                    "repair",
-                    "Repair a weapon or shield in hand outside combat, mend dented armor, or "
-                    "refit carried armor made for another body. For mishap damage, provide "
-                    "the exact ID of a present artisan doing the work.",
-                    {"item": {"type": "string"}, "artisan": {"type": "string"}},
-                    "item",
-                ),
-            ],
-            **self._foe_kinds(),
-        }
-
-    def _roll_ability_fields(self) -> JSON:
-        """Test fields for abilities that change the roll (D-093); none without abilities."""
-        names = [a.name for a in self.pack.abilities.values() if a.effect in abilities.ON_TEST]
-        if not names:
-            return {}
-        return {
-            "abilities": {
-                "type": "array",
-                "items": {"enum": names},
-                "description": "Only when the player says their character uses one of "
-                "their own abilities on this roll (see their sheet). Code checks and pays it.",
-            },
-            "instead_of": {
-                "type": "string",
-                "description": "With an ability that lets another skill stand in: the skill "
-                "the roll would normally use. As a lenient game master, allow it when the "
-                "player's reason is plausible.",
-            },
-        }
-
-    def _attack_ability_field(self) -> JSON:
-        names = [
-            a.name
-            for a in self.pack.abilities.values()
-            if a.effect in (*abilities.ON_ATTACK, *abilities.VARIANTS)
-            or (
-                a.effect == "boon"
-                and self.pack.unarmed in self.pack.weapons
-                and set(a.skills) & {self.pack.weapons[self.pack.unarmed].skill}
-            )
-        ]
-        if not names:
-            return {}
-        master = any(a.effect == "master" for a in self.pack.abilities.values())
-        effects = {a.effect for a in self.pack.abilities.values()}
-        return {
-            **(
-                {
-                    "step": {
-                        "type": "integer",
-                        "description": "With an ability that moves both fighters after a hit: "
-                        "meters from -2 (closer) to 2 (apart).",
-                    }
-                }
-                if "fence_step" in effects
-                else {}
-            ),
-            **(
-                {
-                    "throws": {
-                        "enum": [2, 3],
-                        "description": "With a quick-throwing ability: how many weapons to throw.",
-                    }
-                }
-                if "multi_throw" in effects
-                else {}
-            ),
-            **(
-                {
-                    "feature": {
-                        "enum": list(MASTER_FEATURES),
-                        "description": "With a weapon-mastery ability: the feature the "
-                        "weapon gets for this attack.",
-                    }
-                }
-                if master
-                else {}
-            ),
-            "abilities": {
-                "type": "array",
-                "items": {"enum": names},
-                "description": "Only when the player says their character uses one of their "
-                "own abilities with this attack. Code checks it fits and pays it; extra damage "
-                "is paid only on a hit.",
-            },
-            "also": {
-                "type": "string",
-                "description": "With an ability that strikes a second foe, or a second arrow "
-                "or weapon at another foe: that foe's exact ID.",
-            },
-            "off_hand": {
-                "type": "string",
-                "description": "With an ability for a weapon in each hand: the weapon at hand "
-                "the off hand uses, if the player names one.",
-            },
-        }
-
-    def _ability_action(self) -> list[JSON]:
-        names = [a.name for a in self.pack.abilities.values() if a.effect in abilities.OWN_ACTION]
-        if not names:
-            return []
-        return [
-            _action_spec(
-                "ability",
-                "Use one of the actor's own abilities on its own, when the player says so: "
-                "one the game master answers or that marks a creature. Abilities that change "
-                "a roll go on the test instead.",
-                {
-                    "name": {"enum": names},
-                    "target": {
-                        "type": "string",
-                        "description": "The exact ID of the creature it is used on, if any.",
-                    },
-                    "question": {
-                        "type": "string",
-                        "description": "What the player asks or wants to learn, if anything.",
-                    },
-                    "item": {
-                        "type": "string",
-                        "description": "An instrument the player says they play with it, if any.",
-                    },
-                },
-                "name",
-            )
-        ]
-
-    def _foe_kinds(self) -> JSON:
-        """The foe kinds the intent AI picks from on a foe's first fight (D-054)."""
-        if not self.pack.foes:
-            return {}
-        return {
-            "foe_kinds": {
-                "description": "Give each foe's `kind` on its first fight: one of these, "
-                "by what the foe is. Its creature word is shown for each.",
-                "enum": list(self.pack.foes),
-                "creatures": {kind: sheet.creature for kind, sheet in self.pack.foes.items()},
-            }
-        }
-
-    def _item_params(self) -> JSON:
-        """Test params naming the items that matter, when the pack gives items effects."""
-        rules = self.pack.items.values()
-        if not any(r.boon or r.bane or r.needed or r.required or r.reach for r in rules):
-            return {}
-        listed = [
-            k
-            for k, r in self.pack.items.items()
-            if r.boon or r.bane or r.needed or r.required or r.reach
-        ]
-        return {
-            "items": {
-                "type": "array",
-                "items": {"enum": listed},
-                "description": "Every listed item whose having or lacking matters for this "
-                "attempt, carried or not, such as lockpicks for a lock or a blanket in the "
-                "cold. The rules add the boons and banes; leave them out of the reasons.",
-            },
-            "meters": {
-                "type": "integer",
-                "description": "Only when a listed item's range matters, such as a "
-                "grappling hook: how far, in meters.",
-            },
-        }
-
-    def _trade_actions(self) -> list[JSON]:
-        """Buying and selling with someone present, when the pack has money (#326)."""
-        if not self.pack.money:
-            return []
-        priced = [k for k, r in self.pack.items.items() if r.price is not None]
-        fields: JSON = {
-            "item": {"enum": [*priced, *self.pack.services]},
-            "trader": {"type": "string", "description": "The exact ID of who they deal with."},
-            "count": {"type": "integer", "minimum": 1},
-            "price_percent": {
-                "type": "integer",
-                "description": "Only when local supply or demand changes the usual price: "
-                "the GM's percent of it, with price_reason.",
-            },
-            "price_reason": {"type": "string"},
-        }
-        buying: JSON = {
-            "maker": {"type": "boolean", "description": "True when the trader makes it."},
-            "special_order": {
-                "type": "boolean",
-                "description": "True when it is ordered specially and the wait is accepted.",
-            },
-            "patient": {"type": "string", "description": "For a healer: who is tended."},
-            **(
-                {
-                    "condition": {
-                        "enum": list(self.pack.trade.drunk),
-                        "description": "For a drink past the limit: the condition the "
-                        "drinker picks, if they said.",
-                    }
-                }
-                if len(self.pack.trade.drunk) > 1
-                else {}
-            ),
-            "guard": {
-                "type": "string",
-                "description": "For a bodyguard: the exact ID of who is hired, if not the trader.",
-            },
-        }
-        return [
-            _action_spec(
-                "buy",
-                "Buy an item or a service from someone present, outside fights. Code "
-                "checks the price, the supply and the coins.",
-                {**fields, **buying},
-                "item",
-                "trader",
-            ),
-            _action_spec(
-                "sell",
-                "Sell a carried item to someone present, outside fights.",
-                fields,
-                "item",
-                "trader",
-            ),
-        ]
-
-    def _recovery_actions(self) -> list[JSON]:
-        actions = [
-            _action_spec(
-                "pass_time",
-                "An activity outside fights takes time without a skill roll.",
-                {
-                    **TIME_FIELDS,
-                    **tools.time_fields(self),
-                    "travel": {
-                        "type": "boolean",
-                        "description": "True when the time is spent walking on.",
-                    },
-                },
-                "unit",
-                "reason",
-            ),
-        ]
-        if self.pack.hazards:
-            actions.append(
-                _action_spec(
-                    "hazard",
-                    "The actor suffers harm from the scene outside a fight.",
-                    {"source": {"enum": list(self.pack.hazards)}, "reason": {"type": "string"}},
-                    "source",
-                    "reason",
-                )
-            )
-        if self.pack.rest:
-            actions.append(
-                _action_spec(
-                    "rest",
-                    'A requested rest. Going to sleep for the night ("we take rooms for the '
-                    'night", "I go to bed", "I sleep until dawn") is a shift rest. '
-                    "Round rests are for fights. Outside fights judge whether "
-                    "something interrupts the rest and explain why it completes or stops. For a "
-                    "shift rest also judge whether the place is safe, with a reason. Always fill "
-                    "interrupted, reason, safe and safety_reason; a round rest is never "
-                    "interrupted, and safety only counts for a shift rest.",
-                    {
-                        "unit": {"enum": ["round", "stretch", "shift"]},
-                        "safe": {"type": "boolean"},
-                        **(
-                            {
-                                "where": {
-                                    "enum": list(camp.WHERE),
-                                    "description": "For a shift rest: out in the wild "
-                                    "(making camp takes a roll) or under a roof.",
-                                }
-                            }
-                            if self.pack.camp
-                            else {}
-                        ),
-                        "safety_reason": {"type": "string"},
-                        "interrupted": {"type": "boolean"},
-                        "reason": {"type": "string"},
-                        "condition": {
-                            "enum": list(self.pack.conditions),
-                            "description": "The condition the player chooses to clear, if any.",
-                        },
-                        "carer": {
-                            "type": "string",
-                            "description": "Exact ID of a separate character present who "
-                            "tends the actor during a stretch rest, if any.",
-                        },
-                        "memento": {
-                            "type": "boolean",
-                            "description": "True when the player draws comfort from their "
-                            "memento during a stretch rest.",
-                        },
-                        **self._rest_ability_field(),
-                    },
-                    "unit",
-                    "interrupted",
-                    "reason",
-                    "safe",
-                    "safety_reason",
-                )
-            )
-        if self.pack.rest or self.pack.death:
-            actions.append(
-                _action_spec(
-                    "care_injury",
-                    "Spend a day tending one temporary injury of another character. "
-                    "Use the injury's exact text if the player names one.",
-                    {"target": {"type": "string"}, "injury": {"type": "string"}},
-                    "target",
-                )
-            )
-        return [
-            *actions,
-            *experience.action_spec(self),
-            *experience.train_spec(self),
-            *fear.action_specs(self),
-            *hazards.action_specs(self),
-            *perils.action_specs(self),
-            *monsters.action_specs(self),
-            *journey.action_specs(self),
-            *needs.action_specs(self),
-            *food.action_specs(self),
-            *crafts.action_specs(self),
-            *knacks.action_specs(self),
-        ]
+        return schema.action_schema(self)
 
     def _target(self, char: JSON, skill: str, name: str, npc: bool = False) -> tuple[str, int]:
         """The attribute a roll uses and the chance to roll under.
@@ -1688,7 +1082,7 @@ class D20:
                 if self.pack.conditions.get(condition) == attribute
             ]
             + [
-                f"injury: {injury['text']}"
+                f"{injury['text']} (injury)"
                 for injury in char.get("injuries", [])
                 if attribute in injury.get("bane", [])
                 or (skill and skill in injury.get("bane", []))
@@ -1740,7 +1134,9 @@ class D20:
             now = _applied(state, result.deltas)["entities"].get(action.actor) or {}
             if gone := kit.tidy(now, action.actor):
                 result = replace(result, deltas=[*result.deltas, *gone])
-        return experience.on_roll(self, action, state, result)
+        return experience.on_roll(
+            self, action, state, _setback(result, state, self.pack.sneak_skill)
+        )
 
     def _injury_hurts(
         self, action: Action, state: JSON, result: Resolution, dice: Dice
@@ -1915,6 +1311,10 @@ class D20:
                 return refused
             if hard := monsters.persuasion_bane(self, skill, entities[opponent["id"]]):
                 banes.append(hard)  # D-109
+        other = opponent["id"] if opponent is not None else params.get("trader")
+        other = entities.get(other) if isinstance(other, str) else None
+        liked, disliked = trade.standing_tilt(self, skill, other)
+        boons, banes = [*boons, *liked], [*banes, *disliked]
         passive = params.get("passive") is True
         group = self._group(params.get("group"), state, taken, opponent, passive)
         taken += tuple(group)
@@ -2415,12 +1815,11 @@ class D20:
             return []  # won, or lost an opposed roll with a success: nothing to push
         if details["natural"] == NATURAL_FAILURE:
             return []
-        return self._push_choice(action, details, state)
+        return self._push_choice(action, state)
 
-    def _push_choice(self, action: Action, details: JSON, state: JSON) -> list[Choice]:
+    def _push_choice(self, action: Action, state: JSON) -> list[Choice]:
         """The Push choice and its condition or resource cost."""
         char = state["entities"][action.actor]
-        name = entity_title(char) or action.actor
         free = [c for c in self.pack.conditions if c not in char.get("conditions", [])]
         if not free:
             if self.pack.rest is None:
@@ -2435,14 +1834,12 @@ class D20:
             Choice(
                 id="push",
                 label="Push",
-                hint=f"Roll {details['skill']} again once; the new result stands. "
-                "You take a condition of your choice"
-                + (", or use an ability instead." if spare else "."),
-                options=(*((c, c.capitalize()) for c in free), *spare),
-                ask=f"Why does {name} push on, and how does it leave them?",
-                judge=f"{name} failed a {details['skill']} roll and pushes to roll again, "
-                "taking the condition the player picked. Is the player's explanation "
-                "reasonable for that condition in this scene?",
+                hint="Roll again; the new roll stands. Costs a condition"
+                + (" or WP." if spare else "."),
+                options=(
+                    *((c, f"{c.capitalize()}: {self.pack.conditions[c]} rolls") for c in free),
+                    *spare,
+                ),
             )
         ]
 
@@ -2465,7 +1862,7 @@ class D20:
     def _pay_push(
         self, actor: str, pick: Pick, offered: Choice, state: JSON
     ) -> tuple[list[StateDelta], JSON, str, list[JSON]]:
-        pushed: JSON = {"reason": pick.text}
+        pushed: JSON = {}  # a button press is enough: no reason is asked (D-170)
         harm: list[JSON] = []
         if offered.options:
             if pick.option not in dict(offered.options):
@@ -2503,11 +1900,13 @@ class D20:
         failed attack or topple that isn't a natural 20: Push."""
         if (details.get("pushed") or {}).get("down"):
             return []
+        if details.get("crit_pick") == "crit_damage":
+            return []  # Double dice stands in for Continue, which ends the pauses (D-163)
         if "maneuver" in details:  # push only if the player's own roll failed (D-038)
             own = _rolled(details["target"], details["roll"]).success
             if own or "pushed" in details or details["natural"] == NATURAL_FAILURE:
                 return []
-            return self._push_choice(action, details, state)
+            return self._push_choice(action, state)
         if "foe" not in details or "variant" in details:
             return []
         if not details["attack"]["hit"]:
@@ -2517,7 +1916,7 @@ class D20:
                 or details.get("natural") == NATURAL_FAILURE
             ):
                 return []
-            return self._push_choice(action, details, state)
+            return self._push_choice(action, state)
         out: list[Choice] = []
         chars = state["entities"]
         weapon = self._struck_with(chars[action.actor], details)
@@ -2536,7 +1935,8 @@ class D20:
                 Choice(
                     "crit_damage",
                     "Double dice",
-                    "Keep the doubled weapon dice already rolled. Continue does the same.",
+                    "Keep the doubled weapon dice already rolled.",
+                    default=True,
                 ),
                 Choice(
                     "crit_attack",
@@ -2589,7 +1989,9 @@ class D20:
         if action.kind in ("end_session", "train"):
             return experience.choose(self, action, resolution, pick, state, dice)
         chosen = self._choose(action, resolution, pick, state, dice)
-        return experience.on_roll(self, action, state, chosen)
+        return experience.on_roll(
+            self, action, state, _setback(chosen, state, self.pack.sneak_skill)
+        )
 
     def _choose(
         self, action: Action, resolution: Resolution, pick: Pick, state: JSON, dice: Dice
@@ -2654,7 +2056,7 @@ class D20:
                 slip.append([oname, f"{theirs.kept} against {theirs.target} after a tie"])
                 new["opponent"] = {**theirs_json, "roll": theirs.kept}
         summary = (
-            f"{resolution.summary}. {name} pushes the roll, {cost}{_push_reason(pushed)}, "
+            f"{resolution.summary}. {name} pushes the roll, {cost}, "
             f"and re-rolls: {outcome} (rolled {roll.kept} against {target}). "
             "The pushed result stands"
         )
@@ -2672,9 +2074,13 @@ class D20:
     ) -> Resolution | None:
         action = self._potion_cast(action, state)  # a spell potion is a cast
         if action.kind == "fear" and "fear_pending" in resolution.details:
-            return fear.continue_fear(self, resolution, state, dice)
+            return _setback(fear.continue_fear(self, resolution, state, dice), state)
         if action.kind == "npc_cast" and answers.ANSWER in resolution.details:
-            return answers.choose(self, action, resolution, None, state, dice)
+            return _setback(
+                answers.choose(self, action, resolution, None, state, dice),
+                state,
+                self.pack.sneak_skill,
+            )
         return None
 
     def resolve_compelled(self, action: Action, state: JSON, dice: Dice) -> Resolution | None:
@@ -2710,7 +2116,7 @@ class D20:
             after = {**state, "entities": {**state["entities"], action.actor: me}}
             paid, pushed, cost, push_harm = self._pay_push(action.actor, pick, offered, after)
         summary = (
-            f"{resolution.summary}. {name} pushes the roll, {cost}{_push_reason(pushed)}, "
+            f"{resolution.summary}. {name} pushes the roll, {cost}, "
             f"and tries again: {again.summary}. The pushed result stands"
         )
         deltas = [
@@ -2763,7 +2169,7 @@ class D20:
         word = maneuvers.VERBS[move][not won]
         foe_name = entity_title(state["entities"][target]) or target
         summary = (
-            f"{resolution.summary}. {name} pushes the roll, {cost}{_push_reason(pushed)}, "
+            f"{resolution.summary}. {name} pushes the roll, {cost}, "
             f"and tries again: {name} {word} {foe_name}. The pushed result stands"
         )
         new = {
@@ -2921,12 +2327,15 @@ class D20:
             else "This rules pack has no dodge rule."
         )
         crit = " A critical hit: only a 1 stops it." if pending["crit"] else ""
-        return [
+        # A move the rules can never accept in this pause is not offered (issue #619).
+        parry_shown = not spent and not pending.get("no_parry")
+        dodge_shown = not spent and not pending.get("no_dodge") and bool(self.pack.evade_skill)
+        offered = [
             Choice(
                 "parry",
                 "Parry",
                 f"{whom}Roll {weapon.skill if weapon else 'the weapon skill'} "
-                f"to turn {attacker}'s blow aside.{crit}",
+                "to turn the blow aside." + crit,
                 options=tuple((item, item) for item in parries) if len(parries) > 1 else (),
                 enabled=not no_parry,
                 reason=no_parry,
@@ -2938,6 +2347,14 @@ class D20:
                 enabled=dodge,
                 reason=no_dodge,
             ),
+        ]
+        offered = [
+            c
+            for c in offered
+            if (c.id == "parry" and parry_shown) or (c.id == "dodge" and dodge_shown)
+        ]
+        return [
+            *offered,
             *self._ability_defences(pending, state, whom),
             *(
                 Choice(
@@ -2952,8 +2369,15 @@ class D20:
                     self, char, pending["target"], state, whom, bool(pending.get("magic"))
                 )
             ),
-            *self._sacrifice_choice(char, pending, whom, no_parry),
-            Choice("take", "Take it", f"{whom}Let {attacker}'s blow land."),
+            *(self._sacrifice_choice(char, pending, whom, no_parry) if parry_shown else []),
+            Choice(
+                "take",
+                "Take it",
+                # The attacker is named here once, so the pause always says whose blow it is.
+                f"{whom}{spent + ' ' if spent else ''}Let "
+                + (f"{attacker}'s blow land." if not whom else "the blow land."),
+                default=True,
+            ),
         ]
 
     def _sacrifice_choice(self, char: JSON, pending: JSON, whom: str, why: str) -> list[Choice]:
@@ -3000,15 +2424,21 @@ class D20:
                     any(a.effect == "defence_boon" and a.when == "shield" for a in used)
                     and how == "parry"
                 )
-                reason = ""
                 if grappling or (pending.get("spent_action") and not free):
-                    reason = pending["unavailable"]
+                    continue  # never accepted in this pause: not offered (issue #619)
+                if how == "dodge" and pending.get("no_dodge"):
+                    continue
+                if (
+                    how == "parry"
+                    and pending.get("no_parry")
+                    and not (shield and not pending.get("area"))
+                ):
+                    continue
+                reason = ""
                 if how == "parry":
                     parries = self._ability_parries(char, pending, used)
                     if not parries:
                         reason = reason or "Nothing in hand can parry that way."
-                    if pending.get("no_parry") and not (shield and not pending.get("area")):
-                        reason = reason or f"{attacker}'s attack can be dodged, not parried."
                     options = tuple((i, i) for i in parries) if len(parries) > 1 else ()
                 else:
                     options = ()
@@ -3166,7 +2596,10 @@ class D20:
         attacks: list[JSON] = []
         defence_slip: list[list[str]] = []
         foes = [f for f in action.foes if changes[f.id].get("kind") not in NOT_FIGHTERS]
-        if state.get("fight"):
+        escaped = not before and bool(details_in.get(ESCAPED))
+        if escaped:  # the party got out of every foe's reach: the fight is over (D-227)
+            foes = []
+        elif state.get("fight"):
             foes = self._newcomers(action, state, foes)
             if not foes:  # naming no foes doesn't end a fight (D-133)
                 foes = [Foe(e) for e in self._still_up(state)]
@@ -3217,7 +2650,10 @@ class D20:
                 and (changes[f.id].get("ferocity") or 1) > 1
             }
             ferocity |= self._lone_cards(pcs, changes, state)
-            fight = fights.join(existing, ids, pcs, dice, groups, taken, ferocity)
+            late = {  # a start's hidden foe joins in a later round, by surprise (D-208)
+                f.id: changes[f.id][START_JOINS] for f in foes if changes[f.id].get(START_JOINS)
+            }
+            fight = fights.join(existing, ids, pcs, dice, groups, taken, ferocity, late)
             if existing is None:  # heavy gear draws two cards and keeps the worse (D-140)
                 slow = [e for e in ids if e not in taken and self._slow(changes[e])]
                 fight = fights.slow_cards(fight, slow, dice)
@@ -3226,6 +2662,9 @@ class D20:
                 fight = fights.on_board(fight, board, self.pack.reach or 2, ids)
             else:
                 fight = fights.place(fight, ids)
+                for foe in foes if existing is None else ():  # foes away at the start (#620)
+                    if foe.distance:
+                        fight = fights.with_distance(fight, foe.id, foe.distance)
             if existing is None and sneaks and party_surprise:  # their first blow (issue #410)
                 fight = {**fight, "sneak": list(party_surprise)}
             if existing is None and self._starts_brawl(action, changes, foes):
@@ -3326,6 +2765,7 @@ class D20:
                 target_name = changes.name(target)
                 low = fights.is_prone(fight, target)
                 boons = [f"{target_name} is prone"] if low else []
+                boons += self._rally(fight, changes, foe.id)  # D-208
                 if area_row is None:
                     roll = self._foe_roll(
                         char, boons, dice, name, f"{name} extra attack", found=records(state)
@@ -3366,6 +2806,8 @@ class D20:
                         queue = [(f, None, None) for f in remaining]
                         continue
                 use_card(foe.id)
+                if fight is not None and foe.id in fight.get("rally", []):  # its shout ends
+                    fight = {**fight, "rally": [e for e in fight["rally"] if e != foe.id]}
                 if not up:
                     continue  # down, fled, surrendered or bound: no attack
                 if healed := monsters.regenerate(self, changes, foe.id, dice):
@@ -3377,8 +2819,15 @@ class D20:
                     log.extend(dropped)  # instead of an attack (D-111)
                     defence_slip.extend(dropping.get("slip", []))
                     continue
-                if fight is not None and monsters.cowardly(char):
-                    flee = {"target": "flee", "reason": "cowardly, it runs once half is lost"}
+                if fight is not None and (
+                    monsters.cowardly(char) or self._leaderless(fight, changes, foe.id)
+                ):
+                    why = "cowardly, it runs once half is lost"
+                    if char.get(monsters.BREAKS):  # the setting's breaking point (D-198)
+                        why = "it has had enough"
+                    if char.get(monsters.BREAKS) == "leader":  # D-208
+                        why = "its leader is down"
+                    flee = {"target": "flee", "reason": why}
                     fight = self._give_up(
                         changes, state, fight, foe.id, flee, dice, harm, defence_slip
                     )
@@ -3549,6 +2998,7 @@ class D20:
                     helped.remove(foe.id)
                     fight = {**fight, "helped": helped}
                     boons.append("an ally's help")
+                boons += self._rally(fight, changes, foe.id)
                 if monster is None and abilities.held(self.pack.abilities, char):
                     moved = any(m["name"] == name for m in moves)
                     npc_extra, npc_used = self._npc_attack_abilities(
@@ -3683,7 +3133,7 @@ class D20:
                             critical = selected
                 # Someone down (at 0 HP and not rallied) can't parry or dodge: no pause.
                 down = _hp(changes[target], target_name) == 0 and not changes[target].get("rallied")
-                terror = monster is not None and monster.effect == "fear"
+                terror = monster is not None and monster.effect in ("fear", "rally")
                 parry_item = None
                 no_parry = char.get("creature") == "monster" and (
                     monster is None or not monster.parry
@@ -4048,6 +3498,7 @@ class D20:
                 if off:
                     moves.append({"name": name, "meters": off})
                     log.append(f"{name} backs off, now {off} m away")
+        hidden = (fight or {}).get("late", {})  # foes still hiding stay unsaid (D-208)
         shown = [
             {
                 "id": eid,
@@ -4055,7 +3506,7 @@ class D20:
                 "state": fights.state_word(fight, eid, changes[eid]),
             }
             for eid in dict.fromkeys([actor, *hit, *(foe.id for foe in action.foes)])
-            if "hp" in changes[eid]
+            if "hp" in changes[eid] and eid not in hidden
         ]
         details: JSON = {}
         base = resolution or Resolution(success=True, summary="")
@@ -4077,7 +3528,7 @@ class D20:
             details["distances"] = [
                 {"name": changes.name(f.id), "meters": fights.distance(fight, f.id)}
                 for f in action.foes
-                if fights.distance(fight, f.id)
+                if fights.distance(fight, f.id) and f.id not in hidden
             ]
             here = (state.get("scene") or {}).get("present", [])
             fight = {
@@ -4126,22 +3577,20 @@ class D20:
                 after = (
                     None if result else (fights.next_round(fight, dice) if round_over else fight)
                 )
+                sprung = (after or {}).get("sprung", [])
+                if after is not None and sprung:  # a hidden foe (D-208)
+                    details["sprung"] = [changes.name(e) for e in after["sprung"]]
+                    for e in after["sprung"]:  # hidden only in its first fight
+                        changes.set(e, START_JOINS, None)
+                    after = {k: v for k, v in after.items() if k != "sprung"}  # said once
                 if after is not None and round_over:  # D-140
-                    slow = [e for e in after["fighters"] if self._slow(changes[e])]
+                    slow = [  # a foe springing out keeps its first card (D-208)
+                        e for e in after["fighters"] if self._slow(changes[e]) and e not in sprung
+                    ]
                     after = fights.slow_cards(after, slow, dice)
-                for pc in pcs if after is None else ():  # a fight's sharpening wears off
-                    sharp = changes[pc].get(crafts.SHARP)
-                    if isinstance(sharp, dict) and sharp.get("used"):
-                        changes.set(pc, crafts.SHARP, None)
                 if after is None:
                     _fight_marks_end(changes, fight)
-                for pc in pcs:  # a frenzy ends with the fight or at 0 HP (D-093)
-                    mad = changes[pc].get("frenzy")
-                    if mad and (after is None or changes[pc].get("hp") == 0):
-                        changes.set(pc, "frenzy", None)
-                        tired = getattr(self.pack.abilities.get(mad), "after", None)
-                        if tired and tired not in changes[pc].get("conditions", []):
-                            changes.set(pc, "conditions", [*changes[pc]["conditions"], tired])
+                self._fight_effects_end(changes, pcs, ended=after is None)
                 if after is not None and round_over:  # round-start abilities (D-093)
                     after, readied, lines = abilities.round_start(
                         self.pack.abilities, fight, after, {e: changes[e] for e in pcs}, dice
@@ -4169,10 +3618,11 @@ class D20:
                 changes.deltas.append(StateDelta("set", FIGHT_TARGET, "", after))
         elif existing and not before:
             # Nobody fights this turn: a fight left over from earlier is over.
-            details["outcome"] = "ended"
+            details["outcome"] = "escaped" if escaped else "ended"
             ids = [e for e in (*existing["pcs"], *existing["fighters"]) if e in state["entities"]]
             _come_to(changes, {e: changes[e] for e in ids})
             _fight_marks_end(changes, existing)
+            self._fight_effects_end(changes, [p for p in pcs if p in state["entities"]])
             pending = self._fates(
                 changes, existing, chosen, ask, [*existing.get("log", [])], details
             )
@@ -4215,6 +3665,8 @@ class D20:
         char = changes[eid]
         if char.get("never_breaks") or eid in fight["pcs"] or char.get("companion") is True:
             return None
+        if char.get(monsters.BREAKS) in BREAK_POINTS:
+            return None  # the setting says when it breaks, and code applies it (D-198)
         reasons = []
         if "max_hp" in char and 0 < char["hp"] * 2 <= char["max_hp"]:
             reasons.append("it is badly hurt")
@@ -4230,6 +3682,32 @@ class D20:
             reasons.append("its leader is down")  # issue #370
         asked = fight.get("morale", {}).get(eid, [])
         return next((r for r in reasons if r not in asked), None)
+
+    def _rally(self, fight: JSON | None, changes: _Changes, eid: str) -> list[str]:
+        """A boon from another fighter's battle shout on ``eid``'s side, still ringing
+        until the shouter's next turn, or until the shouter falls (D-208)."""
+        if fight is None:
+            return []
+        side = self._party(fight, eid, changes[eid])
+        return [
+            f"{changes.name(by)}'s battle shout"
+            for by in fight.get("rally", [])
+            if by != eid
+            and self._party(fight, by, changes[by]) == side
+            and fights.can_fight(fight, by, changes[by])  # a fallen shouter's shout ends
+        ]
+
+    @staticmethod
+    def _leaderless(fight: JSON, changes: _Changes, eid: str) -> bool:
+        """A foe the setting breaks with its leader flees once a leader on its side is
+        down (D-208)."""
+        if changes[eid].get(monsters.BREAKS) != "leader":
+            return False
+        return any(
+            changes[f].get("leader") and not fights.can_fight(fight, f, changes[f])
+            for f in fight["fighters"]
+            if f != eid and f not in fight["pcs"] and changes[f].get("companion") is not True
+        )
 
     def _give_up(
         self,
@@ -4635,6 +4113,21 @@ class D20:
         if ability in fights.turn_used(fight, actor)["free"]:
             raise IntentError(f"{ability} can be used only once a turn")
 
+    def _fight_effects_end(self, changes: _Changes, pcs: list[str], ended: bool = True) -> None:
+        """What wears off when a fight ends: a used sharpening, and a frenzy with its after
+        effect (D-093). A frenzy also ends at 0 HP while the fight goes on."""
+        for pc in pcs if ended else ():
+            sharp = changes[pc].get(crafts.SHARP)
+            if isinstance(sharp, dict) and sharp.get("used"):
+                changes.set(pc, crafts.SHARP, None)
+        for pc in pcs:
+            mad = changes[pc].get("frenzy")
+            if mad and (ended or changes[pc].get("hp") == 0):
+                changes.set(pc, "frenzy", None)
+                tired = getattr(self.pack.abilities.get(mad), "after", None)
+                if tired and tired not in changes[pc].get("conditions", []):
+                    changes.set(pc, "conditions", [*changes[pc]["conditions"], tired])
+
     def _turn_after(
         self, fight: JSON, action: Action, resolution: Resolution | None, changes: _Changes
     ) -> JSON | None:
@@ -4683,6 +4176,8 @@ class D20:
             return None
         if used["action"] and self._left({**fight, "turn": used}, actor, char) <= 0:
             return None
+        if used["action"] and details.get(TYPED):
+            return None  # typed words have no End-turn button: the action ends it (D-226)
         return used
 
     def _foe_roll(
@@ -4867,7 +4362,8 @@ class D20:
             return replace(stuck, details={**stuck.details, "stuck": meters})
         if fell := self._footing(action, state, dice, meters):
             return fell
-        toward = action.params.get("toward")
+        # A flight moves away from every foe, whatever the model named to run toward (D-227).
+        toward = None if action.params.get(FLEE) else action.params.get("toward")
         up = self._foes_up(state)
         if toward is not None and toward not in up:
             raise IntentError(f"{toward!r} is not a foe to move toward")
@@ -4968,11 +4464,15 @@ class D20:
             torn = _Changes(_applied(state, deltas))
             barb = kit.barb_hurt(self, torn, action.actor, True, harm)
             deltas = [*deltas, *torn.deltas]
+        party = [p for p in fight.get("pcs", [action.actor]) if p in chars]
+        if action.params.get(FLEE) and not toward:  # a flight out of reach gets away (D-227)
+            details[ESCAPED] = self._foe_in_reach({**state, "fight": fight}, party) is None
         return Resolution(
             not free,
             f"{name} {word} {target}{failed}"
             + (" behind their shield, using their action" if retreat else "")
-            + (f"; {barb}" if barb else ""),
+            + (f"; {barb}" if barb else "")
+            + (" and gets away" if details.get(ESCAPED) else ""),
             [*deltas, StateDelta("set", FIGHT_TARGET, "", fight)],
             {**details, "moved": meters + door, "dash": dash, "retreat": retreat},
         )
@@ -5036,7 +4536,10 @@ class D20:
                     else:
                         changes.set(d.target, d.path, d.value)
         else:
-            hit = self._foe_roll(char, [], dice, name, f"{name} free attack", found=changes.found)
+            rally = self._rally(fight, changes, attacker)
+            hit = self._foe_roll(
+                char, rally, dice, name, f"{name} free attack", found=changes.found
+            )
             damage = self._foe_damage(char, victim, hit, dice, name) if hit.success else 0
             used = (
                 None if "damage" in char and not char.get("dropped_weapon") else self._wielded(char)
@@ -5246,6 +4749,7 @@ class D20:
         slip = [["Boon", r] for r in boons] + [["Bane", r] for r in banes]
         slip.append(["Roll", f"{roll.kept} against {chance}"])
         details: JSON = {"slip": slip, "natural": roll.natural, "roll": roll.kept}
+        details |= {"skill": skill, "chance": chance, "boons": boons, "banes": banes}  # D-165
         deltas: list[StateDelta] = list(used)
         verb = "rallies" if rally else "tends the bleeding wound of" if stanch else "tries to save"
         if roll.success and rally:
@@ -5397,6 +4901,7 @@ class D20:
             self.pack.sunlight,
             self.pack.gear.don_time,  # armor half on ticks each round (D-140)
             any(r.oil for r in self.pack.items.values()),  # flames burn down (D-140)
+            any(r.light for r in self.pack.items.values()),  # a dropped light goes out
         )
         if rules is None and not any(extra):
             return None
@@ -5411,7 +4916,8 @@ class D20:
         poisoned += equipment.bleed(self, state, changes, harm)
         poisoned += kit.upkeep(self, state, changes, dice, harm)  # flames (D-140)
         equipment.don_tick(state, changes)
-        poisoned += needs.upkeep(self, state, changes)
+        lights.tidy(state, changes)
+        poisoned += needs.upkeep(self, state, changes, dice)
         for eid in self._downed(state) if rules else []:
             char, name = changes[eid], changes.name(eid)  # after bleeding this turn (D-140)
             if char.get("dead"):
@@ -5455,6 +4961,54 @@ class D20:
         chars = state["entities"]
         return bool(pcs) and all(chars[p].get("dead") is True for p in pcs if p in chars)
 
+    def under_way(self, state: JSON) -> bool:
+        """Someone in play is part way along a journey (D-217)."""
+        chars = state["entities"]
+        return any(
+            chars[e].get(journey.JOURNEY)
+            for e in state.get("scene", {}).get("present", [])
+            if e in chars
+        )
+
+    def departure_refusal(self, before: JSON, state: JSON, pcs: list[str], to: str) -> str | None:
+        """Why the party can't go to ``to`` on the narration alone: another site on the map
+        needs the journey rules (#822), and a foe who can still fight within its reach of a
+        player character holds the party (#821). Moving away from it takes an evade roll
+        (D-035); once no foe is in reach, the party may leave."""
+        if far := journey.far_off(self, before, state, to):
+            return far
+        foe = self._foe_in_reach(state, pcs)
+        if foe is None:
+            return None
+        name = entity_title(state["entities"][foe]) or foe
+        return (
+            f"{name} is still within reach in the fight: leaving takes moving "
+            "away from the foes in reach, with its evade roll, first"
+        )
+
+    def flight(self, actor: str, state: JSON) -> Action | None:
+        """Moving away from the foes, with the evade roll for leaving melee (D-035), for a
+        hero in the fight (#837). Out of every foe's reach after it, the party gets away and
+        the fight ends (D-227)."""
+        fight = state.get("fight")
+        if not fight or not self.pack.movement or actor not in fight.get("pcs", []):
+            return None
+        return Action("move", actor, {FLEE: True})
+
+    def _foe_in_reach(self, state: JSON, pcs: list[str]) -> str | None:
+        """A foe who can still fight and stands within its reach of one of ``pcs``."""
+        fight, chars = state.get("fight"), state["entities"]
+        if not fight or fights.outcome(fight, chars, fight.get("pcs", [])) is not None:
+            return None
+        for pc in pcs:
+            for foe in fights.foes_of(fight, pc) if pc in fight.get("pcs", []) else []:
+                char = chars.get(foe)
+                if char is None or not fights.can_fight(fight, foe, char):
+                    continue
+                if fights.distance(fight, foe, pc) <= self._foe_reach(char):
+                    return foe
+        return None
+
     def _weapon(self, char: JSON) -> Weapon | None:
         """The weapon in the character's hand, if any. The unarmed entry is never one."""
         name = char.get("weapon")
@@ -5475,14 +5029,9 @@ class D20:
     def _reach(self, weapon: Weapon | None) -> int:
         return weapon.reach if weapon is not None and weapon.reach is not None else self.pack.reach
 
-    def sheet_facts(self, character: JSON) -> tuple[tuple[str, str], ...]:
-        """The damage bonus each attribute gives, as the creator shows it (#565)."""
-        bonuses = [
-            f"{a} +D{sides}"
-            for a in self.pack.bonus_attributes
-            if (sides := self._bonus_sides(character, a))
-        ]
-        return (("Damage bonus", ", ".join(bonuses)),) if bonuses else ()
+    def sheet_view(self, character: JSON) -> SheetView:
+        """The character sheet's layout (D-157), with each attribute's damage bonus."""
+        return sheet_view.view(self.pack, character, lambda a: self._bonus_sides(character, a))
 
     def _bonus_sides(self, char: JSON, attribute: str | None) -> int | None:
         """The sides of the damage bonus die an attribute gives (0 for none), or ``None`` when
@@ -5542,42 +5091,10 @@ class D20:
         """The worn body armor's rating, for abilities that need heavy armor (D-140)."""
         return next((p.value for _, slot, p in self._worn_armor(char) if slot == "armor"), 0)
 
-    def _finery_field(self) -> JSON:
-        if not any(a.boon for a in (*self.pack.armor.values(), *self.pack.helmets.values())):
-            return {}
-        text = "True when the actor's decorated armor or helmet impresses here (once a session)."
-        return {"finery": {"type": "boolean", "description": text}}
-
     def _finery(self, char: JSON, attribute: str) -> str | None:
         """The worn decorated piece that gives a boon on a skill of ``attribute`` (D-140)."""
         worn = self._worn_armor(char)
         return next((n for n, _, a in worn if a.boon is not None and a.boon == attribute), None)
-
-    def _special_fields(self) -> JSON:
-        """Attack fields for the special attacks a pack switches on (D-140, issue #598)."""
-        if not self.pack.gear.special_attacks:
-            return {}
-        return {
-            "aim": {
-                "type": "boolean",
-                "description": "True to take aim with a ranged weapon instead of shooting "
-                "now: the actor swaps turns with the target and gets a boon on the first shot "
-                "at it, unless they do something else first.",
-            },
-            "drop": {
-                "type": "integer",
-                "description": "Meters the actor drops onto the target from above, as game "
-                "master, for a drop strike.",
-            },
-            "knock_out": {
-                "type": "boolean",
-                "description": "On a sneak attack: try to knock the target out, not harm it.",
-            },
-            "charge": {
-                "type": "boolean",
-                "description": "A mounted charge, after riding at least 10 m this turn.",
-            },
-        }
 
     def _special_attack(
         self,
@@ -5720,13 +5237,15 @@ class D20:
         mine = roll_under(max(0, total), [], [], dice, "stun")
         _, chance = self._target(foe, hp, foe_name, npc=hp not in foe)
         theirs = roll_under(chance, [], [], dice, f"{foe_name} {hp}")
-        slip.append(
-            ["Stun", f"{mine.kept} against {total}; {foe_name} {theirs.kept} against {chance}"]
+        # One readable line: who rolls what, and how it ends (issue #622).
+        rolls = (
+            f"the shot rolls {mine.kept} against {total}; "
+            f"{foe_name} rolls {theirs.kept} against {hp} {chance}"
         )
         if not _wins(mine, theirs):
-            slip.append(["Stun", f"{foe_name} shrugs it off"])
+            slip.append(["Stun", f"{rolls}, and shrugs it off"])
             return []
-        slip.append(["Stun", f"{foe_name} is stunned and loses their next action"])
+        slip.append(["Stun", f"{rolls}, and is stunned, losing their next action"])
         done = target in fight.get("acted", []) or target in fight.get("reacted", [])
         key = lasting.STUNNED if done else "reacted"
         stunned = {**fight, key: [*fight.get(key, []), target]}
@@ -5950,6 +5469,9 @@ class D20:
             fight = monsters.grip(
                 self, row, state, fight, changes, eid, target, dice, actor, out, harm
             )  # D-111
+        elif row.effect == "rally" and fight is not None:  # its side's attacks get a boon
+            fight = {**fight, "rally": [*(e for e in fight.get("rally", []) if e != eid), eid]}
+            out["log"].append(f"{changes.name(eid)} spurs its side on")
         elif row.effect == "fear":
             scratch = {
                 **state,
@@ -6123,8 +5645,9 @@ class D20:
         """A foe strikes a rider's mount (issue #413): its attack roll, then the weapon's
         damage on the mount, which can't parry or dodge."""
         char, name = changes[eid], changes.name(eid)
+        rally = self._rally(fight, changes, eid)  # D-208
         roll = self._foe_roll(
-            char, [], dice, name, f"{name} attack on a mount", found=changes.found
+            char, rally, dice, name, f"{name} attack on a mount", found=changes.found
         )
         weapon = self._wielded(char) or self.pack.weapons.get(self.pack.unarmed or "")
         if not roll.success or weapon is None:
@@ -6670,7 +6193,7 @@ class D20:
             if seen == "blocked":
                 raise IntentError(f"{name} has no clear shot at {foe_name}: a wall is in the way")
             if seen == "partly":
-                shot_banes.append(f"{foe_name} is partly hidden behind someone")
+                shot_banes.append("partly hidden behind someone")
         elif weapon.range is not None:
             raise IntentError(f"{name} can't strike in melee with the {char.get('weapon')}")
         elif foe.get("airborne") and not weapon.long:  # D-115
@@ -6874,9 +6397,9 @@ class D20:
                 raise IntentError("only a piercing weapon can find a weak spot")
             banes = [*banes, "Weak spot"]
         prone = fights.is_prone(fight, target) and not ranged  # a boon in melee only
-        boons = [*([f"{foe_name} is prone"] if prone else []), *help_boon, *use.boons]
+        boons = [*(["prone"] if prone else []), *help_boon, *use.boons]
         if holding:
-            boons.append(f"holding {foe_name}")
+            boons.append("you hold them")
         boons += self._song(state, action.actor, False) + lasting.boons(char, weapon.skill)
         boons += treasure.item_boons(char, weapon.skill, records(state))
         if shot is not None and shot[1].hit:  # a target arrow, a lit one (D-140)
@@ -6991,6 +6514,7 @@ class D20:
             )
             if more_dice:
                 dealt = replace(dealt, damage=(dealt.damage[0] + more_dice, dealt.damage[1]))
+            mark = len(dice.log)
             weapon_dice, doubled, extra = self._weapon_damage(
                 char, dealt, dice, name, prone, roll.natural == NATURAL_SUCCESS, kind,
                 bare=use.unarmed is not None,
@@ -7017,6 +6541,8 @@ class D20:
                         through += rolled
                     else:
                         extra += rolled
+                # Every damage die of the blow, bonus dice included, for its card (D-155).
+                damage_dice = [[r.sides, face] for r in dice.log[mark:] for face in r.results]
                 held = char.get("weapon") if in_hand else None
                 cut = crafts.sharp_cut(char, held)  # a sharpened weapon (D-110)
                 armor = 0 if weak else self._armor_against(foe, kind, weapon, cut, times)
@@ -7108,7 +6634,7 @@ class D20:
                     armor_times=times,
                     armor_cut=cut,
                 )
-                details.update(crit_dice=doubled, armor=armor)
+                details.update(crit_dice=doubled, armor=armor, damage_dice=damage_dice)
                 details["harm"] = self._killed(deltas, foe_name)
         elif roll.natural == NATURAL_FAILURE and (mishaps := self._mishaps(char, weapon, ranged)):
             changes = _Changes({**state, "fight": fight})
@@ -7223,6 +6749,15 @@ class D20:
         params.pop("also", None)
         params.pop("off_hand", None)
         first_kw: JSON = {}
+        if (
+            ability.effect in ("twin_shot", "quick_shot")
+            and also != target
+            and also not in self._foes_up(state)
+        ):  # the second arrow is not lost without a word (issue #622)
+            who = entity_title(state["entities"].get(also) or {}) or "That foe"
+            raise IntentError(
+                f"{who} can't be the second target of {ability.name}: pick a foe still standing"
+            )
         second_weapon: Weapon | None = None
         reuse, banes = True, ()
         melee = weapon.range is None and not action.params.get("ranged")
@@ -7646,9 +7181,9 @@ class D20:
         boons += treasure.item_boons(char, weapon.skill, records(state))  # D-137
         legs = self.pack.gear.many_legs
         if move == "topple" and legs and legs in (foe.get("nature") or []):
-            banes.append(f"{foe_name} stands on many legs")  # issue #408
+            banes.append("stands on many legs")  # issue #408
         if move == "disarm" and opposing_weapon is not None and opposing_weapon.grip == 2:
-            banes.append(f"{foe_name} holds it in both hands")
+            banes.append("they hold it in both hands")
 
         def mine() -> D20Roll:
             return roll_under(chance, boons, banes, dice, f"{name} {move}")
@@ -7884,7 +7419,8 @@ class D20:
             _, chance = self._target(char, attribute, name)
             banes = self._condition_banes(char, attribute)
             roll = roll_under(chance, [], banes, dice, f"{attribute} roll")
-            details.update(roll=roll.kept, chance=chance, natural=roll.natural)
+            details.update(roll=roll.kept, chance=chance, natural=roll.natural, skill=attribute)
+            details["banes"] = banes  # with the skill and chance: shown on the button (D-165)
             details["slip"] = [*(["Bane", b] for b in banes), ["Roll", f"{roll.kept} vs {chance}"]]
             if not roll.success:
                 return Resolution(False, f"{name} can't pull the {dropped} free", [], details)
@@ -7957,8 +7493,14 @@ class D20:
         own = next((k for k in mine if k.lower() == wanted.lower() and mine[k]), None)
         if rule is not None and (rule.oil or rule.fitting) and own:  # D-140, issue #600
             return kit.use(self, action, state, dice, own, rule)
+        item = next((k for k in self.pack.items if k.lower() == wanted.lower()), "")
+        wielded = item and chars[action.actor].get("weapon") == item
+        if rule is not None and rule.light is not None and (own or wielded):  # lit or put out
+            out = lights.held(chars[action.actor]) == item
+            light = Action("light", action.actor, {"item": item, "out": out})
+            return lights.resolve(self, light, state, dice)
         if rule is None or rule.heal is None:
-            raise IntentError(f"the rules give {wanted} no effect to use")
+            raise StoryOnly(f"the rules give {wanted} no effect to use")
         targets = action.params.get("targets") or [action.actor]
         here = (*state["scene"]["present"], action.actor)
         if not isinstance(targets, list) or any(t not in chars or t not in here for t in targets):
@@ -8239,7 +7781,7 @@ class D20:
                 eid,
                 entity_title(chars[eid]) or eid,
                 _cards_word(fights.all_cards(fight, eid))
-                + f", {fights.state_word(fight, eid, chars[eid])}"
+                + _standing(fights.state_word(fight, eid, chars[eid]))
                 + (doing if eid == actor else "")
                 + (", has acted" if eid in fight.get("acted", []) else "")
                 + (", prone" if fights.is_prone(fight, eid) else "")
@@ -8249,6 +7791,7 @@ class D20:
                     else ""
                 ),
                 self.health(chars[eid]),
+                eid in fight.get("acted", []),
             )
             for eid in fights.acting_order(fight)
             if eid in chars and "hp" in chars[eid]
@@ -8540,7 +8083,7 @@ class D20:
                 why or no_wait,
                 later,
             ),
-            Button("hold", "Done" if started else "End turn", can, why),
+            Button("hold", "End my turn" if started else "End turn", can, why),
             *(
                 (self._rest_button(actor, "round", state, "" if acts else no_act),)
                 if self.pack.rest
@@ -8548,6 +8091,7 @@ class D20:
             ),
             *self._death_buttons(actor, state),
         )
+        buttons = tuple(replace(b, group=PANEL_GROUPS.get(b.id, "")) for b in buttons)
         return Panel(f"Round {fight['round']}", rows, buttons, tuple(fight.get("log", [])))
 
     def turn_of(self, state: JSON) -> str | None:
@@ -8660,6 +8204,28 @@ class D20:
         rows += [AbilityRow(*row) for row in casting.rows(self, actor, state)]
         return tuple(rows)
 
+    def roll_preview(
+        self, actor: str, button: str, option: str | None, state: JSON
+    ) -> RollPreview | None:
+        """The skill roll a press makes, read from a trial run on throwaway dice, so it is
+        the very roll that the press then makes (D-165)."""
+        try:
+            action = self.press(actor, button, option, state)
+            details = self.resolve(action, state, Dice(0)).details
+        except Exception:  # a press that can't resolve now shows no roll, never an error
+            return None
+        skill, target = details.get("skill"), details.get("chance", details.get("target"))
+        if not isinstance(skill, str) or type(target) is not int:
+            return None
+        boons, banes = details.get("boons") or [], details.get("banes") or []
+        counts = [
+            word if n == 1 else f"{n} {word}s"
+            for word, n in (("boon", len(boons)), ("bane", len(banes)))
+            if n
+        ]
+        reasons = [f"Boon: {r}" for r in boons] + [f"Bane: {r}" for r in banes]
+        return RollPreview((f"{skill} {target}", *counts), tuple(reasons))
+
     def press(self, actor: str, button: str, option: str | None, state: JSON) -> Action:
         if button.startswith("cast:"):
             return casting.press(self, actor, button, option, state)
@@ -8676,15 +8242,6 @@ class D20:
                 raise IntentError(f"pick one of {', '.join(dict(row.use.options))}")
             params = {"name": row.name, **({"target": option} if option else {})}
             return Action("ability", actor, params)
-        panel = self.panel(actor, state)
-        offered = {b.id: b for b in panel.buttons} if panel else {}
-        pressed = offered.get(button)
-        if pressed is None:
-            raise IntentError(f"there is no button {button!r} now")
-        if not pressed.enabled:
-            raise IntentError(pressed.reason)
-        if pressed.options and option not in dict(pressed.options):
-            raise IntentError(f"pick one of {', '.join(dict(pressed.options))}")
         chars = state["entities"]
         up = self._foes_up(state) if state.get("fight") else []
         foes = tuple(
@@ -8696,6 +8253,18 @@ class D20:
             )
             for eid in up
         )
+        if button.startswith("gear:"):  # Take in hand or Put away in the Items drawer (#582)
+            kind, params = gear.press_move(self, actor, button, state)
+            return Action(kind, actor, params, foes)
+        panel = self.panel(actor, state)
+        offered = {b.id: b for b in panel.buttons} if panel else {}
+        pressed = offered.get(button)
+        if pressed is None:
+            raise IntentError(f"there is no button {button!r} now")
+        if not pressed.enabled:
+            raise IntentError(pressed.reason)
+        if pressed.options and option not in dict(pressed.options):
+            raise IntentError(f"pick one of {', '.join(dict(pressed.options))}")
         if button in ("hold", "pick_up", "escape", "release"):
             return Action(button, actor, foes=foes)
         if button == "end_session" and (end := experience.button(self, actor, state)):
@@ -8825,6 +8394,17 @@ class D20:
             **({"hazard_lines": hazard_lines} if hazard_lines else {}),
         }
 
+    def failure_cost(self, actor: str, state: JSON, dice: Dice) -> Resolution | None:
+        """A failed roll that took no time costs a stretch (D-197): lights burn down and
+        everything else on the clock moves with it."""
+        if state.get("fight") or actor not in state["entities"]:
+            return None
+        changes = _Changes(state)
+        details = self._elapse(state, changes, STRETCH, dice, actor)
+        lines = ["The failed attempt cost a stretch of time.", *details.get("hazard_lines", [])]
+        lines += details.get("injuries_healed", [])
+        return Resolution(True, " ".join(lines), changes.deltas, details)
+
     def _hazard(self, action: Action, state: JSON, dice: Dice) -> Resolution:
         self._outside_fight(action, state)
         changes = _Changes(state)
@@ -8871,21 +8451,6 @@ class D20:
                         action, state, dice, interval=interval, start_state=start_state
                     )
         return self.resolve(action, state, dice)
-
-    def _rest_ability_field(self) -> JSON:
-        names = [
-            n for n, a in self.pack.abilities.items() if a.effect in ("rest_heal", "camp") and a.wp
-        ]
-        if not names:
-            return {}
-        return {
-            "abilities": {
-                "type": "array",
-                "items": {"enum": names},
-                "description": "Abilities the player says they use on the rest, if any: "
-                "healing ones on a stretch rest, camp ones on a shift rest in the wild.",
-            }
-        }
 
     def _rest_reason(
         self, actor: str, unit: object, state: JSON, *, start: int | None = None
@@ -8992,6 +8557,7 @@ class D20:
             shared["encounter"] = met is not None
             details["encounter"] = met is not None
             summary_note = f". {met}" if met else ""
+        camp_rolls: list[int] = []
         if unit == "shift" and (
             why := camp.sleep(
                 self,
@@ -9002,11 +8568,14 @@ class D20:
                 dice,
                 details["slip"],
                 camper,
+                camp_rolls,
             )
         ):  # no sleep: no shift rest, but the camp and the room are shared (issue #374)
             if actor in participants:
                 raise IntentError("a character can only rest once in the interval")
             details["rest_interval"] = {**shared, "participants": [*participants, actor]}
+            if camp_rolls:  # a failed camp roll is a setback (D-187)
+                details["rolled"] = camp_rolls
             return Resolution(False, f"{name} gets no shift rest: {why}{summary_note}", [], details)
         if camper is not None and shared.pop("camp_ability", {}).get(actor) and camper.wp:
             changes.set(actor, "wp", char["wp"] - camper.wp)
@@ -9238,6 +8807,9 @@ class D20:
         """The pack's usage line for an item (issue #229), matched without case."""
         return next((r.say for k, r in self.pack.items.items() if k.lower() == name.lower()), None)
 
+    def gear_view(self, actor: str, state: JSON) -> GearView:
+        return gear.view(self, actor, state)
+
     def bars(self, character: JSON) -> tuple[Bar, ...]:
         """Willpower under the HP bar (issue #282), named by the pack's attribute."""
         wp = character.get("wp")
@@ -9436,7 +9008,8 @@ class D20:
         due = self.turn_of(state)
         if due is not None and self.pack.movement:  # what the page shades as reachable
             board["left"] = {due: self._left(fight, due, state["entities"][due])}
-        return board, fights.standing(fight)
+        hidden = fight.get("late", {})  # a foe still hiding is not shown (D-208)
+        return board, {e: sq for e, sq in fights.standing(fight).items() if e not in hidden}
 
     def narration_brief(self, resolution: Resolution) -> str:
         details = resolution.details
@@ -9483,8 +9056,10 @@ class D20:
             lines.insert(
                 0,
                 f"The first try failed ({details['first_try']}). The player pushed, "
-                f"{cost}{_push_reason(push)}, and tried again.",
+                f"{cost}, and tried again.",
             )
+        if push and "condition" in push:  # the player gave no reason: the story does (D-170)
+            lines.append(f"Show in the story how pushing on leaves them {push['condition']}.")
         natural = details.get("natural")
         if natural == NATURAL_SUCCESS:
             lines.append("A natural 1: a special success, better than a plain one.")
@@ -9529,13 +9104,15 @@ class D20:
             lines.append(f"{row['name']} gets a free attack as they break away: {outcome}.")
             lines.extend(f"{effect.rstrip('.')}." for effect in row.get("effects", []))
         lines += self._death_lines(details)
+        traps = [t for t in details.get("traps", []) if isinstance(t, dict)]
+        trap_lines = [f"{t['line']}." for t in traps]  # a treasure's trap (issue #622)
         if time := details.get("time_of_day"):
             lines.append(f"Game time is now {time}.")
         lines.extend(f"{healed}." for healed in details.get("injuries_healed", []))
         lines.extend(f"{line}." for line in details.get("hazard_lines", []))
         lines.extend(f"{line}." for line in experience.brief(details))
         if "fight" not in details:
-            return " ".join(lines)
+            return _tidy([*lines, *trap_lines])
         rows = details.get("attacks", [])
         for attack, row in zip(resolution.foe_attacks, rows, strict=False):
             size = _size(attack.damage, row.get("target_max", top))
@@ -9563,7 +9140,8 @@ class D20:
             lines.extend(f"{line}." for line in _mishap_lines(row, attack.attacker))
         for name in details.get("stood", []):
             lines.append(f"{name} gets back on its feet.")
-        for move in details.get("moves", []):
+        moves = details.get("moves", [])
+        for move in [m for i, m in enumerate(moves) if m not in moves[:i]]:  # once (#622)
             name, meters = move["name"], move["meters"]
             lines.append(
                 f"{name} closes in, {meters} m away now."
@@ -9584,6 +9162,9 @@ class D20:
         for sneak in details.get("sneaking", []):
             how = "sneaks up unnoticed" if sneak["success"] else "is noticed while sneaking up"
             lines.append(f"{sneak['name']} {how} ({sneak['roll']} against {sneak['chance']}).")
+        if details.get("sprung"):
+            who = ", ".join(details["sprung"])
+            lines.append(f"{who} bursts from hiding and will strike first next round.")
         if details.get("surprise"):
             who = ", ".join(details["surprise"])
             lines.append(
@@ -9602,6 +9183,11 @@ class D20:
             lines.append("The fight is over: every foe is down, gone or has given up.")
         elif details.get("outcome") == "ended":
             lines.append("The fight has ended: nobody is fighting now.")
+        elif details.get("outcome") == "escaped":
+            lines.append(
+                "The fight is over: the party got out of every foe's reach and away. "
+                "The foes don't follow this turn."
+            )
         elif details.get("outcome") == "lost":
             lines.append("The fight is over: nobody on the player's side can fight.")
         for quit in details.get("gave_up", []):
@@ -9617,11 +9203,25 @@ class D20:
             lines.append(f"The foes decide what to do with the beaten party{why}.")
             lines.extend(f"{line}." for line in spoils["lines"])
         lines.extend(f"{line}." for line in details.get("brawl_turned", []))
+        lines += trap_lines  # it sprang after the exchange, before the status
         if details["fight"]:
-            states = "; ".join(f"{f['name']} is {f['state']}" for f in details["fight"])
+            after = {t["id"]: t["state"] for t in traps if "id" in t and "state" in t}
+            states = "; ".join(
+                f"{f['name']} is {after.get(f.get('id'), f['state'])}" for f in details["fight"]
+            )
             lines.append(f"Now: {states}.")
         lines.append(FIGHT_RULES)
-        return " ".join(lines)
+        return _tidy(lines)
+
+
+def _tidy(lines: list[str]) -> str:
+    """The brief's lines as one text, each ending in one period (issue #622)."""
+    out = []
+    for line in lines:
+        while line.endswith(".."):
+            line = line[:-1]
+        out.append(line)
+    return " ".join(out)
 
 
 def _applied(state: JSON, deltas: list[StateDelta]) -> JSON:

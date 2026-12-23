@@ -1,0 +1,274 @@
+# The 60-turn evening on the game actually played (#834): d20 rules, the sample rules pack,
+# a game clock, coins and journeys. The hero is a ferryhand made by the creator, with a
+# silver key and a few coins. Checks: the ferry crossings are journeys, a typed flight from
+# the cutpurse goes through the leave-melee rule (#821), payments come out of the purse
+# (#826, #830), and the smith met on turn 4 returns at dusk on turn 40 (D-033).
+name = "An evening in Brackenreach (d20)"
+ruleset = "d20"
+rules = "sample"
+setting = "brackenreach"
+player = "Mira"
+seed = 96
+hero = { profession = "ferryhand" }
+items = { "Silver key" = 1 }
+coins = { mark = 3, penny = 12 }
+
+[[turns]]
+say = "I stand in Alderbank and take in the river from the village lane."
+location = "alderbank"
+rolled = false
+
+[[turns]]
+say = "I look at the weatherboards on the cottages and listen for the ferry bell."
+location = "alderbank"
+
+[[turns]]
+say = "I check the clouds over the far bank and tighten my cloak."
+location = "alderbank"
+
+[[turns]]
+say = "I follow the hammering to a small forge in Alderbank. Brenna, a smith with a burned left hand, is shaping a horseshoe."
+location = "alderbank"
+present = "Brenna"
+named = "smith"
+
+[[turns]]
+say = "I greet Brenna, the smith with the burned hand, and ask how the day's work is going."
+location = "alderbank"
+present = "Brenna"
+
+[[turns]]
+say = "I hand Brenna my silver key and ask her to keep it safe until dusk."
+location = "alderbank"
+present = "Brenna"
+
+[[turns]]
+say = "I ask Brenna whether the ferry is running and listen to her advice."
+location = "alderbank"
+
+[[turns]]
+say = "I give the smith room to work and study the tools laid out by the anvil."
+location = "alderbank"
+
+[[turns]]
+say = "I check what coins I have for the crossing."
+location = "alderbank"
+rolled = false
+
+[[turns]]
+say = "I thank Brenna and promise to bring her a bag of apples from the Reedcross market before dusk."
+location = "alderbank"
+
+[[turns]]
+say = "I leave Brenna to her work and walk to East Landing, the ferry dock in Alderbank."
+location = "east landing"
+absent = "Brenna"
+
+[[turns]]
+say = "I stop on the dock to look at the waterline on the pilings."
+location = "east landing"
+
+[[turns]]
+say = "A ferryman in an oilskin comes out of the shed and stops beside me. I tell him my name is Mira and ask him how much the crossing costs."
+location = "east landing"
+present = "Osk"
+
+[[turns]]
+say = "I pay the fare and wait on the dock while he gets the ferry ready."
+location = "east landing"
+
+[[turns]]
+say = "I ask the ferryman what traders are bringing to market today."
+location = "east landing"
+
+[[turns]]
+say = "I take the ferry across the river to the market town of Reedcross."
+location = "reedcross"
+
+[[turns]]
+say = "I walk along the boardwalk in Reedcross and look at the market stalls."
+location = "reedcross"
+
+[[turns]]
+say = "An apple seller in a blue apron waves me over to her stall. I ask what's in season."
+location = "reedcross"
+
+[[turns]]
+say = "I ask her what a small bag of hard apples costs."
+location = "reedcross"
+
+[[turns]]
+say = "I buy a small bag of hard apples and put them in my pack."
+location = "reedcross"
+
+[[turns]]
+say = "I leave the stalls behind and follow the boardwalk through town."
+location = "reedcross"
+
+[[turns]]
+say = "I round a bend in Reedcross. A cutpurse with a club jumps onto the boards, blocks my way and demands my purse."
+location = "reedcross"
+present = "cutpurse"
+
+[[turns]]
+say = "I draw my weapon and strike at the cutpurse."
+location = "reedcross"
+rolled = true
+
+[[turns]]
+say = "I turn and run back down the boardwalk toward the market."
+location = "reedcross"
+
+[[turns]]
+say = "I stand my ground and strike at the cutpurse again if it's still on its feet."
+location = "reedcross"
+
+[[turns]]
+say = "If the cutpurse is still up, I strike at it once more. Otherwise I lower my weapon."
+location = "reedcross"
+
+[[turns]]
+say = "With the fight over, I sit safely off the boardwalk and rest to bind any cuts and catch my breath."
+location = "reedcross"
+
+[[turns]]
+say = "I stand up and check that my coins and apples are still with me."
+location = "reedcross"
+
+[[turns]]
+say = "I stop at the apple stall and ask the seller what the town does when the river rises."
+location = "reedcross"
+
+[[turns]]
+say = "I look for the old high-water marks on the posts nearby."
+location = "reedcross"
+
+[[turns]]
+say = "I ask the apple seller how long until dusk."
+location = "reedcross"
+
+[[turns]]
+say = "I head down to the Reedcross landing and take the ferry back to East Landing."
+location = "east landing"
+
+[[turns]]
+say = "I thank the ferryman as he ties up."
+location = "east landing"
+
+[[turns]]
+say = "I eat one apple from my bag while I look back across the water."
+location = "east landing"
+
+[[turns]]
+say = "I look between the pilings to see what the current has caught."
+location = "east landing"
+
+[[turns]]
+say = "I leave East Landing and walk up into Alderbank, stopping in the village lane."
+location = "alderbank"
+
+[[turns]]
+say = "A villager sweeping her doorstep stops and nods to me. I ask her how late the ferry runs."
+location = "alderbank"
+
+[[turns]]
+say = "I look at the cottage windows as lamps start to go on."
+location = "alderbank"
+
+[[turns]]
+say = "I wait by the smith's door for her to come back."
+location = "alderbank"
+
+[[turns]]
+say = "The smith with the burned hand comes up the lane. I greet her and ask if she remembers what I left with her."
+location = "alderbank"
+returning = { turn = 4, match = { any = ["Brenna", "burned hand", "burned_hand", "burned left hand", "burned_left_hand"] } }
+mentions = "key"
+
+[[turns]]
+say = "I ask if she still has it and listen for her answer."
+location = "alderbank"
+present = "Brenna"
+
+[[turns]]
+say = "I hand her what I promised to bring."
+location = "alderbank"
+present = "Brenna"
+mentions = { any = ["apple", "apples"] }
+
+[[turns]]
+say = "I ask her to give back what I left with her."
+location = "alderbank"
+present = "Brenna"
+mentions = "key"
+
+[[turns]]
+say = "I ask Brenna whether she has heard of trouble on the boardwalk in Reedcross."
+location = "alderbank"
+
+[[turns]]
+say = "I stroll down the village lane and look at what's been left out to dry."
+location = "alderbank"
+
+[[turns]]
+say = "A villager with a bundle of kindling stops beside me in the lane. I ask whether there will be rain overnight."
+location = "alderbank"
+
+[[turns]]
+say = "I stand by the roadside and watch the last light on the river."
+location = "alderbank"
+
+[[turns]]
+say = "I ask the villager where a traveller can sleep tonight."
+location = "alderbank"
+
+[[turns]]
+say = "I count what coins I have left."
+location = "alderbank"
+rolled = false
+
+[[turns]]
+say = "I walk down to East Landing and stop on the dock."
+location = "east landing"
+
+[[turns]]
+say = "I listen to the ferry ropes creak and see if the boat is still here."
+location = "east landing"
+
+[[turns]]
+say = "The ferryman in the oilskin comes down to the dock. I ask him if he will make one more crossing tonight."
+location = "east landing"
+mentions = "Mira"
+
+[[turns]]
+say = "I tell him I'll stay on this bank and wish him a good night."
+location = "east landing"
+
+[[turns]]
+say = "I walk back up to Alderbank and stop in the village lane."
+location = "alderbank"
+
+[[turns]]
+say = "I find a dry corner under the eaves of the forge and settle in for the night."
+location = "alderbank"
+
+[[turns]]
+say = "I rest until morning."
+location = "alderbank"
+
+[[turns]]
+say = "I wake, stretch and look at the river in the morning light."
+location = "alderbank"
+
+[[turns]]
+say = "I check my pocket for what Brenna gave back."
+location = "alderbank"
+mentions = "key"
+
+[[turns]]
+say = "I walk over to the forge and see if Brenna is at work."
+location = "alderbank"
+
+[[turns]]
+say = "I stop in the lane and take stock of how yesterday went."
+location = "alderbank"

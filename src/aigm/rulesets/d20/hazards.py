@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 from aigm.core.names import entity_title
 from aigm.dice import Dice
 from aigm.ruleset import JSON, Action, IntentError, Resolution
+from aigm.rulesets.d20 import fight as fights
 
 if TYPE_CHECKING:
     from aigm.rulesets.d20 import D20, D20Roll, _Changes
@@ -105,7 +106,7 @@ def read_disease(
 
 
 def action_specs(rules: D20) -> list[JSON]:
-    from aigm.rulesets.d20 import _action_spec
+    from aigm.rulesets.d20.schema import _action_spec
 
     targets = {
         "type": "array",
@@ -380,7 +381,7 @@ def elapse(rules: D20, state: JSON, changes: _Changes, end: int, dice: Dice) -> 
         pack = rules.pack.disease
         while pack and (sick := changes[eid].get("sick")) and sick["next"] <= end:
             if sick.get("dies") is not None and sick["dies"] <= sick["next"]:
-                changes.set(eid, "dead", True)
+                changes.kill(eid, max(changes.clock, sick["dies"]))
                 lines.append(f"{name} dies of the {sick['disease']}")
                 break
             nxt = {**sick, "next": sick["next"] + DAY, "carer": None}
@@ -509,6 +510,7 @@ def spring_trap(rules: D20, trap: JSON, victim: str, state: JSON, dice: Dice) ->
     rolled = f"{skill} {roll.kept} against {chance}"
     if roll.success:
         return Resolution(True, f"{name} avoids {what} ({rolled})", [], details)
+    details["id"] = victim
     if trap.get("damage"):
         damage = sum(dice.roll(*trap["damage"], label="trap damage"))
         harm: list[JSON] = []
@@ -518,4 +520,6 @@ def spring_trap(rules: D20, trap: JSON, victim: str, state: JSON, dice: Dice) ->
         poisons = list(trap.get("poisons") or [])
         (pick,) = dice.roll(1, len(poisons), label="trap poison")
         line = apply_poison(rules, changes, victim, poisons[pick - 1], dice, True)["line"]
+    # How the victim stands now, for the fight's status in the turn's outcome (issue #622).
+    details["state"] = fights.state_word(state.get("fight"), victim, changes[victim])
     return Resolution(False, f"{name} springs {what} ({rolled}): {line}", changes.deltas, details)

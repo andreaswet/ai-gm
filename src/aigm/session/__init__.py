@@ -6,12 +6,15 @@ Front ends handle input and output only. This package must never import
 
 from aigm.core.board import Board, square_name
 from aigm.core.hexes import FACINGS
+from aigm.core.names import initial
 from aigm.memory import OldCampaignError
 from aigm.pipeline.bonds import LEVELS as BOND_LEVELS
+from aigm.pipeline.questions import question_text
 from aigm.ruleset import IntentError, RulesPackError
 from aigm.session.campaign import (
     INTENT_ERROR_MESSAGE,
     MAX_PARTY,
+    OPENING_SCENE,
     RULES_ERROR_MESSAGE,
     WAITING_MESSAGE,
     BoardView,
@@ -27,6 +30,7 @@ from aigm.session.campaign import (
     ProvidersFactory,
     RoleCost,
     RollView,
+    RulesChoice,
     SceneSnapshot,
     SceneView,
     SessionSummary,
@@ -37,10 +41,12 @@ from aigm.session.campaign import (
     UsageView,
     WaitingView,
     campaign_access,
+    campaign_progress,
     campaign_rules_pack,
     create_campaign,
     delete_campaign,
     load_ruleset,
+    rules_choices,
 )
 from aigm.session.portraits import (
     PORTRAIT_LIMIT,
@@ -62,6 +68,7 @@ from aigm.session.setting_upload import (
 from aigm.session.settings import (
     SettingPack,
     SettingPackError,
+    SoloStartError,
     data_directory,
     list_rules_packs,
     list_settings,
@@ -74,7 +81,9 @@ from aigm.session.settings import (
 )
 
 __all__ = [
+    "question_text",
     "MAX_PARTY",
+    "OPENING_SCENE",
     "INTENT_ERROR_MESSAGE",
     "RULES_ERROR_MESSAGE",
     "CampaignBusyError",
@@ -101,6 +110,7 @@ __all__ = [
     "SettingPackError",
     "SettingUploadNoSpace",
     "SettingUploadTooLarge",
+    "SoloStartError",
     "StoryPage",
     "TurnRolls",
     "TurnView",
@@ -111,11 +121,15 @@ __all__ = [
     "BoardView",
     "HexView",
     "square_name",
+    "initial",
     "FACINGS",
     "WAITING_MESSAGE",
     "WaitingView",
     "campaign_access",
+    "campaign_progress",
     "campaign_rules_pack",
+    "rules_choices",
+    "RulesChoice",
     "config_path",
     "create_campaign",
     "data_directory",

@@ -9,6 +9,7 @@ from __future__ import annotations
 from aigm.core.names import entity_title
 from aigm.dice import Dice
 from aigm.ruleset import JSON, StateDelta
+from aigm.rulesets.d20_dr import effects, features
 from aigm.rulesets.d20_dr.pack import ABILITIES, BrokenRow, RulesPack
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
 
@@ -32,6 +33,8 @@ class Changes:
         self.acted: set[str] = set()
         """Who has had their turn this round already: a condition timed in rounds given
         to them lasts one round more, so it still costs them a turn."""
+        self.cards: list[JSON] = []
+        """Rolls made on the way, such as a test as a fight starts, for the dice panel."""
 
     def __contains__(self, entity_id: str) -> bool:
         return entity_id in self._entities
@@ -40,6 +43,15 @@ class Changes:
         if entity_id not in self._copies:
             self._copies[entity_id] = dict(self._entities[entity_id])
         return self._copies[entity_id]
+
+    def create(self, entity_id: str, value: JSON) -> None:
+        """A new entity, kept as a working copy so later changes in the turn see it."""
+        self.deltas.append(StateDelta("create", entity_id, "", value))
+        self._copies[entity_id] = dict(value)
+
+    def taken(self, entity_id: str) -> bool:
+        """The ID is in use, or was made this turn."""
+        return entity_id in self._entities or entity_id in self._copies
 
     def ids(self) -> list[str]:
         return [eid for eid, value in self._entities.items() if isinstance(value, dict)]
@@ -119,14 +131,32 @@ def bleeding_dr(char: JSON, clock: int) -> int:
 
 
 def take_damage(
-    changes: Changes, eid: str, amount: int, dice: Dice, pack: RulesPack, *, pc: bool
+    changes: Changes,
+    eid: str,
+    amount: int,
+    dice: Dice,
+    pack: RulesPack,
+    *,
+    pc: bool,
+    spec: Roll | None = None,
 ) -> None:
     """Lose HP. Exactly 0 rolls on the 0-HP table for a player character; below 0 is dead.
-    A foe at 0 is simply down."""
+    A foe at 0 is simply down. ``spec`` is the damage dice, for a feature that rolls them
+    again when they kill."""
     char = changes[eid]
     current = hp(char)
     if amount <= 0 or current is None or is_dead(char):
         return
+    break_fragile(pack, changes, eid)  # any hurt ends them, whatever its source
+    spare = char.get("temp_hp", 0)
+    if type(spare) is int and spare > 0:  # magic HP go first
+        used = min(spare, amount)
+        changes.set(eid, "temp_hp", spare - used)
+        amount -= used
+        if not amount:
+            changes.notes.append(f"{changes.name(eid)}'s extra HP take the hit.")
+            return
+        changes.notes.append(f"{changes.name(eid)}'s extra HP take {used} of the hit.")
     left = current - amount
     name = changes.name(eid)
     if not pc and left <= 0 and current > 0:
@@ -134,8 +164,10 @@ def take_damage(
         if _rises(changes, eid, dice):  # rising foes roll whenever they are brought down
             return
     if left < 0 or (left == 0 and current == 0):
+        if pc and spec is not None and spec.count and _reforms(changes, eid, spec, dice, pack):
+            return
         changes.set(eid, "hp", 0)
-        changes.set(eid, "dead", True)
+        kill(changes, eid)
         changes.notes.append(f"{name} is dead.")
         return
     changes.set(eid, "hp", left)
@@ -143,6 +175,51 @@ def take_damage(
         broken(changes, eid, dice, pack)
     elif left == 0:
         changes.notes.append(f"{name} is down.")
+
+
+def _reforms(changes: Changes, eid: str, spec: Roll, dice: Dice, pack: RulesPack) -> bool:
+    """A feature with ``reform``: the killing damage dice again; low enough, back at 1 HP."""
+    feature = features.reform(pack.features, changes[eid])
+    if feature is None:
+        return False
+    name = changes.name(eid)
+    again = roll(dice, spec, f"{name} reforms?")
+    said = f"{name}'s {feature.name}: rolls {again} ({feature.reform} or less)"
+    if again > feature.reform:
+        changes.notes.append(f"{said}, does not reform.")
+        return False
+    changes.set(eid, "hp", 1)
+    if changes[eid].get("bleeding"):
+        changes.set(eid, "bleeding", None)
+    changes.notes.append(f"{said}, comes back with 1 HP.")
+    return True
+
+
+def break_fragile(pack: RulesPack, changes: Changes, eid: str) -> None:
+    """Conditions that end when the character attacks or is hurt end now."""
+    for name in effects.active(changes[eid], changes.clock):
+        condition = pack.gear.conditions.get(name)
+        if condition is not None and condition.fragile:
+            lift_condition(changes, eid, condition.name)
+            changes.notes.append(f"{changes.name(eid)} is no longer {condition.name}.")
+
+
+def lift_condition(changes: Changes, eid: str, condition: str) -> None:
+    char = changes[eid]
+    if condition in (char.get("conditions") or ()):
+        changes.set(eid, "conditions", [c for c in char["conditions"] if c != condition])
+    timed = char.get("effects")
+    if isinstance(timed, dict) and condition in timed:
+        changes.set(eid, "effects", {k: v for k, v in timed.items() if k != condition})
+
+
+def kill(changes: Changes, eid: str) -> None:
+    """The character is dead; ``died_at`` keeps when, for what may bring them back.
+    A return still waiting from an earlier death (revived another way) is void."""
+    changes.set(eid, "dead", True)
+    changes.set(eid, "died_at", changes.clock)
+    if changes[eid].get("returns_at") is not None:
+        changes.set(eid, "returns_at", None)
 
 
 def _rises(changes: Changes, eid: str, dice: Dice) -> bool:
@@ -180,7 +257,7 @@ def _apply_broken(changes: Changes, eid: str, row: BrokenRow, dice: Dice, pack: 
     name = changes.name(eid)
     clock = changes.clock
     if row.effect == "dead":
-        changes.set(eid, "dead", True)
+        kill(changes, eid)
         return
     if row.effect == "bleeding":
         assert row.hours is not None

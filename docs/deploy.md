@@ -53,15 +53,26 @@ Fly changes its dashboard often. If a step above isn't available, run that step 
 
 In the Fly dashboard, open the app's **Secrets**. Replace `AIGM_PASSWORD` with a new password and `AIGM_SECRET_KEY` with a fresh random value, then deploy or restart. Changing the signing key signs out existing sessions. Sign in again with the new password. Campaigns stay on the volume.
 
+## Turn on developer notes (F1)
+
+Developer notes let you press **F1** (or choose **Write a note** in the settings menu on a phone) while playing. The game takes a picture of the page, you write a line, and **Send note** saves both in the private repository `andreaswet/ai-gm-devnotes` with the turn and recent errors. Then ask Claude to "process new notes". See [D-188](decisions/D-188-developer-notes-from-the-game.md).
+
+1. On GitHub, open **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**.
+2. Name it `ai-gm devnotes`. Under **Repository access**, choose **Only select repositories** and pick `ai-gm-devnotes` only.
+3. Under **Permissions → Repository permissions**, set **Contents** to **Read and write**. Leave everything else as it is. Generate the token and copy it.
+4. In the Fly dashboard, open the app's **Secrets**, add `AIGM_DEVNOTES_TOKEN` with the token as its value, and deploy or restart.
+
+`fly.toml` already names the notes repository in `AIGM_DEVNOTES_REPO`. To turn notes off, delete the `AIGM_DEVNOTES_TOKEN` secret. Keep the notes repository private: pictures of play show published setting content.
+
 ## Increase storage when the app warns
 
-After you sign in, the campaigns page shows used and available space on the volume. By default, the app warns above 80% used and pauses new turns below 5% free. To change either threshold, add the optional `[storage]` settings from [the example config](../deploy/aigm.example.toml) to `deploy/aigm.toml` and redeploy.
+After you sign in, **Packs and storage** in the settings menu shows used and available space on the volume. By default, the app warns above 80% used and pauses new turns below 5% free. To change either threshold, add the optional `[storage]` settings from [the example config](../deploy/aigm.example.toml) to `deploy/aigm.toml` and redeploy.
 
 To make the existing volume bigger, run these commands after `fly auth login`. Replace `YOUR_APP` with the app's name and `VOL_ID` with the ID of the attached `aigm_data` volume.
 
 1. Run `fly volumes list -a YOUR_APP` to find the volume ID and current size.
 2. Run `fly volumes extend VOL_ID --size 2 -a YOUR_APP` to grow a 1 GB volume to 2 GB. Set `--size` to the new total in GB. Fly bills for the larger volume and only allows increases.
-3. If Fly asks for a restart, restart the attached Machine from the app's **Machines** page. Reload the campaigns page to check the available space and retry any paused turn.
+3. If Fly asks for a restart, restart the attached Machine from the app's **Machines** page. Reload **Packs and storage** to check the available space and retry any paused turn.
 
 [Fly.io volume management guide](https://docs.fly.io/volumes/volume-manage#extend-a-volume)
 

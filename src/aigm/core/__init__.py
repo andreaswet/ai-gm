@@ -18,6 +18,7 @@ from aigm.core.names import (
     entity_label,
     entity_name,
     entity_title,
+    initial,
 )
 from aigm.core.state import Entity, GameState, Scene
 
@@ -43,4 +44,5 @@ __all__ = [
     "entity_name",
     "entity_title",
     "estimate_tokens",
+    "initial",
 ]

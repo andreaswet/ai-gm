@@ -2,22 +2,98 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from string import Template
 from typing import Any
 
-from aigm.core import GameState
+from aigm.core import CAMPAIGN_TARGET, SCENE_TARGET, Entity, GameState, entity_title
 from aigm.pipeline.companions import COMPANION
 from aigm.pipeline.minds import MINDS_SCHEMA
-from aigm.ruleset import CREATURE_WORDS, DANGER_WORDS, JSON, START_FOE, Action, Foe
+from aigm.ruleset import (
+    CREATURE_WORDS,
+    DANGER_WORDS,
+    FOE_BREAKS,
+    FOE_DISTANCE_MAX,
+    FOE_PURPOSE,
+    JSON,
+    START_DISTANCE,
+    START_FOE,
+    Action,
+    Foe,
+    StateDelta,
+)
 
 log = logging.getLogger("aigm.pipeline.turn")  # one logger for the whole turn, as before
 
 FREEFORM = "freeform"
 
 _NOT_JSON = object()
+
+LEAVES = "leaves_fight"
+LEAVES_SCHEMA: JSON = {
+    LEAVES: {
+        "type": "boolean",
+        "description": "True when the player's character tries to get away from the fight "
+        "this turn: runs, flees, backs off, or walks or travels somewhere else; false "
+        "otherwise.",
+    }
+}
+"""Offered only in a fight: code plays the rules' own way out for a typed flight (#837)."""
+
+GOES_TO = "goes_to"
+HANDS_OVER = "hands_over"
+TRIES_SCHEMA: JSON = {
+    GOES_TO: {
+        "type": "string",
+        "description": "Only when the player's character tries to go to another place "
+        "this turn: that place's ID from the entities above, or its name. Leave out "
+        "otherwise.",
+    },
+    HANDS_OVER: {
+        "type": "array",
+        "description": "Only when the player's character tries this turn to pay, give, "
+        "lend, use up or drop coins or items they carry: one row each. Coins by the coin's "
+        "name, such as silver, with the number as count. Leave out otherwise.",
+        "items": {
+            "type": "object",
+            "required": ["id", "item", "change"],
+            "properties": {
+                "id": {"type": "string", "description": "The player character's ID."},
+                "item": {"type": "string"},
+                "change": {"enum": ["used", "dropped", "given", "lent"]},
+                "count": {"type": "integer", "minimum": 1},
+                "to": {"type": "string", "description": "For given or lent: who gets it."},
+            },
+        },
+    },
+}
+"""What the player tries that code rules on before the narrator tells it (D-222): a move
+to another place, and coins or items the character carries changing hands. What they find
+or are given is for the story to show, so the extractor alone reports it. Code runs the
+same checks the extractor's report gets; the extractor still records what the story shows."""
+
+
+def tried_move(data: Any, state: GameState) -> str | None:
+    """The saved place the intent says the player tries to go to, or ``None`` (D-222)."""
+    name = data.get(GOES_TO) if isinstance(data, dict) else None
+    places = [eid for eid, e in state.entities.items() if e.kind == "place"]
+    return loose_id(name, state, places)
+
+
+def tried_items(data: Any, pcs: Sequence[str]) -> list[JSON]:
+    """The intent's item rows for the player characters, in the extractor's own form: only
+    what they pay, give, lend, use up or drop."""
+    rows = data.get(HANDS_OVER) if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        return []
+    own = ("used", "dropped", "given", "lent")
+    return [
+        r for r in rows if isinstance(r, dict) and r.get("id") in pcs and r.get("change") in own
+    ]
 
 
 _ARTICLES = ("the ", "a ", "an ")
@@ -75,7 +151,9 @@ def with_loose_target(action: Action, state: GameState) -> Action:
     return replace(action, params={**action.params, "target": found})
 
 
-def _intent_schema(environments: Sequence[str] = (), omen: JSON | None = None) -> JSON:
+def _intent_schema(
+    environments: Sequence[str] = (), omen: JSON | None = None, extra: JSON | None = None
+) -> JSON:
     """The shape every intent answer must have, whatever the ruleset.
 
     The ruleset's own ``action_schema()`` goes into the prompt text, not
@@ -86,6 +164,8 @@ def _intent_schema(environments: Sequence[str] = (), omen: JSON | None = None) -
     ``environments`` are the kinds of fight board the setting offers when a fight here
     would need one (D-120); the ``board`` field is offered only then. ``omen`` is the
     ``omen`` field's schema, offered only while the GM may ask for an omen (D-128).
+    ``extra`` holds more fields offered this turn, such as giving up to the law (D-143)
+    or a task here (D-145).
     """
     board: JSON = {
         "board": {
@@ -101,7 +181,14 @@ def _intent_schema(environments: Sequence[str] = (), omen: JSON | None = None) -
     }
     return {
         "type": "object",
-        "required": ["kind", "foes", "surprise"],
+        # A quiet-or-not answer is needed whenever it is asked (D-147), and whether the
+        # action touches a find whose trap was warned of (D-196).
+        "required": [
+            "kind",
+            "foes",
+            "surprise",
+            *(k for k in ("quiet", "talking", "touches_find", LEAVES) if k in (extra or {})),
+        ],
         "properties": {
             "kind": {
                 "type": "string",
@@ -133,6 +220,14 @@ def _intent_schema(environments: Sequence[str] = (), omen: JSON | None = None) -
                         "danger": {"enum": list(DANGER_WORDS)},
                         "creature": {"enum": list(CREATURE_WORDS)},
                         "kind": {"type": "string"},
+                        "distance": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": FOE_DISTANCE_MAX,
+                            "description": "Only as a fight begins: meters from the party "
+                            "when the scene puts the foe away (an archer on a ledge, foes "
+                            "across a hall). Leave out for a foe in reach.",
+                        },
                     },
                 },
             },
@@ -146,6 +241,7 @@ def _intent_schema(environments: Sequence[str] = (), omen: JSON | None = None) -
             },
             **(board if environments else {}),
             **({"omen": omen} if omen else {}),
+            **(extra or {}),
         },
     }
 
@@ -264,7 +360,11 @@ def _parse_foes(data: Any, state: GameState, defender: str, turn: int) -> tuple[
                 log.warning("turn %d: dropped foe kind %r for foe %r", turn, kind, eid)
                 kind = None
             kind = state.entities[eid].attrs.get(START_FOE) or (kind and kind.strip())
-            foes.setdefault(eid, Foe(eid, danger, creature, kind))
+            distance = item.get("distance", _start_distance(state, eid))
+            if type(distance) is not int or not 0 <= distance <= FOE_DISTANCE_MAX:
+                log.warning("turn %d: dropped distance %r for foe %r", turn, distance, eid)
+                distance = 0
+            foes.setdefault(eid, Foe(eid, danger, creature, kind, distance))
             continue
         log.warning("turn %d: dropped intent foe %r: %s", turn, item, reason)
     return tuple(foes.values())
@@ -277,11 +377,122 @@ def start_foes_in(state: GameState, foes: tuple[Foe, ...]) -> tuple[Foe, ...]:
         return foes
     named = {f.id for f in foes}
     more = tuple(
-        Foe(eid, kind=state.entities[eid].attrs[START_FOE])
+        Foe(
+            eid,
+            kind=state.entities[eid].attrs[START_FOE],
+            distance=_start_distance(state, eid),
+        )
         for eid in state.scene.present
-        if eid not in named and START_FOE in state.entities[eid].attrs
+        if eid not in named
+        and START_FOE in state.entities[eid].attrs
+        and WAITING_FOE not in state.entities[eid].attrs
     )
     return (*foes, *more)
+
+
+WAITING_FOE = "waiting_foe"
+"""A setting place's foe, by the place it waited at: no fight until the story starts one,
+not even on the first turn (D-180)."""
+PLACED_FOES = "placed_foes"
+"""The campaign record's list of places whose waiting foes are in play (D-180)."""
+
+
+def place_foe_deltas(
+    state: GameState, waiting: Mapping[str, Sequence[Entity]], fresh: Sequence[str] = ()
+) -> list[StateDelta]:
+    """The foes a setting keeps at the party's place, put in the scene the first time the
+    party is there (D-180): code places them, so the hero can always target them.
+
+    ``waiting`` holds each place's foes as made for this party. Once placed, a place's
+    foes are never made again, even if they die or leave. ``fresh`` are the characters the
+    extractor created this turn: one present whose ID, name or label holds a waiting foe's
+    name or kind is taken as that foe, so the scene never holds the same foe twice.
+    """
+    here = state.scene.location
+    foes = waiting.get(here or "")
+    record = dict(state.campaign or {})
+    placed = record.get(PLACED_FOES)
+    placed = list(placed) if isinstance(placed, list) else []
+    if not foes or here in placed:
+        return []
+    free = [e for e in fresh if e in state.scene.present and e in state.entities]
+    deltas: list[StateDelta] = []
+    taken = set(state.entities)
+    for foe in foes:
+        kind = str(foe.attrs.get(START_FOE, ""))
+        if same := next((e for e in free if _is_foe(state.entities[e], foe, kind)), None):
+            free.remove(same)
+            deltas.append(StateDelta("set", same, START_FOE, kind))
+            deltas.append(StateDelta("set", same, WAITING_FOE, here))
+            for key in (FOE_PURPOSE, FOE_BREAKS):  # what the setting gave it (D-198)
+                if key in foe.attrs:
+                    deltas.append(StateDelta("set", same, key, foe.attrs[key]))
+            continue
+        eid = foe.id  # an ID already in use, by anyone, gets a free one
+        eid = (
+            next(f"{eid}_{n}" for n in itertools.count(2) if f"{eid}_{n}" not in taken)
+            if eid in taken
+            else eid
+        )
+        taken.add(eid)
+        attrs = {**foe.attrs, WAITING_FOE: here}
+        deltas.append(StateDelta("create", eid, "", {"kind": foe.kind, **attrs}))
+        deltas.append(StateDelta("add", SCENE_TARGET, "present", eid))
+    record[PLACED_FOES] = [*placed, here]
+    return [*deltas, StateDelta("set", CAMPAIGN_TARGET, "", record)]
+
+
+def foe_signs(state: GameState, waiting: Mapping[str, Sequence[Entity]], template: str) -> str:
+    """For the narrator: the places next to the party's, or inside it, where a setting's
+    foes still wait unmet, so they can be seen or heard before the party walks in (D-196)."""
+    here = state.entities.get(state.scene.location or "")
+    if here is None or state.fight:
+        return ""
+    placed = (state.campaign or {}).get(PLACED_FOES)
+    placed = placed if isinstance(placed, list) else []
+    around = here.attrs.get("inside")
+    near = [*state.places_inside(here.id), *(state.places_inside(around) if around else ())]
+    names = [
+        entity_title(p.attrs) or p.id
+        for p in near
+        if p.id != here.id and waiting.get(p.id) and p.id not in placed
+    ]
+    if not names:
+        return ""
+    places = ", ".join(dict.fromkeys(names))
+    return "\n" + Template(template).safe_substitute(places=places)
+
+
+def _is_foe(entity: Entity, foe: Entity, kind: str) -> bool:
+    """Whether a character made this turn is the waiting ``foe`` (D-180): one the extractor
+    made, or one the intent step cast, which may already carry a foe kind (D-191)."""
+    cast = START_FOE in entity.attrs and WAITING_FOE in entity.attrs
+    if entity.kind != "character" or (START_FOE in entity.attrs and not cast):
+        return False
+    told = [
+        _words(str(text)).split()
+        for text in (entity.id, entity.attrs.get("name", ""), entity.attrs.get("label", ""))
+    ]
+    names = {_words(str(foe.attrs.get("name", "")).rstrip("0123456789")), _words(kind)}
+    return any(_says(words, n.split()) for words in told for n in names if n)
+
+
+def _says(words: list[str], phrase: list[str]) -> bool:
+    """Whether ``words`` hold ``phrase`` as whole words, its last one maybe plural."""
+    size = len(phrase)
+    return any(
+        words[i : i + size - 1] == phrase[:-1]
+        and words[i + size - 1] in (phrase[-1], phrase[-1] + "s", phrase[-1] + "es")
+        for i in range(len(words) - size + 1)
+    )
+
+
+def _start_distance(state: GameState, eid: str) -> int:
+    """How far a setting's start foe stands as play begins, or 0 (issue #620)."""
+    if state.turn != 0 or state.fight:
+        return 0
+    meters = state.entities[eid].attrs.get(START_DISTANCE, 0)
+    return meters if type(meters) is int else 0
 
 
 def _parse_surprise(

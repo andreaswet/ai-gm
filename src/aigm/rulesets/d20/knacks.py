@@ -140,7 +140,7 @@ def see_through(rules: D20, action: Action, state: JSON, dice: Dice) -> Resoluti
 
 
 def action_specs(rules: D20) -> list[JSON]:
-    from aigm.rulesets.d20 import _action_spec
+    from aigm.rulesets.d20.schema import _action_spec
 
     if not any(a.effect == "disguise" for a in rules.pack.abilities.values()):
         return []

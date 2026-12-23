@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import logging
 import re
@@ -10,11 +11,11 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from aigm.core import SCENE_TARGET, DeltaError, Entity, GameState, Scene
-from aigm.core.delta import PlaceLinkError
+from aigm.core.delta import ENTITY_ID, PlaceLinkError
 from aigm.core.events import delta_to_json
 from aigm.core.names import entity_title
 from aigm.pipeline.apply import _apply_checked, _is_place_create
-from aigm.ruleset import JSON, Ruleset, StateDelta
+from aigm.ruleset import FOE_BREAKS, FOE_PURPOSE, JSON, Ruleset, StateDelta
 
 log = logging.getLogger("aigm.pipeline.turn")  # one logger for the whole turn, as before
 
@@ -26,15 +27,30 @@ EXTRACTOR_OPS = ("create", "set")
 TEXT_LIMITS = {"description": 100, "notes": 200}
 """Word limits of a character's two texts (D-032, D-068): what the player knows, and the
 hidden notes only the AI reads. Tuned here after play-tests."""
+MINOR_WORDS = 30
+"""Word limit of the description of a person who doesn't matter yet: who they are at a
+glance (D-152). Their full text comes with step 2 of their sheet (D-068)."""
+SHEET = "sheet"
+STEP = "step"
 HOME = "home"
 """The place a character usually is (issue #231): the extractor may set it to a known place."""
 LAST_PLACE = "last_place"
 """A character's last known place, kept by code only (D-032, golden rule 7)."""
 CODE_ONLY = (
     LAST_PLACE,
+    "alert",  # a place's alert after noise (D-220)
+    "at",  # a made place's spot on a world map, picked by code (D-217)
+    "lead",  # a made place's lead and what was told of it (D-217)
+    "lead_area",
+    "lead_near",
+    "lead_found",
+    "lead_told",
+    FOE_PURPOSE,
+    FOE_BREAKS,
     "founder",
     "sheet",
     "sheet_tries",
+    "more_tries",
     "knows_player",
     "relationship",
     "companion",
@@ -52,29 +68,56 @@ CODE_ONLY = (
     "treasure",
     "specials",
     "traps",
+    "law",
+    "tasks",
+    "in_the_way",
+    "order_round",
+    "last_day",
+    "errand",
+    "player_facts",
 )
 """Fields only code writes: the last known place, a place's treasure cards (D-134),
-a faction's founder, a person's sheet,
+a faction's founder, a person's sheet, an errand they are away on (D-149),
 what they know about the player, how they feel about them, whether and how they travel
 with the party, and the promises between them and the player (D-032, D-059, D-067, D-068,
 D-070, D-079), and a group's standing with the player and its past goals (D-080),
-and a place's crimes (D-083), what a character borrowed (D-087)
+and a place's crimes (D-083), who keeps its law (D-143) and its tasks (D-145),
+a companion's last ordered fight round (D-146), the day someone was last with the party
+(D-147),
+what a character borrowed (D-087)
 what they believe after the player lied (D-088),
 a person's past wants (D-089)
 and what a place says about the player (D-090), and the bonds between player
 characters (D-102)."""
 EXTRACTOR_SCHEMA: JSON = {
     "type": "object",
-    "required": ["deltas", "scene"],
+    "required": ["deltas", "scene", "happened"],
     "properties": {
+        "happened": {
+            "type": "string",
+            "description": "One plain line, at most 30 words: what happened in this "
+            "narration and how things stand as it ends (D-194).",
+        },
         "scene": {
             "type": "object",
-            "required": ["came_along"],
+            "required": ["came_along", "shown"],
             "properties": {
                 "location": {"type": "string"},
                 "came_along": {"type": "array", "items": {"type": "string"}},
                 "arrived": {"type": "array", "items": {"type": "string"}},
                 "left": {"type": "array", "items": {"type": "string"}},
+                "shown": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": ["id", "label", "count"],
+                        "properties": {
+                            "id": {"type": "string"},
+                            "label": {"type": "string"},
+                            "count": {"type": "integer"},
+                        },
+                    },
+                },
             },
         },
         "deltas": {
@@ -132,7 +175,18 @@ def _parse_delta(proposal: Any) -> tuple[StateDelta | None, str | None]:
         return None, f"op {op!r} not allowed for the extractor"
     if not isinstance(target, str) or not target or not isinstance(path, str):
         return None, "target and path must be strings"
-    return StateDelta(op, target, path, proposal.get("value")), None
+    value = proposal.get("value")
+    if path == "name" and _placeholder(value):
+        return None, "a name is words the story gave, not a placeholder"
+    if not path and isinstance(value, dict) and _placeholder(value.get("name")):
+        value = {k: v for k, v in value.items() if k != "name"}  # keep the rest of them
+    return StateDelta(op, target, path, value), None
+
+
+def _placeholder(name: object) -> bool:
+    """A model's stand-in where a name goes, such as ``__skip__``: an underscore or no
+    letter at all. People with no name yet go by their label (D-025)."""
+    return isinstance(name, str) and ("_" in name or not any(c.isalpha() for c in name))
 
 
 def check_extracted(
@@ -181,8 +235,9 @@ def check_extracted(
         if delta.path.split(".")[0] in CODE_ONLY:
             return f"{delta.path!r} is kept by code"
         entity = state.entities.get(delta.target)
-        if entity is not None and entity.kind == "place" and delta.path.split(".")[0] == "items":
-            return "items left at a place are kept by code; report them in the items list"
+        if entity is not None and delta.path.split(".")[0] == "items":
+            # Carried items too: the items list checks who has what (golden rule 7).
+            return f"items {entity.kind}s hold are kept by code; report them in the items list"
         is_character = entity is not None and entity.kind == "character"
         texts = {delta.path: value} if is_character and delta.path in TEXT_LIMITS else {}
         home = value if is_character and delta.path == HOME else None
@@ -207,6 +262,43 @@ def check_extracted(
         if len(text.split()) > TEXT_LIMITS[path]:
             return f"{path} is over its {TEXT_LIMITS[path]} word limit; the old text stays"
     return None
+
+
+def matters(attrs: JSON) -> bool:
+    """Whether a person has started to matter: their sheet has step 2, or they travel with
+    the party, sheet or not (D-068, D-152)."""
+    sheet = attrs.get(SHEET)
+    return attrs.get("companion") is True or (isinstance(sheet, dict) and sheet.get(STEP, 1) >= 2)
+
+
+def shortened(text: str, limit: int = MINOR_WORDS) -> str:
+    """The whole sentences of ``text`` that fit in ``limit`` words; the first ``limit`` words
+    and an ellipsis when even its first sentence is longer, or when the sentences that fit
+    are a stray word such as "Dr." (D-152)."""
+    if len(text.split()) <= limit:
+        return text
+    kept: list[str] = []
+    for sentence in re.split(r"(?<=[.!?])\s+", text.strip()):
+        if len(kept) + len(sentence.split()) > limit:
+            break
+        kept += sentence.split()
+    if len(kept) < 3:
+        return " ".join(text.split()[:limit]).rstrip(",;:") + "…"
+    return " ".join(kept)
+
+
+def short_description(delta: StateDelta, state: GameState) -> StateDelta:
+    """A checked extractor delta with the description of a person who doesn't matter yet
+    cut to ``MINOR_WORDS`` (D-152). Other deltas are returned unchanged."""
+    entity = state.entities.get(delta.target)
+    if delta.path == "description" and isinstance(delta.value, str):
+        if entity is not None and entity.kind == "character" and not matters(entity.attrs):
+            return replace(delta, value=shortened(delta.value))
+    elif not delta.path and isinstance(delta.value, dict) and entity is None:
+        text = delta.value.get("description")
+        if delta.value.get("kind") == "character" and isinstance(text, str):
+            return replace(delta, value={**delta.value, "description": shortened(text)})
+    return delta
 
 
 PLACE_LIMIT = 60
@@ -484,19 +576,27 @@ def usually_here_brief(state: GameState, pcs: Collection[str]) -> str:
         return ""
     return (
         f"\nPeople who usually are here, at their own business, but are not in the scene yet: "
-        f"{', '.join(people)}. Bring them in when the player looks for them or the story "
-        "needs them."
+        f"{', '.join(people)}. They may be seen or heard nearby. They are within reach only "
+        "when the brief lists them as new in the scene this turn."
     )
 
 
-def extractor_entities(state: GameState, found: Collection[str]) -> JSON:
+def extractor_entities(
+    state: GameState, found: Collection[str], leads: Collection[str] = ()
+) -> JSON:
     """What the extractor sees of the world (D-032): full records for the characters
-    present, the current place chain and the records memory search ``found``; every other
-    entity is one short line, its name or label, so the input doesn't grow with every
-    character ever met."""
+        present, the current place chain and the records memory search ``found``; every other
+        entity is one short line, its name or label, so the input doesn't grow with every
+        character ever met. Only what the extractor can use is sent (D-151): no map positions,
+        only the sheet fields it reads, and no lines for places outside the player's region,
+        which memory search still finds by name, nor for people last seen at such a place
+    (D-207). ``leads`` are the saved places the party's
+        leads go to (D-177): full records, with short lines for the rest of their region, so a
+        move there reuses the pack's place instead of making up a new one."""
     full = set(state.scene.present) | {p.id for p in state.place_chain(state.scene.location)}
     full |= (
         set(found)
+        | set(leads)
         | set(usual_here(state, ()))
         | {
             eid
@@ -506,12 +606,60 @@ def extractor_entities(state: GameState, found: Collection[str]) -> JSON:
         | {eid for eid, e in state.entities.items() if e.kind in (JOB, APPOINTMENT)}
         | {eid for eid, e in state.entities.items() if e.kind == "place" and "crimes" in e.attrs}
     )
+    far = _far_places(state, leads)
+    far |= _far_people(state, far)
     known = state.to_json()["entities"]
     return {
-        eid: record if eid in full else _short_line(record)
+        eid: _for_extractor(record) if eid in full else _short_line(record)
         for eid, record in sorted(known.items())
         if (record.get("kind") != JOB or record.get("status") in ("offered", "accepted"))
         and (record.get("kind") != APPOINTMENT or record.get("status") == "open")
+        and (eid in full or eid not in far)
+    }
+
+
+def _far_people(state: GameState, far: set[str]) -> set[str]:
+    """Characters last seen at one of the ``far`` places, or, never seen anywhere, whose
+    home is one (D-207). Memory search still finds them by name; someone with no known
+    place keeps their line."""
+    return {
+        eid
+        for eid, e in state.entities.items()
+        if e.kind == "character" and e.attrs.get(LAST_PLACE, e.attrs.get(HOME)) in far
+    }
+
+
+EXTRACTOR_SHEET = ("wants", "secret", "step")
+"""The sheet fields the extractor's prompt refers to (D-151); the rest are the narrator's.
+``step`` tells it whether the person matters yet, so how long their description may be
+(D-152)."""
+
+
+def _for_extractor(record: JSON) -> JSON:
+    shown = {k: v for k, v in record.items() if k != "position"}
+    sheet = shown.get("sheet")
+    if isinstance(sheet, dict):
+        shown["sheet"] = {k: sheet[k] for k in EXTRACTOR_SHEET if k in sheet}
+    return shown
+
+
+def _far_places(state: GameState, leads: Collection[str] = ()) -> set[str]:
+    """Places outside the broadest region around the player and around each of ``leads``;
+    none when the player is in no region."""
+
+    def broadest(eid: str | None) -> str | None:
+        regions = [p.id for p in state.place_chain(eid) if p.scale == "region"]
+        return regions[-1] if regions else None
+
+    near = {broadest(state.scene.location)}
+    if near == {None}:
+        return set()
+    near |= {broadest(site) for site in leads}
+    near.discard(None)
+    return {
+        eid
+        for eid, e in state.entities.items()
+        if e.kind == "place" and not near & {p.id for p in state.place_chain(eid)}
     }
 
 
@@ -598,20 +746,25 @@ def _is_id_list(value: Any) -> bool:
 
 
 def _presence_deltas(
-    before: Scene, now: Scene, report: SceneReport, pcs: Collection[str]
+    before: Scene,
+    now: Scene,
+    report: SceneReport,
+    pcs: Collection[str],
+    companions: Collection[str] = (),
 ) -> list[StateDelta]:
     """Who joins and leaves the scene, given the scene ``now`` (after any move).
 
     People stay until they leave (``left``) or the location changes. A move
-    keeps the player, those in ``came_along`` and anyone present who is also
-    listed in ``arrived``; everyone else is left behind. If ``came_along`` is
+    keeps the player, the ``companions`` code says travel along (D-158), those in
+    ``came_along`` and anyone present who is also listed in ``arrived``; everyone
+    else is left behind. If ``came_along`` is
     missing or invalid, only ``arrived`` counts, as in D-019. The player never
     arrives or leaves, and neither does any other player character. IDs that aren't
     entities are rejected when the delta is applied. See D-019 and D-021.
     """
     arrived, left = report.arrived, report.left
     moved = now.location != before.location
-    coming = set(arrived) | set(report.came_along or [])
+    coming = set(arrived) | set(report.came_along or []) | set(companions)
     present = list(now.present)
     deltas: list[StateDelta] = []
     for eid in now.present:
@@ -625,6 +778,88 @@ def _presence_deltas(
             deltas.append(StateDelta("add", SCENE_TARGET, "present", eid))
             present.append(eid)
     return deltas
+
+
+SHOWN_MAX = 12
+"""The most alike beings one ``shown`` entry stands for (issue #725)."""
+LABEL_WORDS = 8
+
+
+def shown_deltas(
+    raw: Any, state: GameState, pcs: Collection[str], fresh: Collection[str] = ()
+) -> tuple[list[StateDelta], list[DroppedDelta]]:
+    """Everyone the narration shows with the player, put in the scene by code (issue #725,
+    D-182), so the player can always act on them.
+
+    Each entry of the scene report's ``shown`` names a character: an existing one, or a new
+    one that code creates with its ``label`` when the extractor didn't. A ``count`` above 1
+    stands for a group of alike beings first met this turn (not in the game before it, or
+    in ``fresh``): code makes ``<id>_2`` and on, like the first.
+    """
+    rows = raw.get("shown") if isinstance(raw, dict) else None
+    if rows is None:
+        return [], []
+    if not isinstance(rows, list):
+        return [], [DroppedDelta(raw, "scene 'shown' is not a list")]
+    deltas: list[StateDelta] = []
+    bad: list[DroppedDelta] = []
+    present = set(state.scene.present)
+    left = raw.get("left") if isinstance(raw.get("left"), list) else []
+    made: dict[str, JSON] = {}
+    expanded: set[str] = set()
+    # IDs the report names itself are never handed to a group's extra members.
+    named = {r.get("id") for r in rows if isinstance(r, dict) and isinstance(r.get("id"), str)}
+    for row in rows:
+        eid = row.get("id") if isinstance(row, dict) else None
+        count = row.get("count", 1) if isinstance(row, dict) else 1
+        label = row.get("label") if isinstance(row, dict) else None
+        label = " ".join(label.split()[:LABEL_WORDS]) if isinstance(label, str) else ""
+        if not isinstance(eid, str) or not ENTITY_ID.fullmatch(eid) or eid == state.scene.location:
+            bad.append(DroppedDelta(row, "a shown being needs a character ID"))
+            continue
+        if type(count) is not int or count < 1:
+            count = 1
+        entity = state.entities.get(eid)
+        if eid in pcs or (entity is not None and entity.kind != "character"):
+            if eid not in pcs:
+                bad.append(DroppedDelta(row, "only a character can be shown"))
+            continue
+        if eid in left or (entity is not None and entity.attrs.get("dead") is True):
+            continue  # the report says they left: that wins
+        if entity is None and eid not in made:
+            if not label:
+                bad.append(DroppedDelta(row, "a new shown being needs a label"))
+                continue
+            made[eid] = {"kind": "character", "label": label}
+            deltas.append(StateDelta("create", eid, "", made[eid]))
+        attrs = entity.attrs if entity is not None else {}
+        like: JSON = {"kind": "character", "label": label or str(attrs.get("label") or "")}
+        if isinstance(attrs.get("description"), str):
+            like["description"] = attrs["description"]
+        # Only a being first met this turn is expanded into a group. Once made, each
+        # member is its own character, listed by its own ID.
+        new = (entity is None or eid in fresh) and eid not in expanded
+        expanded.add(eid)  # a repeated entry never makes the group bigger
+        ids = [eid]
+        # Never someone else's ID, and always within the 64-character limit.
+        free = (f"{eid[: 63 - len(str(n))]}_{n}" for n in itertools.count(2))
+        while new and like["label"] and len(ids) < min(count, SHOWN_MAX):
+            other = next(
+                o for o in free if o not in state.entities and o not in made and o not in named
+            )
+            made[other] = like
+            deltas.append(StateDelta("create", other, "", like))
+            ids.append(other)
+        for other in ids:
+            known = state.entities.get(other)
+            if other in present or other in left:
+                continue
+            if known is not None and known.attrs.get("dead") is True:
+                continue
+            if known is not None or other in made:
+                present.add(other)
+                deltas.append(StateDelta("add", SCENE_TARGET, "present", other))
+    return deltas, bad
 
 
 def _apply_extracted(

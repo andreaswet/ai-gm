@@ -1,0 +1,208 @@
+"""A setting pack's hidden plan that moves on the calendar (D-144, issue #638)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from aigm import registry
+from aigm.core import Entity, GameState, Scene
+from aigm.llm import Completion, FakeProvider, Usage
+from aigm.memory import MemoryStore
+from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
+from aigm.pipeline.plan import (
+    PLAN,
+    Clue,
+    Move,
+    Offer,
+    Plan,
+    plan_brief,
+    plan_deltas,
+    plan_schemas,
+    plan_upkeep,
+)
+from aigm.session.settings import SettingPackError, load_setting_pack
+
+SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
+RS = registry.load("d20", SAMPLE)
+UNITS = RS.clock_units()
+DAY = UNITS[-1].size
+GUIDE = "PLAN GUIDE"
+PLAN_ = Plan(
+    "A rival wants the mill.",
+    (
+        Move("fire", 2, "mill", "Smoke rises from the mill.", "The mill is burned."),
+        Move("ford", 3, "ford", "Hirelings block the ford.", "A rope bars the ford."),
+        Move("end", 5, "mill", "The rival comes for the deed.", "The deed is gone.", True),
+    ),
+    (Clue("mill", "A purse with the rival's mark."),),
+)
+
+
+def _state(where: str = "mill") -> GameState:
+    state = GameState(scene=Scene(where, ["pc", "miller"]))
+    state.add(Entity("vale", "place", {"name": "Vale", "scale": "region"}))
+    for pid in ("mill", "ford", "inn"):
+        state.add(
+            Entity(pid, "place", {"name": pid.title(), "scale": "location", "inside": "vale"})
+        )
+    state.add(Entity("pc", "character", {"name": "Wren"}))
+    state.add(Entity("miller", "character", {"name": "Hob"}))
+    state.party = ["pc"]
+    return state
+
+
+def _upkeep(state: GameState) -> GameState:
+    for delta in plan_upkeep(state, (PLAN_,), UNITS):
+        state.campaign = delta.value
+    return state
+
+
+def _record(state: GameState) -> dict:
+    return (state.campaign or {}).get(PLAN, {})
+
+
+def test_twenty_turns_on_one_day_move_nothing_and_a_new_day_moves_only_the_due() -> None:
+    state = _state()
+    for turn in range(20):
+        state.clock = turn  # rounds pass, still day 1
+        assert plan_upkeep(state, (PLAN_,), UNITS) == []
+    state.clock = DAY  # day 2
+    state = _upkeep(state)
+    assert _record(state)["done"] == ["fire"] and _record(state)["live"] == ["fire"]
+    state.clock = 3 * DAY  # day 4: the ford's move, not the final one
+    state = _upkeep(state)
+    assert _record(state)["done"] == ["fire", "ford"]
+    assert _record(state)["live"] == ["fire"]  # the ford is elsewhere
+
+
+def test_the_narrator_sees_only_released_parts() -> None:
+    state = _state("inn")
+    text, offer = plan_brief(state, (PLAN_,), ["miller"], GUIDE)
+    assert text == "" and offer == Offer()  # nothing done, no clue here
+    state = _state()
+    text, _ = plan_brief(state, (PLAN_,), ["miller"], GUIDE)
+    assert "A purse with the rival's mark" in text and "A rival wants" not in text
+    state.clock = DAY
+    state = _upkeep(state)
+    text, offer = plan_brief(state, (PLAN_,), ["miller"], GUIDE)
+    assert text.startswith("\nPLAN GUIDE") and "Happening now (fire): Smoke rises" in text
+    assert "Behind it: A rival wants the mill." in text and offer.live == ("fire",)
+    assert "Hirelings" not in text and "deed" not in text
+
+
+def test_a_move_elsewhere_leaves_a_trace_and_news() -> None:
+    state = _state("inn")
+    state.clock = 2 * DAY
+    state = _upkeep(state)
+    assert _record(state)["live"] == []
+    text, offer = plan_brief(state, (PLAN_,), ["miller"], GUIDE)
+    assert "News someone present may tell" in text and offer.news == "fire"
+    assert plan_brief(state, (PLAN_,), [], GUIDE)[1].news is None  # nobody to tell it
+    deltas, bad = plan_deltas({"plan_heard": ["fire"]}, state, offer)
+    assert bad == []
+    state.campaign = deltas[0].value
+    assert plan_brief(state, (PLAN_,), ["miller"], GUIDE)[1].news == "ford"
+    state.scene = Scene("mill", ["pc"])
+    text, _ = plan_brief(state, (PLAN_,), [], GUIDE)
+    assert "At Mill (mill), left behind: The mill is burned." in text
+
+
+def test_a_live_move_stays_offered_until_shown_and_the_final_one_finds_the_party() -> None:
+    state = _state()
+    state.clock = DAY
+    state = _upkeep(state)
+    _, offer = plan_brief(state, (PLAN_,), [], GUIDE)
+    assert plan_brief(state, (PLAN_,), [], GUIDE)[1].live == ("fire",)  # a quiet turn: still there
+    deltas, bad = plan_deltas({"plan_shown": ["fire", "end"]}, state, offer)
+    assert len(bad) == 1  # only what was offered
+    state.campaign = deltas[0].value
+    assert plan_brief(state, (PLAN_,), [], GUIDE)[1].live == ()
+    state.scene = Scene("inn", ["pc"])
+    state.clock = 4 * DAY
+    state = _upkeep(state)
+    text, offer = plan_brief(state, (PLAN_,), [], GUIDE)
+    assert offer.live == ("end",) and "comes to a head" in text and "hard choice" in text
+
+
+def test_a_missed_live_move_counts_as_shown_after_two_turns_on_offer() -> None:
+    # #836: the extractor never reported the opening event, so it was replayed on turns 21
+    # and 59 of the d20 evening. Quiet turns and fights don't count; the final move waits.
+    state = _state()
+    state.clock = DAY
+    state = _upkeep(state)
+    for quiet in (True, True):
+        _, offer = plan_brief(state, (PLAN_,), [], GUIDE, quiet=quiet)
+        assert plan_deltas({}, state, offer) == ([], [])
+    state.fight = {"round": 1}
+    _, offer = plan_brief(state, (PLAN_,), [], GUIDE)
+    assert offer.lapse == () and plan_deltas({}, state, offer) == ([], [])
+    state.fight = None
+    _, offer = plan_brief(state, (PLAN_,), [], GUIDE)
+    (delta,), _ = plan_deltas({}, state, offer)
+    state.campaign = delta.value
+    assert plan_brief(state, (PLAN_,), [], GUIDE)[1].live == ("fire",)  # one turn: still there
+    (delta,), _ = plan_deltas({}, state, offer)
+    state.campaign = delta.value
+    text, offer = plan_brief(state, (PLAN_,), [], GUIDE)
+    assert offer.live == () and "left behind: The mill is burned." in text
+    state.scene = Scene("inn", ["pc"])
+    state.clock = 4 * DAY
+    state = _upkeep(state)
+    for _ in range(3):
+        _, offer = plan_brief(state, (PLAN_,), [], GUIDE)
+        assert offer.live == ("end",) and offer.lapse == ()
+
+
+def test_a_pack_plan_loads_and_bad_ones_are_refused(tmp_path: Path) -> None:
+    folder = tmp_path / "vale"
+    folder.mkdir()
+    head = (
+        'name = "Vale"\n[[places]]\nid = "mill"\nname = "Mill"\nscale = "location"\n'
+        'description = "A mill."\n'
+    )
+    plan = (
+        '[plan]\nwho = "A rival wants the mill."\n[[plan.moves]]\nid = "fire"\nday = 2\n'
+        'place = "mill"\nwhat = "Smoke."\ntrace = "Ash."\nfinal = true\n'
+        '[[plan.clues]]\nplace = "mill"\ntext = "A purse."\n'
+    )
+    (folder / "setting.toml").write_text(head + plan)
+    loaded = load_setting_pack(folder).plan
+    assert loaded == Plan(
+        "A rival wants the mill.",
+        (Move("fire", 2, "mill", "Smoke.", "Ash.", True),),
+        (Clue("mill", "A purse."),),
+    )
+    for bad in ("day = 2\n", 'place = "mill"\n'):
+        (folder / "setting.toml").write_text(
+            head + plan.replace(bad, bad.replace("2", "0").replace('"mill"', '"nowhere"'), 1)
+        )
+        with pytest.raises(SettingPackError):
+            load_setting_pack(folder)
+
+
+def test_a_turn_offers_the_move_and_marks_it_shown() -> None:
+    usage = Usage(0, 0, 0.0)
+    narrator = FakeProvider([Completion("Smoke rises from the mill.", usage)])
+    report = {"deltas": [], "plan_shown": ["fire"]}
+    extractor = FakeProvider([Completion(json.dumps(report), usage)])
+    providers = Providers(
+        FakeProvider([Completion('{"kind":"freeform"}', usage)]), narrator, extractor
+    )
+    state = _state()
+    state.clock = DAY
+    with MemoryStore(":memory:") as memory:
+        pipeline = TurnPipeline(RS, providers, memory, TurnPrompts.load(), "pc")
+        pipeline.hidden_plan = PLAN_
+        after = pipeline.run("I look at the mill.", state, 1).state
+    assert "Happening now (fire)" in narrator.calls[0].messages[-1]["content"]
+    assert "## The hidden plan" in extractor.calls[0].messages[-1]["content"]
+    assert _record(after)["shown"] == ["fire"] and _record(after)["done"] == ["fire"]
+
+
+def test_the_extractor_fields_name_each_offered_id_with_its_text() -> None:
+    fields = plan_schemas(Offer(("fire",), "ford"), (PLAN_,))
+    assert "fire: Smoke rises from the mill." in fields["plan_shown"]["description"]
+    assert "ford: A rope bars the ford." in fields["plan_heard"]["description"]

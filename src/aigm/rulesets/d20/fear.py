@@ -55,7 +55,7 @@ def read_table(raw: JSON | None, conditions: dict[str, str]) -> tuple[FearRow, .
 
 
 def action_specs(rules: D20) -> list[JSON]:
-    from aigm.rulesets.d20 import _action_spec
+    from aigm.rulesets.d20.schema import _action_spec
 
     if not rules.pack.fear:
         return []
@@ -254,7 +254,7 @@ def _push_choices(rules: D20, state: JSON, progress: JSON, roll: JSON) -> list[C
         return []
     choices: list[Choice] = []
     if progress["offer_push"] and roll["roll"] != 20 and "first_roll" not in roll:
-        choices = rules._push_choice(Action("fear", roll["id"]), roll, state)
+        choices = rules._push_choice(Action("fear", roll["id"]), state)
     if (fearless := _fearless(rules, char)) is not None:  # D-093
         choices.append(
             Choice(

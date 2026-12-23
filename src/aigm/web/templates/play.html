@@ -1,12 +1,30 @@
 {% extends "base.html" %}
 {% from "_story_turn.html" import story_turn %}
 {% from "_dice_panel.html" import dice_panel %}
+{% from "_roll_show.html" import roll_show %}
+{% from "_portrait.html" import portrait_controls, profile_opener, person_profile with context %}
+{% macro last_time() %}{% if recap %}
+            {% set mine = summary.jobs|selectattr("status", "equalto", "accepted")|sort(attribute="pinned", reverse=true)|list %}
+            <aside class="recap" id="recap" aria-labelledby="recap-heading" data-recap-turn="{{ summary.turn }}" hidden>
+              <h2 class="kicker" id="recap-heading">Last time</h2>
+              <p class="prose">{{ recap }}</p>
+              {% if mine %}
+              <h3 class="kicker">Your jobs</h3>
+              <ul class="recap-jobs">
+                {% for job in mine[:3] %}<li><strong>{{ job.goal }}</strong>{% if job.pinned and job.next_step %} <span>Next: {{ job.next_step }}</span>{% endif %}</li>{% endfor %}
+              </ul>
+              {% if mine|length > 3 %}<p class="muted">{{ mine|length - 3 }} more in Jobs.</p>{% endif %}
+              {% endif %}
+              <button class="button secondary" type="button" id="recap-close">Play on</button>
+            </aside>
+{% endif %}{% endmacro %}
+{% macro game_time(scene) %}<span class="game-time">{% if scene.clock_part and scene.clock_part[1] <= 6 %}<span class="time-marks" aria-hidden="true">{% for n in range(1, scene.clock_part[1] + 1) %}<i{% if n <= scene.clock_part[0] %} class="past"{% endif %}></i>{% endfor %}</span>{% endif %}{{ scene.clock }}</span>{% endmacro %}
 {% macro health_bar(entity) %}
   {% if entity.health is not none %}
     {% set current, maximum = entity.health %}
     <div class="cast-health{% if current == 0 %} down{% endif %}">
       <meter min="0" max="{{ maximum }}" value="{{ current }}" aria-label="{{ entity.title }} HP"></meter>
-      <span>{{ current }}/{{ maximum }} HP{% if current == 0 %} · Down{% endif %}</span>
+      <span>{% if entity.dead %}<span class="down-word">Dead</span>{% else %}{{ current }}/{{ maximum }} HP{% if current == 0 %} · <span class="down-word">Down</span>{% endif %}{% endif %}</span>
     </div>
   {% endif %}
   {% for bar in entity.bars %}
@@ -16,26 +34,68 @@
     </div>
   {% endfor %}
 {% endmacro %}
-{% macro inventory(sheet) %}
+{# One item line: the name, a count, one state word; the details open on a tap. A
+   ``fold`` (such as a pack row's Take in hand button) goes inside the details. #}
+{% macro item_line(item, count, word="", fold="") %}
+  {% set find = summary.special_items.get(item) %}
+  {% set hint = summary.item_hints.get(item) %}
+  {% set tail %}{% if count > 1 %} × {{ count }}{% endif %}{% if word %} <span class="item-state">{{ word }}</span>{% endif %}{% endset %}
+  {% if find %}<details><summary>{{ item }} <span class="roll-badge">Special</span><span class="find-base">{{ find.kind }}</span>{{ tail }}</summary><p class="find-effect">{{ find.effect }}</p>{% if hint %}<p class="item-say">“{{ hint }}”</p>{% endif %}{% if find.history %}<p class="item-say">{{ find.history }}</p>{% endif %}{{ fold }}</details>{% elif hint or fold %}<details><summary>{{ item }}{{ tail }}</summary>{% if hint %}<p class="item-say">“{{ hint }}”</p>{% endif %}{{ fold }}</details>{% else %}<span>{{ item }}{{ tail }}</span>{% endif %}
+{% endmacro %}
+{# A gear row's Take in hand or Put away button (issue #582). #}
+{% macro gear_move(row, pc_id) %}<form method="post" action="{{ url_for('press', name=name).path }}" data-turn>
+          <input type="hidden" name="csrf" value="{{ session.csrf }}">
+          <input type="hidden" name="after" value="{{ summary.turn if summary is defined else '' }}">
+          <input type="hidden" name="button" value="{{ row.move.id }}">
+          <input type="hidden" name="actor" value="{{ pc_id }}">
+          <button class="button secondary" type="submit" aria-label="{{ row.move.label }}: {{ row.name }}">{{ row.move.label }}</button>
+        </form>{% endmacro %}
+{% macro inventory(sheet, who, pc_id) %}
   {% set items = sheet.get("items") if sheet.get("items") is mapping else {} %}
   {% set coins = sheet.get("coins") if sheet.get("coins") is mapping else {} %}
-  {% if items or coins %}
-  <section class="inventory" aria-label="Items">
-    <h3 class="kicker">Items</h3>
-    {% if coins %}<p class="coins">Coins: {% for coin, count in coins.items() %}{{ count }} {{ coin }}{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
-    <ul>
-      {% for item, count in items.items() %}
-      {% set find = summary.special_items.get(item) %}
-      <li>{% if find %}<details><summary>{{ item }} <span class="roll-badge">Special</span><span class="find-base">{{ find.kind }}</span></summary><p class="find-effect">{{ find.effect }}</p>{% if summary.item_hints.get(item) %}<p class="item-say">“{{ summary.item_hints[item] }}”</p>{% endif %}{% if find.history %}<p class="item-say">{{ find.history }}</p>{% endif %}</details>{% elif summary.item_hints.get(item) %}<details><summary>{{ item }}{% if count > 1 %} × {{ count }}{% endif %}</summary><p class="item-say">“{{ summary.item_hints[item] }}”</p></details>{% else %}{{ item }}{% if count > 1 %} × {{ count }}{% endif %}{% endif %}</li>
+  {% set gear = summary.gear.get(pc_id) %}
+  <section class="inventory" aria-label="{{ who }}'s items">
+    {% if gear %}
+    {% if gear.load %}
+    <div class="cast-health extra-bar gear-load">
+      <meter min="0" max="{{ gear.load.maximum }}" value="{{ gear.load.current }}" aria-label="{{ who }} {{ gear.load.label }}"></meter>
+      <span>{{ gear.load.current }}/{{ gear.load.maximum }} {{ gear.load.label }}</span>
+    </div>
+    {% endif %}
+    {% for title, rows in gear.slots %}
+    <h4 class="gear-slot">{{ title }}</h4>
+    <ul class="gear-rows">
+      {% for row in rows %}
+      {% set button = gear_move(row, pc_id) if row.move and not waiting else "" %}
+      <li>{% if row.folded %}{{ item_line(row.name, row.count, row.state, button) }}{% else %}{{ item_line(row.name, row.count, row.state) }}
+        {{ button }}{% endif %}
+      </li>
       {% endfor %}
     </ul>
+    {% endfor %}
+    {% if coins %}<h4 class="gear-slot">Coins</h4><p class="coins">{% for coin, count in coins.items() %}{{ count }} {{ coin }}{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+    {% if not gear.slots and not coins %}<p class="muted">Nothing carried.</p>{% endif %}
+    {% else %}
+    {% if coins %}<p class="coins">Coins: {% for coin, count in coins.items() %}{{ count }} {{ coin }}{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+    {% if items %}
+    <ul>
+      {% for item, count in items.items() %}
+      <li>{{ item_line(item, count) }}</li>
+      {% endfor %}
+    </ul>
+    {% elif not coins %}<p class="muted">Nothing carried.</p>{% endif %}
+    {% endif %}
   </section>
-  {% endif %}
 {% endmacro %}
-{% macro name_plate(entity, in_party) %}
+{% macro name_plate(entity, in_party, acts=false) %}
   <li class="name-plate{% if in_party %} in-party{% endif %}{% if entity.foe %} foe{% endif %}">
+    {% if entity.id in profiles %}{{ profile_opener(entity.id, entity.title, false) }}
+    {% else %}
+    {% if acts %}<button class="acts-pick" type="button" data-acts="{{ entity.id }}" aria-pressed="false" aria-label="{{ entity.title }} acts">{% endif %}
     {% if entity.id in portraits %}<img class="plate-portrait" src="{{ url_for('portrait', name=name, character=entity.id).path }}" alt="">
-    {% else %}<span class="face" aria-hidden="true">{{ entity.title[:1] }}</span>{% endif %}
+    {% else %}<span class="face" aria-hidden="true">{{ entity.title|initial }}</span>{% endif %}
+    {% if acts %}</button>{% endif %}
+    {% endif %}
     <strong>{{ entity.title }}</strong>
     {% if entity.foe %}<span class="plate-role foe-tag">Foe</span>
     {% elif entity.role and not in_party %}<span class="plate-role">{{ entity.role }}</span>{% endif %}
@@ -46,7 +106,6 @@
   {% set rows = summary.bonds|selectattr(0, "equalto", pc_id)|list %}
   {% if rows %}
   <section class="bonds" aria-label="Bonds">
-    <h3 class="kicker">Bonds</h3>
     {% for _, other, other_name, level, line in rows %}
     <form method="post" action="{{ url_for('change_bond', name=name).path }}">
       <input type="hidden" name="csrf" value="{{ session.csrf }}">
@@ -63,37 +122,124 @@
   </section>
   {% endif %}
 {% endmacro %}
-{% macro portrait_controls(pc_id, pc_name) %}
-  <div class="portrait-controls">
-    {% if pc_id in portraits %}
-    <img class="portrait" src="{{ url_for('portrait', name=name, character=pc_id).path }}" alt="Portrait of {{ pc_name }}">
+{# One hero's sheet (D-157): the top band, attribute boxes, then the ruleset's sections. #}
+{% macro sheet_row(row) %}<span class="sheet-mark" aria-hidden="{{ 'false' if row.mark else 'true' }}">{{ row.mark }}</span><span class="sheet-label">{{ row.label }}</span>{% if row.value %}<span class="sheet-value">{{ row.value }}</span>{% endif %}{% endmacro %}
+{% macro sheet_card(card) %}
+  {% set view = card.view %}
+  <section class="sheet" id="sheet-{{ card.id }}" aria-labelledby="sheet-name-{{ card.id }}">
+    <header class="sheet-band">
+      {% if card.id in portraits %}<img class="sheet-portrait" src="{{ url_for('portrait', name=name, character=card.id).path }}" alt="">
+      {% else %}<span class="face sheet-portrait" aria-hidden="true">{{ card.name|initial }}</span>{% endif %}
+      <div class="sheet-who">
+        <h2 id="sheet-name-{{ card.id }}">{{ card.name }}</h2>
+        {% if view.line %}<p class="sheet-line">{{ view.line }}</p>{% endif %}
+        {% if card.health %}
+          {% set current, maximum = card.health %}
+          <div class="cast-health{% if current == 0 %} down{% endif %}">
+            <meter min="0" max="{{ maximum }}" value="{{ current }}" aria-label="{{ card.name }} HP"></meter>
+            <span>{% if card.dead %}<span class="down-word">Dead</span>{% else %}{{ current }}/{{ maximum }} HP{% if current == 0 %} · <span class="down-word">Down</span>{% endif %}{% endif %}</span>
+          </div>
+        {% endif %}
+        {% for bar in card.bars %}
+          <div class="cast-health extra-bar">
+            <meter min="0" max="{{ bar.maximum }}" value="{{ bar.current }}" aria-label="{{ card.name }} {{ bar.label }}"></meter>
+            <span>{{ bar.current }}/{{ bar.maximum }} {{ bar.label }}</span>
+          </div>
+        {% endfor %}
+      </div>
+    </header>
+    {% if view.conditions %}<ul class="sheet-conditions">{% for line in view.conditions %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
+    {% if view.boxes %}
+    <dl class="sheet-boxes" style="--boxes: {{ view.boxes|length }}">
+      {% for box in view.boxes %}
+      <div class="sheet-box{% if box.harmed %} harmed{% endif %}">
+        <dt><abbr title="{{ box.name }}">{{ box.short }}</abbr></dt>
+        <dd>{{ box.value }}{% if box.note %}<small>{{ box.note }}</small>{% endif %}{% if box.harmed %}<small class="harm"><span aria-hidden="true">●</span><span class="visually-hidden">{{ box.harmed }}</span></small>{% endif %}</dd>
+      </div>
+      {% endfor %}
+    </dl>
     {% endif %}
-    <form method="post" action="{{ url_for('portrait_upload', name=name).path }}" enctype="multipart/form-data">
-      <input type="hidden" name="csrf" value="{{ session.csrf }}">
-      <input type="hidden" name="character" value="{{ pc_id }}">
-      <label>Portrait of {{ pc_name }} <input type="file" name="picture" accept="image/png,image/jpeg,image/webp" required></label>
-      <button class="button secondary">{{ "Replace" if pc_id in portraits else "Upload" }} portrait</button>
-    </form>
-    {% if pc_id in portraits %}
-    <form method="post" action="{{ url_for('portrait_upload', name=name).path }}">
-      <input type="hidden" name="csrf" value="{{ session.csrf }}">
-      <input type="hidden" name="character" value="{{ pc_id }}">
-      <input type="hidden" name="remove" value="on">
-      <button class="button secondary">Remove portrait</button>
-    </form>
+    {% set bond_count = summary.bonds|selectattr(0, "equalto", card.id)|list|length %}
+    {# Details the player added (D-201): this hero's own, then the places'. #}
+    {% set told = summary.details|selectattr(0, "equalto", card.id)|list + summary.details|rejectattr(0, "in", summary.sheets|map(attribute="id")|list)|list %}
+    {% set tabs = view.sections|map(attribute="title")|list + ["Items"] + (["Bonds"] if bond_count else []) + (["Details"] if told else []) + ["Portrait"] %}
+    {# One panel per tab (D-168); without scripts every panel shows, one after another. #}
+    <div class="sheet-tabs" role="tablist" aria-label="{{ card.name }}" hidden>
+      {% for tab in tabs %}<button type="button" role="tab" id="tab-{{ card.id }}-{{ loop.index }}" aria-controls="panel-{{ card.id }}-{{ loop.index }}" data-tab="{{ tab }}" aria-selected="false" tabindex="-1">{{ tab }}</button>{% endfor %}
+    </div>
+    {% for section in view.sections %}
+      {% set count = section.groups|map(attribute=1)|map("length")|sum %}
+      <div class="sheet-panel" role="tabpanel" tabindex="0" id="panel-{{ card.id }}-{{ loop.index }}" aria-labelledby="tab-{{ card.id }}-{{ loop.index }}">
+      <h3 class="sheet-title">{{ section.title }}</h3>
+      {% if section.legend %}<p class="sheet-legend">{{ section.legend }}</p>{% endif %}
+      <div class="sheet-rows{% if count > 8 %} columns{% endif %}">
+        {% for title, rows in section.groups %}
+        <div class="sheet-group">
+          {% if title %}<h4>{{ title }}</h4>{% endif %}
+          <ul>
+            {% for row in rows %}
+            {% set find = summary.special_items.get(row.value) if row.value else none %}
+            <li>{% if find %}<details><summary>{{ sheet_row(row) }} <span class="roll-badge">Special</span></summary><p>{{ find.kind }}: {{ find.effect }}</p>{% if find.history %}<p class="item-say">{{ find.history }}</p>{% endif %}</details>{% elif row.note %}<details><summary>{{ sheet_row(row) }}</summary><p>{{ row.note }}</p></details>{% else %}<div class="sheet-line-row">{{ sheet_row(row) }}</div>{% endif %}</li>
+            {% endfor %}
+          </ul>
+        </div>
+        {% endfor %}
+      </div>
+      </div>
+    {% endfor %}
+    {% set n = view.sections|length + 1 %}
+    {# Everything carried, with Take in hand and Put away (D-175). #}
+    <div class="sheet-panel" role="tabpanel" tabindex="0" id="panel-{{ card.id }}-{{ n }}" aria-labelledby="tab-{{ card.id }}-{{ n }}">
+      {% set raw = (summary.party|selectattr(0, "equalto", card.id)|map(attribute=2)|first) or summary.sheet %}
+      <h3 class="sheet-title">Items</h3>{{ inventory(raw, card.name, card.id) }}
+    </div>
+    {% if bond_count %}
+    <div class="sheet-panel" role="tabpanel" tabindex="0" id="panel-{{ card.id }}-{{ n + 1 }}" aria-labelledby="tab-{{ card.id }}-{{ n + 1 }}">
+      <h3 class="sheet-title">Bonds</h3>{{ bonds(card.id) }}
+    </div>
     {% endif %}
-  </div>
+    {% set n = n + (1 if bond_count else 0) %}
+    {% if told %}
+    <div class="sheet-panel" role="tabpanel" tabindex="0" id="panel-{{ card.id }}-{{ n + 1 }}" aria-labelledby="tab-{{ card.id }}-{{ n + 1 }}">
+      <h3 class="sheet-title">Details you added</h3>
+      <p class="sheet-legend">What you told the game master. The story keeps to it.</p>
+      <div class="sheet-rows">
+        {% for eid, title, facts in told %}
+        <div class="sheet-group">
+          <h4>About {{ title }}</h4>
+          <ul>{% for fact in facts %}<li><div class="sheet-line-row">{{ fact }}</div></li>{% endfor %}</ul>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+    {% set last = n + (2 if told else 1) %}
+    <div class="sheet-panel" role="tabpanel" tabindex="0" id="panel-{{ card.id }}-{{ last }}" aria-labelledby="tab-{{ card.id }}-{{ last }}">
+      <h3 class="sheet-title">Portrait</h3>{{ portrait_controls(card.id, card.name) }}
+    </div>
+  </section>
 {% endmacro %}
-{% block title %}{{ name }} · AI Game Master{% endblock %}
+{% macro take_one(thing, words, owner="") %}<form class="fight-button find-pick" method="post" action="{{ url_for('turn', name=name).path }}" data-turn>
+                <input type="hidden" name="csrf" value="{{ session.csrf }}">
+                <input type="hidden" name="after" value="{{ summary.turn if summary is defined else '' }}">
+                <input type="hidden" name="action" value="{{ words }}">
+                <button class="button secondary" type="submit">Take {{ thing.removesuffix(" (" ~ owner ~ ")") if owner else thing }}</button>
+              </form>{% endmacro %}
+{% macro undo_fold() %}
+      <details class="undo-turn">
+        <summary>Undo last turn</summary>
+        <form method="post" action="{{ url_for('undo', name=name).path }}">
+          <input type="hidden" name="csrf" value="{{ session.csrf }}">
+          <input type="hidden" name="turn" value="{{ latest.turn }}">
+          <p class="muted">This takes back turn {{ latest.turn }} and everything it changed. Played again, it rolls the same dice.</p>
+          <button class="button secondary" type="submit">Yes, undo turn {{ latest.turn }}</button>
+        </form>
+      </details>
+{% endmacro %}
+{% block title %}{{ name|replace("-", " ") }} · AI Game Master{% endblock %}
 {% block viewport %}, viewport-fit=cover, interactive-widget=resizes-content{% endblock %}
 {% block body_attributes %} class="single-page reading-page pinned-play web-play"{% endblock %}
 {% set active_tab = "play" %}
-{% set campaign_title = name|replace("-", " ") %}
-{% block brand %}
-  <a class="brand" href="{{ url_for('campaigns').path }}" aria-label="{{ campaign_title }} · All campaigns">
-    <span class="imprint" aria-hidden="true"></span>{{ campaign_title }}
-  </a>
-{% endblock %}
 {% block settings %}
   <li>
     <form method="post" action="{{ url_for('testing_mode').path }}">
@@ -103,19 +249,32 @@
       <button class="button secondary" aria-pressed="{{ 'true' if testing else 'false' }}">Testing mode: {{ "on" if testing else "off" }}</button>
     </form>
   </li>
+  {# On a phone Undo sits here, not under the text box where it was cut off (#451). #}
+  {% if latest and not waiting and not ended %}<li class="settings-undo">{{ undo_fold() }}</li>{% endif %}
 {% endblock %}
 {% block page %}
+  {% set rest_panel = panel and not turn_of and not in_fight %}
+  {% set orders_each = summary and summary.party|length > 1 and not in_fight and not turn_of and not waiting and not ended %}
   <div class="wrapper">
     <div class="folio single-play">
       {% if scene and (scene.present or (scene.player and scene.player.health is not none)) %}
       {% set party_ids = summary.party|map(attribute=0)|list if summary else [] %}
       <aside class="scene-rail" aria-labelledby="cast-heading">
+        {# The left page of the open book on wide screens (D-190): the place and the opening
+           move here, and the copies in the story hide. Hidden on narrower screens. #}
+        {% set chain = scene.place_chain or [] %}
+        <header class="page-scene">
+          {% if scene.clock or chain[1:] %}<p class="page-runner" aria-hidden="true">{{ chain[1].title if chain[1:] }}{% if chain[1:] and scene.clock %} · {% endif %}{% if scene.clock %}{{ game_time(scene) }}{% endif %}</p>{% endif %}
+          <p class="page-title" aria-hidden="true">{{ chain[0].title if chain else name }}</p>
+          {% if summary and (not history or history[0].turn == 1) %}{% set opening = summary.scene %}<p class="drop-cap prose page-opening">{% if opening[1:2] == " " %}{{ opening[0] }}<span class="cap-space"> </span>{{ opening[2:] }}{% else %}{{ opening }}{% endif %}</p>{% endif %}
+          {% if scene.location and scene.location.description and not arrived_here %}<p class="page-look">{{ scene.location.description }}</p>{% endif %}
+        </header>
         <h2 class="kicker" id="cast-heading">In this scene</h2>
         <ul class="cast-list">
-          {% if scene.player and scene.player.health is not none %}{{ name_plate(scene.player, true) }}{% endif %}
+          {% if scene.player and scene.player.health is not none %}{{ name_plate(scene.player, true, scene.player.id in party_ids) }}{% endif %}
           {% set others = [] %}
           {% for entity in scene.present if not scene.player or scene.player.health is none or entity.id != scene.player.id %}
-          {% if entity.id in party_ids or entity.companion or (scene.player and entity.id == scene.player.id) %}{{ name_plate(entity, true) }}{% else %}{% set _ = others.append(entity) %}{% endif %}
+          {% if entity.id in party_ids or entity.companion or (scene.player and entity.id == scene.player.id) %}{{ name_plate(entity, true, entity.id in party_ids) }}{% else %}{% set _ = others.append(entity) %}{% endif %}
           {% endfor %}
           {% if others %}
           <li class="cast-divider kicker" aria-hidden="true">Also here</li>
@@ -127,11 +286,18 @@
       <main class="play-scroll" tabindex="0">
         {{ self.storage_notice() }}
         <header class="scene-overview">
-          <h1>{{ scene.place_chain|map(attribute="title")|join(" · ") if scene and scene.place_chain else name }}</h1>
+          {# The wider place and the time on one line above the name, as on the left page (D-200). #}
+          {% set chain_all = scene.place_chain if scene and scene.place_chain else [] %}
+          {% if scene and (scene.clock or chain_all[1:]) %}<p class="overview-runner" aria-hidden="true">{{ chain_all[1].title if chain_all[1:] }}{% if chain_all[1:] and scene.clock %} · {% endif %}{% if scene.clock %}{{ game_time(scene) }}{% endif %}</p>{% endif %}
+          <h1>{% if scene and scene.place_chain|length > 1 %}<span class="place-here">{{ scene.place_chain[0].title }}</span><span class="place-up"><span class="sep"> · </span>{{ scene.place_chain[1:]|map(attribute="title")|join(" · ") }}</span>{% else %}{{ scene.place_chain[0].title if scene and scene.place_chain else name }}{% endif %}</h1>
           {% if scene and scene.clock %}<p class="kicker game-clock">{{ scene.clock }}</p>{% endif %}
-          {% if scene and scene.location and scene.location.description %}
+          {% if scene and (scene.clock or scene.place_chain) %}
+          <p class="place-line" aria-hidden="true">{% if scene.clock %}{{ game_time(scene) }}{% endif %}{% if scene.clock and scene.place_chain %} · {% endif %}{{ scene.place_chain[:2]|map(attribute="title")|join(" · ") }}</p>
+          {% endif %}
+          {% if scene and scene.location and scene.location.description and not arrived_here %}
             <p class="place-description">{{ scene.location.description }}</p>
           {% endif %}
+          {% if scene and scene.threat %}<p class="threat-line">{{ scene.threat }}</p>{% endif %}
         </header>
         {% if hex_svg %}
         <details class="fight-board" open>
@@ -164,23 +330,35 @@
         </details>
         {% endif %}
         {% if summary %}
-        <section class="story" aria-label="Latest turns">
+        <section class="story" aria-label="Latest turns" data-recap-key="{{ name }}">
           {% if not history or history[0].turn == 1 %}
-            <p class="drop-cap prose">{{ summary.scene }}</p>
+            {% set opening = summary.scene %}<p class="drop-cap prose">{% if opening[1:2] == " " %}{{ opening[0] }}<span class="cap-space"> </span>{{ opening[2:] }}{% else %}{{ opening }}{% endif %}</p>
+            {% if first_moves and not waiting %}
+            <p class="section-note" id="first-moves">Say in your own words what {{ "your heroes do" if summary.party|length > 1 else "your hero does" }} first. For example: “I look around and take in the place.” “I ask the nearest person for news.” “I check my gear and set off.”</p>
+            {% endif %}
           {% else %}
             <p class="section-note">Earlier turns are in the <a href="{{ url_for('story', name=name).path }}">story so far</a>.</p>
           {% endif %}
           {% for turn in history %}
             {% if not loop.first %}<div class="ornament" aria-hidden="true"><span class="imprint"></span></div>{% endif %}
-            <article class="turn" aria-label="Turn {{ turn.turn }}"{% if loop.last and not waiting %} id="latest-turn"{% endif %}>
-              {{ story_turn(turn, summary.player_name, dice=true) }}
+            {% if loop.last and not waiting %}{{ last_time() }}{% endif %}
+            <article class="turn" aria-label="Turn {{ turn.turn }}"{% if loop.last and not waiting %} id="latest-turn" tabindex="-1"{% endif %}>
+              {{ story_turn(turn, summary.player_name, dice=true, open_question=loop.last and not waiting and summary.open_question) }}
             </article>
           {% endfor %}
           {% if waiting %}
             {% if history %}<div class="ornament" aria-hidden="true"><span class="imprint"></span></div>{% endif %}
-            <article class="turn waiting-turn" aria-label="Turn {{ waiting.turn.turn }}, waiting" id="latest-turn">
+            {{ last_time() }}
+            <article class="turn waiting-turn" aria-label="Turn {{ waiting.turn.turn }}, waiting" id="latest-turn" tabindex="-1">
               {{ story_turn(waiting.turn, summary.player_name, dice=true) }}
             </article>
+          {% endif %}
+          {% if asked %}
+          <aside class="asked" id="asked" aria-labelledby="asked-heading" tabindex="-1">
+            <h2 class="kicker" id="asked-heading">You asked the GM</h2>
+            <p class="asked-question">{{ asked[0] }}</p>
+            <p class="prose">{{ asked[1] }}</p>
+          </aside>
           {% endif %}
           {% set loot = summary.loot %}
           {% if loot and not waiting and not ended and not turn_of %}
@@ -199,6 +377,7 @@
               <div class="fight-actions">
                 <form class="fight-button" method="post" action="{{ url_for('turn', name=name).path }}" data-turn>
                   <input type="hidden" name="csrf" value="{{ session.csrf }}">
+                  <input type="hidden" name="after" value="{{ summary.turn if summary is defined else '' }}">
                   <input type="hidden" name="action" value="{{ find.take }}">
                   <button class="button" type="submit">Take</button>
                 </form>
@@ -208,22 +387,28 @@
             {% endfor %}
             {% if loot.lines %}
             {% for where, things in loot.lines %}
-            <p class="find-line">{{ where }}: {{ things|join(", ") }}</p>
+            {% set who = where.removeprefix("On ") if where.startswith("On ") else "" %}
+            {# One owner and a button per thing: the line just names the owner (D-200). #}
+            <p class="find-line">{% if who %}Loot from {{ who }}{% else %}{{ where }}{% endif %}{% if not (who and loot.lines|length == 1 and loot.picks|length > 1) %}: {{ things|join(", ") }}{% endif %}</p>
             {% endfor %}
             <div class="fight-actions">
               <form class="fight-button" method="post" action="{{ url_for('turn', name=name).path }}" data-turn>
                 <input type="hidden" name="csrf" value="{{ session.csrf }}">
+                <input type="hidden" name="after" value="{{ summary.turn if summary is defined else '' }}">
                 <input type="hidden" name="action" value="{{ loot.take_all }}">
                 <button class="button" type="submit">Take all</button>
               </form>
+              {# One button per thing; past five they go behind a fold (ui-guide §4, D-190). #}
               {% if loot.picks|length > 1 %}
-              <form class="fight-button find-pick" method="post" action="{{ url_for('turn', name=name).path }}" data-turn>
-                <input type="hidden" name="csrf" value="{{ session.csrf }}">
-                <select name="action" aria-label="Take one thing">
-                  {% for thing, words in loot.picks %}<option value="{{ words }}">{{ thing }}</option>{% endfor %}
-                </select>
-                <button class="button secondary" type="submit">Take</button>
-              </form>
+              {# One owner: the line above names them, so the buttons don't repeat it. #}
+              {% set owner = loot.lines[0][0].removeprefix("On ") if loot.lines|length == 1 and loot.lines[0][0].startswith("On ") else "" %}
+              {% for thing, words in loot.picks[:5] %}{{ take_one(thing, words, owner) }}{% endfor %}
+              {% if loot.picks|length > 5 %}
+              <details class="find-more">
+                <summary>More things ({{ loot.picks|length - 5 }})</summary>
+                <div class="fight-actions">{% for thing, words in loot.picks[5:] %}{{ take_one(thing, words, owner) }}{% endfor %}</div>
+              </details>
+              {% endif %}
               {% endif %}
             </div>
             {% endif %}
@@ -231,8 +416,12 @@
           {% endif %}
         </section>
         {% if testing %}
-        <details class="diagnostics diagnostics-fold">
-          <summary>Turn diagnostics <span>· Testing mode on</span></summary>
+        {# Opened by the Data button in the tool row (D-175). #}
+        <dialog class="drawer diagnostics" id="diagnostics" aria-labelledby="data-heading">
+          <header class="sheet-heading">
+            <h2 id="data-heading">Data <span class="muted">· Testing mode on</span></h2>
+            <form method="dialog"><button class="button secondary">Close</button></form>
+          </header>
             {% if usage %}
               <p class="muted usage">
                 {% if latest %}<span>Turn {{ latest.turn }} cost {{ "$%.4f"|format(latest.cost_usd) }}</span>{% endif %}
@@ -289,25 +478,25 @@
               </dl>
             </details>
             {% endif %}
-        </details>
+        </dialog>
         {% endif %}
         {% endif %}
       </main>
       {% if waiting %}
       <section id="waiting" class="composer waiting-panel" aria-labelledby="waiting-heading">
         {% if error %}<p class="notice" role="alert">{{ error }}</p>{% endif %}
-        {% if waiting.rejection %}<p class="notice" role="alert">The GM turned that down: {{ waiting.rejection }}</p>{% endif %}
         <p class="field-label" id="waiting-heading">{% if waiting.defence and waiting.choices|selectattr('options')|list %}Make your pick before the fight goes on.{% elif waiting.defence %}A blow lands. How do you meet it?{% else %}Your roll is waiting. What do you do?{% endif %}</p>
-        {% for choice in waiting.choices if not choice.enabled %}
-        <p class="muted choice-hint"><button class="button secondary" type="button" disabled data-locked>{{ choice.label }}</button> {{ choice.reason }}</p>
-        {% endfor %}
-        {% for choice in waiting.choices if choice.enabled %}
-        <details class="choice"{% if waiting.rejection or error %} open{% endif %}>
-          <summary class="button">{{ choice.label }}</summary>
+        {# Each choice says in one line what it does (#451). A choice the ruleset marks as doing
+           what Continue does takes Continue's place, so two buttons never do the same. #}
+        {% set go_on = waiting.choices|selectattr("enabled")|selectattr("default")|rejectattr("options")|rejectattr("ask")|first %}
+        {% for choice in waiting.choices if choice.enabled and choice != go_on %}
+        {% if choice.options or choice.ask %}
+        <details class="choice"{% if error %} open{% endif %}>
+          <summary><span class="button secondary">{{ choice.label }}</span>{% if choice.hint %}<span class="choice-line">{{ choice.hint }}</span>{% endif %}</summary>
           <form method="post" action="{{ url_for('choose', name=name).path }}" data-turn>
             <input type="hidden" name="csrf" value="{{ session.csrf }}">
             <input type="hidden" name="choice" value="{{ choice.id }}">
-            {% if choice.hint %}<p class="muted choice-hint">{{ choice.hint }}</p>{% endif %}
+            {% if choice.hint %}<p class="choice-line">{{ choice.hint }}</p>{% endif %}
             {% if choice.options %}
             <fieldset class="choice-options">
               <legend class="field-label">Choose one</legend>
@@ -320,16 +509,38 @@
             <label class="field-label" for="answer-{{ choice.id }}">{{ choice.ask }}</label>
             <textarea id="answer-{{ choice.id }}" name="text" rows="2" maxlength="300" required></textarea>
             {% endif %}
-            <button class="button" type="submit">{{ choice.label }}</button>
+            <button class="button secondary" type="submit">{{ choice.label }}</button>
             <span class="thinking" role="status"></span>
           </form>
         </details>
-        {% endfor %}
-        <form method="post" action="{{ url_for('choose', name=name).path }}" data-turn>
+        {% else %}
+        <form class="choice" method="post" action="{{ url_for('choose', name=name).path }}" data-turn>
           <input type="hidden" name="csrf" value="{{ session.csrf }}">
-          <button class="button secondary" type="submit">Continue</button>
+          <input type="hidden" name="choice" value="{{ choice.id }}">
+          <button class="button secondary" type="submit">{{ choice.label }}</button>
+          {% if choice.hint %}<p class="choice-line">{{ choice.hint }}</p>{% endif %}
           <span class="thinking" role="status"></span>
         </form>
+        {% endif %}
+        {% endfor %}
+        <form class="choice" method="post" action="{{ url_for('choose', name=name).path }}" data-turn>
+          <input type="hidden" name="csrf" value="{{ session.csrf }}">
+          {% if go_on %}<input type="hidden" name="choice" value="{{ go_on.id }}">{% endif %}
+          <button class="button" type="submit" data-go-on>{{ go_on.label if go_on else "Continue" }}</button>
+          <p class="choice-line">{{ go_on.hint if go_on and go_on.hint else "Go on without any of these." }}</p>
+          <span class="thinking" role="status"></span>
+        </form>
+        {% set shut = waiting.choices|rejectattr("enabled")|list %}
+        {% if shut %}
+        <details class="fight-locked">
+          <summary>Not possible now ({{ shut|length }})</summary>
+          <ul>
+          {% for choice in shut %}
+            <li><strong>{{ choice.label }}:</strong> <span class="fight-why">{{ choice.reason }}</span></li>
+          {% endfor %}
+          </ul>
+        </details>
+        {% endif %}
       </section>
       {% elif ended %}
       <section class="play-on" aria-labelledby="play-on-heading">
@@ -355,8 +566,17 @@
       {% set me = panel_actor or turn_of %}
       {% set heading = ("Fight · " if turn_of else "") ~ panel.heading %}
       {% set my_hp = panel.rows|selectattr("id", "equalto", me)|selectattr("hp")|first %}
+      {% if rest_panel %}
+      {# Out of a fight the panel (such as Rest) is a drawer opened from the tool row (D-175). #}
+      <dialog class="drawer rest-drawer" id="rest" aria-labelledby="rest-heading">
+        <header class="sheet-heading">
+          <h2 id="rest-heading">{{ heading }}</h2>
+          <form method="dialog"><button class="button secondary">Close</button></form>
+        </header>
+      {% else %}
       <details class="fight-panel"{% if turn_of %} open{% endif %}>
-        <summary>{{ heading }}{% if my_hp %}<span class="fight-summary-hp">{{ my_hp.name }} {{ my_hp.hp[0] }} / {{ my_hp.hp[1] }} HP</span>{% endif %}</summary>
+        <summary>{{ heading }}{% if turn_of %} · your move{% endif %}{% if my_hp %}<span class="fight-summary-hp">{{ my_hp.name }} {{ my_hp.hp[0] }} / {{ my_hp.hp[1] }} HP</span>{% endif %}</summary>
+      {% endif %}
         <div class="fight-body">
         <section class="fight-controls" aria-labelledby="fight-heading">
         <h2 id="fight-heading">{{ heading }}</h2>
@@ -372,31 +592,78 @@
         {% macro press_form(button, value=none) %}
         <form class="fight-button" method="post" action="{{ url_for('press', name=name).path }}" data-turn>
           <input type="hidden" name="csrf" value="{{ session.csrf }}">
+          <input type="hidden" name="after" value="{{ summary.turn if summary is defined else '' }}">
           <input type="hidden" name="button" value="{{ button.id }}">
           {% if panel_actor %}<input type="hidden" name="actor" value="{{ panel_actor }}">{% endif %}
           {% if value is not none %}<input type="hidden" name="option" value="{{ value }}">{% endif %}
           <button class="button secondary" type="submit">{{ caller() }}</button>
         </form>
         {% endmacro %}
-        {# One short button per action; one with several targets opens a row of targets below it. #}
+        {% if turn_of %}
+        {# One line of who acts in which order: a short name, HP and a mark once acted (#451).
+           The short name keeps a trailing number, so two foes of one kind stay apart. #}
+        <ol class="fight-strip" aria-label="Order this round">
+          {% for row in panel.rows %}
+          <li class="{{ 'is-actor' if row.id == me }}{{ ' acted' if row.acted }}{{ ' down' if row.hp and row.hp[0] == 0 }}" title="{{ row.name }}">
+            {% set tail = row.name.rsplit(" ", 1) %}<span class="strip-initial" aria-hidden="true">{{ row.name[:3] }}{% if tail|length == 2 and tail[1].isdigit() %} {{ tail[1] }}{% endif %}</span><span class="strip-name" aria-hidden="true">{{ row.name }}</span><span class="visually-hidden">{{ row.name }}{% if row.id == me %}, acting now{% endif %}</span>
+            {% if row.hp %}<span class="strip-hp">{{ row.hp[0] }}<span class="strip-hp-unit" aria-hidden="true"> HP</span><span class="visually-hidden"> of {{ row.hp[1] }} HP</span></span>{% endif %}
+            {% if row.acted %}<span class="strip-acted" aria-hidden="true">✓</span><span class="visually-hidden">, has acted</span>{% endif %}
+          </li>
+          {% endfor %}
+        </ol>
+        {% endif %}
+        {# One short button per action; one with several targets opens a row of targets below it.
+           The ruleset sorts them into attacks, defence and the rest (D-200). #}
+        {% set live = panel.buttons|selectattr("enabled")|list %}
+        {% set grouped = live|rejectattr("group", "equalto", "")|list %}
+        {% for gid, gname in (("attack", "Attacks"), ("defend", "Defence"), ("", "Other moves")) %}
+        {% set group_buttons = live|selectattr("group", "equalto", gid)|list %}
+        {% if group_buttons %}
+        {# When every button in the group aims at the same one target, it is named once (D-200). #}
+        {% set ns = namespace(target=none, same=group_buttons|length > 1) %}
+        {% for b in group_buttons %}{% if b.options|length != 1 or (ns.target is not none and ns.target != b.options[0][1]) %}{% set ns.same = false %}{% elif ns.target is none %}{% set ns.target = b.options[0][1] %}{% endif %}{% endfor %}
+        {% set shared = ns.target if ns.same else none %}
+        <div class="fight-group fight-group-{{ gid or 'other' }}"{% if grouped or shared %} role="group" aria-labelledby="fight-group-{{ gid or 'other' }}"{% endif %}>
+        {% if grouped or shared %}<h3 class="fight-group-name" id="fight-group-{{ gid or 'other' }}">{% if grouped %}{{ gname }}{% if shared %} on {{ shared }}{% endif %}{% else %}Target: {{ shared }}{% endif %}</h3>{% endif %}
         <div class="fight-actions">
-        {% for button in panel.buttons if button.enabled %}
+        {% for button in group_buttons %}
         {% if button.options|length > 1 %}
         <details class="fight-pick" name="fight-pick">
-          <summary class="button secondary">{{ button.label }}</summary>
+          <summary class="button secondary"><span>{{ button.label }}{% if button.roll %}<span class="fight-roll">{{ button.roll }}</span>{% endif %}</span></summary>
           <div class="fight-targets" role="group" aria-label="{{ button.label }}: pick one">
           {% for value, label in button.options %}
-          {% call press_form(button, value) %}{{ label }}{% endcall %}
+          {% call press_form(button, value) %}{{ label }}{% if button.option_rolls[loop.index0] %}<span class="fight-roll">{{ button.option_rolls[loop.index0] }}</span>{% endif %}{% endcall %}
           {% endfor %}
           </div>
         </details>
         {% elif button.options %}
-        {% call press_form(button, button.options[0][0]) %}{{ button.label }}<span class="fight-target">{{ button.options[0][1] }}</span>{% endcall %}
+        {% call press_form(button, button.options[0][0]) %}{{ button.label }}{% if not shared %}<span class="fight-target">{{ button.options[0][1] }}</span>{% endif %}{% if button.roll %}<span class="fight-roll">{{ button.roll }}</span>{% endif %}{% endcall %}
         {% else %}
-        {% call press_form(button) %}{{ button.label }}{% endcall %}
+        {% call press_form(button) %}{{ button.label }}{% if button.roll %}<span class="fight-roll">{{ button.roll }}</span>{% endif %}{% endcall %}
         {% endif %}
         {% endfor %}
         </div>
+        </div>
+        {% endif %}
+        {% endfor %}
+        {# Why each roll has its boons and banes: one row per distinct reason list (D-165). #}
+        {% set whys = namespace(rows={}) %}
+        {% for button in panel.buttons if button.enabled %}
+        {% if button.why %}{% if whys.rows.setdefault(button.why, []).append(button.label) %}{% endif %}{% endif %}
+        {% for value, label in button.options %}{% set why = button.option_whys[loop.index0] %}
+        {% if why and whys.rows.setdefault(why, []).append(button.label ~ " " ~ label) %}{% endif %}
+        {% endfor %}
+        {% endfor %}
+        {% if whys.rows %}
+        <details class="fight-locked">
+          <summary>Why these rolls ({{ whys.rows|length }})</summary>
+          <ul>
+          {% for why, labels in whys.rows.items() %}
+            <li><strong>{{ labels|join(", ") }}:</strong> <span class="fight-why">{{ why }}</span></li>
+          {% endfor %}
+          </ul>
+        </details>
+        {% endif %}
         {% if locked %}
         <details class="fight-locked">
           <summary>Not possible now ({{ locked|length }})</summary>
@@ -408,134 +675,195 @@
         </details>
         {% endif %}
         </section>
+        {# One turn order section: who acts in which order, HP, and each one's position; whoever
+           acts now is red with a pointer. On a wide screen it sits above the buttons (D-200). #}
         <details class="fight-status" data-wide-open>
-          <summary>{{ "Order and this round" if turn_of else "Who is here" }}</summary>
-          <h3 class="kicker">{{ "Order this round" if turn_of else "Who is here" }}</h3>
+          <summary>{{ "Turn order" if turn_of else "Who is here" }}</summary>
+          <h3 class="kicker">{{ "Turn order" if turn_of else "Who is here" }}</h3>
           <ol class="fight-order">
             {% for row in panel.rows %}
-            <li{% if row.id == me %} class="is-actor"{% endif %}>
-              <span class="fight-name">{{ row.name }}</span>
+            <li{% if turn_of and row.id == turn_of %} class="is-actor" aria-current="true"{% endif %}>
+              <span class="fight-name">{% if turn_of and row.id == turn_of %}<span class="visually-hidden">Acting now: </span>{% endif %}{{ row.name }}</span>
+              {% if row.detail == "dead" %}<span class="fight-hp down">Dead</span>
+              {% else %}
               {% if row.detail %}<span class="fight-detail">{{ row.detail }}</span>{% endif %}
               {% if row.hp %}<span class="fight-hp{% if row.hp[0] == 0 %} down{% endif %}">{{ row.hp[0] }} / {{ row.hp[1] }} HP</span>{% endif %}
+              {% endif %}
             </li>
             {% endfor %}
           </ol>
           {% if panel.log %}
-          <h3 class="kicker">This round so far</h3>
-          <ol class="fight-log">
-            {% for line in panel.log %}<li>{{ line }}</li>{% endfor %}
-          </ol>
+          <details class="fight-log-fold">
+            <summary>This round so far ({{ panel.log|length }})</summary>
+            <ol class="fight-log">
+              {% for line in panel.log %}<li>{{ line }}</li>{% endfor %}
+            </ol>
+          </details>
           {% endif %}
         </details>
         </div>
-      </details>
+      {% if rest_panel %}</dialog>{% else %}</details>{% endif %}
       {% endif %}
       <form id="composer" class="composer" method="post" action="{{ url_for('turn', name=name).path }}" data-turn>
         {% if error or intent_error %}<p class="notice" role="alert">{{ error or intent_error }}</p>{% endif %}
         <input type="hidden" name="csrf" value="{{ session.csrf }}">
-        <div class="composer-tools">
+        <input type="hidden" name="after" value="{{ summary.turn if summary is defined else '' }}">
+        <div class="composer-tools" data-news-key="{{ name }}">
           {% if summary and summary.party %}
-          <label class="field-label" for="actor">Who acts?</label>
-          <select id="actor" name="actor">
-            <option value="">Whoever the words name</option>
-            {% for pc_id, pc_name, _ in summary.party %}<option value="{{ pc_id }}">{{ pc_name }}</option>{% endfor %}
-          </select>
+          {# Picked by tapping a hero's portrait; empty means whoever the words name. #}
+          <input type="hidden" id="actor" name="actor" value="">
+          {% if summary.party|length > 1 %}<p class="acts-note" id="acts-note" aria-live="polite">Tap a portrait to pick who acts</p>{% endif %}
           {% endif %}
-          {% if summary %}<button class="button secondary" id="open-sheet" type="button" aria-controls="character-sheet" aria-haspopup="dialog">Character sheet</button>{% endif %}
+          {% if orders_each %}<button class="button secondary" id="open-orders" type="button" aria-controls="orders" aria-haspopup="dialog">Orders</button>{% endif %}
           {% if summary and summary.abilities %}<button class="button secondary" id="open-abilities" type="button" aria-controls="abilities" aria-haspopup="dialog">Abilities</button>{% endif %}
-          {% if summary and (summary.jobs or summary.rumors) %}<button class="button secondary" id="open-jobs" type="button" aria-controls="jobs" aria-haspopup="dialog">Jobs</button>{% endif %}
+          {% if summary and (summary.jobs or summary.rumors) %}<button class="button secondary" id="open-jobs" type="button" aria-controls="jobs" aria-haspopup="dialog">Jobs<span class="badge" id="jobs-news" aria-hidden="true" hidden></span></button>{% endif %}
+          {# Dice sits in the tool row on every screen (D-190). #}
+          {% if summary %}<button class="button secondary dice-open" type="button" data-dice-turn aria-controls="dice-panel" aria-haspopup="dialog">Dice</button>{% endif %}
+          {% if rest_panel %}<button class="button secondary" id="open-rest" type="button" aria-controls="rest" aria-haspopup="dialog">{{ panel.heading }}</button>{% endif %}
+          {% if testing %}<button class="button secondary" id="open-data" type="button" aria-controls="diagnostics" aria-haspopup="dialog">Data</button>{% endif %}
+          <span class="visually-hidden" id="jobs-news-status" role="status"></span>
         </div>
         <label class="visually-hidden" for="action">What do you do?</label>
         <div class="say-box">
-          <textarea id="action" name="action" rows="2" maxlength="8000" placeholder="What do you do?" required>{{ action }}</textarea>
+          <textarea id="action" name="action" rows="2" maxlength="8000" placeholder="What do you do?" aria-describedby="ask-hint" required>{{ action }}</textarea>
           <button class="button" type="submit">Send turn</button>
         </div>
         <p class="composer-foot">
-          <span class="enter-hint">Enter to send, Shift+Enter for a new line</span>
+          <span class="enter-hint">Enter to send, Shift+Enter for a new line.</span>
+          <span class="ask-hint" id="ask-hint">Start with ? to ask the GM.</span>
           <span id="thinking" class="thinking" role="status"></span>
         </p>
       </form>
-      {% if latest %}
-      <details class="undo-turn">
-        <summary>Undo last turn</summary>
-        <form method="post" action="{{ url_for('undo', name=name).path }}">
-          <input type="hidden" name="csrf" value="{{ session.csrf }}">
-          <input type="hidden" name="turn" value="{{ latest.turn }}">
-          <p class="muted">This takes back turn {{ latest.turn }} and everything it changed. Played again, it rolls the same dice.</p>
-          <button class="button secondary" type="submit">Yes, undo turn {{ latest.turn }}</button>
-        </form>
-      </details>
+      {% if latest %}{{ undo_fold() }}{% endif %}
       {% endif %}
+      {% if (waiting or ended) and summary %}
+      {# No composer here, so Abilities, Dice and Data get their own row (D-175, D-190). #}
+      <div class="composer-tools">
+        {% if summary and summary.abilities %}<button class="button secondary" id="open-abilities" type="button" aria-controls="abilities" aria-haspopup="dialog">Abilities</button>{% endif %}
+        <button class="button secondary dice-open" type="button" data-dice-turn aria-controls="dice-panel" aria-haspopup="dialog">Dice</button>
+        {% if testing %}<button class="button secondary" id="open-data" type="button" aria-controls="diagnostics" aria-haspopup="dialog">Data</button>{% endif %}
+      </div>
       {% endif %}
       {% if summary %}
-      <dialog class="drawer" id="character-sheet" aria-labelledby="sheet-label character-name">
+      <dialog class="drawer character-sheet" id="character-sheet" aria-labelledby="sheet-label">
         <header class="sheet-heading">
-          <div>
-            <p class="kicker" id="sheet-label">Character sheet</p>
-            <h2 id="character-name">{{ summary.player_name }}</h2>
-          </div>
+          <p class="kicker" id="sheet-label">Sheet</p>
           <form method="dialog"><button class="button secondary">Close</button></form>
         </header>
-        {{ portrait_controls(summary.player_id, summary.player_name) }}
-        <dl class="attributes">
-          {% set health = scene.player.health if scene and scene.player else none %}
-          {% if health is not none %}
-            <div><dt>HP</dt><dd>{{ health[0] }} / {{ health[1] }}</dd></div>
-          {% endif %}
-          {% for key, value in summary.sheet.items() if key not in ("name", "label", "role", "items", "coins", "bonds", "bond_scene") and (health is none or key not in ("hp", "max_hp")) %}
-            <div><dt>{{ "HP" if key == "hp" else key|capitalize }}</dt><dd>{% set find = summary.special_items.get(value) if value is string else none %}{% if find %}<details><summary>{{ value }} <span class="roll-badge">Special</span><span class="find-base">{{ find.kind }}</span></summary><p class="find-effect">{{ find.effect }}</p>{% if find.history %}<p class="item-say">{{ find.history }}</p>{% endif %}</details>{% elif value is mapping %}{% for name, item in value.items() %}{{ name }} {{ item }}{{ ", " if not loop.last }}{% endfor %}{% elif value is iterable and value is not string %}{{ value|join(", ") or "None" }}{% else %}{{ value }}{% endif %}</dd></div>
-          {% endfor %}
-          {% for label, value in summary.sheet_facts.get(summary.player_id, ()) %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}
-        </dl>
-        {{ inventory(summary.sheet) }}
-        {{ bonds(summary.player_id) }}
-        {% for pc_id, pc_name, pc_sheet in summary.party[1:] %}
-        <h3>{{ pc_name }}</h3>
-        {{ portrait_controls(pc_id, pc_name) }}
-        <dl class="attributes">
-          {% for key, value in pc_sheet.items() if key not in ("name", "label", "role", "items", "coins", "bonds", "bond_scene") %}
-            <div><dt>{{ "HP" if key == "hp" else key|capitalize }}</dt><dd>{% set find = summary.special_items.get(value) if value is string else none %}{% if find %}<details><summary>{{ value }} <span class="roll-badge">Special</span><span class="find-base">{{ find.kind }}</span></summary><p class="find-effect">{{ find.effect }}</p>{% if find.history %}<p class="item-say">{{ find.history }}</p>{% endif %}</details>{% elif value is mapping %}{% for name, item in value.items() %}{{ name }} {{ item }}{{ ", " if not loop.last }}{% endfor %}{% elif value is iterable and value is not string %}{{ value|join(", ") or "None" }}{% else %}{{ value }}{% endif %}</dd></div>
-          {% endfor %}
-          {% for label, value in summary.sheet_facts.get(pc_id, ()) %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}
-        </dl>
-        {{ inventory(pc_sheet) }}
-        {{ bonds(pc_id) }}
-        {% endfor %}
+        {% if summary.sheets|length > 1 %}
+        <div class="sheet-switch" role="group" aria-label="Heroes">
+          {% for card in summary.sheets %}<button class="chip" type="button" data-sheet="{{ card.id }}" aria-pressed="{{ 'true' if loop.first else 'false' }}" aria-controls="sheet-{{ card.id }}">{{ card.name }}</button>{% endfor %}
+        </div>
+        {% endif %}
+        {% for card in summary.sheets %}{{ sheet_card(card) }}{% endfor %}
       </dialog>
+      {% for person in (profiles or {}).values() %}{{ person_profile(person) }}{% endfor %}
+      {% if orders_each %}
+      {# One order per hero, sent as one turn; an empty one leaves that hero passive (#181). #}
+      <dialog class="drawer" id="orders" aria-labelledby="orders-heading">
+        <header class="sheet-heading">
+          <h2 id="orders-heading">Orders</h2>
+          <form method="dialog"><button class="button secondary">Close</button></form>
+        </header>
+        <form class="orders-form" method="post" action="{{ url_for('turn', name=name).path }}" data-turn>
+          <input type="hidden" name="csrf" value="{{ session.csrf }}">
+          <input type="hidden" name="after" value="{{ summary.turn if summary is defined else '' }}">
+          <p class="section-note">One order for each hero. A hero with no order does nothing this turn.</p>
+          {% for pc_id, pc_name, _ in summary.party %}
+          <input type="hidden" name="who" value="{{ pc_id }}">
+          <label class="field-label" for="order-{{ pc_id }}">{{ pc_name }}</label>
+          <textarea id="order-{{ pc_id }}" name="order" rows="2" maxlength="1900"></textarea>
+          {% endfor %}
+          <button class="button" type="submit">Send orders</button>
+          <span class="thinking" role="status"></span>
+        </form>
+      </dialog>
+      {% endif %}
       {% if summary.abilities %}
       <dialog class="drawer" id="abilities" aria-labelledby="abilities-heading">
         <header class="sheet-heading">
           <h2 id="abilities-heading">Abilities</h2>
           <form method="dialog"><button class="button secondary">Close</button></form>
         </header>
-        {% for pc_id, pc_name, wp, rows in summary.abilities %}
-        <section class="ability-owner" aria-label="{{ pc_name }}">
-          <h3>{{ pc_name }}{% if wp is not none %} <span class="muted">· {{ wp }} WP</span>{% endif %}</h3>
+        {% macro ability_form(owner, use, value=none) %}
+        <form class="fight-button" method="post" action="{{ url_for('press', name=name).path }}" data-turn>
+          <input type="hidden" name="csrf" value="{{ session.csrf }}">
+          <input type="hidden" name="after" value="{{ summary.turn if summary is defined else '' }}">
+          <input type="hidden" name="button" value="{{ use.id }}">
+          <input type="hidden" name="actor" value="{{ owner.id }}">
+          {% if value is not none %}<input type="hidden" name="option" value="{{ value }}">{% endif %}
+          <button class="button secondary" type="submit">{{ caller() }}</button>
+        </form>
+        {% endmacro %}
+        {# Use buttons first, then counted folds: used another way, why these rolls and not
+           possible now with the ruleset's reasons (#584). #}
+        {% for owner in summary.abilities %}
+        <section class="ability-owner" aria-labelledby="abilities-{{ owner.id }}">
+          <h3 id="abilities-{{ owner.id }}">{{ owner.name }}{% if owner.bar %} <span class="muted">· {{ owner.bar.current }} {{ owner.bar.label }}</span>{% endif %}</h3>
+          {% for group, rows in owner.groups %}
+          {% if group %}<h4 class="kicker ability-group">{{ group }}</h4>{% endif %}
           <ul class="ability-list">
             {% for row in rows %}
+            {% set use = row.use %}
             <li class="ability">
-              <p><strong>{{ row.name }}</strong>{% if row.cost %} <span class="ability-cost">{{ row.cost }}</span>{% endif %}</p>
-              {% if row.text %}<p>{{ row.text }}</p>{% endif %}
-              {% if row.use and row.use.enabled and not waiting %}
-              <form method="post" action="{{ url_for('press', name=name).path }}" data-turn>
-                <input type="hidden" name="csrf" value="{{ session.csrf }}">
-                <input type="hidden" name="button" value="{{ row.use.id }}">
-                <input type="hidden" name="actor" value="{{ pc_id }}">
-                {% if row.use.options %}
-                <select name="option" aria-label="{{ row.use.label }} on" required>
-                  {% for value, label in row.use.options %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
-                </select>
-                {% endif %}
-                <button class="button secondary" type="submit">{{ row.use.label }}</button>
-              </form>
-              {% elif row.use %}
-              <p class="muted">{{ row.use.reason or "Not now: a roll is waiting." }}</p>
-              {% elif row.note %}
-              <p class="muted">{{ row.note }}</p>
+              <p class="ability-head"><strong>{{ row.name }}</strong>{% if row.cost %}<span class="ability-cost">{{ row.cost }}</span>{% endif %}</p>
+              {% if row.text %}<p class="ability-text">{{ row.text }}</p>{% endif %}
+              {% if use.options|length > 1 %}
+              <details class="fight-pick ability-pick">
+                <summary class="button secondary"><span>{{ use.label }}{% if use.roll %}<span class="fight-roll">{{ use.roll }}</span>{% endif %}</span></summary>
+                <div class="fight-targets" role="group" aria-label="{{ use.label }}: pick one">
+                {% for value, label in use.options %}
+                {% call ability_form(owner, use, value) %}{{ label }}{% if use.option_rolls[loop.index0] %}<span class="fight-roll">{{ use.option_rolls[loop.index0] }}</span>{% endif %}{% endcall %}
+                {% endfor %}
+                </div>
+              </details>
+              {% elif use.options %}
+              {% call ability_form(owner, use, use.options[0][0]) %}{{ use.label }}<span class="fight-target">{{ use.options[0][1] }}</span>{% if use.roll %}<span class="fight-roll">{{ use.roll }}</span>{% endif %}{% endcall %}
+              {% else %}
+              {% call ability_form(owner, use) %}{{ use.label }}{% if use.roll %}<span class="fight-roll">{{ use.roll }}</span>{% endif %}{% endcall %}
               {% endif %}
             </li>
             {% endfor %}
           </ul>
+          {% endfor %}
+          {% if owner.notes %}
+          <details class="fight-locked"{% if not owner.groups %} open{% endif %}>
+            <summary>Used another way ({{ owner.notes|length }})</summary>
+            <ul>
+            {% for row in owner.notes %}
+              <li><strong>{{ row.name }}</strong>{% if row.cost %} · {{ row.cost }}{% endif %}{% if row.text %}: {{ row.text }}{% endif %}{% if row.note %} <span class="fight-why">{{ row.note }}</span>{% endif %}</li>
+            {% endfor %}
+            </ul>
+          </details>
+          {% endif %}
+          {# Why each roll has its boons and banes, as in the fight panel (D-165). #}
+          {% set whys = namespace(rows={}) %}
+          {% for group, rows in owner.groups %}{% for row in rows %}
+          {% if row.use.why and whys.rows.setdefault(row.use.why, []).append(row.use.label) %}{% endif %}
+          {% for value, label in row.use.options %}{% set why = row.use.option_whys[loop.index0] %}
+          {% if why and whys.rows.setdefault(why, []).append(row.use.label ~ " " ~ label) %}{% endif %}
+          {% endfor %}
+          {% endfor %}{% endfor %}
+          {% if whys.rows %}
+          <details class="fight-locked">
+            <summary>Why these rolls ({{ whys.rows|length }})</summary>
+            <ul>
+            {% for why, labels in whys.rows.items() %}
+              <li><strong>{{ labels|join(", ") }}:</strong> <span class="fight-why">{{ why }}</span></li>
+            {% endfor %}
+            </ul>
+          </details>
+          {% endif %}
+          {% if owner.shut %}
+          <details class="fight-locked">
+            <summary>Not possible now ({{ owner.shut|length }})</summary>
+            <ul>
+            {% for row in owner.shut %}
+              <li><strong>{{ row.name }}</strong>{% if row.cost %} · {{ row.cost }}{% endif %}: <span class="fight-why">{{ row.use.reason }}</span></li>
+            {% endfor %}
+            </ul>
+          </details>
+          {% endif %}
         </section>
         {% endfor %}
       </dialog>
@@ -546,11 +874,15 @@
           <h2 id="jobs-heading">Jobs</h2>
           <form method="dialog"><button class="button secondary">Close</button></form>
         </header>
-        <ul class="job-list">
-          {% for job in summary.jobs %}
-          <li class="job job-{{ job.status }}">
-            <p class="kicker">{{ job.status|capitalize }} · from {{ job.giver }}</p>
+        {% macro job_row(job) %}
+          <li class="job job-{{ job.status }}{% if job.pinned %} job-pinned{% endif %}" data-news="job:{{ job.id }}:{{ job.goal }}">
+            <p class="kicker"><span data-news-tag hidden>New · </span>{% if job.pinned %}Pinned · {% endif %}{{ job.status|capitalize }} · from {{ job.giver }}</p>
             <h3>{{ job.goal }}</h3>
+            {% if job.pinned and job.next_step %}<p class="job-next">Next: {{ job.next_step }}</p>{% endif %}
+            {% if job.place and job.status in ("offered", "accepted") %}
+            <p class="job-place">Leads to {{ job.place }}</p>
+            {% if job.map_link %}<p class="job-map-link"><a href="{{ url_for('campaign_map', name=name).path }}{% if job.map_link[1] %}?whole=true{% endif %}#map-place-{{ job.map_link[0] }}">Show on the map</a></p>{% endif %}
+            {% endif %}
             <p class="job-asked">{{ job.asked }}</p>
             <ol class="job-steps">
               {% for step, done_when, done in job.steps %}
@@ -559,27 +891,49 @@
             </ol>
             <p class="job-reward">Reward promised: {{ job.reward }}</p>
             {% if job.reason %}<p class="muted">{{ job.reason }}</p>{% endif %}
-            {% if job.status in ("offered", "accepted") and not waiting %}
-            <form method="post" action="{{ url_for('turn', name=name).path }}" data-turn>
-              <input type="hidden" name="csrf" value="{{ session.csrf }}">
-              <input type="hidden" name="action" value="I drop the job: {{ job.goal }}.">
-              <button class="button secondary" type="submit">{{ "Turn it down" if job.status == "offered" else "Drop this job" }}</button>
-            </form>
+            {% if job.status in ("offered", "accepted") %}
+            <div class="job-actions">
+              {% if job.status == "accepted" %}
+              <form method="post" action="{{ url_for('pin_job', name=name).path }}">
+                <input type="hidden" name="csrf" value="{{ session.csrf }}">
+                <input type="hidden" name="job" value="{{ '' if job.pinned else job.id }}">
+                <button class="button secondary" type="submit">{{ "Unpin" if job.pinned else "Pin on top" }}</button>
+              </form>
+              {% endif %}
+              {% if not waiting %}
+              <form method="post" action="{{ url_for('turn', name=name).path }}" data-turn>
+                <input type="hidden" name="csrf" value="{{ session.csrf }}">
+                <input type="hidden" name="after" value="{{ summary.turn if summary is defined else '' }}">
+                <input type="hidden" name="action" value="I drop the job: {{ job.goal }}.">
+                <button class="button secondary" type="submit">{{ "Turn it down" if job.status == "offered" else "Drop this job" }}</button>
+              </form>
+              {% endif %}
+            </div>
             {% endif %}
           </li>
-          {% endfor %}
+        {% endmacro %}
+        {% set finished = summary.jobs|rejectattr("status", "in", ("offered", "accepted"))|list %}
+        <ul class="job-list">
+          {% for job in summary.jobs if job.status in ("offered", "accepted") %}{{ job_row(job) }}{% endfor %}
         </ul>
+        {% if finished %}
+        <details class="job-fold">
+          <summary>Finished jobs ({{ finished|length }})</summary>
+          <ul class="job-list">
+            {% for job in finished %}{{ job_row(job) }}{% endfor %}
+          </ul>
+        </details>
+        {% endif %}
         {% if summary.rumors %}
         <h3>Rumors heard</h3>
         <ul class="job-list rumor-list">
           {% for text, site in summary.rumors %}
-          <li class="job"><p class="kicker">Points to {{ site }}</p><p>{{ text }}</p></li>
+          <li class="job" data-news="rumor:{{ text }}"><p class="kicker"><span data-news-tag hidden>New · </span>Points to {{ site }}</p><p>{{ text }}</p></li>
           {% endfor %}
         </ul>
         {% endif %}
       </dialog>
       {% endif %}
-      <button class="dice-tab" type="button" data-dice-turn aria-controls="dice-panel" aria-haspopup="dialog">Dice</button>
       {% set carded = ((history + [waiting.turn]) if waiting else history)|selectattr("cards")|list %}
       {% if carded %}
       {% set last = carded[-1] %}
@@ -596,10 +950,13 @@
       </aside>
       {% endif %}
       {{ dice_panel((history + [waiting.turn]) if waiting else history) }}
+      {% set newest = waiting.turn if waiting else (history|last) %}
+      {% if newest and not (error or intent_error) %}{{ roll_show(newest) }}{% endif %}
       {% endif %}
     </div>
   </div>
 {% endblock %}
 {% block scripts %}
-  <script src="{{ url_for('static', path='/play.js').path }}" defer></script>
+  <script src="{{ url_for('static', path='/play.js').path }}?v={{ asset_version }}" defer></script>
+  <script src="{{ url_for('static', path='/dice.js').path }}?v={{ asset_version }}" defer></script>
 {% endblock %}

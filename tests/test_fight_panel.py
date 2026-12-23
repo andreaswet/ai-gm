@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from aigm import registry
+from aigm.core import Event
 from aigm.dice import Dice
 from aigm.memory import MemoryStore
 from aigm.pipeline import TurnPrompts, replay
@@ -140,10 +141,24 @@ def test_the_play_page_shows_the_panel_and_a_press_plays_a_turn(
         page = client.get("/campaigns/fight")
         assert "Fight · Round 1" in page.text and "End turn" in page.text
         assert '<details class="fight-panel" open>' in page.text
-        # One target: no dropdown, the button carries it and names it (Shorten the action list).
+        # Folded on a phone, the panel is one line; the order is a strip above the actions,
+        # and HP shows there, not again in the order fold (#451).
+        assert '<summary>Fight · Round 1 · your move<span class="fight-summary-hp">' in page.text
+        strip = page.text.split('<ol class="fight-strip" aria-label="Order this round">')[1]
+        strip = strip.split("</ol>")[0]
+        assert strip.count("<li ") == 2 and 'class="strip-hp"' in strip
+        assert '<span class="strip-initial" aria-hidden="true">Orc</span>' in strip  # 3 letters
+        assert page.text.index("fight-strip") < page.text.index('class="fight-actions"')
+        # The turn order carries HP too: on a wide screen it is the one order shown (D-200).
+        assert 'class="fight-hp' in page.text.split('class="fight-order"')[1].split("</ol>")[0]
+        # One target: no dropdown, the button carries it. Every attack aims at the orc, so the
+        # heading names it once instead of each button (D-200).
         assert "<select" not in page.text.split('class="fight-actions"')[1].split("</div>")[0]
         assert '<input type="hidden" name="option" value="orc">' in page.text
-        assert '<span class="fight-target">Orc</span>' in page.text
+        assert (
+            ">Attacks on Orc</h3>" in page.text
+            or '<span class="fight-target">Orc</span>' in page.text
+        )
         assert (
             "Attack" in page.text and "Requires an armed foe" in page.text
         )  # no dropped weapon, not prone, and the orc is already close
@@ -151,6 +166,10 @@ def test_the_play_page_shows_the_panel_and_a_press_plays_a_turn(
             "/campaigns/fight/press", data={"button": "hold", "csrf": token}, follow_redirects=False
         )
         assert done.status_code == 303
+        after = client.get("/campaigns/fight").text
+        # Undo is under the text box and, for a phone, in the settings menu (#451).
+        assert after.count("<summary>Undo last turn</summary>") == 2
+        assert after.index('<li class="settings-undo">') < after.index('class="play-scroll"')
         bad = client.post("/campaigns/fight/press", data={"button": "dance", "csrf": token})
         assert bad.status_code == 400 and "no button" in bad.text
 
@@ -219,6 +238,8 @@ def test_status_rows_show_outside_a_fight(tmp_path: Path, monkeypatch: pytest.Mo
         state = json.loads(raw)
         del state["fight"]
         db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    with MemoryStore(path) as store:  # a played turn: no rest panel before turn 1 (#452)
+        store.save_event(Event(turn=1, seed=1))
     monkeypatch.setenv("AIGM_PASSWORD", "pw")
     monkeypatch.setenv("AIGM_SECRET_KEY", "key")
     monkeypatch.setenv("AIGM_DATA_DIR", str(data))
@@ -231,7 +252,7 @@ def test_status_rows_show_outside_a_fight(tmp_path: Path, monkeypatch: pytest.Mo
         page = client.get("/campaigns/fight").text
     assert "Stretch rest" in page and "Who is here" in page
     assert 'class="fight-name">Wren<' in page
-    assert '<details class="fight-panel">' in page  # folded outside a fight (#533)
+    assert 'id="open-rest"' in page and 'id="rest"' in page  # a button outside a fight (D-175)
 
 
 def test_a_button_with_several_targets_opens_one_button_per_target(
@@ -258,7 +279,7 @@ def test_a_button_with_several_targets_opens_one_button_per_target(
         client.post("/login", data={"password": "pw", "csrf": token})
         page = client.get("/campaigns/fight").text
     attack = page.split('<details class="fight-pick" name="fight-pick">')[1].split("</details>")[0]
-    assert '<summary class="button secondary">Attack</summary>' in attack
+    assert '<summary class="button secondary"><span>Attack<span class="fight-roll">' in attack
     assert attack.count('<input type="hidden" name="button" value="attack">') == 2
     assert '<input type="hidden" name="option" value="orc">' in attack
     assert '<input type="hidden" name="option" value="imp">' in attack

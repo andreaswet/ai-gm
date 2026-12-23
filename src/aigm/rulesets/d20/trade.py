@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from aigm import coins
 from aigm.core.names import entity_title
+from aigm.core.standing import DISLIKES, LIKES, standing
 from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta
 from aigm.rulesets.d20 import kit
 
@@ -31,6 +32,20 @@ DRINKS = "drinks"
 GOOD, GREAT, NONE, OFF = "good", "great", "none", "off"
 PERCENT = (25, 400)
 """The range of a local price change the GM may set, in percent."""
+
+
+def standing_tilt(rules: D20, skill: str, other: object) -> tuple[list[str], list[str]]:
+    """A boon when ``other`` is Friendly or closer to the player, a bane when Unfriendly
+    or worse, on a persuasion or haggling roll with them (D-219)."""
+    social = {rules.pack.trade.skill, rules.pack.npc.persuasion if rules.pack.npc else None}
+    if skill not in social - {None} or not isinstance(other, dict):
+        return [], []
+    score, name = standing(other), entity_title(other) or "someone"
+    if score is not None and score >= LIKES:
+        return [f"{name} thinks well of you"], []
+    if score is not None and score <= DISLIKES:
+        return [], [f"{name} dislikes you"]
+    return [], []
 
 
 def bargain(rules: D20, actor: str, trader: object, success: bool, natural: int | None) -> JSON:

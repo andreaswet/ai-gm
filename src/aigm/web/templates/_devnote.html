@@ -1,0 +1,20 @@
+{# Developer note window (D-188): only rendered when the server has a notes store. #}
+<p class="visually-hidden" role="status" id="devnote-capturing"></p>
+<dialog class="drawer devnote" id="devnote" aria-labelledby="devnote-heading">
+  <header class="sheet-heading">
+    <h2 id="devnote-heading">Write a note</h2>
+    <form method="dialog"><button class="button secondary">Close</button></form>
+  </header>
+  <form class="orders-form devnote-form" method="post" action="{{ url_for('devnote').path }}" data-devnote>
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    <label class="field-label" for="devnote-text">What did you notice?</label>
+    <textarea id="devnote-text" name="note" rows="3" maxlength="1900" required aria-describedby="devnote-hint"></textarea>
+    <p class="section-note" id="devnote-hint">Enter sends. Shift+Enter starts a new line.</p>
+    <p class="notice" role="alert" id="devnote-error" hidden>The note could not be saved. Your words are still here. Try again.</p>
+    <button class="button" type="submit">Send note</button>
+    <span role="status" id="devnote-status"></span>
+    <img class="devnote-picture" id="devnote-picture" alt="Picture of this page" hidden>
+    <p class="section-note" id="devnote-no-picture" hidden>No picture could be taken. The turn and any recent errors are still sent with your note.</p>
+    <p class="section-note" id="devnote-sent-with">This picture of the page, the turn and any recent errors are sent with your note.</p>
+  </form>
+</dialog>

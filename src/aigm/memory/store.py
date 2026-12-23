@@ -9,17 +9,31 @@ from pathlib import Path
 from types import TracebackType
 from typing import Any, Self
 
-from aigm.core import Entity, Event, GameState, NarratorInput, Scene
+from aigm.core import SCENE_TARGET, Entity, Event, GameState, NarratorInput, Scene
 from aigm.memory.records import EntityRecord, EventRecord, RetrievedMemory, UsageTotals
 from aigm.memory.schema import check_version, create_schema
+
+# Words too common to say what a turn is about. Every turn's narration has them, so a
+# query that keeps them finds every old turn, and a quiet turn fills its search slots
+# with noise the narrator pays to read.
+_COMMON_WORDS = frozenset(
+    """a an and are as at be but by do for from go goes going has have he her him his i
+    in into is it its me my of on or our she so that the their them then there they this
+    to up was we were what when where who will with you your""".split()
+)
 
 
 class MemoryStore:
     """Open a campaign database. Use as a context manager to close it automatically."""
 
-    def __init__(self, path: str | Path, *, require_campaign: bool = False) -> None:
-        # Open without creating a file when resuming a campaign.
-        database = Path(path).absolute().as_uri() + "?mode=rw" if require_campaign else path
+    def __init__(
+        self, path: str | Path, *, require_campaign: bool = False, read_only: bool = False
+    ) -> None:
+        # Open without creating a file when resuming a campaign; ``read_only`` also never
+        # writes, for a quick look at a campaign (issue #452).
+        require_campaign = require_campaign or read_only
+        mode = "ro" if read_only else "rw"
+        database = Path(path).absolute().as_uri() + f"?mode={mode}" if require_campaign else path
         self._connection = sqlite3.connect(
             database, uri=require_campaign, autocommit=sqlite3.LEGACY_TRANSACTION_CONTROL
         )
@@ -28,7 +42,8 @@ class MemoryStore:
             if require_campaign:
                 check_version(self._connection)
                 self._check_campaign()
-            create_schema(self._connection)
+            if not read_only:
+                create_schema(self._connection)
         except BaseException:
             self._connection.close()
             raise
@@ -143,6 +158,27 @@ class MemoryStore:
             "(id INTEGER PRIMARY KEY CHECK (id = 1), record TEXT NOT NULL)"
         )
 
+    def pinned_job(self) -> str | None:
+        """The job the player pinned in the Jobs drawer (issue #585), if any. Not game state:
+        nothing in a turn reads it, so replay and undo leave it alone (D-172)."""
+        self._pin_table()
+        row = self._connection.execute("SELECT job FROM pinned_job WHERE id = 1").fetchone()
+        return None if row is None else row["job"]
+
+    def set_pinned_job(self, job: str | None) -> None:
+        with self._connection:
+            self._pin_table()
+            self._connection.execute("DELETE FROM pinned_job")
+            if job is not None:
+                self._connection.execute("INSERT INTO pinned_job (id, job) VALUES (1, ?)", (job,))
+
+    def _pin_table(self) -> None:
+        # Made on first use, like the successor table, so older files still open (D-034).
+        self._connection.execute(
+            "CREATE TABLE IF NOT EXISTS pinned_job "
+            "(id INTEGER PRIMARY KEY CHECK (id = 1), job TEXT NOT NULL)"
+        )
+
     def load_campaign(self) -> tuple[str, int, str, GameState]:
         row = self._connection.execute("SELECT * FROM campaign WHERE id = 1").fetchone()
         if row is None:
@@ -251,6 +287,34 @@ class MemoryStore:
         ).fetchone()
         return UsageTotals(turns=row[0], tokens=row[1], cost=row[2])
 
+    def place_now(self) -> str | None:
+        """The name of the scene's place after the latest turn, read from the logged scene
+        deltas without replaying the campaign (issue #452)."""
+        row = self._connection.execute(
+            "SELECT json_extract(initial_state, '$.scene.location') FROM campaign WHERE id = 1"
+        ).fetchone()
+        place = row[0] if row is not None else None
+        for row in self._connection.execute(
+            "SELECT resolution, extracted FROM events ORDER BY turn DESC"
+        ):
+            resolution = json.loads(row["resolution"]) or {}
+            deltas = [*resolution.get("deltas", []), *json.loads(row["extracted"])]
+            moves = [
+                d["value"]
+                for d in deltas
+                if (d.get("target"), d.get("op"), d.get("path"))
+                == (SCENE_TARGET, "set", "location")
+            ]
+            if moves:
+                place = moves[-1]
+                break
+        if not isinstance(place, str):
+            return None
+        row = self._connection.execute(
+            "SELECT name, label FROM entities WHERE id = ?", (place,)
+        ).fetchone()
+        return (row["name"] or row["label"] or None) if row is not None else None
+
     def _write_event(
         self, event: Event, tokens: int, cost: float, narrator_input: NarratorInput | None
     ) -> None:
@@ -262,8 +326,8 @@ class MemoryStore:
             """
             INSERT INTO events
                 (turn, player_input, action, resolution, narration, seed, tokens, cost, rolls,
-                 llm_calls, extracted, narrator_input)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 llm_calls, extracted, narrator_input, refused)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(turn) DO UPDATE SET
                 player_input = excluded.player_input,
                 action = excluded.action,
@@ -275,7 +339,8 @@ class MemoryStore:
                 rolls = excluded.rolls,
                 llm_calls = excluded.llm_calls,
                 extracted = excluded.extracted,
-                narrator_input = excluded.narrator_input
+                narrator_input = excluded.narrator_input,
+                refused = excluded.refused
             """,
             (
                 event.turn,
@@ -290,6 +355,7 @@ class MemoryStore:
                 json.dumps(data["llm_calls"]),
                 json.dumps(data["extracted"]),
                 None if narrator_input is None else json.dumps(narrator_input.to_json()),
+                json.dumps(event.refused) if event.refused else None,
             ),
         )
 
@@ -323,12 +389,13 @@ class MemoryStore:
     def retrieve(self, scene: Scene, query: str, k: int) -> RetrievedMemory:
         """Return present entities and up to k ranked matches.
 
-        Query terms match word forms ("goblins" finds "goblin"). A present entity is
-        not repeated as a search hit.
+        Query terms match word forms ("goblins" finds "goblin"); common words such as
+        "the" or "you" are left out. A present entity is not repeated as a search hit.
         """
         if k < 0:
             raise ValueError("k must be non-negative")
-        terms = dict.fromkeys(re.findall(r"[^\W_]+", query))
+        words = re.findall(r"[^\W_]+", query)
+        terms = dict.fromkeys(w for w in words if w.lower() not in _COMMON_WORDS)
         match = " OR ".join(f'"{term}"' for term in terms)
 
         entity_ids = set(scene.present)
@@ -382,6 +449,7 @@ def _read_event(row: sqlite3.Row) -> EventRecord:
     data = dict(row)
     for field in ("action", "resolution", "rolls", "llm_calls", "extracted"):
         data[field] = json.loads(data[field])
+    data["refused"] = json.loads(data["refused"]) if data.get("refused") else []
     return EventRecord(Event.from_json(data), tokens=row["tokens"], cost=row["cost"])
 
 

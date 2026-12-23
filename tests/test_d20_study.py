@@ -125,6 +125,37 @@ def test_a_new_school_takes_the_ability_a_teacher_and_a_week() -> None:
     assert result.details["time_of_day"].startswith("Day 8")
 
 
+def test_a_student_who_dies_during_the_week_learns_no_school() -> None:
+    # issue #799: starving to death on day 3 of the week means no roll and no school
+    state = _state(abilities=["Spark of the gift"], hp=2)
+    rolled = Scripted(3)
+    result = _act(state, "learn_school", rolled, school="Emberlore", teacher="mags")
+    sets = _sets(result)
+    assert not result.success and "dies before the study is done" in result.summary
+    assert sets[("pc", "dead")] is True and ("pc", "skills") not in sets
+    assert ("pc", study.TALENT_SCHOOLS) not in sets
+    assert not any("roll" in roll.label for roll in rolled.log)
+    assert result.details["hazard_lines"].count("Wren dies of hunger") == 1
+
+
+def test_a_failed_school_roll_teaches_nothing_but_takes_the_week() -> None:
+    state = _state(abilities=["Spark of the gift"], items={"Spellbook": 1, "Trail ration": 9})
+    state["entities"]["pc"]["WIT"] = 3
+    result = _act(state, "learn_school", Dice(2), school="Emberlore", teacher="mags")
+    sets = _sets(result)
+    assert not result.success and ("pc", "skills") not in sets
+    assert ("pc", study.TALENT_SCHOOLS) not in sets and ("pc", "dead") not in sets
+
+
+def test_a_student_who_dies_writing_a_spell_does_not_write_it() -> None:
+    sick = {"disease": "Marsh ague", "next": 1, "ill": True, "dies": 1}
+    state = _state(unrecorded=["Long listening"], sick=sick)
+    result = _act(state, "record_spell", Dice(1), spell="Long listening")
+    sets = _sets(result)
+    assert not result.success and sets[("pc", "dead")] is True
+    assert ("pc", study.UNRECORDED) not in sets
+
+
 def test_wp_moves_between_caster_and_target() -> None:
     state = _state(spells=["Share strength"], prepared=["Share strength"])
     given = _act(state, "cast", Scripted(5, 4), spell="Share strength", target="mags")

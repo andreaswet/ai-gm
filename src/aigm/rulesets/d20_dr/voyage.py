@@ -68,8 +68,9 @@ def destination(changes: Changes, ship: str, to: str) -> str | None:
     return None
 
 
-def plan(changes: Changes, ship: str, block: JSON, params: JSON) -> JSON:
-    """The voyage this ``sail`` continues or begins, checked."""
+def plan(changes: Changes, ship: str, block: JSON, params: JSON, route: JSON | None = None) -> JSON:
+    """The voyage this ``sail`` continues or begins, checked. With a ``route`` worked out
+    from the setting's map (D-217), its length and heading by water replace the model's."""
     held = block.get(VOYAGE)
     to = params.get("to")
     if isinstance(held, dict) and (
@@ -79,6 +80,11 @@ def plan(changes: Changes, ship: str, block: JSON, params: JSON) -> JSON:
     if not isinstance(to, str) or not to.strip():
         raise IntentError("name where the ship is bound (to), how far and the heading")
     hexes, heading = params.get("hexes"), params.get("heading")
+    water = (route or {}).get("water")
+    if isinstance(water, dict) and water.get("hexes"):
+        hexes, heading = water["hexes"], water.get("heading") or heading
+        if destination(changes, ship, to) is None and route["to"] in changes:  # type: ignore[index]
+            to = route["to"]  # type: ignore[index]
     if type(hexes) is not int or hexes < 1:
         raise IntentError("give the voyage's length in map hexes (hexes, 1 or more)")
     if heading not in HEADINGS:
@@ -89,9 +95,17 @@ def plan(changes: Changes, ship: str, block: JSON, params: JSON) -> JSON:
     return {"to": place, "hexes": hexes, "done": 0, "heading": heading}
 
 
-def sail_day(sea: Sea, changes: Changes, ship: str, block: JSON, params: JSON, dice: Dice) -> bool:
+def sail_day(
+    sea: Sea,
+    changes: Changes,
+    ship: str,
+    block: JSON,
+    params: JSON,
+    dice: Dice,
+    route: JSON | None = None,
+) -> bool:
     """One day at sea; returns whether the ship arrived."""
-    trip = plan(changes, ship, block, params)
+    trip = plan(changes, ship, block, params, route)
     notes, name = changes.notes, changes.name(ship)
     yard.stamp(changes, ship)
     speed = block["speed"]

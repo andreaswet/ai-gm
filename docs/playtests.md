@@ -13,10 +13,38 @@ failed checks as findings to investigate. The workflow can succeed with failed c
 If a model call stops a run, the job fails and both reports still show the error and
 the turns that finished before it. The runner stops before starting any further runs.
 
-## The 60-turn evening
+## The 60-turn d20 evening
 
-Run [evening.toml](../playtests/evening.toml) once now and once after every five
-merged PRs that change game code (D-033). In the **Play-test** workflow, choose
+Run [evening-d20.toml](../playtests/evening-d20.toml) as the main long play-test: it is
+the game actually played. It uses the d20 rules with the sample rules pack and the
+Brackenreach setting, so it has a game clock (morning to night), coins and journeys. The
+hero is a ferryhand made by the creator (the scenario's `hero` table picks creator steps
+and rolls the rest), carrying a silver key and a few coins (`items` and `coins`).
+
+Read it for: the ferry crossings running as journeys that take time, dusk arriving once
+and staying past, payments coming out of the purse, a typed flight from the cutpurse on
+turn 24 going through the leave-melee rule, and Brenna returning on turn 40 with the key
+and the apples remembered. In the **Play-test** workflow, choose `evening-d20.toml` and
+**1** run.
+
+## Rumours and leads at sea
+
+Run [sea-rumours.toml](../playtests/sea-rumours.toml) after changes to the map, quest
+places or made-up quests (D-217, D-225). It uses the made-up Saltreach islands and the
+d20_dr sample rules. Gullhaven has no written rumours, so its people, rumours and jobs are
+made up in play. Read it for: a quest place on the map from the turn it is told, a vague
+rumour that shows an area until it sharpens, distances that match code and stay the same
+when asked twice, and the voyage to Thorn Landing. The report ends each run with a table
+of the quest places made and a **Variety** summary: their types and areas, the quest kinds
+code leaned towards (**Sparks** on each turn), and how often a kind came twice running.
+In the **Play-test** workflow, choose `sea-rumours.toml` and **1** run; use **3** runs to
+compare variety across seeds.
+
+## The 60-turn evening (Simple d6)
+
+Run [evening.toml](../playtests/evening.toml) as a cheaper check of the story side alone,
+after every five merged PRs that change game code (D-033). Simple d6 has no clock and no
+coins, so dusk and payments are only tested by the d20 evening. In the **Play-test** workflow, choose
 `evening.toml` and **1** run. The scenario uses Simple d6 and the Brackenreach
 sample setting. It checks travel, a fight and recovery, and whether the smith
 who returns by description on turn 40 is the same saved character met on turn 4.
@@ -103,6 +131,9 @@ Entity searches look for substrings in the ID, name or label, with whole words f
 | `rolled` | `true` when the player's action rolled at least one die, `false` when it rolled none. Foes' attacks don't count. |
 | `hurt` | `true` when the player's HP is below their maximum, `false` when it is full. |
 | `down` | Each phrase matches a known entity with 0 HP. |
+| `sites` | At least this many places have been put on the map in play (D-217). |
+| `vague` | Exactly this many leads still show only an area, not the spot. |
+| `way` | `true` when every place the narration names that code has a way to is given code's length for it, in water or land. A narration that names no such place fails. |
 
 See [smoke.toml](../playtests/smoke.toml) for scene checks,
 [rolls.toml](../playtests/rolls.toml) for roll checks and

@@ -2,17 +2,12 @@
 {% from "_story_turn.html" import story_turn %}
 {% set campaign_title = name|replace("-", " ") %}
 {% set active_tab = "story" %}
-{% block title %}Journal · {{ campaign_title }} · AI Game Master{% endblock %}
+{% block title %}Story · {{ campaign_title }} · AI Game Master{% endblock %}
 {% block body_attributes %} class="single-page reading-page"{% endblock %}
 {% block folio_class %} journal-folio{% endblock %}
-{% block brand %}
-  <a class="brand" href="{{ url_for('campaigns').path }}" aria-label="{{ campaign_title }} · All campaigns">
-    <span class="imprint" aria-hidden="true"></span>{{ campaign_title }}
-  </a>
-{% endblock %}
 {% block content %}
   <header class="listing-header flow">
-    <h1>Journal</h1>
+    <h1>Story</h1>
     <p class="section-note">Newest first · {{ story.total_turns }} turn{{ "" if story.total_turns == 1 else "s" }}</p>
   </header>
   <div class="journal-turns flow">
@@ -41,7 +36,7 @@
       {% endif %}
       {% set journal.previous = ids %}
       <article class="turn journal-entry" aria-label="Turn {{ turn.turn }}">
-        {{ story_turn(turn, summary.player_name) }}
+        {{ story_turn(turn, summary.player_name, arrival_title=false) }}
       </article>
     {% endfor %}
     {% if story.page == story.pages %}

@@ -25,8 +25,10 @@ Each round code draws numbered cards without repeats; a lower number acts first.
 characters always get their own card. A group of common foes (``groups``: the same group
 key) shares one card and acts on it together (D-046); other NPCs share one only once the
 ten cards are used up. Someone who joins mid-round waits in ``joining`` and gets a card
-from the next round. ``out`` and ``prisoners`` are written by code only (D-036): a
-fighter who fled or surrendered, and one who is bound and no longer fights.
+from the next round. A hidden foe (``late``: id to round) waits in ``joining`` until its
+round, then strikes by surprise with the lowest card free (D-208). ``out`` and
+``prisoners`` are written by code only (D-036): a fighter who fled or surrendered, and one
+who is bound and no longer fights.
 
 A monster with Ferocity above 1 (``ferocity``) draws that many cards a round and takes a turn
 on each (D-062); so does a lone player character with an ability for it (D-108).
@@ -346,23 +348,27 @@ def join(
     groups: dict[str, str] | None = None,
     chosen: dict[str, int] | None = None,
     ferocity: dict[str, int] | None = None,
+    late: dict[str, int] | None = None,
 ) -> JSON:
     """The fight with ``ids`` in it: new at round 1, or the joiners waiting for the next round.
 
     ``groups`` gives a group key to each common foe; foes with the same key share a card.
     ``chosen`` are round 1 cards already taken by a surprise attack (D-047). ``ferocity``
-    gives the cards a round of each monster that draws more than one (D-062)."""
+    gives the cards a round of each monster that draws more than one (D-062). ``late`` are
+    hidden foes of a new fight and the round each joins in (D-208)."""
     groups = {**(fight or {}).get("groups", {}), **(groups or {})}
     ferocity = {**(fight or {}).get("ferocity", {}), **(ferocity or {})}
     if fight is None:
+        late = {eid: n for eid, n in (late or {}).items() if eid in ids and n > 1}
         fresh: JSON = {
             "round": 1,
             "pcs": list(pcs),
-            "fighters": list(ids),
+            "fighters": [eid for eid in ids if eid not in late],
             "cards": {},
-            "joining": [],
+            "joining": list(late),
             "groups": groups,
             **({"ferocity": ferocity} if ferocity else {}),
+            **({"late": late} if late else {}),
         }
         fresh["cards"] = draw_cards(fresh["fighters"], pcs, dice, groups, chosen)
         return _with_more(fresh, dice)
@@ -501,14 +507,19 @@ def acting_order(fight: JSON) -> list[str]:
 
 
 def next_round(fight: JSON, dice: Dice) -> JSON:
-    """The following round: joiners are in, the cards are dealt again."""
-    fighters = [*fight["fighters"], *fight.get("joining", [])]
+    """The following round: joiners are in, the cards are dealt again. A hidden foe whose
+    round has come takes the lowest card free, by surprise (D-208)."""
+    now = fight["round"] + 1
+    late = dict(fight.get("late", {}))
+    waiting = [e for e in fight.get("joining", []) if late.get(e, 0) > now]
+    fighters = [*fight["fighters"], *(e for e in fight.get("joining", []) if e not in waiting)]
+    sprung = [e for e in fighters if e in late]
     pcs = fight["pcs"]
     dealt = {
         **fight,
-        "round": fight["round"] + 1,
+        "round": now,
         "fighters": fighters,
-        "joining": [],
+        "joining": waiting,
         "acted": [],
         "reacted": list(fight.get("stunned", [])),  # a control spell's victims (D-101)
         "stunned": [],
@@ -517,8 +528,23 @@ def next_round(fight: JSON, dice: Dice) -> JSON:
         "sneak": [],
         "log": [],
         "turn": None,
-        "cards": draw_cards(fighters, pcs, dice, fight.get("groups")),
+        "cards": draw_cards(  # a foe springing out acts alone, ahead of its group
+            fighters,
+            pcs,
+            dice,
+            {e: g for e, g in fight.get("groups", {}).items() if e not in sprung},
+            {e: n for n, e in enumerate(sprung[: max(0, CARDS - len(pcs))], 1)},
+        ),  # the first cards free, leaving one for each player character
     }
+    late = {e: n for e, n in late.items() if e not in sprung}
+    if late:
+        dealt["late"] = late
+    else:
+        dealt.pop("late", None)
+    if sprung:
+        dealt["sprung"] = sprung
+    else:
+        dealt.pop("sprung", None)
     return _with_more(dealt, dice)
 
 

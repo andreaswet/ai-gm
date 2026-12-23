@@ -2,11 +2,6 @@
 {% set campaign_title = name|replace("-", " ") %}
 {% block title %}Map · {{ campaign_title }} · AI Game Master{% endblock %}
 {% block body_attributes %} class="single-page reading-page map-page"{% endblock %}
-{% block brand %}
-  <a class="brand" href="{{ url_for('campaigns').path }}" aria-label="{{ campaign_title }} · All campaigns">
-    <span class="imprint" aria-hidden="true"></span>{{ campaign_title }}
-  </a>
-{% endblock %}
 {% block content %}
   <header class="listing-header map-heading">
     <h1>{{ campaign_map.name }}</h1>
@@ -15,6 +10,9 @@
     {% endif %}
     {% if campaign_map.found %}
       <p class="map-location"><span class="map-pin" aria-hidden="true"></span>You are here · {{ campaign_map.found[0].name }}</p>
+    {% endif %}
+    {% if campaign_map.jobs and not campaign_map.found %}
+      <p class="map-location">A ringed dot is a place a job leads to.</p>
     {% endif %}
     {% if campaign_map.other %}
       <p class="map-switch"><a href="{{ url_for('campaign_map', name=name).path }}{% if campaign_map.place or campaign_map.found %}?whole=true{% endif %}">Show the map of {{ campaign_map.other }}</a></p>
@@ -29,15 +27,31 @@
       <article class="map-place"{% if loop.first %} aria-current="location"{% endif %}>
         <h2>{% if loop.first %}<span class="map-pin" aria-hidden="true"></span> {% endif %}{{ place.name }}</h2>
         <p>{{ place.description }}</p>
+        {% for goal in campaign_map.jobs.get(place.id, ()) %}<p class="map-job-goal">Job: {{ goal }}</p>{% endfor %}
       </article>
     {% endfor %}
   </section>
   {% else %}
   <figure class="campaign-map">
     <div class="map-picture"{% if not campaign_map.show_dots %} data-hidden-dots{% endif %}>
-      <img src="{{ url_for('map_picture', name=name).path }}{% if campaign_map.place %}?place={{ campaign_map.place|urlencode }}{% endif %}" alt="Map of {{ campaign_map.name }}">
-      {% for point in campaign_map.points %}
-        <a class="map-dot" href="#map-place-{{ point.id }}" aria-label="{{ point.name }}"
+      {% set picture = url_for('map_picture', name=name).path ~ ("?place=" ~ campaign_map.place|urlencode if campaign_map.place else "") %}
+      <img src="{{ picture }}" alt="Map of {{ campaign_map.name }}">
+      {# On a phone a tap on the map, away from the dots, opens it full-screen to zoom (issue #453). #}
+      <button class="map-full-open" type="button" data-opens="map-full" aria-haspopup="dialog" aria-label="Open the map full-screen"></button>
+      {# Vague leads (D-217) first, as soft circles clipped to the picture, so a dot inside one stays on top. #}
+      {% set areas = campaign_map.points|selectattr("radius")|list %}
+      {% if areas %}
+      <div class="map-areas">
+        {% for point in areas %}
+        {% set goals = campaign_map.jobs.get(point.id, ()) %}
+        <a class="map-area" href="#map-place-{{ point.id }}" aria-label="{{ point.name }}, somewhere in this area{% if goals %}, job{% endif %}"
+           title="{{ point.name }} (somewhere in this area)" style="--x: {{ point.x }}%; --y: {{ point.y }}%; --r: {{ point.radius }}"></a>
+        {% endfor %}
+      </div>
+      {% endif %}
+      {% for point in campaign_map.points|rejectattr("radius") %}
+        {% set goals = campaign_map.jobs.get(point.id, ()) %}
+        <a class="map-dot{% if goals %} map-dot-job{% endif %}{% if point.made %} map-dot-made{% endif %}" href="#map-place-{{ point.id }}" aria-label="{{ point.name }}{% if goals %}, job{% endif %}"
            title="{{ point.name }}" style="--x: {{ point.x }}%; --y: {{ point.y }}%"></a>
       {% endfor %}
       {% if campaign_map.marker %}
@@ -45,13 +59,20 @@
               style="--x: {{ campaign_map.marker.x }}%; --y: {{ campaign_map.marker.y }}%"><span class="map-pin"></span></span>
       {% endif %}
     </div>
+    <p class="section-note map-zoom-note">Tap the map to open it full-screen.</p>
+    <dialog class="map-full" id="map-full" aria-label="Map of {{ campaign_map.name }}">
+      <form method="dialog" class="profile-close"><button aria-label="Close">×</button></form>
+      <img src="{{ picture }}" alt="Map of {{ campaign_map.name }}" loading="lazy">
+    </dialog>
     {% if campaign_map.points %}
       <figcaption class="map-details">
-        <p class="section-note map-instructions">Choose a dot to read about a place.</p>
+        <p class="section-note map-instructions">Choose a dot{% if areas %} or a circle{% endif %} to read about a place.</p>
         {% for point in campaign_map.points %}
           <article class="map-place" id="map-place-{{ point.id }}" tabindex="-1"{% if point == campaign_map.marker %} data-current{% endif %}>
             <h2>{{ point.name }}</h2>
+            {% if point.radius %}<p class="map-place-area">Somewhere in this area</p>{% endif %}
             <p>{{ point.description }}</p>
+            {% for goal in campaign_map.jobs.get(point.id, ()) %}<p class="map-job-goal">Job: {{ goal }}</p>{% endfor %}
           </article>
         {% endfor %}
       </figcaption>

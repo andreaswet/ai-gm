@@ -30,24 +30,38 @@
 
 :root {
   color-scheme: light;
-  --canvas: #e9e0cf;
-  --paper: #fbf6ea;
-  --facing-paper: #f3ead6;
-  --card: #fffaf0;
-  --paper-edge: #dccfb4;
-  --rule: #a8987b;
-  --ink: #26211c;
-  --muted: #625446;
-  --binding: #2a211c;
-  --on-binding: #f4ead6;
-  --shadow: #3a281a1a;
-  --red: #7b2c2d;
-  --red-dark: #5c1f23;
-  --on-red: #fbf6ea;
-  --gold: #a8792a;
-  --pool: #34567a;
+  --canvas: #e6d9bd;
+  --paper: #f4e9cf;
+  --facing-paper: #ead9b4;
+  --card: #f9f0dc;
+  --paper-edge: #c9b184;
+  --rule: #a08a62;
+  --ink: #2b1f15;
+  --muted: #54422f;
+  --binding: #3b2116;
+  --on-binding: #f4e6c4;
+  --shadow: #3a221040;
+  --red: #8a2119;
+  --red-dark: #6b1812;
+  --on-red: #fbf2dc;
+  --gold: #a87e2e;
+  --gold-hi: #e2c06e;
+  --pool: #2b4f86;
+  /* The play page lies on a leather cover; its pages have grain (D-190). */
+  --leather: #4a2a1c;
+  --leather-2: #2e1810;
+  --leather-grain: #ffffff06;
+  --leather-shade: #00000055;
+  --on-leather: #e9cf8a;
+  --spine: #3a22104d;
+  --paper-grain:
+    radial-gradient(circle at 12% 8%, #a0742e1f 0 3rem, transparent 7rem),
+    radial-gradient(circle at 90% 96%, #a0742e1a 0 4rem, transparent 10rem),
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/><feColorMatrix values='0 0 0 0 .35 0 0 0 0 .25 0 0 0 0 .12 0 0 0 .14 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  --marker-party: #34567a; /* fight-board markers keep these colours in both themes */
+  --marker-foe: #7b2c2d;
   --bad: var(--red);
-  --good: #2e5a36;
+  --good: #33644d;
   --radius: .5rem;
   --radius-lg: .75rem;
   --lift: 0 1px 2px var(--shadow), 0 .5rem 1.5rem var(--shadow);
@@ -71,24 +85,34 @@
 /* The dark look: theme.js sets data-theme from the saved choice or the device setting. */
 [data-theme="dark"] {
   color-scheme: dark;
-  --canvas: #12100e;
-  --paper: #1c1815;
-  --facing-paper: #231e1a;
-  --card: #29231e;
-  --paper-edge: #3b322a;
-  --rule: #5a4d40;
-  --ink: #ece3d0;
-  --muted: #a99b85;
-  --binding: #0d0b0a;
-  --on-binding: #ece3d0;
-  --shadow: #00000059;
-  --red: #dba74a;
-  --red-dark: #e8b866;
-  --on-red: #1a1410;
-  --gold: #dba74a;
-  --pool: #7fa6d1;
-  --bad: #de6f66;
-  --good: #86c995;
+  --canvas: #15100c;
+  --paper: #2a2119;
+  --facing-paper: #221a13;
+  --card: #31271d;
+  --paper-edge: #4c3b28;
+  --rule: #6b5840;
+  --ink: #eadcc0;
+  --muted: #c4b294;
+  --binding: #1d120c;
+  --on-binding: #eadcc0;
+  --shadow: #000000a0;
+  --red: #e5876c;
+  --red-dark: #efa088;
+  --on-red: #1b120c;
+  --gold: #c9a04c;
+  --gold-hi: #f0d28a;
+  --pool: #8fb0e6;
+  --bad: #ef8577;
+  --good: #8cc7a6;
+  --leather: #1d120c;
+  --leather-2: #0b0705;
+  --leather-grain: #ffffff05;
+  --leather-shade: #00000080;
+  --on-leather: #e9cf8a;
+  --spine: #00000066;
+  --paper-grain:
+    radial-gradient(circle at 12% 8%, #c9a04c0d 0 3rem, transparent 7rem),
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 .9 0 0 0 0 .7 0 0 0 .05 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -125,7 +149,7 @@ summary { color: var(--red); }
 
 .kicker, .plate-role {
   color: var(--muted);
-  font-size: .73rem;
+  font-size: .8125rem;
   font-weight: 650;
   letter-spacing: .14em;
   text-transform: uppercase;
@@ -178,12 +202,22 @@ summary { color: var(--red); }
 .settings summary {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  justify-content: center;
+  inline-size: 2.75rem;
   min-block-size: 2.75rem;
   list-style: none;
+  cursor: pointer;
 }
 .settings summary::-webkit-details-marker { display: none; }
-.settings summary::after { content: "▾"; }
+.settings summary svg {
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .settings ul {
   position: absolute;
   z-index: 1;
@@ -201,6 +235,7 @@ summary { color: var(--red); }
 .settings ul :focus-visible { outline-color: var(--red); }
 .settings li + li { margin-block-start: var(--space-2); }
 .settings .button { inline-size: 100%; }
+.settings a.button { display: flex; justify-content: center; text-decoration: none; }
 [data-theme="dark"] .when-light, :root:not([data-theme="dark"]) .when-dark { display: none; }
 
 .single-page { --measure: 70ch; }
@@ -244,6 +279,9 @@ summary { color: var(--red); }
 }
 
 .section-note { color: var(--muted); font-style: italic; }
+/* The turn's last paragraph invites the player to add a detail (D-201). */
+.turn .invite-note { color: var(--muted); font-family: var(--serif); font-style: italic; font-size: .8125rem; margin-block-start: var(--space-1); }
+.turn .dialogue + .invite-note { padding-inline-start: calc(var(--space-4) + var(--stroke)); }
 .flow > * + * { margin-block-start: var(--space-4); }
 .notice { color: var(--bad); }
 .storage-warning, form > .notice { margin-block-end: var(--space-4); }
@@ -277,6 +315,7 @@ summary { color: var(--red); }
 .field-label { display: block; font-weight: 650; }
 input, select, textarea {
   display: block;
+  min-block-size: 2.75rem;
   inline-size: 100%;
   margin-block: var(--space-2) var(--space-3);
   padding: var(--space-2) var(--space-3);
@@ -285,6 +324,8 @@ input, select, textarea {
   background: var(--card);
   color: var(--ink);
 }
+/* Ticks and dots keep their own size; their label is the 44 px target. */
+input:is([type="checkbox"], [type="radio"]) { min-block-size: auto; }
 textarea { min-block-size: var(--space-8); resize: vertical; }
 
 .title-page {
@@ -432,7 +473,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   line-height: 1.2;
 }
 .name-plate.in-party { min-inline-size: 8.5rem; }
-.name-plate > :is(.face, .plate-portrait) { grid-row: 1 / span 3; align-self: center; }
+.name-plate > :is(.face, .plate-portrait, .profile-open, .acts-pick) { grid-row: 1 / span 3; align-self: center; }
 .name-plate strong {
   align-self: center;
   display: -webkit-box;
@@ -445,7 +486,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .name-plate.foe { border-color: var(--bad); }
 .foe-tag { color: var(--bad); font-weight: 700; }
 .cast-divider { flex: none; align-self: center; padding-inline: var(--space-2); }
-.plate-role { letter-spacing: .06em; font-size: .68rem; }
+.plate-role { letter-spacing: .06em; font-size: .8125rem; }
 
 .face, .plate-portrait {
   display: grid;
@@ -461,10 +502,10 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   color: var(--on-binding);
   font: 700 1.25rem/1 var(--display);
 }
-.in-party > :is(.face, .plate-portrait) { border-radius: var(--radius); }
+.in-party :is(.face, .plate-portrait) { border-radius: var(--radius); }
 /* A hero's bars run under the portrait and name, at full width, so HP and WP read in full
    in a narrow rail (#563). */
-.name-plate.in-party > :is(.face, .plate-portrait) { grid-row: auto; }
+.name-plate.in-party > :is(.face, .plate-portrait, .profile-open, .acts-pick) { grid-row: auto; }
 .name-plate.in-party > .cast-health { grid-column: 1 / -1; }
 .name-plate.in-party strong { -webkit-line-clamp: 3; line-clamp: 3; }
 
@@ -472,7 +513,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  font-size: .72rem;
+  font-size: .8125rem;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   color: var(--muted);
@@ -500,6 +541,91 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 }
 .cast-health.down meter::-webkit-meter-bar { background: transparent; }
 
+/* The time: one mark per part of the day, filled up to now, then the words (D-204). The
+   time is never the part a long place line cuts. */
+.game-time { white-space: nowrap; }
+.time-marks { display: inline-flex; gap: .2em; margin-inline-end: .3em; vertical-align: .08em; }
+.time-marks i { inline-size: .5em; block-size: .5em; border: 1px solid currentColor; border-radius: 50%; }
+.time-marks i.past { background: currentColor; }
+
+/* The phone's one-line place and time (shown only on a phone, below). */
+.place-line { display: none; }
+
+/* On a phone the scene rail is a row of party portrait cards: portrait, HP bar, the ruleset's
+   first other bar (WP), name. The numbers stay for screen readers and show once more in the fight
+   panel and the sheet. Other people in the scene are on the People tab. The place line opens
+   the story, above the place's description. */
+@media (max-width: 43rem) {
+  .place-line {
+    display: block;
+    margin: 0 0 var(--space-2);
+    color: var(--muted);
+    font-size: .8125rem;
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .single-play:has(.place-line) .scene-overview :is(h1, .game-clock) {
+    position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .single-play .scene-overview { padding-block-end: var(--space-3); margin-block-end: var(--space-4); }
+  .single-play .scene-overview .place-description { margin-block-start: 0; }
+  .scene-rail { padding: var(--space-2) var(--space-3); }
+  /* Foes are in the fight panel; companions stay, drawn like the party cards (D-175). */
+  .cast-list:has(.in-party) > .foe, .cast-divider, .cast-list > .name-plate > .plate-role { display: none; }
+  /* Room inside the scrolling strip for the focus outline. */
+  .cast-list:has(.acts-pick) { margin: calc(-1 * var(--space-2)); padding: var(--space-2); }
+  .cast-list > .name-plate {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    flex: 0 0 5rem;
+    min-inline-size: 0;
+    max-inline-size: none;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  /* A companion's portrait sits in its profile button; the button fills the card's width. */
+  .cast-list > .name-plate > :is(.profile-open, .acts-pick) { order: 0; display: block; inline-size: 100%; }
+  .cast-list > .name-plate :is(.face, .plate-portrait) {
+    order: 0;
+    inline-size: 100%;
+    block-size: 4.5rem;
+    aspect-ratio: auto;
+    object-position: center 20%;
+    font-size: 2rem;
+  }
+  .cast-list > .name-plate > .cast-health { order: 1; }
+  /* HP and the ruleset's first other bar (WP); the rest are on the sheet. The numbers are read
+     out but not drawn (font size 0); a hero who is down shows the word "Down" by the striped
+     bar and a greyed portrait. */
+  .cast-list > .name-plate > .extra-bar ~ .extra-bar { display: none; }
+  .cast-list > .name-plate > .cast-health { gap: 0; block-size: .8125rem; }
+  .cast-list > .name-plate > .extra-bar { block-size: .375rem; }
+  .cast-list > .name-plate > .cast-health > span { font-size: 0; }
+  .cast-list > .name-plate .down-word { margin-inline-start: var(--space-1); font-size: .8125rem; line-height: 1; }
+  .cast-list > .name-plate > .cast-health meter { block-size: .375rem; }
+  .cast-list > .name-plate:has(.cast-health.down) :is(.face, .plate-portrait) { filter: grayscale(1); opacity: .55; }
+  .cast-list > .name-plate strong {
+    order: 2;
+    align-self: stretch;
+    display: block;
+    overflow: hidden;
+    font-size: .8125rem;
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* While a fight panel or a waiting roll is open, the cards drop their portraits to give the
+     story more room. */
+  .single-play:has(.fight-panel[open], .waiting-panel) .in-party > :is(.face, .plate-portrait, .profile-open, .acts-pick) { display: none; }
+}
+@media (max-width: 43rem) and (max-height: 34rem) {
+  .in-party > :is(.face, .plate-portrait, .profile-open, .acts-pick) { display: none; }
+}
+
 .visually-hidden, .scene-rail > h2 {
   position: absolute;
   inline-size: 1px;
@@ -518,35 +644,10 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   border: 0;
   background: none;
   color: var(--red);
-  font-size: .78rem;
+  font-size: .8125rem;
   text-decoration: underline;
   cursor: pointer;
 }
-
-/* A slim tab on the right edge opens the dice panel, on every screen and during a pause. */
-.dice-tab {
-  position: fixed;
-  /* Physical sides: the vertical text turns inline and block around. */
-  right: 0;
-  top: 40%;
-  z-index: 5;
-  width: 2.75rem;
-  min-height: 5rem;
-  padding: var(--space-3) 0;
-  border: var(--stroke) solid var(--rule);
-  border-right: 0;
-  border-radius: var(--radius) 0 0 var(--radius);
-  background: var(--card);
-  color: var(--red);
-  font-size: .78rem;
-  font-weight: 700;
-  letter-spacing: .12em;
-  text-transform: uppercase;
-  writing-mode: vertical-rl;
-  cursor: pointer;
-  box-shadow: var(--lift);
-}
-.dice-tab:hover { background: var(--facing-paper); }
 
 .dice-turn + .dice-turn { margin-block-start: var(--space-5); }
 .dice-turn > .kicker { border-block-end: var(--stroke) solid var(--paper-edge); }
@@ -584,7 +685,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   padding: 0 var(--space-2);
   border: var(--stroke) solid currentColor;
   border-radius: 1rem;
-  font-size: .72rem;
+  font-size: .8125rem;
   font-weight: 700;
   letter-spacing: .05em;
   text-transform: uppercase;
@@ -626,7 +727,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .roll-margin {
   flex: 1;
   text-align: center;
-  font-size: .78rem;
+  font-size: .8125rem;
   background: linear-gradient(currentColor, currentColor) center / 100% 1px no-repeat;
 }
 .roll-margin span { padding-inline: var(--space-2); background: var(--facing-paper); }
@@ -664,20 +765,80 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   padding: 0 var(--space-3) var(--space-3);
 }
 
-.raw-dice { margin-block-start: var(--space-2); font-size: .78rem; color: var(--muted); }
+/* The roll card with spinning dice (D-155): opens once over the story after a sent turn. */
+.roll-show {
+  inline-size: min(100% - 2rem, 24rem);
+  max-block-size: calc(100dvh - 2rem);
+  padding: var(--space-5);
+  overflow: auto;
+  border: var(--stroke) solid var(--paper-edge);
+  border-radius: var(--radius-lg);
+  background: var(--facing-paper);
+  color: var(--ink);
+  box-shadow: var(--lift);
+  text-align: center;
+}
+.roll-show::backdrop { background: var(--shadow); }
+.roll-show h2 { margin: 0; font: 600 1.9rem/1.1 var(--display); overflow-wrap: anywhere; }
+.roll-show-sub { margin: var(--space-1) 0 0; font-style: italic; }
+.roll-show-sub .muted { font-style: normal; font-size: .8125rem; }
+.roll-stage {
+  display: block;
+  inline-size: 10rem;
+  block-size: 10rem;
+  margin: var(--space-4) auto var(--space-3);
+  padding: 0;
+  border: var(--stroke) solid var(--rule);
+  border-radius: 50%;
+  outline: var(--stroke) dotted var(--rule);
+  outline-offset: var(--space-2);
+  background: var(--paper);
+  cursor: pointer;
+}
+/* Several dice get the card's full width, so their numbers stay readable. */
+.roll-stage.many { inline-size: 100%; border-radius: 5rem; }
+.roll-stage:focus-visible { outline: 2px solid var(--red); }
+.roll-stage:disabled { cursor: default; }
+.roll-stage canvas { display: block; inline-size: 100%; block-size: 100%; }
+.roll-show-result { visibility: hidden; text-align: start; }
+.roll-show.landed .roll-show-result { visibility: visible; }
+.roll-show-outcome { margin: 0; text-align: center; }
+.roll-show :is(.roll-badge, .roll-margin, .dice-link) { font-size: .8125rem; }
+.roll-show .roll-card-body { margin: 0; padding: 0; border: 0; }
+.roll-show .roll-card-sub { display: none; }
+/* Read on stays at the card's bottom edge, over its padding, when a long card scrolls. */
+.roll-show-foot {
+  position: sticky;
+  inset-block-end: calc(-1 * var(--space-5));
+  margin-block: var(--space-3) calc(-1 * var(--space-5));
+  padding-block: var(--space-3) var(--space-5);
+  border-block-start: var(--stroke) solid var(--paper-edge);
+  background: var(--facing-paper);
+}
+.roll-show form .button { inline-size: 100%; }
+.roll-show .dice-link { margin-inline: auto; }
+
+.raw-dice { margin-block-start: var(--space-2); font-size: .8125rem; color: var(--muted); }
 .raw-dice summary { min-block-size: 2.75rem; display: flex; align-items: center; cursor: pointer; }
 .raw-dice ul { margin: 0; padding-inline-start: var(--space-5); }
 
 .story { grid-area: story; min-inline-size: 0; }
 .turn { max-inline-size: var(--measure); }
+/* Focus lands on the new turn after a send so it is read out first; that is not a keyboard
+   move, so no ring is drawn around the story (phones showed one after every turn). */
+#latest-turn:focus, #asked:focus { outline: none; }
 .turn + .ornament { margin-block: var(--space-4); }
-.turn p, .single-page .journal-entry { font-size: 1.075rem; line-height: 1.6; }
+.turn p, .single-page .journal-entry, .prose.drop-cap { font-size: 1rem; line-height: 1.6; }
+/* The place a turn arrived at, in reading order before the narration (D-177). */
+.arrival { margin-block: var(--space-3); }
+.turn .arrival .kicker { margin: 0; font-size: .8125rem; line-height: 1.3; }
+.turn .arrival .place-description { margin-block-start: var(--space-1); font-size: .875rem; line-height: 1.45; }
 
 .drop-cap::first-letter {
-  float: left;
-  margin-inline-end: var(--space-2);
+  float: inline-start;
+  margin-inline-end: var(--space-1);
   color: var(--red);
-  font: 700 3.75rem/.84 var(--display);
+  font: 700 3.25rem/.85 var(--display);
 }
 
 .dialogue {
@@ -699,7 +860,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   border-inline-start: var(--stroke) solid var(--rule);
 }
 .margin-note blockquote { color: var(--red); }
-.margin-note .kicker { margin: 0; font-size: .7rem; }
+.margin-note .kicker { margin: 0; font-size: .8125rem; }
 
 .single-page .margin-note {
   inline-size: fit-content;
@@ -713,7 +874,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 
 .roll-slip {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: fit-content(40%) 1fr;
   gap: 0 var(--space-3);
   align-items: baseline;
   margin-block-start: var(--space-2);
@@ -721,7 +882,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   background: var(--facing-paper);
   border: var(--stroke) solid var(--paper-edge);
   border-radius: var(--radius);
-  font-size: .78rem;
+  font-size: .8125rem;
 }
 
 .roll-slip dd { margin: 0; }
@@ -756,9 +917,11 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   gap: var(--space-2);
   margin-block-end: var(--space-2);
 }
-.composer-tools .field-label { font-size: .86rem; white-space: nowrap; }
-.composer-tools select { flex: 1; min-inline-size: 0; max-inline-size: 16rem; min-block-size: 2.75rem; margin: 0; }
-.composer-tools .button { margin-inline-start: auto; white-space: nowrap; }
+.acts-note { flex: 1; min-inline-size: 0; margin: 0; color: var(--muted); font-size: .8125rem; line-height: 1.3; }
+.composer-tools .button { white-space: nowrap; }
+/* The tool buttons sit on the left; the pick-who-acts note follows them (D-175). */
+.acts-note { order: 1; text-align: end; }
+.composer-tools .badge { margin-inline-start: var(--space-2); font-size: .8125rem; }
 
 /* The text box and its send button read as one field. */
 .say-box {
@@ -781,10 +944,10 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   min-block-size: 1.2rem;
   margin-block-start: var(--space-1);
   color: var(--muted);
-  font-size: .78rem;
+  font-size: .8125rem;
 }
 @media not ((hover: hover) and (pointer: fine)) {
-  .enter-hint { visibility: hidden; }
+  .enter-hint { display: none; }
 }
 
 .sheet-heading {
@@ -813,23 +976,230 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 }
 
 .drawer::backdrop { background: var(--shadow); }
+
+/* A person's profile, opened from their portrait: the picture at full width, then what the
+   player knows. The whole drawer is the one scroll area. */
+.profile-open, .acts-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: 2.75rem;
+  max-inline-size: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.profile-open:hover .profile-open-name { text-decoration: underline; }
+/* A hero's portrait picks who acts this turn; the picked hero's portrait gets a thicker red frame. */
+.acts-pick { border-radius: var(--radius); }
+.acts-pick[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--paper), 0 0 0 6px var(--red); }
+.acts-pick[aria-pressed="true"]:focus-visible { outline-offset: 6px; }
+.drawer.profile { padding: 0; }
+.profile-close { position: sticky; inset-block-start: 0; z-index: 1; block-size: 0; }
+.profile-close button {
+  position: absolute;
+  inset: var(--space-3) var(--space-3) auto auto;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  border: var(--stroke) solid var(--rule);
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.profile-picture {
+  display: block;
+  inline-size: 100%;
+  aspect-ratio: 3 / 4;
+  max-block-size: 60dvh;
+  object-fit: cover;
+  object-position: top;
+}
+.profile-face { inline-size: 6rem; margin: var(--space-5) auto var(--space-6); border-radius: var(--radius); font-size: 3rem; }
+.profile-body {
+  position: relative;
+  margin-block-start: -4rem;
+  padding: 3rem clamp(var(--space-5), 5vw, var(--space-6)) var(--space-6);
+  background: linear-gradient(transparent, var(--paper) 3rem);
+}
+.profile-face + .profile-body { margin-block-start: 0; padding-block-start: 0; background: none; }
+.profile-body > * + * { margin-block-start: var(--space-3); }
+.profile-body h2 { font-size: 2rem; line-height: 1.1; overflow-wrap: break-word; }
+.profile-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  color: var(--muted);
+  font-size: .8125rem;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.profile-meta .down-word { flex: none; white-space: nowrap; }
+.profile-body .kicker { font-size: .8125rem; }
+.profile-body .cast-health { font-size: .875rem; }
+.profile-body .cast-health meter { block-size: .5rem; }
+.profile-body .relationship meter { max-inline-size: none; }
 .drawer[open] { animation: turn-in .25s ease-out; }
 .drawer .sheet-heading { border: 0; padding-block-start: 0; }
+.drawer .sheet-heading .button { white-space: nowrap; }
 
 @keyframes turn-in {
   from { transform: translateX(100%); }
   to { transform: translateX(0); }
 }
 
-.attributes {
+/* The character sheet (D-157): a top band like a game's character screen, then attribute
+   boxes and ruled sections like a printed sheet. Labels and words all come from the ruleset. */
+.drawer.character-sheet { inline-size: min(100%, 40rem); }
+.sheet-switch { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
+.sheet-switch .chip { min-block-size: 2.75rem; text-transform: none; }
+.sheet + .sheet { margin-block-start: var(--space-7); }
+.sheet-band {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-3) var(--space-4);
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+  padding-block: var(--space-4);
+  border-block: var(--double-rule);
+  border-block-width: 3px;
+  border-block-style: double;
+}
+.sheet-portrait.face, img.sheet-portrait {
+  display: grid;
+  place-items: center;
+  inline-size: 4.5rem;
+  aspect-ratio: 3 / 4;
+  border: 2px solid var(--gold);
+  border-radius: var(--radius);
+  object-fit: cover;
+  object-position: top;
+  font-size: 2rem;
+}
+.sheet-who { display: grid; gap: var(--space-1); }
+.sheet-who h2 { font-size: 1.9rem; line-height: 1.05; overflow-wrap: break-word; }
+.sheet-line { color: var(--muted); font-size: .9375rem; margin-block-end: var(--space-1); }
+.sheet-who .cast-health { font-size: .8125rem; }
+.sheet-who .cast-health meter { block-size: .55rem; }
+.sheet-who .cast-health span { min-inline-size: 5.5rem; }
+.sheet-conditions {
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  color: var(--bad);
+  font-weight: 600;
+  font-size: .875rem;
+}
+.sheet-boxes {
+  display: grid;
+  grid-template-columns: repeat(var(--boxes, 6), minmax(0, 1fr));
+  gap: var(--space-2);
+  margin-block: var(--space-5) 0;
+}
+.sheet-box {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  justify-items: center;
+  padding: var(--space-2) var(--space-1);
+  border: 3px double var(--rule);
+  border-radius: var(--radius);
+  background: var(--card);
+  text-align: center;
+}
+.sheet-box dt { font-size: .8125rem; font-weight: 700; letter-spacing: .1em; color: var(--muted); }
+.sheet-box abbr { text-decoration: none; }
+.sheet-box dd {
+  display: grid;
+  margin: 0;
+  font: 600 1.75rem/1.1 var(--display);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.sheet-box small { font: 600 .8125rem/1.3 var(--serif); color: var(--muted); }
+.sheet-box.harmed { border-color: var(--bad); }
+.sheet-box small.harm { color: var(--bad); }
+.sheet-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-block: var(--space-6) var(--space-2);
+  font: 700 .8125rem/1.2 var(--serif);
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--red);
+}
+.sheet-title::after { content: ""; flex: 1; border-block-start: var(--stroke) solid var(--rule); }
+.sheet-legend { margin-block-end: var(--space-2); color: var(--muted); font-size: .8125rem; }
+.sheet-rows.columns { columns: 2 13rem; column-gap: var(--space-6); }
+.sheet-rows.columns :is(summary, .sheet-line-row) { flex-wrap: nowrap; }
+.sheet-rows.columns .sheet-value { flex: none; }
+.sheet-group h4 {
+  margin-block: var(--space-3) 0;
+  font: 600 .8125rem/1.4 var(--serif);
+  letter-spacing: .1em;
+  color: var(--muted);
+  break-after: avoid;
+}
+.sheet-group ul { list-style: none; margin: 0; padding: 0; }
+.sheet-group li { break-inside: avoid; border-block-end: var(--stroke) solid var(--paper-edge); }
+.sheet-group summary, .sheet-line-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: last baseline;
+  gap: var(--space-1);
+  min-block-size: 2.75rem;
+  padding-block: var(--space-2);
+  box-sizing: border-box;
+}
+.sheet-group summary { cursor: pointer; list-style: none; }
+.sheet-group summary::-webkit-details-marker { display: none; }
+.sheet-group summary:hover .sheet-label { text-decoration: underline; }
+.sheet-mark { flex: none; min-inline-size: 1.1em; color: var(--red); font-size: .8125rem; }
+.sheet-label { flex: 0 1 auto; min-inline-size: 0; hyphens: auto; }
+.sheet-value { flex: 0 1 auto; margin-inline-start: auto; text-align: end; font-variant-numeric: tabular-nums; font-weight: 700; }
+.sheet-group details p { padding-block-end: var(--space-2); color: var(--muted); font-size: .875rem; }
+.sheet-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-5);
+  margin-block-start: var(--space-5);
+  border-block-end: var(--stroke) solid var(--rule);
+}
+.sheet-tabs [role="tab"] {
+  min-block-size: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-block-end: 3px solid transparent;
+  margin-block-end: -1px;
+  background: none;
+  color: var(--muted);
+  font: 600 .875rem/1.2 var(--serif);
+  cursor: pointer;
+}
+.sheet-tabs [role="tab"][aria-selected="true"] { border-color: var(--red); color: var(--red); }
+.sheet.tabbed .sheet-panel > .sheet-title {
+  position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+.sheet.tabbed .sheet-panel { padding-block-start: var(--space-4); }
+.sheet-panel .portrait-controls, .sheet-panel .bonds { margin-block-start: var(--space-3); }
+.sheet-panel :is(select, input) { min-block-size: 2.75rem; }
+.character-sheet .kicker { font-size: .8125rem; }
+@media (max-width: 43rem) {
+  .sheet-boxes { gap: var(--space-1); }
+  .sheet-box dd { font-size: 1.4rem; }
+  .sheet-who h2 { font-size: 1.6rem; }
+  .sheet-rows.columns { columns: 2 9.5rem; column-gap: var(--space-4); }
+  /* Two narrow columns: slightly smaller text, and break only between words. */
+  .sheet-rows.columns :is(.sheet-label, .sheet-value) { font-size: .875rem; }
+  .sheet-rows.columns .sheet-label { hyphens: manual; overflow-wrap: break-word; }
+  .sheet-tabs:has(> :nth-child(5)) { justify-content: space-between; column-gap: var(--space-3); }
 }
 
-.attributes div, .ledger div { border-block-start: var(--stroke) solid var(--paper-edge); }
-.attributes dt { font-size: .82rem; color: var(--muted); }
-.attributes dd { margin: 0; font-size: 1.3rem; }
+.ledger div { border-block-start: var(--stroke) solid var(--paper-edge); }
 
 .ledger div {
   display: grid;
@@ -839,26 +1209,14 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 }
 .ledger dd { margin: 0; color: var(--muted); text-align: end; }
 
-.diagnostics {
-  margin-block-start: var(--space-5);
-  padding-block-start: var(--space-4);
-  border-block-start: var(--double-rule);
-}
+.diagnostics { color: var(--muted); font-size: .86rem; }
+.diagnostics .sheet-heading h2 span { font-size: .86rem; font-weight: 400; }
 .diagnostics details { padding-block: var(--space-2); border-block-end: var(--stroke) solid var(--paper-edge); }
 .diagnostics details > :not(summary) { margin-block: var(--space-2); }
+.diagnostics details > summary { min-block-size: 2.75rem; display: flex; align-items: center; }
 .diagnostics .ledger { font-size: .86rem; }
 .diagnostics .ledger div { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 
-.diagnostics-fold {
-  padding-block-start: var(--space-3);
-  border-block-start: var(--stroke) solid var(--rule);
-  color: var(--muted);
-  font-size: .86rem;
-}
-.diagnostics-fold summary { color: inherit; }
-.diagnostics-fold > summary { color: var(--ink); font-weight: 650; }
-.diagnostics-fold > summary span { color: var(--muted); font-weight: 400; }
-.diagnostics-fold > .ledger { margin-block-start: var(--space-2); }
 
 .journal-folio > * + * { margin-block-start: var(--space-5); }
 .journal-turns > .prose { display: flow-root; }
@@ -892,7 +1250,9 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   }
 
   .pinned-play .composer textarea { block-size: 2.75rem; min-block-size: 0; padding-block: var(--space-2); }
-  .composer-tools .field-label { display: none; }
+  .composer-tools { flex-wrap: wrap; gap: var(--space-1); }
+  .composer-tools .acts-note { flex-basis: 100%; }
+  :is(.composer-tools, .say-box) .button { padding-inline: var(--space-2); font-size: .8125rem; }
   .composer-foot { min-block-size: 0; }
   .composer-foot:has(.thinking:empty) { display: none; }
 }
@@ -915,7 +1275,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 }
 
 .web-play .masthead-inner {
-  padding-block-start: max(var(--space-3), env(safe-area-inset-top));
+  padding-block-start: env(safe-area-inset-top);  /* as high as on the other tabs (D-175) */
   padding-inline: max(var(--gutter), env(safe-area-inset-left))
                   max(var(--gutter), env(safe-area-inset-right));
 }
@@ -937,18 +1297,20 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .web-play .breakdown .bar { display: flex; justify-content: space-between; gap: var(--space-2); }
 .web-play .meter { display: block; block-size: .25rem; background: var(--paper-edge); }
 .web-play .meter::before { content: ""; display: block; width: var(--share); height: 100%; background: var(--red); }
-.web-play .drawer .attributes { margin-block-start: var(--space-5); }
 .web-play .thinking { flex: 1; text-align: end; }
 .web-play form[data-turn] button:disabled { opacity: .6; cursor: wait; }
 
 /* A waiting roll (D-038): the ruleset's choices replace the text box until the player picks. */
 .waiting-panel { max-block-size: 60dvh; overflow: auto; overscroll-behavior: contain; }
 .waiting-panel > * + * { margin-block-start: var(--space-2); }
-.waiting-panel .choice > summary { list-style: none; cursor: pointer; inline-size: 100%; }
+.waiting-panel .choice > summary { display: block; list-style: none; cursor: pointer; inline-size: 100%; }
 .waiting-panel .choice > summary::-webkit-details-marker { display: none; }
 .waiting-panel .choice[open] > summary { display: none; }
 .waiting-panel > form .button, .waiting-panel .choice .button { inline-size: 100%; }
-.waiting-panel .choice-hint { margin: 0; font-size: .9rem; }
+/* Each choice's one line: what it does and what it costs (#451). */
+.waiting-panel .choice-line { display: block; margin: var(--space-1) 0 0; color: var(--muted); font-size: .875rem; line-height: 1.35; }
+.waiting-panel form > .choice-line:first-of-type { margin-block: 0 var(--space-2); }
+.waiting-panel form > .button + .choice-line { margin-block: var(--space-1) 0; }
 .waiting-panel .thinking { display: block; }
 .waiting-panel .thinking:empty { display: none; }
 .choice-options {
@@ -972,8 +1334,11 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .place-description {
   margin-block-start: var(--space-2);
   color: var(--muted);
+  font-size: .875rem;
   font-style: italic;
+  line-height: 1.45;
 }
+.threat-line { margin-block-start: var(--space-2); color: var(--bad); font-weight: 650; }
 
 /* The campaign's views sit in the top bar; on a phone they take a row of their own. */
 .masthead .campaign-tabs {
@@ -1004,8 +1369,10 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 @media (max-width: 43rem) {
   .masthead-inner { min-block-size: 0; }
   .brand { min-block-size: 2.75rem; }
-  .masthead .campaign-tabs { order: 3; flex-basis: 100%; margin-inline: calc(-1 * var(--space-2)); }
-  .campaign-tabs a { flex: 1; min-block-size: 2.75rem; padding-inline: var(--space-2); }
+  .masthead-inner { flex-wrap: nowrap; gap: 0 var(--space-2); }
+  .masthead .campaign-tabs { flex: 1 1 0; min-inline-size: 0; margin-inline-start: calc(-1 * var(--space-2)); }
+  .settings { flex: none; }
+  .campaign-tabs a { flex: 1 1 auto; min-block-size: 2.75rem; padding-inline: var(--space-2); white-space: nowrap; }
 }
 
 .map-heading { margin-block-end: var(--space-5); }
@@ -1056,6 +1423,30 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .map-dot:is(:hover, :focus-visible, :active)::before { background: var(--red); }
 .map-picture[data-hidden-dots] .map-dot:not(:hover, :focus-visible, :active)::before { opacity: 0; }
 .map-marker { pointer-events: none; }
+/* Vague leads (D-217): soft circles over the areas they name, their middles off the spot,
+   clipped to the picture and under every dot. */
+.map-areas { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.map-area {
+  pointer-events: auto;
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  inline-size: calc(var(--r) * 2%);
+  min-inline-size: 2.75rem;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border: 2px dashed var(--binding);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--binding) 12%, transparent);
+  -webkit-tap-highlight-color: transparent;
+}
+.map-area:is(:hover, :focus-visible, :active) { border-color: var(--red); }
+.map-place-area { font-style: italic; }
+/* A place an open job leads to (issue #585): a ring around its dot, explained in the header. */
+.map-dot-job::before { box-shadow: 0 0 0 1px var(--binding), 0 0 0 3px var(--on-binding), 0 0 0 5px var(--binding); }
+/* A place made in play (D-217) has no name on the picture, so its dot always shows. */
+.map-picture[data-hidden-dots] :is(.map-dot-job, .map-dot-made):not(:hover, :focus-visible, :active)::before { opacity: 1; }
+.map-job-goal { font-weight: 600; }
 .map-pin {
   display: inline-block;
   flex: none;
@@ -1080,7 +1471,34 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .map-places .map-place { display: block; margin-block-start: var(--space-4); overflow-wrap: anywhere; }
 .map-switch a { display: inline-flex; align-items: center; min-block-size: 2.75rem; }
 
+/* On a phone a tap on the map opens it full-screen, at its own size, to pan and zoom. */
+.map-full-open, .map-zoom-note { display: none; }
+.map-full {
+  inline-size: 100%;
+  max-inline-size: 100%;
+  block-size: 100%;
+  max-block-size: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--paper);
+  overflow: auto;
+}
+.map-full::backdrop { background: var(--shadow); }
+.map-full .profile-close { inset-inline-start: 0; inline-size: 100vw; }
+.map-full img { display: block; min-inline-size: 100%; max-inline-size: none; }
+
 @media (max-width: 43rem) {
+  .map-full-open {
+    display: block;
+    position: absolute;
+    inset: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: zoom-in;
+  }
+  .map-zoom-note { display: block; margin-block-start: var(--space-2); }
   .map-page .wrapper { padding: 0 max(env(safe-area-inset-left), env(safe-area-inset-right)); }
   .map-page .folio { border-inline: 0; border-radius: 0; }
 }
@@ -1113,7 +1531,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .board-figure { margin: 0; padding-block-end: var(--space-3); }
 .board-scroll { overflow-x: auto; }
 .board-svg { display: block; inline-size: 100%; min-inline-size: 20rem; block-size: auto; }
-.board-svg .b-label { fill: var(--muted); font: .8rem var(--serif); }
+.board-svg .b-label { fill: var(--muted); font: .8125rem var(--serif); }
 .board-svg .b-open { fill: var(--card); }
 .board-svg .b-wall { fill: var(--binding); }
 .board-svg .b-door { fill: var(--card); }
@@ -1126,16 +1544,20 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .board-svg .b-art-wall { fill: transparent; }
 .board-svg .b-grid { fill: none; stroke: var(--paper-edge); stroke-width: 1; }
 .board-svg .b-reach { fill: var(--gold); fill-opacity: .18; }
-.board-svg .b-party { fill: #34567a; stroke: var(--ink); stroke-width: 1.5; }
-.board-svg .b-foe { fill: #7b2c2d; stroke: var(--ink); stroke-width: 1.5; }
+.board-svg .b-party { fill: var(--marker-party); stroke: var(--ink); stroke-width: 1.5; }
+.board-svg .b-foe { fill: var(--marker-foe); stroke: var(--ink); stroke-width: 1.5; }
 .board-svg .b-hex { stroke: var(--paper-edge); stroke-width: 1; }
 .board-svg .b-bow { stroke: var(--ink); stroke-width: 3; stroke-linecap: round; }
 .board-svg .b-current { fill: none; stroke: var(--gold); stroke-width: 4; }
 .board-svg .b-mark { fill: #fbf6ea; font: 700 1.05rem var(--serif); }
+.board-svg .b-outline { fill: none; stroke-width: 3; }
+.board-svg .b-party.b-outline { stroke: var(--marker-party); }
+.board-svg .b-foe.b-outline { stroke: var(--marker-foe); }
+.board-svg .b-edge { fill: none; stroke: var(--ink); stroke-width: 1.5; }
 .board-legend { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin-block-start: var(--space-2); color: var(--muted); font-size: .86rem; }
 .board-legend .key { display: inline-block; inline-size: .9rem; block-size: .9rem; margin-inline-end: .35rem; vertical-align: -.1rem; border: 1px solid var(--rule); }
-.board-legend .key.party { border-radius: 50%; background: #34567a; }
-.board-legend .key.foe { border-radius: 3px; background: #7b2c2d; }
+.board-legend .key.party { border-radius: 50%; background: var(--marker-party); }
+.board-legend .key.foe { border-radius: 3px; background: var(--marker-foe); }
 .board-legend .key.wall { background: var(--binding); }
 .board-legend .key.tag { background: var(--facing-paper); }
 .board-legend .key.rough { background: repeating-linear-gradient(45deg, var(--card) 0 3px, var(--rule) 3px 4px); }
@@ -1201,7 +1623,8 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   text-wrap: balance;
 }
 .fight-button .button { flex-direction: column; }
-.fight-target { display: block; color: var(--muted); font-size: .8rem; font-weight: 400; }
+.fight-target, .fight-roll { display: block; color: var(--muted); font-size: .8125rem; font-weight: 400; }
+.button:has(> .fight-roll) { flex-direction: column; }
 .fight-pick { display: flex; flex-direction: column; min-inline-size: 0; }
 .fight-pick > summary { display: flex; align-items: center; justify-content: center; list-style: none; }
 .fight-pick > summary::-webkit-details-marker { display: none; }
@@ -1219,11 +1642,49 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 }
 .fight-targets .button { font-size: .9rem; }
 
-.fight-locked > summary, .fight-status > summary { font-size: .86rem; color: var(--muted); }
+.fight-locked > summary, .fight-status > summary {
+  display: flex;
+  align-items: center;
+  min-block-size: 2.75rem;
+  font-size: .86rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+.fight-locked > summary::before, .fight-status > summary::before { content: "▸"; margin-inline-end: var(--space-1); }
+:is(.fight-locked, .fight-status)[open] > summary::before { content: "▾"; }
+.fight-locked > summary::-webkit-details-marker, .fight-status > summary::-webkit-details-marker { display: none; }
+.fight-locked > summary, .fight-status > summary { list-style: none; }
 .fight-locked ul { margin: var(--space-2) 0 0; padding: 0; list-style: none; font-size: .86rem; }
 .fight-locked li { padding-block: var(--space-1); }
 .fight-locked strong { font-weight: 600; }
 .fight-why { color: var(--muted); }
+
+/* The order strip (#451): one line above the actions, the fighter whose turn it is stressed. */
+.fight-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: .8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.fight-strip li {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  padding: .15rem .45rem;
+  border: var(--stroke) solid var(--paper-edge);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--ink);
+}
+.fight-strip .strip-initial { font-weight: 700; }
+.fight-strip .is-actor { border-color: var(--red); box-shadow: inset 0 0 0 var(--stroke) var(--red); }
+.fight-strip .is-actor .strip-initial { color: var(--red); }
+.fight-strip .acted { color: var(--muted); }
+.fight-strip .down .strip-hp { color: var(--bad); font-weight: 700; }
 
 .fight-status { margin-block-start: var(--space-3); }
 .fight-order, .fight-log { margin: 0; padding: 0; list-style: none; }
@@ -1248,8 +1709,22 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .pinned-play .fight-panel + .composer { border-block-start: var(--stroke) solid var(--rule); }
 
 @media (max-width: 43rem) {
-  .fight-panel > summary { padding-inline: var(--space-3); }
-  .fight-body { max-block-size: 34dvh; padding-inline: var(--space-3); }
+  .fight-panel > summary { align-items: center; padding-inline: var(--space-3); font-size: 1.05rem; }
+  .fight-panel > summary::after { flex: none; }
+  .fight-body { max-block-size: 28dvh; padding-inline: var(--space-3); }
+  /* A soft edge at the bottom while more of the panel is below; it scrolls away at the end. */
+  .fight-body {
+    background:
+      linear-gradient(transparent, var(--facing-paper) 70%) bottom / 100% var(--space-5) no-repeat local,
+      linear-gradient(transparent, var(--rule)) bottom / 100% var(--space-3) no-repeat scroll;
+  }
+  /* An open fight panel leaves the story at least half the screen: the scene rail and the
+     text box's tools step aside while it is open (#451). */
+  .single-play:has(.fight-panel[open]) :is(.scene-rail, .composer-tools) { display: none; }
+  .fight-status .kicker { font-size: .8125rem; }
+  /* With a choice open, its own lines say what is asked; the heading steps aside so the
+     buttons clear the bottom fade (#701). */
+  .waiting-panel:has(.choice[open]) > #waiting-heading { display: none; }
   .single-page .margin-note { inline-size: auto; margin-inline-start: 0; }
 }
 
@@ -1277,23 +1752,38 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     background: var(--paper);
   }
-  .web-play .single-play > :is(.composer, .notice) {
+  .web-play .single-play > :is(.composer, .notice, .play-on) {
     grid-area: 2 / 2;
     border: var(--stroke) solid var(--paper-edge);
     border-radius: 0 0 var(--radius-lg) var(--radius-lg);
     background: var(--facing-paper);
   }
-  .web-play .single-play > .notice { padding: var(--space-3) var(--page-pad); }
+  .web-play .single-play > :is(.notice, .play-on) { padding: var(--space-3) var(--page-pad); }
   .web-play :is(.scene-rail, .fight-panel) {
     align-self: start;
     inline-size: min(100%, 21rem);
     max-block-size: 100%;
     overflow: auto;
     overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--muted) transparent;
+  }
+  /* The fight order fades into the page at the panel's bottom edge while more is below,
+     even where scrollbars are hidden (#449). At the end it sits on empty page. */
+  .web-play .fight-panel::after {
+    content: "";
+    display: block;
+    position: sticky;
+    inset-block-end: 0;
+    block-size: var(--space-4);
+    margin-block-start: calc(-1 * var(--space-2));
+    background: linear-gradient(transparent, var(--canvas));
+    pointer-events: none;
   }
   .web-play .scene-rail { grid-area: 1 / 1 / 3 / 2; justify-self: end; }
   .web-play .fight-panel { grid-area: 1 / 3 / 3 / 4; border: 0; background: none; }
   .web-play .fight-panel > summary, .web-play .fight-status > summary { display: none; }
+  .web-play .fight-strip { display: none; } /* the order card beside it already shows the order */
   .web-play .fight-body { max-block-size: none; padding: 0; overflow: visible; }
   .web-play :is(.scene-rail, .fight-controls, .fight-status) {
     padding: var(--space-4);
@@ -1306,6 +1796,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   .web-play .name-plate { max-inline-size: none; padding: var(--space-2) 0; border: 0; border-radius: 0; background: none; }
   .web-play .name-plate + .name-plate { border-block-start: var(--stroke) solid var(--paper-edge); }
   .web-play .fight-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .web-play .fight-actions > :has(.fight-roll) { grid-column: 1 / -1; }
   /* Docked dice (D-076): the latest turn's roll cards at the foot of the fight panel's column.
      The fight panel keeps the rest of the column and scrolls inside it, so its buttons stay
      reachable. */
@@ -1366,10 +1857,17 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   border-radius: var(--radius);
   background: var(--card);
 }
-.person h2 { font-size: 1.75rem; }
+.people-group { margin-block-start: var(--space-6); }
+.person h3 { margin: 0; font-size: 1.75rem; }
+.person .profile-meta { margin-block-start: var(--space-1); }
+.person.dead .profile-open :is(.face, .plate-portrait) { filter: grayscale(1); opacity: .55; }
 .person p { margin-block-start: var(--space-2); }
 .person > p:not([class]) { clear: both; }
-.person .face { float: inline-start; inline-size: 3rem; margin-inline-end: var(--space-3); font-size: 1.5rem; }
+.person .profile-open :is(.face, .plate-portrait) { flex: none; inline-size: 3rem; font-size: 1.5rem; }
+.person-portrait { clear: both; margin-block-start: var(--space-3); }
+.person-portrait > summary { display: flex; align-items: center; min-block-size: 2.75rem; cursor: pointer; }
+.person-portrait .portrait-controls { margin-block-start: var(--space-2); }
+.portrait-controls input[type="file"] { max-inline-size: 100%; min-block-size: 2.75rem; }
 .relationship { display: flex; align-items: center; gap: var(--space-2); clear: both; }
 .relationship-step { font-weight: 650; }
 .relationship meter { flex: 1; appearance: none; max-inline-size: 12rem; block-size: .45rem; }
@@ -1381,7 +1879,8 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 
 /* Character creator (#223, #470): an open book on a dark desk. Chapter tabs stick out of its
    left edge, the options are on the left page, the details on the right, a bar lies below. */
-.check-label { display: flex; align-items: center; gap: var(--space-2); margin-block-start: var(--space-4); }
+.check-label { display: flex; align-items: center; gap: var(--space-2); min-block-size: 2.75rem; margin-block-start: var(--space-4); }
+.check-label input { inline-size: auto; flex: none; margin: 0; padding: 0; }
 .creator-page {
   --desk: #2c1311;
   --on-desk: #ecdcb8;
@@ -1411,10 +1910,16 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .creator-page .masthead-inner, .creator { max-inline-size: 100rem; margin-inline: auto; }
 .creator { padding: 0 var(--gutter) var(--space-3); overflow-wrap: break-word; }
 .creator .button { border-radius: 2rem; white-space: nowrap; }
-.creator-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); padding-block-end: var(--space-3); color: var(--on-desk); }
+.creator-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: var(--space-2) var(--space-4); padding-block-end: var(--space-3); color: var(--on-desk); }
 .creator-top h1 { font-size: 1.7rem; font-weight: 600; }
 .creator-top .section-note { color: inherit; opacity: .8; font-size: 1.1rem; }
 .creator-tools { display: flex; gap: var(--space-2); }
+/* Roll the rest and Start over, as icons beside the title (D-174). */
+.tool { display: grid; place-items: center; inline-size: 2.75rem; block-size: 2.75rem; padding: 0; border: var(--stroke) solid color-mix(in srgb, currentColor 45%, transparent); border-radius: 50%; background: none; color: inherit; }
+.tool svg { inline-size: 1.4rem; block-size: 1.4rem; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.tool circle { fill: currentColor; stroke: none; }
+.tool.plain { border-color: transparent; opacity: .75; }
+.creator-top :focus-visible { outline-color: var(--on-desk); }
 .creator-book { display: grid; grid-template-columns: minmax(0, 1fr); min-inline-size: 0; }
 .creator-book > * { min-inline-size: 0; }
 
@@ -1445,7 +1950,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   border-radius: 1rem;
   background: var(--red);
   color: var(--on-red);
-  font: 600 .75rem/1.1 var(--serif);
+  font: 600 .8125rem/1.1 var(--serif);
   text-align: center;
 }
 
@@ -1479,6 +1984,11 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   text-transform: uppercase;
 }
 .group-head span { color: var(--muted); font-style: italic; font-weight: 400; letter-spacing: 0; }
+/* A folded kind of option: tap the head to open it (D-174). */
+summary.group-head { min-block-size: 2.75rem; align-items: center; cursor: pointer; list-style: none; }
+summary.group-head::-webkit-details-marker { display: none; }
+summary.group-head::after { content: "+"; margin-inline-start: auto; color: var(--muted); font-size: 1.1rem; }
+details[open] > summary.group-head::after { content: "–"; }
 .group-rule { margin-block: var(--space-3); border: 0; border-block-start: var(--stroke) solid var(--paper-edge); }
 .option-grid { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(6.25rem, 1fr)); gap: var(--space-2); padding: 0; margin: 0; }
 .option {
@@ -1495,10 +2005,15 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   background: none;
   color: var(--ink);
   font: 600 1rem/1.2 var(--serif);
+  min-block-size: 2.75rem;
   text-align: center;
   text-decoration: none;
   hyphens: none;
 }
+#picked, .creator-step { scroll-margin-block-start: var(--space-4); }
+/* Options that are sentences, such as weaknesses or kits, read as a one-column list (D-174). */
+.option-grid.long { grid-template-columns: minmax(0, 1fr); }
+.option-grid.long .option { justify-items: start; padding-inline: var(--space-3); text-align: start; }
 .option:hover, .option[aria-current] { background: color-mix(in srgb, var(--card) 55%, transparent); }
 .option.picked { background: var(--card); border-color: var(--gold); box-shadow: 0 1px 2px var(--shadow); }
 .glyph { color: var(--ink); font: 500 3rem/1.05 var(--display); }
@@ -1526,18 +2041,18 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .portrait-frame { justify-self: center; inline-size: min(100%, 18rem); }
 .option.picked .glyph, .option[aria-current] .glyph { color: var(--red); }
 .option-name::first-letter, .creator-right dd::first-letter, .detail-head h2::first-letter, .chip::first-letter { text-transform: uppercase; }
-.option-note { color: var(--muted); font-size: .8rem; font-style: italic; font-weight: 400; }
+.option-note { color: var(--muted); font-size: .8125rem; font-style: italic; font-weight: 400; }
 .tiles, .hero-stats { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); list-style: none; padding: 0; margin-block: var(--space-3); }
-:is(.tiles, .hero-stats) li { display: grid; justify-items: center; font-size: .72rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; }
+:is(.tiles, .hero-stats) li { display: grid; justify-items: center; font-size: .8125rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; }
 :is(.tiles, .hero-stats) b { font: 600 1.8rem/1 var(--display); font-variant-numeric: lining-nums; letter-spacing: 0; }
 .tiles li { color: var(--red); }
 .tiles b { color: var(--ink); }
 .tiles .plain { flex-basis: 100%; justify-items: start; color: var(--ink); font-size: 1rem; font-weight: 400; letter-spacing: 0; text-transform: none; }
 .free-text { display: grid; gap: var(--space-2); margin-block-start: var(--space-5); max-inline-size: 28rem; }
-.free-text input { padding: var(--space-2) var(--space-3); border: var(--stroke) solid var(--rule); border-radius: var(--radius); background: var(--card); color: var(--ink); }
+.free-text input, .free-text textarea { padding: var(--space-2) var(--space-3); border: var(--stroke) solid var(--rule); border-radius: var(--radius); background: var(--card); color: var(--ink); }
 .free-text .button { justify-self: start; }
 
-.to-list { display: inline-block; margin-block-end: var(--space-3); font-size: .9rem; }
+.to-list { display: inline-flex; align-items: center; min-block-size: 2.75rem; margin-block-end: var(--space-1); font-size: .9rem; }
 .detail-head { display: grid; grid-template-columns: minmax(5.5rem, 34%) minmax(0, 1fr); align-items: center; gap: var(--space-4) var(--space-5); }
 .detail-head h2 { font-size: clamp(2.2rem, 4.5vw, 3.4rem); }
 .plate {
@@ -1557,7 +2072,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 }
 .stats { margin-block-start: var(--space-3); }
 .stats div { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: var(--space-3); padding-block: .3rem; }
-.stats dt, .creator-right .ledger dt { color: var(--red); font-size: .74rem; font-weight: 600; letter-spacing: .1em; line-height: 2; text-transform: uppercase; }
+.stats dt, .creator-right .ledger dt { color: var(--red); font-size: .8125rem; font-weight: 600; letter-spacing: .1em; line-height: 2; text-transform: uppercase; }
 .stats dd, .creator-right .ledger dd { margin: 0; color: var(--ink); text-align: start; }
 @media (max-width: 43rem) {
   /* On a phone the portrait gets the full width above the name, instead of a
@@ -1569,7 +2084,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .detail-choose { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-block: var(--space-5); }
 .chosen { color: var(--good); font: italic 600 1.4rem/1 var(--display); }
 .chosen::before { content: "✓ "; }
-.drop-cap { font-size: 1.05rem; line-height: 1.7; }
+.creator .drop-cap { font-size: 1.05rem; line-height: 1.7; }
 /* Variants of one choice, such as a mage's schools (D-126). */
 .variant-name { margin: 0; color: var(--red); font-variant: small-caps; letter-spacing: .06em; font-size: 1.15rem; }
 .variant-name::first-letter { text-transform: uppercase; }
@@ -1581,12 +2096,19 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .variant:hover { border-color: var(--paper-edge); }
 .variant[aria-current] { background: var(--card); border-color: var(--gold); box-shadow: 0 1px 2px var(--shadow); }
 .variant.picked::before { content: "◆"; }
-.drop-cap::first-letter { float: inline-start; padding-inline-end: var(--space-2); color: var(--red); font: 600 4.6rem/.82 var(--display); }
+.creator .drop-cap::first-letter { float: inline-start; margin-inline-end: var(--space-2); color: var(--red); font: 600 4.6rem/.82 var(--display); }
 .flourish { display: block; inline-size: 100%; max-block-size: 2rem; margin-block: var(--space-5) var(--space-2); fill: none; stroke: var(--rule); }
 .traits { list-style: none; padding: 0; }
 .traits li { padding: var(--space-2) 0 var(--space-2) 1.6rem; border-block-end: var(--stroke) solid var(--paper-edge); }
 .traits li::before { content: "★"; float: inline-start; margin-inline-start: -1.6rem; color: var(--ink); }
 .creator-right .ledger div { display: block; padding-block: var(--space-2); }
+/* Picked so far: two short picks to a row, long ones and lists across (D-174). */
+.picked-ledger { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-4); }
+.picked-ledger .wide, .picked-ledger .section-note { grid-column: 1 / -1; }
+.creator-right .picked-ledger div { padding-block: var(--space-1) var(--space-2); }
+.creator-right .picked-ledger dd::first-letter { text-transform: uppercase; }
+.tags { list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin: 0; padding: 0; }
+.tags li { padding: 0 var(--space-2); border: var(--stroke) solid var(--paper-edge); border-radius: var(--radius); font-size: .95rem; }
 
 .creator-bar {
   position: sticky;
@@ -1601,7 +2123,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .hero { display: flex; align-items: center; gap: var(--space-3); min-inline-size: 0; color: inherit; text-decoration: none; }
 .hero .face { display: none; }
 .hero-name { display: grid; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: italic 600 1.4rem/1.1 var(--display); }
-.hero .left { font: italic .8rem/1.3 var(--serif); opacity: .85; }
+.hero .left { font: italic .8125rem/1.3 var(--serif); opacity: .85; }
 .hero-stats { display: none; margin: 0; }
 .creator-turns { display: flex; align-items: center; gap: var(--space-2); margin-inline-start: auto; }
 .next-title { display: none; white-space: pre; }
@@ -1640,10 +2162,31 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 }
 
 /* Inventory in the character sheet (#271, #229). */
+.drawer .inventory { margin-block-start: var(--space-3); }
+/* A one-letter first word: its space shrinks so both lines beside the initial line up. */
+.cap-space { font-size: 0; }
+.inventory h3 { margin: 0 0 var(--space-1); }
 .inventory ul { margin: var(--space-2) 0 0; padding: 0; list-style: none; }
 .inventory li { padding-block: var(--space-1); border-block-end: var(--stroke) solid var(--paper-edge); }
 .inventory summary { cursor: pointer; }
 .item-say { margin: var(--space-1) 0 0; color: var(--muted); font-style: italic; }
+/* Gear by slot (issue #582): the load first, then one line per item with its button. */
+.gear-load { margin-block-end: var(--space-2); font-size: .875rem; }
+/* The sheet's top band already shows the load. */
+#character-sheet .inventory .gear-load { display: none; }
+/* The Rest drawer has its own heading; the panel's inner title and scroll box are not needed. */
+.rest-drawer .fight-controls > h2 { display: none; }
+.rest-drawer .fight-body { max-block-size: none; overflow: visible; padding: 0; background: none; }
+.inventory .gear-slot { margin: var(--space-3) 0 0; font-size: 1rem; }
+.inventory .gear-rows li { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); min-block-size: 2.75rem; }
+.gear-rows li > details, .gear-rows li > span { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
+.gear-rows form { flex: none; }
+.gear-rows li > span { align-self: center; }
+.gear-rows details form { margin-block-start: var(--space-2); }
+/* A pack row's fold is the way to its button: a full 44 px tap target. */
+.inventory .gear-rows li:has(> details) { padding-block: 0; }
+.gear-rows summary { padding-block: .6rem; }
+.item-state { color: var(--muted); font-size: .875rem; }
 
 /* Item notes under a turn (#283): gains and losses that code applied. */
 .item-notes { margin: var(--space-2) 0 0; padding: 0; list-style: none; font-size: .86rem; }
@@ -1660,18 +2203,54 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .job-steps .done { text-decoration: line-through; color: var(--muted); }
 .job .muted { color: var(--muted); }
 .job-done, .job-failed, .job-dropped { opacity: .7; }
-.job form { margin-block-start: var(--space-2); }
+.job-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block-start: var(--space-2); }
+.job-next { font-weight: 600; }
+.job-map-link a { display: inline-flex; align-items: center; min-block-size: 2.75rem; }
+.job-pinned { border-inline-start: 3px solid var(--red); padding-inline-start: var(--space-3); }
+.job-fold { margin-block-start: var(--space-4); }
+.job-fold > summary { min-block-size: 2.75rem; display: flex; align-items: center; font-weight: 600; }
 .ability-list { margin: var(--space-2) 0 var(--space-4); padding: 0; list-style: none; }
 .ability { padding-block: var(--space-2); border-block-end: var(--stroke) solid var(--paper-edge); }
 .ability p { margin: var(--space-1) 0; }
 .ability .muted, .ability-owner .muted { color: var(--muted); }
-.ability-cost { font-size: .85em; color: var(--muted); }
-.ability form { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block-start: var(--space-2); }
+.ability-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
+.ability-cost { flex: none; font-size: .85em; color: var(--muted); }
+.ability > .fight-button, .ability-pick { max-inline-size: 20rem; margin-block-start: var(--space-2); }
+.ability-group { margin: var(--space-3) 0 0; font-size: .8125rem; }
 
 /* Undo last turn (D-085): a quiet fold under the composer. */
 .undo-turn { margin-block-start: var(--space-2); color: var(--muted); font-size: .85rem; }
 .undo-turn summary { cursor: pointer; }
 .undo-turn form { margin-block-start: var(--space-2); }
+/* On a phone Undo moves into the settings menu (#451); elsewhere it stays under the text box. */
+.settings-undo { display: none; }
+@media (max-width: 43rem) {
+  .settings-undo { display: list-item; }
+  .settings-undo .undo-turn { margin: 0; }
+  .settings-undo { max-inline-size: 16rem; }
+  .settings-undo .undo-turn { color: var(--ink); font-size: .9rem; }
+  .settings-undo .undo-turn > summary {
+    inline-size: auto;
+    justify-content: center;
+    border: var(--stroke) solid var(--rule);
+    border-radius: var(--radius);
+    color: var(--red);
+    font-weight: 650;
+  }
+  .single-play > .undo-turn { display: none; }
+  /* A cut-off pick fades at the panel's bottom edge, as the fight order does (#449). */
+  .waiting-panel { max-block-size: 35dvh; }
+  .waiting-panel::after {
+    content: "";
+    display: block;
+    position: sticky;
+    inset-block-end: 0;
+    block-size: var(--space-5);
+    margin-block-start: calc(-1 * var(--space-2));
+    background: linear-gradient(transparent, var(--paper));
+    pointer-events: none;
+  }
+}
 
 /* Things to take (issue #569): special finds as cards under the story, then the plain finds. */
 .finds { margin-block-start: var(--space-4); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
@@ -1685,7 +2264,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   overflow-wrap: anywhere;
 }
 .find-card > summary { min-block-size: 2.75rem; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); cursor: pointer; }
-.finds .roll-badge, .inventory .roll-badge, .attributes .roll-badge { font-size: .8125rem; }
+.finds .roll-badge, .inventory .roll-badge, .sheet .roll-badge { font-size: .8125rem; }
 .find-effect { margin: var(--space-1) 0 0; }
 .find-card > summary .muted { color: var(--muted); }
 .find-compare { display: grid; grid-template-columns: auto 1fr; gap: var(--space-1) var(--space-3); margin: var(--space-2) 0; }
@@ -1700,4 +2279,552 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   .find-compare dd { margin-block-end: var(--space-1); }
 }
 
-.attributes details p { font-size: 1rem; }
+
+/* Orders drawer: one order per hero, sent as one turn (#181). */
+.orders-form { display: grid; gap: var(--space-2); }
+.orders-form textarea { width: 100%; box-sizing: border-box; font: inherit; }
+.orders-form .button { justify-self: start; min-height: 2.75rem; margin-top: var(--space-2); }
+
+
+/* Developer note window (D-188): the picture of the page sent with the note. */
+.devnote-picture {
+  max-inline-size: 100%;
+  max-block-size: 12rem;
+  object-fit: contain;
+  justify-self: start;
+  border: var(--stroke) solid var(--rule);
+  border-radius: var(--radius);
+}
+
+/* The richer book (D-190): the play page is an open book on a leather cover. Pages carry
+   grain and a gilt double rule, the player's words are a red rubric, rolls are a gloss under
+   them, and portraits are framed like miniatures. Only tokens name colours. */
+/* The root gets a plain colour so the leather paints on the fixed body itself, not on a
+   zero-height root. */
+html:has(> body.web-play) { background: var(--leather-2); }
+.web-play {
+  background:
+    radial-gradient(ellipse at 50% 40%, transparent 40%, var(--leather-shade)),
+    repeating-linear-gradient(37deg, var(--leather-grain) 0 2px, transparent 2px 5px),
+    linear-gradient(var(--leather), var(--leather-2));
+}
+.web-play .masthead { border-block-end: 0; background: none; color: var(--on-leather); }
+.web-play .campaign-tabs a { font: 600 1.3rem/1 var(--display); }
+.web-play .campaign-tabs a[aria-current="page"] { border-block-end-color: transparent; font-weight: 700; }
+.web-play .campaign-tabs a[aria-current="page"]::before,
+.web-play .campaign-tabs a[aria-current="page"]::after {
+  content: "❦";
+  margin-inline: var(--space-2);
+  color: var(--gold);
+  font-size: .85rem;
+  font-style: normal;
+}
+.web-play .single-play {
+  position: relative;
+  background-color: var(--paper);
+  background-image: var(--paper-grain);
+}
+/* The gilt double rule round the page; it never takes a tap. */
+.web-play .single-play::after {
+  content: "";
+  position: absolute;
+  inset: var(--space-2);
+  border: 3px double var(--gold);
+  pointer-events: none;
+}
+.web-play .scene-rail, .web-play .composer { background: none; }
+.web-play .composer { border-block-start: var(--stroke) solid var(--paper-edge); }
+
+/* The place: its name in red, centred, with the time as a quiet line and a flourish. */
+.web-play .scene-overview { text-align: center; border-block-end: 0; }
+.web-play .scene-overview h1 { color: var(--red); font-weight: 600; }
+.web-play .scene-overview .game-clock {
+  margin-block-start: var(--space-2);
+  font: 1.1rem var(--display);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.web-play .scene-overview::after {
+  content: "⁘ ❦ ⁘";
+  display: block;
+  margin-block-start: var(--space-3);
+  color: var(--gold);
+  letter-spacing: .5rem;
+}
+.web-play .scene-overview :is(.place-description, .threat-line, .place-line) { text-align: start; }
+
+/* The opening letter is an illuminated initial. */
+.web-play .drop-cap::first-letter {
+  margin: .3rem var(--space-3) 0 0;
+  padding: .45rem .5rem .35rem;
+  border: 3px double var(--gold-hi);
+  background: var(--red);
+  color: var(--on-red);
+  font: 700 3.6rem/.8 var(--display);
+}
+.web-play .ornament { color: var(--gold); }
+.web-play .ornament .imprint { inline-size: auto; block-size: auto; border: 0; background: none; transform: none; }
+.web-play .ornament .imprint::before { content: "❦"; }
+
+/* The player's words: a rubric with a pilcrow in the margin. */
+.web-play .margin-note {
+  position: relative;
+  inline-size: auto;
+  margin: var(--space-3) 0 var(--space-2);
+  padding: 0 0 0 var(--space-6);
+  border: 0;
+}
+.web-play .margin-note::before {
+  content: "¶";
+  position: absolute;
+  inset-inline-start: var(--space-1);
+  inset-block-start: -.1rem;
+  color: var(--red);
+  font: 700 1.6rem/1 var(--display);
+}
+.web-play .margin-note .kicker { font-size: .8125rem; letter-spacing: 0; text-transform: none; }
+/* The one italic on the page: what the player said. */
+.web-play .margin-note blockquote { font: italic 600 1.45rem/1.3 var(--display); }
+/* What the dice decided: an upright slip with a gilt edge, set apart from words and story. */
+.web-play .margin-note .roll-slip {
+  display: block;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  margin-block-start: var(--space-2);
+  padding: var(--space-2) var(--space-4) var(--space-2) var(--space-3);
+  border: 0;
+  border-inline-start: 3px solid var(--gold);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: var(--facing-paper);
+  color: var(--ink);
+  font: .9rem/1.5 var(--serif);
+}
+.web-play .margin-note .roll-slip :is(dt, dd) { display: inline; }
+.web-play .margin-note .roll-slip .attack-row { display: block; }
+.web-play .margin-note .roll-slip dt { color: var(--ink); font-weight: 600; }
+.web-play .margin-note .roll-slip dd { margin-inline: .4em var(--space-4); }
+.web-play .margin-note .roll-slip strong { color: var(--red); }
+.web-play .margin-note .roll-slip .attack-row + .attack-row { margin: 0; padding: 0; border: 0; }
+.web-play .margin-note .dice-link { display: inline-block; margin-inline-start: var(--space-3); vertical-align: middle; }
+/* The slip and "Show the dice" share a line, so a roll takes one row, not two. */
+.web-play .margin-note .roll-slip { display: inline-block; vertical-align: middle; }
+.web-play .turn + .ornament { margin-block: var(--space-2); }
+.web-play .turn > .prose + .prose { margin-block-start: var(--space-2); }
+.web-play .place-description { color: var(--ink); }
+
+/* One button shape on the page: the same corner and a red edge; the main one is filled. */
+.web-play :is(.button, .fight-pick > summary) { border-radius: var(--radius); }
+.web-play .button:is(.secondary, .quiet) { border-color: currentColor; }
+.web-play .button:not(.secondary, .quiet) { box-shadow: 0 2px 0 var(--red-dark); }
+
+/* The writing desk: tools, the text and Send are one framed control. */
+.web-play .composer-tools:has(.button, .acts-note) {
+  margin: 0;
+  padding: var(--space-2);
+  border: 3px double var(--gold);
+  border-block-end: var(--stroke) solid var(--paper-edge);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--card);
+}
+.web-play .composer-tools .button { min-block-size: 2.75rem; padding-block: 0; }
+/* Without a text box (a waiting roll, the end) the tool row is a small panel of its own. */
+.web-play .single-play > .composer-tools { inline-size: fit-content; border-block-end: 3px double var(--gold); border-radius: var(--radius-lg); }
+.web-play .say-box {
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border: 3px double var(--gold);
+  border-radius: var(--radius-lg);
+}
+.web-play .composer-tools:has(.button, .acts-note) ~ .say-box { border-block-start: 0; border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+.web-play .composer-tools { flex-wrap: wrap; }
+.web-play .composer-tools .acts-note { flex-basis: 100%; }
+.web-play .say-box textarea { padding-inline: 0; }
+.web-play .say-box textarea::placeholder { font-style: normal; }
+
+/* The left page's place and opening show only in the open book (wide screens). */
+.web-play .page-scene { display: none; }
+
+/* Loot: a line of the story with one button per thing; no box, no picker. */
+.web-play .finds:has(.find-line) { margin-block-start: var(--space-4); padding-block-start: var(--space-3); border-block-start: var(--stroke) solid var(--paper-edge); }
+.web-play .find-line { font: 600 1.3rem/1.3 var(--display); }
+.web-play .finds .fight-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block-start: var(--space-2); }
+.web-play .finds .fight-actions > .find-pick { flex: 0 1 auto; min-inline-size: 0; max-inline-size: 100%; }
+.web-play .finds .fight-actions .button { inline-size: auto; max-inline-size: 100%; padding-inline: var(--space-4); white-space: normal; text-align: start; }
+.web-play .find-more { flex-basis: 100%; }
+.web-play .find-more > summary { min-block-size: 2.75rem; align-content: center; }
+
+/* Portraits are framed like miniatures: upright, with one gilt frame (D-203). */
+.web-play .name-plate.in-party :is(.face, .plate-portrait) {
+  inline-size: 4.5rem;
+  block-size: 5.75rem;
+  aspect-ratio: auto;
+  border: 2px solid var(--gold);
+  border-radius: 2px;
+  box-shadow: 0 3px 8px var(--shadow);
+  object-position: center 15%;
+}
+.web-play .acts-pick { border-radius: 2px; }
+.web-play .acts-pick[aria-pressed="true"] :is(.face, .plate-portrait) { border-color: var(--red); border-width: 4px; }
+.web-play .acts-pick[aria-pressed="true"] { box-shadow: none; }
+.web-play .name-plate strong { font: 700 1.2rem/1.1 var(--display); }
+
+@media (max-width: 43rem) {
+  .web-play .campaign-tabs a[aria-current="page"]::before,
+  .web-play .campaign-tabs a[aria-current="page"]::after { content: none; }
+  .web-play .single-play { margin-inline: var(--space-2); border-radius: var(--radius) var(--radius) 0 0; }
+  .web-play .single-play::after { inset: var(--space-1) var(--space-1) 0; border-block-end: 0; }
+  .web-play .scene-rail { margin-inline: var(--space-2); }
+  /* On a phone a party card lies on its side: framed portrait, then name and bars. */
+  .web-play .cast-list > .name-plate:not(.foe) {
+    display: grid;
+    grid-template-columns: 2.9rem minmax(0, 1fr);
+    grid-template-rows: auto auto auto;
+    align-content: center;
+    column-gap: var(--space-2);
+    flex: 0 0 9.5rem;
+  }
+  .web-play .cast-list > .name-plate > :is(.face, .plate-portrait, .profile-open, .acts-pick) { grid-row: 1 / span 3; grid-column: 1; }
+  .web-play .cast-list > .name-plate :is(.face, .plate-portrait) {
+    inline-size: 2.9rem;
+    block-size: 3.7rem;
+    font-size: 1.5rem;
+  }
+  .web-play .cast-list > .name-plate strong { order: 0; grid-column: 2; font-size: 1.15rem; text-align: start; }
+  .web-play .cast-list > .name-plate > .cast-health { grid-column: 2; }
+  /* With the portraits hidden (an open fight or a waiting roll) the card is one column. */
+  .web-play .single-play:has(.fight-panel[open], .waiting-panel) .cast-list > .name-plate:not(.foe) { grid-template-columns: minmax(0, 1fr); }
+  .web-play .single-play:has(.fight-panel[open], .waiting-panel) .cast-list > .name-plate > :is(strong, .cast-health) { grid-column: 1; }
+  .web-play .say-box textarea { font-size: 1.2rem; }
+}
+
+@media (min-width: 80rem) {
+  /* An open book: the people on the left page, the story on the right, the spine between. */
+  .web-play .single-play { column-gap: 0; background: none; }
+  .web-play .single-play::after { content: none; }
+  .web-play :is(.scene-rail, .play-scroll, .single-play > .composer, .single-play > .notice, .single-play > .play-on) {
+    background-color: var(--paper);
+    background-image: var(--paper-grain);
+    border-color: var(--gold);
+  }
+  .web-play .scene-rail {
+    align-self: stretch;
+    max-block-size: none;
+    border: 3px double var(--gold);
+    border-inline-end: 0;
+    border-radius: var(--radius-lg) 0 0 var(--radius-lg);
+    box-shadow: inset -2.5rem 0 2.5rem -2rem var(--spine);
+  }
+  .web-play .play-scroll {
+    border: 3px double var(--gold);
+    border-block-end: 0;
+    border-radius: 0 var(--radius-lg) 0 0;
+    box-shadow: inset 2.5rem 0 2.5rem -2rem var(--spine);
+  }
+  .web-play .single-play > :is(.composer, .notice, .play-on) {
+    border: 3px double var(--gold);
+    border-block-start: var(--stroke) solid var(--paper-edge);
+    border-radius: 0 0 var(--radius-lg) 0;
+    box-shadow: inset 2.5rem 0 2.5rem -2rem var(--spine);
+  }
+  /* Out of a fight the two pages share the width. In a fight the people stay a narrow
+     list beside the story so the fight panel fits on the right. */
+  .web-play .single-play:not(:has(.fight-panel)) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, calc(var(--measure) + 2 * var(--page-pad)));
+    inline-size: min(100%, 88rem);
+    margin-inline: auto;
+  }
+  .web-play .single-play:not(:has(.fight-panel)) .scene-rail {
+    display: flex;
+    flex-direction: column;
+    justify-self: stretch;
+    inline-size: auto;
+    padding: var(--space-7) var(--space-6) var(--space-5);
+  }
+  /* The left page: the place, the opening, then the people as a row of framed portraits. */
+  .web-play .single-play:not(:has(.fight-panel)) .page-scene { display: block; text-align: center; }
+  .web-play .single-play:not(:has(.fight-panel)) .page-runner { color: var(--muted); font: 1.1rem var(--display); }
+  .web-play .single-play:not(:has(.fight-panel)) .page-title { margin-block-start: var(--space-2); color: var(--red); font: 600 clamp(2.4rem, 3.4vw, 3.2rem)/1 var(--display); text-wrap: balance; }
+  .web-play .single-play:not(:has(.fight-panel)) .page-title::after { content: "⁘ ❦ ⁘"; display: block; margin-block: var(--space-3) var(--space-4); color: var(--gold); font-size: 1rem; letter-spacing: .5rem; }
+  .web-play .single-play:not(:has(.fight-panel)) .page-scene :is(.page-opening, .page-look) { text-align: start; }
+  .web-play .single-play:not(:has(.fight-panel)) .page-look { margin-block-start: var(--space-4); font-style: italic; line-height: 1.45; }
+  /* Their copies in the story hide; the story's heading stays for screen readers. */
+  .web-play .single-play:not(:has(.fight-panel)):has(.page-scene) .scene-overview :is(h1, .game-clock) {
+    position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .web-play .single-play:not(:has(.fight-panel)):has(.page-scene) .scene-overview > .overview-runner,
+  .web-play .single-play:not(:has(.fight-panel)):has(.page-scene) .scene-overview::after,
+  .web-play .single-play:not(:has(.fight-panel)):has(.page-scene) .scene-overview > .place-description,
+  .web-play .single-play:not(:has(.fight-panel)):has(.page-opening) .story > .drop-cap { display: none; }
+  .web-play .single-play:not(:has(.fight-panel)):has(.page-scene) .scene-overview { margin: 0; padding: 0; }
+  .web-play .single-play:not(:has(.fight-panel)) .scene-rail > h2 {
+    position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-5) var(--space-4);
+    margin-block: auto;
+    padding-block-start: var(--space-5);
+  }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate,
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate.in-party {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-1);
+    inline-size: 7.25rem;
+    min-inline-size: 0;
+    padding: 0;
+    text-align: center;
+  }
+  .web-play .single-play:not(:has(.fight-panel)) .name-plate + .name-plate { border: 0; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-divider { display: none; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate :is(.face, .plate-portrait) {
+    inline-size: 6.5rem;
+    block-size: 8.25rem;
+    border: 2px solid var(--gold);
+    border-radius: 2px;
+    box-shadow: 0 3px 8px var(--shadow);
+    object-position: center 15%;
+    font-size: 2.75rem;
+  }
+  /* The fewer the people, the bigger the frames; each also shrinks to the room the page has. */
+  .web-play .single-play:not(:has(.fight-panel)) .scene-rail { container-type: inline-size; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list { --frame: min(6.5rem, calc((100cqi - 3rem) / 4 - 1.5rem), 15vh); }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(4 of .name-plate))) { --frame: min(8rem, calc((100cqi - 2rem) / 3 - 1.5rem), 19vh); }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(3 of .name-plate))) { --frame: min(10.5rem, 11vw, 24vh); }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(2 of .name-plate))) { --frame: min(13.5rem, 24vh); }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(5 of .name-plate))) > .name-plate { inline-size: calc(var(--frame) + 1.5rem); }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(5 of .name-plate))) > .name-plate :is(.face, .plate-portrait) { inline-size: var(--frame); block-size: calc(var(--frame) * 1.28); font-size: calc(var(--frame) * .43); }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate .acts-pick[aria-pressed="true"] :is(.face, .plate-portrait) {
+    border-color: var(--red);
+    border-width: 4px;
+  }
+.web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate.foe :is(.face, .plate-portrait) { border-color: var(--bad); }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate:has(.cast-health.down) :is(.face, .plate-portrait) { filter: grayscale(1); opacity: .6; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate strong { margin-block-start: var(--space-3); font: 700 1.6rem/1.1 var(--display); }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate .plate-role { font-size: .875rem; letter-spacing: 0; text-transform: none; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate > .cast-health { inline-size: 100%; color: var(--ink); font-size: .9375rem; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate > .cast-health meter { block-size: .6rem; }
+  /* HP and the ruleset's first other bar; the rest are on the Sheet, as on a phone. */
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate > .extra-bar ~ .extra-bar { display: none; }
+  /* Five people or more: smaller frames, one-line names, HP only, so eight fit two rows. */
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-child(5 of .name-plate)) { gap: var(--space-3); }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-child(5 of .name-plate)) > .name-plate { inline-size: min(6rem, calc((100cqi - 2.25rem) / 4)); min-inline-size: 0; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-child(5 of .name-plate)) > .name-plate :is(.face, .plate-portrait) { inline-size: 3.5rem; block-size: 4.5rem; font-size: 1.5rem; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-child(5 of .name-plate)) > .name-plate strong { max-inline-size: 100%; overflow: hidden; font-size: 1.1rem; text-overflow: ellipsis; white-space: nowrap; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-child(5 of .name-plate)) > .name-plate :is(.extra-bar, .plate-role) { display: none; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-child(5 of .name-plate)) > .name-plate > .cast-health meter { min-inline-size: 1.5rem; }
+  /* If they still overflow, a fade in the page's foot is the visible edge of the scroll. */
+  .web-play .single-play:not(:has(.fight-panel)) .scene-rail::after {
+    content: "";
+    position: sticky;
+    inset-block-end: calc(-1 * var(--space-5));
+    flex: none;
+    block-size: var(--space-5);
+    margin-block: 0 calc(-1 * var(--space-5));
+    background: linear-gradient(transparent, var(--paper));
+    pointer-events: none;
+  }
+  /* Where the browser can tell, the fade shows only while there is more below. */
+  @supports (animation-timeline: scroll()) {
+    .web-play .single-play:not(:has(.fight-panel)) .scene-rail::after { opacity: 0; animation: page-fade linear both; animation-timeline: scroll(nearest block); }
+  }
+  /* The rolls are slips in the story; the docked card goes (D-190). */
+  .web-play .dice-dock { display: none; }
+  .web-play .single-play:has(.dice-dock) .fight-panel { max-block-size: 100%; }
+  .web-play :is(.fight-controls, .fight-status) { border: 3px double var(--gold); background-color: var(--paper); background-image: var(--paper-grain); }
+  .web-play .fight-panel::after { block-size: var(--space-3); background: linear-gradient(transparent, color-mix(in srgb, var(--leather-2) 55%, transparent)); }
+  /* Undo sits on the leather below the pages. */
+  .web-play .single-play > .undo-turn :is(summary, .muted) { color: var(--on-leather); }
+  .web-play .single-play > .undo-turn :focus-visible { outline-color: var(--on-leather); }
+}
+
+@keyframes page-fade { 0%, 97% { opacity: 1; } 100% { opacity: 0; } }
+
+/* Fight buttons in three kinds (D-200): attacks are red and tinted, defence is lapis,
+   other moves are quiet tinted chips, so the eye finds the attack first. */
+.web-play .fight-group + .fight-group { margin-block-start: var(--space-5); }
+.web-play .fight-group-name { margin: 0 0 var(--space-1); color: var(--ink); font: 600 1.1rem/1.2 var(--display); }
+.web-play .fight-group-attack .button { border-color: var(--red); background: color-mix(in srgb, var(--red) 9%, var(--card)); }
+.web-play .fight-group-attack .button:hover:not(:disabled) { background: color-mix(in srgb, var(--red) 16%, var(--card)); }
+.web-play .fight-group-defend .button { border-color: var(--pool); color: var(--pool); }
+.web-play .fight-group-defend .button:hover:not(:disabled) { background: color-mix(in srgb, var(--pool) 10%, var(--card)); }
+.web-play .fight-group-other .button { border-color: var(--muted); background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 1px 0 var(--paper-edge); }
+.web-play .fight-group-other .button:hover:not(:disabled) { border-color: var(--ink); background: var(--facing-paper); }
+.web-play .fight-group-other .fight-pick > summary::after { color: var(--muted); }
+
+/* HP and other bars: a sunk track with a gilt hairline and a fill with a soft top light. */
+.web-play .cast-health { font-variant-numeric: tabular-nums; }
+.web-play .cast-health meter::-webkit-meter-bar {
+  border: 0;
+  background: color-mix(in srgb, var(--ink) 10%, var(--paper));
+  box-shadow: inset 0 1px 2px var(--shadow);
+}
+.web-play .cast-health meter::-webkit-meter-optimum-value { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--paper) 40%, transparent); }
+.web-play .cast-health meter::-moz-meter-bar { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--paper) 40%, transparent); }
+.web-play .cast-health meter { border-radius: 1rem; background: color-mix(in srgb, var(--ink) 10%, var(--paper)); box-shadow: 0 0 0 1px var(--gold); }
+.web-play .cast-list > .name-plate > .cast-health meter { block-size: .5rem; }
+.web-play .cast-health.down meter { background: repeating-linear-gradient(135deg, var(--facing-paper) 0 3px, var(--rule) 3px 4px); }
+.web-play .cast-health.down meter::-webkit-meter-bar { background: transparent; box-shadow: none; }
+
+/* Entering and leaving a fight: the left page and the fight panel move instead of jumping. */
+@view-transition { navigation: auto; }
+.web-play .scene-rail { view-transition-name: scene-rail; }
+.web-play .fight-panel { view-transition-name: fight-panel; }
+.web-play .composer { view-transition-name: composer; }
+::view-transition-group(*) { animation-duration: .35s; animation-timing-function: cubic-bezier(.2, .7, .2, 1); }
+::view-transition-new(fight-panel):only-child { animation: fight-in .35s cubic-bezier(.2, .7, .2, 1) both; }
+::view-transition-old(fight-panel):only-child { animation: fight-out .25s ease-in both; }
+@keyframes fight-in { from { opacity: 0; transform: translateX(1.5rem); } }
+@keyframes fight-out { to { opacity: 0; transform: translateX(1.5rem); } }
+@media (prefers-reduced-motion: reduce) {
+  @view-transition { navigation: none; }
+}
+
+/* Phone, fight open: the tool row hides, so the text box keeps its own top edge. */
+@media (max-width: 43rem) {
+  .web-play .single-play:has(.fight-panel[open]) .say-box { border-block-start: 3px double var(--gold); border-radius: var(--radius-lg); }
+}
+
+/* Round four (D-200). Attacks: one line each, the roll at the right end; the target is in
+   the heading when every attack aims at it. */
+.web-play .fight-group-attack .fight-button .button { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--space-3); padding-inline: var(--space-4); text-align: start; }
+.web-play .fight-group-attack .fight-button .button > :is(.fight-target, .fight-roll) { display: inline; }
+/* The place in a fight: the place's own name large, the wider places above it small,
+   as on the left page outside a fight. */
+.web-play .scene-overview h1 { display: flex; flex-direction: column-reverse; align-items: center; font-size: clamp(2rem, 2.6vw, 2.6rem); line-height: 1.05; }
+.web-play .scene-overview .place-up { margin-block-end: var(--space-1); color: var(--muted); font: 400 1.1rem/1.3 var(--display); }
+.web-play .scene-overview .place-up .sep { display: none; }
+/* "Show the dice" is a small die. */
+.die-icon { inline-size: 1.25rem; block-size: 1.25rem; fill: currentColor; }
+.die-icon rect { fill: none; stroke: currentColor; stroke-width: 1.6; }
+.web-play .dice-link:has(.die-icon) { display: inline-grid; place-items: center; min-inline-size: 2.75rem; padding: 0; color: var(--muted); text-decoration: none; }
+/* The roll result and its dice are one box: the die sits at the box's right end. */
+.web-play .slip-box { display: flex; inline-size: fit-content; max-inline-size: 100%; margin-block-start: var(--space-2); border-inline-start: 3px solid var(--gold); border-radius: 0 var(--radius) var(--radius) 0; background: var(--facing-paper); }
+.web-play .slip-box > .roll-slip { margin: 0; border: 0; background: none; border-radius: 0; }
+.web-play .slip-box > .dice-link:has(.die-icon) { align-self: stretch; min-block-size: 2.75rem; min-inline-size: 3rem; margin: 0; border-inline-start: var(--stroke) solid var(--paper-edge); border-radius: 0 var(--radius) var(--radius) 0; color: var(--ink); }
+.web-play .slip-box > .dice-link:has(.die-icon):hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--red); }
+.web-play .slip-box .die-icon { inline-size: 1.6rem; block-size: 1.6rem; }
+.web-play .dice-link:has(.die-icon):hover { color: var(--red); }
+@media (min-width: 80rem) {
+  .web-play .name-plate.in-party :is(.face, .plate-portrait) { inline-size: 5.5rem; block-size: 7rem; }
+}
+/* Wide screens in a fight: one Turn order section above the buttons, no strip (D-200). */
+@media (min-width: 80rem) {
+  .web-play .fight-body { display: flex; flex-direction: column; }
+  .web-play .fight-body > .fight-status { order: -1; margin: 0 0 var(--space-4); padding-block: var(--space-3); }
+  /* Five or more in the fight: the order goes under the buttons, so the actions stay in view. */
+  .web-play .fight-body > .fight-status:has(.fight-order > li:nth-child(5)) { order: 0; margin: var(--space-4) 0 0; }
+}
+@supports (animation-timeline: scroll()) {
+  @media (min-width: 80rem) {
+    .web-play .fight-panel::after { opacity: 0; animation: page-fade linear both; animation-timeline: scroll(nearest block); }
+  }
+}
+
+/* Round five (D-200). */
+/* The fight order: full names; the one acting now is filled red with a pointer. */
+.web-play .fight-strip .strip-initial { display: none; }
+.web-play .fight-strip { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; font-size: .875rem; }
+.web-play .fight-strip li { flex: none; white-space: nowrap; }
+.web-play .fight-strip li { padding: .2rem .5rem; }
+.web-play .fight-strip .strip-name { font-weight: 600; }
+.web-play .fight-strip .is-actor { border-color: var(--red); background: var(--red); color: var(--on-red); box-shadow: none; }
+.web-play .fight-strip .is-actor::before { content: "▸" / ""; }
+.web-play .fight-strip .is-actor :is(.strip-name, .strip-hp) { color: var(--on-red); }
+.fight-strip .strip-name, .fight-strip .strip-hp-unit { display: none; }
+.web-play .fight-strip :is(.strip-name, .strip-hp-unit) { display: inline; }
+/* The place heading: wider place and time on one line, then the name; little space under. */
+.overview-runner { display: none; }
+@media (min-width: 43.0625rem) {
+  .web-play .scene-overview .overview-runner { display: block; margin: 0 0 var(--space-1); color: var(--muted); font: 1.1rem/1.3 var(--display); }
+  .web-play .scene-overview :is(.place-up, .game-clock) { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+.web-play .single-play .scene-overview { padding-block-end: 0; margin-block-end: var(--space-3); }
+.web-play .scene-overview::after { margin-block: var(--space-2) 0; }
+.web-play .scene-overview .place-description { margin-block-start: var(--space-2); }
+/* Fight sidebar: even two-column grid, labels on one line, a lone last button spans both. */
+.web-play .fight-group:not(.fight-group-attack) .button { padding-inline: var(--space-1); font-size: .875rem; overflow-wrap: anywhere; }
+.web-play .fight-group:not(.fight-group-attack) .fight-actions > :last-child:nth-child(odd) { grid-column: span 2; }
+
+/* Round six (D-200). */
+/* The turn order: "▶ Wren · 15/15 HP", whoever acts now in red; position on a quiet line. */
+.web-play .fight-order li { display: grid; grid-template-columns: 1rem minmax(0, 1fr) auto; column-gap: var(--space-1); align-items: baseline; padding-block: var(--space-1); }
+.web-play .fight-order li::before { content: ""; grid-area: 1 / 1; }
+.web-play .fight-order li.is-actor::before { content: "▶"; content: "▶" / ""; color: var(--red); font-size: .7rem; }
+.web-play .fight-order .fight-name { grid-area: 1 / 2; }
+.web-play .fight-order .fight-hp { grid-area: 1 / 3; margin: 0; }
+.web-play .fight-order .fight-detail { grid-area: 2 / 2 / 3 / 4; font-size: .8125rem; line-height: 1.3; }
+.web-play .fight-order li.is-actor :is(.fight-name, .fight-hp) { color: var(--red); font-weight: 700; }
+.web-play .fight-log-fold > summary { min-block-size: 2.75rem; align-content: center; color: var(--muted); font-size: .875rem; cursor: pointer; }
+/* Below the open book the strip stays the quick order, so the fold doesn't repeat HP. */
+@media (max-width: 79.99rem) {
+  .web-play .fight-body:has(.fight-strip) .fight-order .fight-hp { display: none; }
+}
+/* Results: a hit is red, a miss quiet, damage dealt in ink. */
+.web-play .roll-slip strong.hit { color: var(--red); }
+.web-play .roll-slip strong.miss { color: var(--muted); }
+.web-play .roll-slip .dmg { color: var(--ink); font-weight: 600; }
+.web-play .roll-slip .no-dmg { color: var(--muted); }
+/* The place description: centred, italic and small, in both modes. */
+.web-play .scene-overview .place-description, .web-play .page-scene .page-look { text-align: center; font-style: italic; font-size: .95rem; }
+/* A lower writing desk. */
+.web-play .say-box textarea { field-sizing: content; block-size: auto; min-block-size: 2.75rem; max-block-size: 7.5rem; }
+@supports not (field-sizing: content) {
+  .web-play .say-box textarea { block-size: 2.75rem; }
+}
+.web-play .composer-tools:has(.button, .acts-note) { padding: var(--space-1) var(--space-2); }
+.web-play .composer-tools .button { min-block-size: 2.75rem; }
+/* The foot always shows, so the hint for questions to the GM is seen (D-223); one line. */
+.web-play .composer-foot, .web-play .composer-foot:has(.thinking:empty) { display: flex; flex-wrap: wrap; justify-content: flex-start; column-gap: var(--space-2); }
+.web-play .composer-foot .thinking { margin-inline-start: auto; }
+.web-play .single-play:not(:has(.fight-panel)) .page-scene .page-look { text-align: center; font-style: italic; font-size: .95rem; }
+.web-play .fight-order .fight-name { overflow-wrap: break-word; hyphens: auto; }
+.web-play .roll-slip :is(.dmg, .no-dmg) { white-space: nowrap; }
+
+/* Round seven (D-200). */
+/* Results: every box is the same width, so the dice buttons line up down the story. */
+.web-play .slip-box { inline-size: min(100%, 30rem); }
+.web-play .slip-box > .roll-slip { flex: 1; min-inline-size: 0; }
+/* Wide fight sidebar: compact, so every action fits without scrolling. The rail beside it
+   already shows each fighter's HP, so the turn order is one quiet line per fighter. */
+@media (min-width: 80rem) {
+  .web-play .fight-controls { padding-block: var(--space-3); }
+  .web-play .fight-controls > * + * { margin-block-start: var(--space-2); }
+  .web-play .fight-group + .fight-group { margin-block-start: var(--space-4); }
+  .web-play .fight-group-name { margin-block-end: var(--space-1); font-size: 1rem; }
+  .web-play .fight-panel .fight-actions { gap: var(--space-1); }
+  .web-play .fight-panel .fight-actions .button { min-block-size: 2.75rem; padding-block: var(--space-1); }
+  .web-play .fight-body > .fight-status { margin-block-end: var(--space-3); padding-block: var(--space-2); }
+  .web-play .fight-status > * + * { margin-block-start: var(--space-1); }
+  .web-play .fight-order li { padding-block: .125rem; }
+  .web-play .fight-order .fight-hp:not(.down) { display: none; }
+  /* Name left, position right; a long position drops to its own right-aligned line. */
+  .web-play .fight-order li { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--space-2); }
+  .web-play .fight-order li::before { flex: none; inline-size: .75rem; margin-inline-end: calc(var(--space-1) - var(--space-2)); }
+  .web-play .fight-order .fight-name { flex: 0 1 auto; min-inline-size: 0; max-inline-size: calc(100% - 1.25rem); }
+  .web-play .fight-order .fight-detail { margin-inline-start: auto; color: var(--muted); text-align: end; }
+  /* Three or more in the fight: the order goes under the buttons, so every action stays in view. */
+  .web-play .fight-body > .fight-status:has(.fight-order > li:nth-child(3)) { order: 0; margin: var(--space-3) 0 0; }
+}
+/* The fight panel runs the full height of the book, so their bottom edges line up; its last
+   box takes the spare room. */
+@media (min-width: 80rem) {
+  .web-play .fight-panel[open] { align-self: stretch; }
+  .web-play .fight-panel[open]::details-content { block-size: 100%; }
+  .web-play .fight-panel[open] .fight-body { min-block-size: 100%; gap: var(--space-3); }
+  .web-play .fight-panel[open] .fight-body > .fight-status { margin: 0; }
+  .web-play .fight-panel[open] .fight-body > :last-child { flex-grow: 1; }
+  .web-play .fight-panel::after { margin-block-start: calc(-1 * var(--space-3)); }
+}
+/* "Last time": the story so far after a break, in the story's own column (#868). */
+.web-play .recap { max-inline-size: var(--measure); margin-block: var(--space-3); padding: var(--space-3); border-inline-start: 3px solid var(--gold); border-radius: 0 var(--radius) var(--radius) 0; background: var(--facing-paper); color: var(--ink); }
+.web-play .recap .prose { margin-block-end: var(--space-2); font-size: 0.9375rem; font-style: normal; }
+.web-play .recap-jobs { margin: 0 0 var(--space-2); padding-inline-start: 1.25rem; font-size: 0.9375rem; }
+.web-play .recap-jobs span { display: block; }
+.web-play .recap .button { min-block-size: 2.75rem; }
+/* A question to the GM and its answer, under the latest turn; not a turn (D-223). */
+.web-play .asked { max-inline-size: var(--measure); margin-block: var(--space-3); padding: var(--space-3); border-inline-start: 3px solid var(--muted); border-radius: 0 var(--radius) var(--radius) 0; background: var(--facing-paper); color: var(--ink); }
+.web-play .asked-question { margin-block: 0 var(--space-2); font-style: italic; }
+.web-play .asked .prose { margin: 0; font-size: 0.9375rem; font-style: normal; }

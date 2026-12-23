@@ -9,6 +9,7 @@ import zipfile
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from dataclasses import replace
 from html import unescape
 from io import BytesIO
 from pathlib import Path
@@ -30,6 +31,7 @@ from aigm.session import (
     RULES_ERROR_MESSAGE,
     SETTING_UPLOAD_LIMIT,
     CampaignSession,
+    campaign_rules_pack,
     fake_providers,
     load_setting_pack,
 )
@@ -42,6 +44,14 @@ ACTION = '{"kind":"test","params":{"attribute":"body"}}'
 MB = 1_000_000
 STORAGE_WARNING = "Server storage is nearly full."
 SETTING_SAMPLE = Path(__file__).parents[1] / "playtests" / "settings" / "brackenreach"
+
+
+def _h1(here: str, up: str) -> str:
+    """The play page's heading: the place, then the wider places it lies in (D-200)."""
+    return (
+        f'<h1><span class="place-here">{here}</span>'
+        f'<span class="place-up"><span class="sep"> · </span>{up}</span></h1>'
+    )
 
 
 @pytest.fixture
@@ -72,6 +82,11 @@ def csrf(html: str) -> str:
     match = re.search(r'name="csrf" value="([^"]+)"', html)
     assert match
     return match[1]
+
+
+def sheet_of(page: str) -> str:
+    """The Sheet drawer of a play page (D-157)."""
+    return page.split('id="character-sheet"', 1)[1].split("</dialog>", 1)[0]
 
 
 def login(client: TestClient) -> str:
@@ -330,6 +345,12 @@ def test_create_play_rolls_and_resume(client: TestClient) -> None:
     assert "Turn 1 cost $0.0000" in played.text
     assert 'id="dice-panel"' in played.text
     assert "body test · 1d6: " in played.text
+    # The roll card (D-155) names the pool's dice as they landed and the ruleset's words.
+    die = re.search(
+        r'id="roll-show".*?data-dice="6:([1-6])" aria-label="6-sided die: \1"', played.text, re.S
+    )
+    assert die and f"body test · 1d6: {die[1]}" in played.text
+    assert 'data-outcome="Success"' in played.text or 'data-outcome="Failure"' in played.text
     assert "<dt>Odds</dt><dd>Harder</dd>" in played.text
     assert "You make your move." in played.text
 
@@ -355,7 +376,9 @@ def test_campaign_form_offers_valid_settings_and_resumes_at_the_start(
     assert '<option value="">None</option>' in page
     assert '<option value="brackenreach">Brackenreach</option>' in page
     assert '<option value="broken">' not in page
-    assert "is missing its setting.toml" in page
+    assert "is missing its setting.toml" not in page  # pack errors are for the owner (D-166)
+    assert '<p role="alert" class="notice">' in client.get("/admin").text
+    assert "is missing its setting.toml" in client.get("/admin").text
 
     form = {"csrf": token, "name": "mapped", "ruleset": "simple_d6", "character": "Rowan"}
     broken = client.post("/campaigns", data={**form, "setting": "broken"})
@@ -365,7 +388,7 @@ def test_campaign_form_offers_valid_settings_and_resumes_at_the_start(
         "/campaigns", data={**form, "setting": "brackenreach"}, follow_redirects=False
     )
     assert created.status_code == 303
-    assert "<h1>Alderbank · Mereward</h1>" in client.get(created.headers["location"]).text
+    assert _h1("Alderbank", "Mereward") in client.get(created.headers["location"]).text
 
     pack.rename(pack.with_name("relocated"))
     response = client.get(created.headers["location"])
@@ -428,10 +451,12 @@ def test_play_shows_current_place_description_and_map_tab(
     client: TestClient, mapped_campaign: Path
 ) -> None:
     page = client.get("/campaigns/mapped").text
-    assert re.search(
-        r'<h1>Alderbank · Mereward</h1>\s*<p class="place-description">'
+    assert re.search(  # The heading, the phone's time and place line, the description.
+        re.escape(_h1("Alderbank", "Mereward")) + r'.*?<p class="place-line" aria-hidden="true">'
+        r'.*?</p>\s*<p class="place-description">'
         r"A ferry village of weathered cottages on the west bank\.</p>",
         page,
+        re.S,
     )
     assert '<a href="/campaigns/mapped" aria-current="page">Play</a>' in page
     assert '<a href="/campaigns/mapped/map">Map</a>' in page
@@ -459,12 +484,31 @@ def test_play_shows_current_place_description_and_map_tab(
             )
         )
     page = client.get("/campaigns/mapped").text
+    # The turn that arrived shows the description before its narration, not the top (D-177).
     assert re.search(
-        r'<h1>Workshop · Alderbank · Mereward</h1>\s*<p class="place-description">'
-        r"Tools lie beneath a &lt;high&gt; roof\.</p>",
+        re.escape(_h1("Workshop", "Alderbank · Mereward"))
+        + r'\s*<p class="place-line" aria-hidden="true">'
+        r"Workshop · Alderbank</p>\s*</header>",
         page,
     )
+    assert re.search(
+        r'<article class="turn" aria-label="Turn 1".*?</figure>\s*<div class="arrival">\s*'
+        r'<p class="kicker">Workshop</p>\s*<p class="place-description">'
+        r"Tools lie beneath a &lt;high&gt; roof\.</p>",
+        page,
+        re.S,
+    )
     assert "A ferry village of weathered cottages" not in page
+    with MemoryStore(mapped_campaign) as store:
+        store.save_event(Event(2, 2))  # staying put shows no second arrival
+    page = client.get("/campaigns/mapped").text
+    assert page.count('class="arrival"') == 1
+    with MemoryStore(mapped_campaign) as store:  # a changed description shows at the top
+        store.save_event(
+            Event(3, 3, extracted=[StateDelta("set", "workshop", "description", "Now empty.")])
+        )
+    page = client.get("/campaigns/mapped").text
+    assert re.search(r'</p>\s*<p class="place-description">Now empty\.</p>\s*</header>', page)
 
 
 @pytest.mark.parametrize("with_setting", [False, True])
@@ -491,13 +535,13 @@ def test_map_tab_hidden_without_picture(
     )
     assert response.status_code == 303
     page = client.get(response.headers["location"]).text
-    assert '<a href="/campaigns/first/people">People</a>' in page
+    assert '<a class="button secondary" href="/campaigns/first/people">People</a>' in page
     assert "/campaigns/first/map" not in page
     assert ('class="place-description"' in page) == with_setting
     assert client.get("/campaigns/first/map").status_code == 404
     assert client.get("/campaigns/first/map/picture").status_code == 404
     people = client.get("/campaigns/first/people").text
-    assert '<a href="/campaigns/first/people" aria-current="page">People</a>' in people
+    assert 'href="/campaigns/first/people" aria-current="page">People</a>' in people
     assert "You haven't met anyone yet." in people
 
 
@@ -557,6 +601,15 @@ def test_map_hides_dots_when_the_pack_says_so(client: TestClient, mapped_campaig
     assert '<div class="map-picture" data-hidden-dots>' in page
     assert 'class="map-dot" href="#map-place-alderbank"' in page  # still tappable
     assert "You are here · Alderbank" in page
+
+
+def test_a_tap_opens_the_map_full_screen(client: TestClient, mapped_campaign: Path) -> None:
+    """Issue #453: on a phone a tap on the map opens the picture full-screen, to zoom."""
+    page = client.get("/campaigns/mapped/map").text
+    assert 'class="map-full-open" type="button" data-opens="map-full"' in page
+    full = page.split('<dialog class="map-full" id="map-full"', 1)[1].split("</dialog>", 1)[0]
+    assert '<img src="/campaigns/mapped/map/picture" alt="Map of' in full
+    assert 'aria-label="Close"' in full
 
 
 def test_map_with_no_plotted_ancestor_has_no_marker(
@@ -680,8 +733,9 @@ def test_setting_upload_requires_login_and_csrf(client: TestClient, tmp_path: Pa
 
 def test_upload_setting_installs_and_lists_pack(client: TestClient, tmp_path: Path) -> None:
     token = login(client)
-    page = client.get("/").text
+    page = client.get("/admin").text
     assert 'enctype="multipart/form-data"' in page and 'action="/settings/upload"' in page
+    assert "/settings/upload" not in client.get("/").text  # packs live on the admin page (#452)
     payload = _setting_zip(
         extra=(
             ("__MACOSX/brackenreach/._map.png", b"macOS metadata"),
@@ -689,13 +743,68 @@ def test_upload_setting_installs_and_lists_pack(client: TestClient, tmp_path: Pa
         ),
     )
     uploaded = _upload_setting(client, token, payload)
-    assert uploaded.status_code == 303
+    assert uploaded.status_code == 303 and uploaded.headers["location"] == "/admin#settings-heading"
     page = client.get(uploaded.headers["location"]).text
-    assert '<option value="brackenreach">Brackenreach</option>' in page
     assert "<dt>Brackenreach</dt><dd>4 places · Has map</dd>" in page
+    assert '<option value="brackenreach">Brackenreach</option>' in client.get("/").text
     root = tmp_path / "campaigns" / "settings"
     assert [folder.name for folder in root.iterdir()] == ["brackenreach"]
     assert {file.name for file in (root / "brackenreach").iterdir()} == {"setting.toml", "map.png"}
+
+
+def test_upload_installs_a_setting_with_a_world_map(client: TestClient, tmp_path: Path) -> None:
+    token = login(client)
+    saltreach = SETTING_SAMPLE.parent / "saltreach"
+    payload = BytesIO()
+    with zipfile.ZipFile(payload, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name in ("setting.toml", "isles.toml"):
+            archive.write(saltreach / name, f"saltreach/{name}")
+    uploaded = _upload_setting(client, token, payload.getvalue())
+    assert uploaded.status_code == 303, uploaded.text
+    root = tmp_path / "campaigns" / "settings" / "saltreach"
+    assert {file.name for file in root.iterdir()} == {"setting.toml", "isles.toml"}
+
+
+def test_a_place_made_in_play_shows_on_a_map_with_hidden_dots(
+    client: TestClient, tmp_path: Path
+) -> None:
+    token = login(client)
+    pack = tmp_path / "campaigns" / "settings" / "saltreach"
+    shutil.copytree(SETTING_SAMPLE.parent / "saltreach", pack)
+    shutil.copy(SETTING_SAMPLE / "map.png", pack / "map.png")
+    manifest = (pack / "setting.toml").read_text()
+    head = 'maps = ["isles.toml"]\n'
+    (pack / "setting.toml").write_text(
+        manifest.replace(head, head + 'picture = "map.png"\ndots = false\n', 1)
+    )
+    form = {"csrf": token, "name": "isles", "ruleset": "simple_d6", "character": "Rowan"}
+    made = client.post("/campaigns", data={**form, "setting": "saltreach"}, follow_redirects=False)
+    assert made.status_code == 303, made.text
+    with closing(sqlite3.connect(tmp_path / "campaigns" / "isles.sqlite3")) as db, db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        cove = {"kind": "place", "name": "Smugglers' Cove", "scale": "area", "type": "cove"}
+        cove |= {"inside": "thornkey", "at": {"map": "isles", "hex": [11, 2]}}
+        state["entities"]["smugglers_cove"] = cove
+        hoard = {"kind": "place", "name": "Pirate Hoard", "scale": "location", "type": "cache"}
+        hoard |= {"at": {"map": "isles", "hex": [10, 4]}, "lead": "vague", "lead_near": "Thornkey"}
+        hoard |= {"lead_area": {"hex": [11, 4], "radius": 2}}
+        hoard["lead_told"] = "Gold, somewhere on Thornkey."
+        state["entities"]["pirate_hoard"] = hoard
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    page = client.get("/campaigns/isles/map?whole=true").text
+    assert "data-hidden-dots" in page
+    assert re.findall(r'class="map-dot map-dot-made" href="#map-place-(\w+)"', page) == [
+        "smugglers_cove"
+    ]
+    assert re.findall(r'class="map-area" href="#map-place-(\w+)"', page) == ["pirate_hoard"]
+    assert 'aria-label="Pirate Hoard, somewhere in this area"' in page
+    assert "Choose a dot or a circle" in page and "Somewhere in this area</p>" in page
+    play = client.get("/campaigns/isles").text
+    assert (
+        "Points to Pirate Hoard, somewhere around Thornkey</p><p>Gold, somewhere on Thornkey.</p>"
+        in play
+    )
 
 
 def test_upload_reports_all_manifest_problems(client: TestClient, tmp_path: Path) -> None:
@@ -835,12 +944,12 @@ def test_upload_replaces_pack_for_new_campaigns_only(client: TestClient, tmp_pat
     response = _upload_setting(client, token, _setting_zip(updated))
     assert response.status_code == 303
     assert [folder.name for folder in root.iterdir()] == ["brackenreach"]
-    assert "<dt>New Brackenreach</dt><dd>4 places · No map</dd>" in client.get("/").text
+    assert "<dt>New Brackenreach</dt><dd>4 places · No map</dd>" in client.get("/admin").text
 
     after = client.post("/campaigns", data={**form, "name": "after"}, follow_redirects=False)
     assert after.status_code == 303
-    assert "<h1>Alderbank · Mereward</h1>" in client.get(before.headers["location"]).text
-    assert "<h1>New Alderbank · Mereward</h1>" in client.get(after.headers["location"]).text
+    assert _h1("Alderbank", "Mereward") in client.get(before.headers["location"]).text
+    assert _h1("New Alderbank", "Mereward") in client.get(after.headers["location"]).text
 
 
 RULES_SAMPLE = Path(__file__).parents[1] / "playtests" / "rules" / "sample" / "rules.toml"
@@ -874,7 +983,7 @@ def test_upload_rules_pack_with_pictures(client: TestClient, tmp_path: Path) -> 
     token = login(client)
     assert _upload_rules(client, "incorrect").status_code == 403
     root = tmp_path / "campaigns" / "rules"
-    assert not root.exists() and 'action="/rules/upload"' in client.get("/").text
+    assert not root.exists() and 'action="/rules/upload"' in client.get("/admin").text
 
     uploaded = _upload_rules(
         client,
@@ -884,9 +993,9 @@ def test_upload_rules_pack_with_pictures(client: TestClient, tmp_path: Path) -> 
         ("sample/pictures/.DS_Store", b"Finder view settings"),
         ("__MACOSX/sample/pictures/._marsh-folk.png", b"macOS metadata"),
     )
-    assert uploaded.status_code == 303 and uploaded.headers["location"] == "/#rules-heading"
-    page = client.get("/").text
-    assert '<option value="sample">sample</option>' in page and "<li>sample</li>" in page
+    assert uploaded.status_code == 303 and uploaded.headers["location"] == "/admin#rules-heading"
+    assert "<li>Sample rules</li>" in client.get("/admin").text
+    assert '<option value="d20:sample">Sample rules</option>' in client.get("/").text
     assert {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()} == {
         "sample/rules.toml",
         "sample/pictures/marsh-folk.png",
@@ -966,13 +1075,22 @@ def test_failed_replacement_preserves_pack(
     assert [folder.name for folder in root.iterdir()] == ["brackenreach"]
 
 
-def test_play_masthead_uses_spaces_in_campaign_name(client: TestClient) -> None:
+def test_campaign_pages_show_tabs_and_a_settings_cog_not_the_name(client: TestClient) -> None:
     token = login(client)
     created = create_campaign(client, token, "The-Salt-Road")
     assert created.headers["location"] == "/campaigns/The-Salt-Road"
     page = client.get(created.headers["location"]).text
-    assert 'aria-label="The Salt Road · All campaigns"' in page
-    assert '<span class="imprint" aria-hidden="true"></span>The Salt Road' in page
+    assert "<title>The Salt Road · AI Game Master</title>" in page  # the name's one place now
+    story = client.get(created.headers["location"] + "/story").text
+    assert "<title>Story · The Salt Road" in story and "<h1>Story</h1>" in story  # as its tab
+    for path in ("", "/people", "/story"):
+        shown = client.get(created.headers["location"] + path).text
+        assert 'class="brand"' not in shown and 'class="campaign-tabs"' in shown
+        # The cogwheel opens the settings; the way back to the list is its first entry.
+        assert '<summary aria-label="Settings" title="Settings">' in shown
+        assert '<li><a class="button secondary" href="/">All campaigns</a></li>' in shown
+    listing = client.get("/").text
+    assert 'class="brand"' in listing and "All campaigns</a></li>" not in listing
     assert 'action="/campaigns/The-Salt-Road/turn"' in page
 
 
@@ -1018,7 +1136,7 @@ def test_action_failure_is_friendly(client: TestClient, action: str, message: st
     assert message in unescape(response.text)
 
 
-def test_campaign_page_shows_volume_and_entry_sizes(client: TestClient, tmp_path: Path) -> None:
+def test_admin_page_shows_volume_and_folder_sizes(client: TestClient, tmp_path: Path) -> None:
     data_dir = tmp_path / "campaigns"
     (data_dir / "first.sqlite3").write_bytes(b"x" * 1500)
     (data_dir / "second.sqlite3").write_bytes(b"x" * 2000)
@@ -1035,18 +1153,88 @@ def test_campaign_page_shows_volume_and_entry_sizes(client: TestClient, tmp_path
     (data_dir / "linked-folder").symlink_to(pack, target_is_directory=True)
 
     login(client)
-    page = client.get("/").text
+    page = client.get("/").text  # the players' list has no sizes or folders (#452)
+    for name in ("first", "second"):
+        assert f"<h2>{name}</h2>" in page and f'href="/campaigns/{name}"' in page
+    assert not re.search(r"\d (MB|kB|Bytes)\b", page) and "lore" not in page
+    page = client.get("/admin").text
     assert "30.0 MB" in page and "(30.0%)" in page
     assert "70.0 MB" in page and "(70.0%)" in page
-    for name, size in (("first", "1.5 kB"), ("second", "2.0 kB")):
-        assert f"<h2>{name}</h2>" in page
-        assert f'<p class="section-note">{size}</p>' in page
-        assert f'href="/campaigns/{name}"' in page
     assert re.search(r"<dt>lore &lt;packs&gt;</dt>\s*<dd>2\.5 kB</dd>", page)
     assert re.search(r"<dt>empty</dt>\s*<dd>0 Bytes</dd>", page)
     assert "linked-folder" not in page
     assert "lost+found" not in page
     assert ".hidden" not in page
+
+
+def test_saved_campaigns_show_last_played_and_place_now(
+    client: TestClient, mapped_campaign: Path
+) -> None:
+    """Issue #452: a saved campaign shows when it was last played and where the party is."""
+    entry = re.compile(r'<h2>mapped</h2>\s*<p class="section-note">([^<]*)</p>')
+    assert entry.search(client.get("/").text)[1] == "Not started yet · Alderbank"
+    with closing(MemoryStore(mapped_campaign)) as store:  # a logged move, as replay reads it
+        move = StateDelta("set", SCENE_TARGET, "location", "reedcross")
+        store.save_event(Event(turn=1, seed=1, extracted=[move]))
+        store.save_event(Event(turn=2, seed=2))
+    note = entry.search(client.get("/").text)[1]
+    assert re.fullmatch(r"Last played \d{1,2} \w{3} \d{4} · Reedcross", note)
+
+
+def test_the_menu_links_the_admin_page(client: TestClient) -> None:
+    login(client)
+    settings = client.get("/").text.split('<details class="settings">', 1)[1]
+    assert '<a class="button secondary" href="/admin">Packs and storage</a>' in settings
+    page = client.get("/admin").text
+    assert "<h1>Packs and storage</h1>" in page and "Server storage" in page
+
+
+def test_rules_choices_name_rulesets_and_fitting_packs(client: TestClient, tmp_path: Path) -> None:
+    """Issue #452: one Rules list by name; a pack is offered only with a ruleset it fits."""
+    rules = tmp_path / "campaigns" / "rules"
+    for pack in ("sample", "d20_dr-sample"):
+        shutil.copytree(RULES_SAMPLE.parents[1] / pack, rules / pack)
+    token = login(client)
+    page = client.get("/").text
+    options = re.findall(r'<option value="([^"]*)">([^<]*)</option>', page.split('id="ruleset"')[1])
+    assert options[:3] == [
+        ("d20:sample", "Sample rules"),
+        ("d20_dr:d20_dr-sample", "Sample rules (d20 against a difficulty)"),
+        ("simple_d6", "Simple d6"),
+    ]
+    assert 'id="rules"' not in page
+    form = {"csrf": token, "name": "picked", "ruleset": "d20:sample", "character": "Wren"}
+    assert client.post("/campaigns", data=form, follow_redirects=False).status_code == 303
+    assert campaign_rules_pack(tmp_path / "campaigns" / "picked.sqlite3") == "sample"
+
+
+def test_a_new_campaign_has_no_rest_panel_before_turn_one(
+    client: TestClient, tmp_path: Path
+) -> None:
+    """Issue #452: nothing to rest from before the first turn."""
+    shutil.copytree(RULES_SAMPLE.parent, tmp_path / "campaigns" / "rules" / "sample")
+    token = login(client)
+    form = {"csrf": token, "name": "fresh", "ruleset": "d20:sample", "character": "Wren"}
+    client.post("/campaigns", data=form)
+    assert 'id="open-rest"' not in client.get("/campaigns/fresh").text
+    client.post("/campaigns/fresh/turn", data={"action": "I wait.", "csrf": token})
+    assert 'id="open-rest"' in client.get("/campaigns/fresh").text
+
+
+def test_first_moves_hint_only_without_a_ready_made_start(
+    client: TestClient, tmp_path: Path
+) -> None:
+    shutil.copytree(SETTING_SAMPLE, tmp_path / "campaigns" / "settings" / SETTING_SAMPLE.name)
+    token = login(client)
+    form = {"csrf": token, "ruleset": "simple_d6", "character": "Rowan", "setting": "brackenreach"}
+    client.post("/campaigns", data={**form, "name": "own"})
+    client.post("/campaigns", data={**form, "name": "brawl", "start": "washed_ashore"})
+    client.post("/campaigns", data={**form, "name": "pair", "character": "Rowan, Wren"})
+    assert "what your hero does first" in client.get("/campaigns/own").text
+    assert "what your heroes do first" in client.get("/campaigns/pair").text
+    assert 'id="first-moves"' not in client.get("/campaigns/brawl").text
+    client.post("/campaigns/own/turn", data={"action": ACTION, "csrf": token})
+    assert 'id="first-moves"' not in client.get("/campaigns/own").text
 
 
 def test_storage_warning_is_private_and_logs_once_per_crossing(
@@ -1070,8 +1258,10 @@ def test_storage_warning_is_private_and_logs_once_per_crossing(
 
     token = login(client)
     create_campaign(client, token)
-    assert STORAGE_WARNING in client.get("/").text
+    assert "See how much is used" in client.get("/").text
     assert STORAGE_WARNING in client.get("/campaigns/first").text
+    admin = client.get("/admin").text  # the figures are right there: no link to itself
+    assert STORAGE_WARNING in admin and "See how much is used" not in admin
     assert caplog.text.count("Storage is 81.0% used") == 1
 
     used = 80
@@ -1140,7 +1330,7 @@ def test_storage_read_failure_keeps_pages_available_and_refuses_turn(
         raise OSError("private filesystem error")
 
     monkeypatch.setattr(web_storage, "disk_usage", unavailable)
-    assert "Server storage information is unavailable." in client.get("/").text
+    assert "Server storage information is unavailable." in client.get("/admin").text
     assert client.get("/campaigns/first").status_code == 200
     response = client.post("/campaigns/first/turn", data={"action": ACTION, "csrf": token})
     assert response.status_code == 503
@@ -1225,11 +1415,13 @@ def test_testing_mode_shows_diagnostics_and_is_remembered(client: TestClient) ->
     # Off by default: the story, sheet and story link only.
     normal = client.get("/campaigns/first").text
     assert not [d for d in DIAGNOSTICS if d in normal]
-    assert 'aria-controls="character-sheet"' in normal
-    assert "<dt>HP</dt><dd>10 / 10</dd>" in normal
+    assert "data-open-sheet" in normal and 'id="open-data"' not in normal
+    assert "10/10 HP" in sheet_of(normal)
     assert "<dt>Odds</dt><dd>Normal</dd>" in normal
     assert "<dt>Test</dt><dd>Body test</dd>" in normal
-    assert re.search(r"<dt>Result</dt><dd><strong>(Success|Failure)</strong>", normal)
+    assert re.search(
+        r'<dt>Result</dt><dd><strong class="(?:hit|miss)">(Success|Failure)</strong>', normal
+    )
     # The dice panel is for every player, not only in testing mode (D-065).
     assert 'aria-controls="dice-panel"' in normal and "body test · 2d6: " in normal
     assert 'href="/campaigns/first/story"' in normal and "You make your move." in normal
@@ -1248,6 +1440,7 @@ def test_testing_mode_shows_diagnostics_and_is_remembered(client: TestClient) ->
         page = client.get(f"/campaigns/{name}").text
         assert [d for d in DIAGNOSTICS if d not in page] == []
         assert 'aria-pressed="true">Testing mode: on' in page
+        assert 'id="open-data"' in page and ">Data</button>" in page
     assert client.get("/campaigns/first/turn").status_code == 405  # nothing else changed
 
     # Off again; a bad campaign name just goes back to the list.
@@ -1340,7 +1533,7 @@ def test_scene_now_shows_the_scene_after_a_move(web_config: Path) -> None:
         arrived = client.post(
             "/campaigns/first/turn", data={"action": "I go to the tavern", "csrf": token}
         ).text
-        assert "<h1>The Salty Dog · Greywick · Alderhush Valley</h1>" in arrived
+        assert _h1("The Salty Dog", "Greywick · Alderhush Valley") in arrived
         assert "&lt;Rowan&gt; · Turn 1</figcaption>" in arrived
         assert '<span class="speaker">Mara</span> – <em>quietly</em>' in arrived
         assert 'aria-label="Roll result"' not in arrived
@@ -1497,7 +1690,7 @@ def test_play_and_journal_show_places_across_moves(client: TestClient, tmp_path:
         ("Thornby", "1"),
     ]
     play = client.get("/campaigns/first").text
-    assert "<h1>Market Square · Thornby · Alderhush Valley</h1>" in play
+    assert _h1("Market Square", "Thornby · Alderhush Valley") in play
 
 
 def test_narration_shows_emphasis_and_escapes_html(client: TestClient) -> None:
@@ -1579,14 +1772,19 @@ def test_combat_roll_slip_and_scene_health(web_config: Path) -> None:
         ("Mill guard → Rowan", "Hit", "1 damage"),
         ("Scout → Rowan", "Miss", "0 damage"),
     ]
-    row = r'<div class="attack-row">\s*<dt>(.*?)</dt>\s*<dd><strong>(.*?)</strong> · (.*?)</dd>'
+    row = (
+        r'<div class="attack-row">\s*<dt>(.*?)</dt>\s*<dd>'
+        r'<strong class="(?:hit|miss)">(.*?)</strong> · '
+        r'<span class="(?:dmg|no-dmg)">(.*?)</span></dd>'
+    )
     for page in (play, story):
         assert re.findall(row, page) == attacks
         assert "<dt>Test</dt><dd>Body test</dd>" in page
         combat = page.split('aria-label="Turn 2"', 1)[1].split("</article>", 1)[0]
         assert "<dt>Result</dt>" not in combat
 
-    assert re.findall(r'<meter.*?aria-label="(.*?) HP"', play) == [
+    rail = play.split('class="scene-rail"', 1)[1].split("</aside>", 1)[0]
+    assert re.findall(r'<meter.*?aria-label="(.*?) HP"', rail) == [
         "Rowan",
         "Hound",
         "Mill guard",
@@ -1595,8 +1793,11 @@ def test_combat_roll_slip_and_scene_health(web_config: Path) -> None:
     assert "<strong>Miller</strong>" in play
     rail = play.split('<ul class="cast-list">', 1)[1].split("</ul>", 1)[0]
     assert rail.index("<strong>Rowan</strong>") < rail.index("Also here") < rail.index("Miller")
-    assert 'class="cast-health down"' in play and "0/2 HP · Down" in play
-    assert "9/10 HP" in play and "<dt>HP</dt><dd>9 / 10</dd>" in play
+    assert (
+        'class="cast-health down"' in play
+        and '0/2 HP · <span class="down-word">Down</span>' in play
+    )
+    assert "9/10 HP" in sheet_of(play)
 
 
 def test_an_old_save_shows_a_clear_message(client: TestClient, web_config: Path) -> None:
@@ -1619,7 +1820,7 @@ def test_d20_campaign_uses_a_rules_pack_from_the_data_directory(
         tmp_path / "campaigns" / "rules" / "sample",
     )
     token = login(client)
-    assert '<option value="sample">sample</option>' in client.get("/").text
+    assert '<option value="d20:sample">Sample rules</option>' in client.get("/").text
     form = {"csrf": token, "name": "d20", "ruleset": "d20", "character": "Wren"}
     missing = client.post("/campaigns", data=form, follow_redirects=False)
     assert missing.status_code == 400 and "needs a rules pack" in missing.text
@@ -1628,9 +1829,15 @@ def test_d20_campaign_uses_a_rules_pack_from_the_data_directory(
     assert created.status_code == 303
     play_url = created.headers["location"]
     sheet = client.get(play_url).text
-    assert "<dt>Skills</dt><dd>Climbing 16, " in sheet
-    assert "<dt>Conditions</dt><dd>None</dd>" in sheet
-    assert '<p class="kicker game-clock">Day 1, shift 1</p>' in sheet
+    climbing = '<span class="sheet-label">Climbing</span><span class="sheet-value">'
+    assert climbing in sheet_of(sheet) and '<span class="sheet-value">16</span>' in sheet_of(sheet)
+    assert "bane on" not in sheet_of(sheet)  # no conditions (D-157)
+    tabs = re.findall(r'role="tab"[^>]*data-tab="([^"]+)"', sheet_of(sheet))
+    assert tabs[0] == "Skills" and tabs[-1] == "Portrait"  # one part at a time (D-168)
+    assert sheet_of(sheet).count('role="tabpanel"') == len(tabs)
+    assert '<p class="kicker game-clock">Day 1, morning</p>' in sheet
+    marks = '<span class="time-marks" aria-hidden="true"><i class="past"></i>' + "<i></i>" * 3
+    assert marks + "</span>Day 1, morning</span>" in sheet  # one mark per part of the day (D-204)
     set_testing_mode(client, token, True, "d20")
     action = '{"kind":"test","params":{"skill":"Climbing","banes":["wet <rock>"]}}'
     played = client.post(f"{play_url}/turn", data={"action": action, "csrf": token})
@@ -1661,41 +1868,59 @@ def test_waiting_roll_shows_push_and_continue(client: TestClient, tmp_path: Path
             rules_pack="sample",
             data_dir=data,
         )
+    with closing(sqlite3.connect(data / "push.sqlite3")) as db, db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        state["entities"]["player"]["abilities"] = ["Reed-sense"]
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
     token = login(client)
     climb = '{"kind":"test","params":{"skill":"Climbing","banes":["wet rock"]}}'
     played = client.post("/campaigns/push/turn", data={"action": climb, "csrf": token})
     assert played.status_code == 200
     page = played.text
     assert "Your roll is waiting. What do you do?" in page
+    # No Use button while the roll waits: the drawer says why instead (#584).
+    assert 'value="ability:Reed-sense"' not in page
+    assert "Not now: settle the waiting roll first." in page
+    assert 'id="open-abilities"' in page  # the drawer still opens to read them (D-175)
+    set_testing_mode(client, token, True, "push")  # Data still opens while a roll waits
+    waiting_page = client.get("/campaigns/push").text
+    assert 'id="open-data"' in waiting_page and 'id="diagnostics"' in waiting_page
+    set_testing_mode(client, token, False, "push")
     assert "<dt>Roll</dt><dd>17 against 16</dd>" in page
-    assert '<summary class="button">Push</summary>' in page
+    # Each choice says in one visible line what it does and costs; each condition what it
+    # harms; Continue is the default button and says what it does too (#451).
+    push = page.split('<summary><span class="button secondary">Push</span>', 1)[1]
+    line = '<span class="choice-line">Roll again; the new roll stands. Costs a condition.</span>'
+    assert push.startswith(line + "</summary>")
     assert page.count('type="radio" name="option"') == 6
-    assert 'name="text"' in page and ">Continue</button>" in page
+    assert "Worn: MIG rolls" in page
+    assert 'name="text"' not in page  # a button press is enough: no reason to write (D-170)
+    assert '<button class="button" type="submit" data-go-on>Continue</button>' in page
+    assert '<p class="choice-line">Go on without any of these.</p>' in page
     assert 'id="action"' not in page  # the text box waits too
 
     again = client.post("/campaigns/push/turn", data={"action": climb, "csrf": token})
     assert again.status_code == 409 and "Your last roll is waiting" in again.text
-    no_option = client.post(
-        "/campaigns/push/choose", data={"choice": "push", "text": "sore arms", "csrf": token}
-    )
+    no_option = client.post("/campaigns/push/choose", data={"choice": "push", "csrf": token})
     assert no_option.status_code == 400 and "Pick one of the options" in no_option.text
     assert "Your roll is waiting" in no_option.text
 
     pushed = client.post(
         "/campaigns/push/choose",
-        data={"choice": "push", "option": "worn", "text": "<b>sore</b> arms", "csrf": token},
+        data={"choice": "push", "option": "worn", "csrf": token},
     )
     assert pushed.status_code == 200
-    assert "<dt>Pushed</dt><dd>Worn: &lt;b&gt;sore&lt;/b&gt; arms</dd>" in pushed.text
+    assert "<dt>Pushed</dt><dd>Worn</dd>" in pushed.text
     assert "<dt>Re-roll</dt><dd>16 against 16</dd>" in pushed.text
-    assert "<dt>Conditions</dt><dd>worn</dd>" in pushed.text
+    assert "worn: bane on MIG rolls" in sheet_of(pushed.text)
     assert 'id="action"' in pushed.text and "Your roll is waiting" not in pushed.text
 
     client.post("/campaigns/fall/turn", data={"action": climb, "csrf": token})
     fell = client.post("/campaigns/fall/choose", data={"csrf": token})
     assert fell.status_code == 200 and "Your roll is waiting" not in fell.text
-    assert "<dt>Result</dt><dd><strong>Failure</strong></dd>" in fell.text
-    assert "<dt>Conditions</dt><dd>None</dd>" in fell.text
+    assert '<dt>Result</dt><dd><strong class="miss">Failure</strong></dd>' in fell.text
+    assert "bane on" not in sheet_of(fell.text)
 
 
 def test_a_party_is_created_from_comma_separated_names_and_an_actor_is_chosen(
@@ -1704,13 +1929,17 @@ def test_a_party_is_created_from_comma_separated_names_and_an_actor_is_chosen(
     token = login(client)
     data = {"csrf": token, "name": "trio", "ruleset": "simple_d6"}
     too_many = client.post("/campaigns", data={**data, "character": "A, B, C, D, E, F, G"})
-    assert too_many.status_code == 400 and "1 to 6 character names" in too_many.text
+    assert too_many.status_code == 400 and "Choose rules and 1 to 6 heroes." in too_many.text
     created = client.post(
         "/campaigns", data={**data, "character": "Ash, Bram"}, follow_redirects=False
     )
     assert created.status_code == 303
     page = client.get(created.headers["location"])
-    assert '<option value="pc2">Bram</option>' in page.text and 'name="actor"' in page.text
+    # Each hero's portrait picks who acts; the pick is the composer's hidden actor field.
+    assert 'data-acts="pc2" aria-pressed="false" aria-label="Bram acts">' in page.text
+    assert '<input type="hidden" id="actor" name="actor" value="">' in page.text
+    assert "Who acts?" not in page.text
+    assert '<p class="acts-note" id="acts-note" aria-live="polite">' in page.text
     played = client.post(
         f"{created.headers['location']}/turn",
         data={"action": '{"kind":"freeform","foes":[]}', "actor": "pc2", "csrf": token},
@@ -1846,14 +2075,14 @@ def test_each_party_member_has_their_own_portrait(client: TestClient) -> None:
     assert client.get("/campaigns/trio/portrait/pc1").status_code == 404
 
 
-def test_story_is_a_tab_in_the_top_bar(client: TestClient) -> None:
+def test_story_is_in_the_settings_menu(client: TestClient) -> None:
     token = login(client)
     create_campaign(client, token)
 
     journal = client.get("/campaigns/first/story").text
     masthead = journal.split('<header class="masthead">', 1)[1].split("</header>", 1)[0]
 
-    assert '<a href="/campaigns/first/story" aria-current="page">Story</a>' in masthead
+    assert 'href="/campaigns/first/story" aria-current="page">Story</a>' in masthead
     assert '<a href="/campaigns/first">Play</a>' in masthead
 
 
@@ -1963,10 +2192,14 @@ def test_characters_are_made_step_by_step_before_the_first_turn(
         page = again.get(f"{url}?step=motto").text
         # Picked options go by their name, never their id (#449).
         assert "<dt>Colour</dt><dd>Red</dd>" in page and "1 step left" in page
-        # An option with details opens on the facing page, where it is chosen (#470).
+        # A tap on an option with details picks it and shows them (#470, D-174).
         colour = again.get(f"{url}?step=colour&pick=blue").text
-        assert 'pick=red#detail"' in colour and '<p class="chosen">' not in colour
+        assert '<input type="hidden" name="show" value="1">' in colour
+        assert 'value="red"' in colour and '<p class="chosen">' not in colour
         assert '<button class="option" name="choice" value="blue"' in colour
+        tap = {"csrf": token, "action": "choose", "step": "colour", "choice": "red", "show": "1"}
+        tapped = again.post(url, data=tap, follow_redirects=False)
+        assert tapped.headers["location"].endswith("?step=colour&pick=red#detail")
         colour = again.get(f"{url}?step=colour").text  # the picked one shows by itself
         assert '<p class="lede">Warm.</p>' in colour and '<p class="chosen">Chosen</p>' in colour
         assert "Picked so far" in again.get(f"{url}?step=colour&pick=").text
@@ -1996,7 +2229,7 @@ def test_a_d20_character_from_the_sample_pack(client: TestClient, tmp_path: Path
     assert "marsh-folk" in page and "11 steps left" in page and "Your hero" not in page
     assert "<title>Make Wren ·" in page
     assert "Age and name" in page and "Derived ratings" not in page
-    assert "Starting alone" in page  # a party of one (D-108)
+    assert "Second heroic ability" in page  # a party of one (D-108)
     # Each step on a panel is its own block, so a search filters only its own cards.
     who = client.get(f"{url}?step=name").text
     assert 'data-step="age"' in who and 'data-step="name"' in who
@@ -2028,6 +2261,51 @@ def test_names_typed_on_the_form_are_the_heroes_names(client: TestClient, tmp_pa
         tmp_path / "campaigns" / "two.sqlite3", providers_factory=fake_providers
     )
     assert [n for _, n, _ in session.summary().party] == ["Ilsa", "Brom"]
+
+
+def test_the_form_asks_how_many_heroes_and_creation_names_them(
+    client: TestClient, tmp_path: Path
+) -> None:
+    """Playtest (D-174): no names on the new campaign form; the Name step asks for each."""
+    shutil.copytree(
+        Path(__file__).parents[1] / "playtests" / "rules" / "sample",
+        tmp_path / "campaigns" / "rules" / "sample",
+    )
+    token = login(client)
+    page = client.get("/").text
+    assert 'id="character"' not in page and '<option value="6">6</option>' in page
+    form = {"csrf": token, "ruleset": "d20", "rules": "sample", "heroes": "2"}
+    client.post("/campaigns", data={**form, "name": "two", "build": "on"})
+    url = "/campaigns/two/create/player"
+    assert "<title>Make Your hero ·" in client.get(url).text
+    client.post(url, data={"csrf": token, "action": "finish"})
+    assert client.get(url).status_code == 200  # refused: the name is still open
+    pick = {"csrf": token, "action": "choose", "step": "profession", "choice": "ferryhand"}
+    landed = client.post(url, data=pick, follow_redirects=False).headers["location"]
+    assert landed.endswith("?step=profession&pick=ferryhand#picked")  # back at the picked card
+    ability = client.get(f"{url}?step=ability").text
+    client.post(url, data={"csrf": token, "action": "roll_rest"})
+    assert '<summary class="group-head">other' in ability  # folded until asked (D-174)
+    skills = client.get(f"{url}?step=skills").text
+    assert re.search(r'<p class="lede">(\d)/\1</p>', skills)  # all of them, as "5/5"
+    assert "Pick again" not in skills and "Choose one" not in skills  # tallies only
+    assert re.search(r'group-head">profession <span>\d/\d</span>', skills)
+    client.post(url, data={"csrf": token, "action": "finish"})
+    session = CampaignSession.open(
+        tmp_path / "campaigns" / "two.sqlite3", providers_factory=fake_providers
+    )
+    names = [n for _, n, _ in session.summary().party]
+    assert len(names) == 2
+    assert names[0] not in ("", "Hero", "player") and names[0][0].isupper()  # a rolled name
+    plain_form = {"csrf": token, "name": "plain", "ruleset": "simple_d6", "heroes": "2"}
+    client.post("/campaigns", data=plain_form)
+    plain = CampaignSession.open(
+        tmp_path / "campaigns" / "plain.sqlite3", providers_factory=fake_providers
+    )
+    assert [n for _, n, _ in plain.summary().party] == ["Hero", "Hero 2"]
+    for count in ("0", "7", "1000000000", "9" * 30):  # bounded before any list is made
+        none = client.post("/campaigns", data={**form, "name": "none", "heroes": count})
+        assert none.status_code == 400
 
 
 def test_the_creator_shows_pictures_from_the_rules_pack(client: TestClient, tmp_path: Path) -> None:
@@ -2190,8 +2468,70 @@ def test_the_character_sheet_lists_items_with_usage_examples(
     page = client.get("/campaigns/bag").text
     assert "<summary>Flask of oil × 2</summary>" in page
     assert "I throw the flask of oil at the wolf" in page
-    assert "<li>Rope</li>" in page and "<dt>Items</dt>" not in page
-    assert "Coins: 1 crown, 4 penny" in page and "<dt>Coins</dt>" not in page
+    assert "<span>Rope</span>" in page and "<dt>Items</dt>" not in page
+    assert '<p class="coins">1 crown, 4 penny</p>' in page and "<dt>Coins</dt>" not in page
+    # Items are a tab of the sheet (D-175).
+    sheet = page.split('id="character-sheet"', 1)[1].split("</dialog>", 1)[0]
+    items = sheet.split('<h3 class="sheet-title">Items</h3>', 1)[1].split('class="sheet-panel"')[0]
+    assert "<span>Rope</span>" in items
+
+
+def test_the_items_drawer_shows_gear_by_slot_and_moves_a_weapon(
+    client: TestClient, tmp_path: Path
+) -> None:
+    """Issue #582: the load first, then one line per item under its slot; Take in hand and
+    Put away go to the ruleset, and the drawer shows the new state."""
+    shutil.copytree(
+        Path(__file__).parents[1] / "playtests" / "rules" / "sample",
+        tmp_path / "campaigns" / "rules" / "sample",
+    )
+    token = login(client)
+    form = {
+        "csrf": token,
+        "name": "slots",
+        "ruleset": "d20",
+        "character": "Wren",
+        "rules": "sample",
+    }
+    client.post("/campaigns", data=form)
+    path = tmp_path / "campaigns" / "slots.sqlite3"
+    with closing(sqlite3.connect(path)) as db, db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        state["entities"]["player"].update(at_hand=["Spear"], items={"Rope": 1, "Greataxe": 1})
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+
+    def drawer() -> str:
+        page = client.get("/campaigns/slots").text
+        sheet = page.split('id="character-sheet"', 1)[1]
+        return sheet.split('<h3 class="sheet-title">Items</h3>', 1)[1].split('class="sheet-panel"')[
+            0
+        ]
+
+    items = drawer()
+    order = [items.index(w) for w in (" Load</span>", ">Worn<", ">In hand<", ">At hand<", ">Pack<")]
+    assert order == sorted(order)
+    assert 'value="gear:stow:"' in items and 'value="gear:draw:Spear"' in items
+    assert "at_hand" not in items and "gear:take" not in items  # the hand is full
+    client.post(
+        "/campaigns/slots/press",
+        data={"csrf": token, "button": "gear:stow:", "actor": "player"},
+    )
+    items = drawer()
+    pack = items.split(">Pack<", 1)[1]
+    # A pack weapon row keeps its button behind a tap, inside the row's details.
+    assert "<details><summary>Greataxe</summary><form" in pack
+    assert 'value="gear:take:Greataxe"' in pack
+    page = client.get("/campaigns/slots").text
+    assert "Put away: Sword" in page and "I put my weapon away" not in page
+    client.post(
+        "/campaigns/slots/press",
+        data={"csrf": token, "button": "gear:draw:Spear", "actor": "player"},
+    )
+    items = drawer()
+    hand = items.split(">In hand<", 1)[1].split(">At hand<", 1)[0]
+    assert "Spear" in hand and "Sword" not in hand
+    assert 'value="gear:draw:Sword"' in items
 
 
 def test_item_changes_show_under_the_turn(client: TestClient, tmp_path: Path) -> None:
@@ -2247,6 +2587,69 @@ def test_the_jobs_list_shows_jobs_and_a_drop_button(client: TestClient, tmp_path
     assert "Drop this job" in page
 
 
+def test_a_pinned_job_stays_on_top_and_links_to_its_place_on_the_map(
+    client: TestClient, mapped_campaign: Path
+) -> None:
+    token = csrf(client.get("/campaigns/mapped").text)
+    steps = [
+        {"text": "Find the goat", "done_when": "the goat is found", "done": True},
+        {"text": "Bring it back", "done_when": "it is in its pen", "done": False},
+    ]
+    job = {"giver": "osk", "asked": "Help.", "steps": steps, "reward": "cheese"}
+    with closing(sqlite3.connect(mapped_campaign)) as db, db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        state["entities"]["osk"] = {"kind": "character", "name": "Osk"}
+        state["entities"]["job_1"] = {**job, "kind": "job", "goal": "Mend the net"}
+        state["entities"]["job_1"]["status"] = "accepted"
+        state["entities"]["job_2"] = {**job, "kind": "job", "goal": "Bring the goat home"}
+        state["entities"]["job_2"] |= {"status": "accepted", "place": "east_landing"}
+        state["entities"]["job_3"] = {**job, "kind": "job", "goal": "Old work", "status": "done"}
+        # A place made in play has no map position: the map marks the pack place it is in.
+        shed = {"kind": "place", "name": "Net shed", "scale": "area", "inside": "east_landing"}
+        state["entities"]["shed"] = shed
+        state["entities"]["job_1"]["place"] = state["entities"]["job_3"]["place"] = "shed"
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+
+    page = client.get("/campaigns/mapped").text
+    link = '<a href="/campaigns/mapped/map?whole=true#map-place-east_landing">Show on the map</a>'
+    assert "Leads to East Landing</p>" in page and link in page
+    assert "Leads to Net shed</p>" in page
+    assert page.count("Show on the map</a>") == 2  # the finished job's place is left out
+    assert page.count("Pin on top") == 2 and "Finished jobs (1)" in page
+    assert page.index("Mend the net") < page.index("Bring the goat home")
+
+    response = client.post(
+        "/campaigns/mapped/pin", data={"job": "job_2", "csrf": token}, follow_redirects=False
+    )
+    assert response.status_code == 303 and response.headers["location"] == "/campaigns/mapped#jobs"
+    for _ in range(2):  # across a turn and a reload
+        page = client.get("/campaigns/mapped").text
+        assert "Pinned · Accepted · from Osk" in page and "Next: Bring it back" in page
+        assert page.index("Bring the goat home") < page.index("Mend the net")
+        assert page.count("Unpin") == 1 and page.count("Pin on top") == 1
+        client.post("/campaigns/mapped/turn", data={"action": "I look around.", "csrf": token})
+
+    for refused in ("job_3", "nobody"):
+        response = client.post("/campaigns/mapped/pin", data={"job": refused, "csrf": token})
+        assert response.status_code == 400 and "Only a job the party has accepted" in response.text
+    assert "Pinned · " in client.get("/campaigns/mapped").text
+
+    page = client.get("/campaigns/mapped/map").text
+    assert re.findall(r'class="map-dot map-dot-job" href="#map-place-(\w+)"', page) == [
+        "east_landing"
+    ]
+    assert "A ringed dot is a place a job leads to." in page
+    assert 'aria-label="East Landing, job"' in page
+    assert re.findall(r'class="map-job-goal">Job: ([\w ]+)<', page) == [
+        "Mend the net",
+        "Bring the goat home",
+    ]
+
+    client.post("/campaigns/mapped/pin", data={"job": "", "csrf": token})
+    assert "Pinned · " not in client.get("/campaigns/mapped").text
+
+
 def test_undo_takes_back_the_last_turn_once(client: TestClient) -> None:
     token = login(client)
     create_campaign(client, token)
@@ -2276,11 +2679,16 @@ def test_the_abilities_drawer_uses_an_ability(client: TestClient, tmp_path: Path
     with closing(sqlite3.connect(tmp_path / "campaigns" / "gift.sqlite3")) as db, db:
         (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
         state = json.loads(raw)
-        state["entities"]["player"]["abilities"] = ["Stout", "Reed-sense"]
+        state["entities"]["player"]["abilities"] = ["Stout", "Reed-sense", "Scent of prey"]
         db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
     page = client.get("/campaigns/gift").text
     assert 'id="open-abilities"' in page and "Always on." in page
-    assert 'name="button" value="ability:Reed-sense"' in page
+    use = page.index('name="button" value="ability:Reed-sense"')
+    other = page.index("Used another way (1)")
+    assert use < other < page.index("Always on.") < page.index("Not possible now (1)")  # #584
+    assert '<details class="fight-locked">\n            <summary>Used another way' in page
+    assert "<strong>Scent of prey</strong> · 1 WP: " in page and "Nobody here to mark." in page
+    assert 'value="ability:Scent of prey"' not in page
     set_testing_mode(client, token, True, "gift")
     client.post(
         "/campaigns/gift/press",
@@ -2379,6 +2787,138 @@ def test_a_board_with_artwork_draws_it_under_the_markers(
     assert "key wall" not in page.text
     art = client.get("/campaigns/road/board/rutted_road/picture")
     assert art.status_code == 200 and art.content == PNG
+
+
+def test_the_people_tab_groups_foes_and_marks_the_dead(client: TestClient, tmp_path: Path) -> None:
+    """Issue #453: each person's role shows, foes have their own group and the dead are
+    marked; a badge for "the innkeeper" shows "I", not "T"."""
+    path = _board_campaign(tmp_path)
+    with sqlite3.connect(path) as db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        here = state["scene"]["location"]
+        state["entities"]["orc"].update(last_place=here, dead=True)
+        state["entities"]["keeper"] = {
+            "kind": "character",
+            "label": "the innkeeper",
+            "role": "innkeeper",
+            "last_place": here,
+        }
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    login(client)
+    people = client.get("/campaigns/road/people").text
+    met, foes = people.split('<h2 class="people-group">Foes</h2>', 1)
+    assert '<h2 class="people-group">People you met</h2>' in met
+    assert 'id="person-keeper"' in met and 'id="person-orc"' not in met
+    assert '<span class="face" aria-hidden="true">I</span>' in met
+    assert '<p class="profile-meta"><span>innkeeper</span></p>' in met
+    assert '<li class="person dead" id="person-orc">' in foes
+    assert '<span class="down-word">Dead</span>' in foes
+
+
+def test_a_foe_met_gets_a_portrait_from_the_people_tab_and_on_the_board(
+    client: TestClient, tmp_path: Path
+) -> None:
+    """D-153: NPCs and foes the player has met can have an uploaded portrait."""
+    path = _board_campaign(tmp_path)
+    with sqlite3.connect(path) as db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        state["entities"]["orc"]["last_place"] = state["scene"]["location"]
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    token = login(client)
+    people = client.get("/campaigns/road/people").text
+    assert "<summary>Portrait</summary>" in people and "Portrait of Orc" in people
+    assert 'action="/campaigns/road/portrait?back=people&amp;person=orc#person-orc"' in people
+    assert 'class="b-outline"' not in client.get("/campaigns/road").text
+
+    uploaded = client.post(
+        "/campaigns/road/portrait?back=people",
+        data={"csrf": token, "character": "orc"},
+        files={"picture": ("orc.png", PNG, "image/png")},
+        follow_redirects=False,
+    )
+    assert uploaded.status_code == 303
+    assert uploaded.headers["location"] == "/campaigns/road/people#person-orc"
+    people = client.get("/campaigns/road/people").text
+    assert '<img class="plate-portrait" src="/campaigns/road/portrait/orc"' in people
+    assert "Replace portrait" in people and "Remove portrait" in people
+    assert client.get("/campaigns/road/portrait/orc").content == PNG
+
+    # The portrait opens the person's profile: the picture and what the People tab shows.
+    assert 'data-opens="profile-orc" aria-haspopup="dialog">' in people
+    profile = people.split('<dialog class="drawer profile" id="profile-orc"', 1)[1]
+    profile = profile.split("</dialog>", 1)[0]
+    assert (
+        '<img class="profile-picture" loading="lazy" src="/campaigns/road/portrait/orc"' in profile
+    )
+    assert '<h2 id="profile-name-orc">Orc</h2>' in profile and 'aria-label="Orc HP"' in profile
+    assert "Upload portrait" not in profile and "Replace portrait" not in profile
+
+    play = client.get("/campaigns/road").text
+    # On the play page the foe's plate portrait opens the same profile; a hero's does not.
+    assert 'data-opens="profile-orc" aria-haspopup="dialog" aria-label="About Orc">' in play
+    assert (
+        play.count("data-opens=") == 1 and '<dialog class="drawer profile" id="profile-orc"' in play
+    )
+    assert '<img class="plate-portrait" src="/campaigns/road/portrait/orc"' in play
+    # A companion's card is a party card, but they have no Sheet: the portrait opens the profile.
+    with sqlite3.connect(path) as db:
+        state["entities"]["orc"]["companion"] = True
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    before = client.get("/campaigns/road").text.split('data-opens="profile-orc"', 1)[0]
+    assert 'class="name-plate in-party' in before.rsplit("<li", 1)[1]
+    with sqlite3.connect(path) as db:
+        del state["entities"]["orc"]["companion"]
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    # The board marker shows the picture, clipped to the foe's square, with its mark on a badge.
+    assert '<image href="/campaigns/road/portrait/orc"' in play
+    assert 'class="b-foe b-outline"' in play and 'class="b-mark b-badge"' in play
+    assert "Orc at M3" in play
+
+    refused = client.post(
+        "/campaigns/road/portrait?back=people",
+        data={"csrf": token, "character": "orc"},
+        files={"picture": ("orc.png", b"<svg></svg>", "image/png")},
+    )
+    assert refused.status_code == 400 and "Choose a PNG, JPEG or WebP picture." in refused.text
+    assert '<details class="person-portrait" open>' in refused.text
+    # Too big to read: the card comes from the address, so the error shows on it.
+    big = b"\x89PNG\r\n\x1a\n" + b"0" * 2_100_000
+    huge = client.post(
+        "/campaigns/road/portrait?back=people&person=orc",
+        data={"csrf": token, "character": "orc"},
+        files={"picture": ("orc.png", big, "image/png")},
+    )
+    assert huge.status_code == 413 and "2 MB or smaller" in huge.text
+    assert '<details class="person-portrait" open>' in huge.text
+
+    # Once the orc is no longer on the People tab, its picture can still be removed.
+    with sqlite3.connect(path) as db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        del state["entities"]["orc"]["last_place"]
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    assert "Portrait of Orc" not in client.get("/campaigns/road/people").text
+    removed = client.post(
+        "/campaigns/road/portrait?back=people",
+        data={"csrf": token, "character": "orc", "remove": "on"},
+        follow_redirects=False,
+    )
+    assert removed.headers["location"] == "/campaigns/road/people#person-orc"
+    assert client.get("/campaigns/road/portrait/orc").status_code == 404
+
+
+def test_someone_never_met_gets_no_portrait(client: TestClient, tmp_path: Path) -> None:
+    _board_campaign(tmp_path)  # the orc is in the scene but has no last known place yet
+    token = login(client)
+    refused = client.post(
+        "/campaigns/road/portrait?back=people",
+        data={"csrf": token, "character": "orc"},
+        files={"picture": ("orc.png", PNG, "image/png")},
+    )
+    assert refused.status_code == 400 and "Unknown character." in refused.text
+    assert client.get("/campaigns/road/portrait/orc").status_code == 404
 
 
 def test_no_board_no_board_section(client: TestClient, tmp_path: Path) -> None:
@@ -2523,10 +3063,11 @@ def test_things_to_take_show_under_the_story_and_in_the_inventory(
     login(client)
     page = client.get("/campaigns/loot").text
     assert 'aria-label="Things to take"' in page
-    assert "Found: Rope × 2" in page and "On Thug: Club" in page
+    assert "Found: Rope × 2" in page and "Loot from Thug: Club" in page
     assert 'value="I take everything here: 2 Rope, the Club from Thug."' in page
     assert 'value="I pick up 2 Rope."' in page
-    assert ">Take one thing<" not in page and 'aria-label="Take one thing"' in page
+    assert "<select" not in page.split('aria-label="Things to take"')[1].split("</section>")[0]
+    assert ">Take 2 Rope<" in page or ">Take Rope" in page
     assert "<strong>Unusual sword</strong>" in page and "Weapon · Sword" in page
     assert "+1 damage" in page and "Sword · damage" in page and "Leave it" in page
     # The carried find: its name, the Special mark, its kind, and a spell not yet known.
@@ -2564,3 +3105,172 @@ def test_map_tab_lists_the_places_beyond_the_map(client: TestClient, mapped_camp
     page = client.get("/campaigns/mapped/map?whole=true").text
     assert "<h1>Brackenreach</h1>" in page and 'class="map-marker"' not in page
     assert '<a href="/campaigns/mapped/map">Show the places beyond the map</a>' in page
+
+
+def test_orders_send_one_order_per_hero_as_one_turn(
+    client: TestClient, tmp_path: Path
+) -> None:  # #181
+    token = login(client)
+    data = {"csrf": token, "name": "pair", "ruleset": "simple_d6", "character": "Ash, Bram"}
+    created = client.post("/campaigns", data=data, follow_redirects=False)
+    url = created.headers["location"]
+    page = client.get(url).text
+    assert 'id="open-orders"' in page and '<label class="field-label" for="order-pc2">Bram' in page
+    empty = client.post(
+        f"{url}/turn", data={"csrf": token, "who": ["player", "pc2"], "order": [" ", ""]}
+    )
+    assert empty.status_code == 400 and "Write an order for at least one hero." in empty.text
+    sent = client.post(
+        f"{url}/turn",
+        data={
+            "csrf": token,
+            "who": ["player", "pc2", "nobody"],
+            "order": ["", "I scout  ahead.", "I steal."],
+        },
+    )
+    assert sent.status_code == 200
+    story = client.get(f"{url}/story").text
+    assert "Bram: I scout ahead." in story and "Ash:" not in story and "I steal." not in story
+    solo = client.post("/campaigns", data={**data, "name": "solo", "character": "Ash"})
+    assert 'id="open-orders"' not in client.get(solo.history[0].headers["location"]).text
+    # In a fight, even in a ruleset without a turn order, each hero acts at their card.
+    path = tmp_path / "campaigns" / "pair.sqlite3"
+    with closing(sqlite3.connect(path)) as db, db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        db.execute(
+            "UPDATE campaign SET initial_state = ?",
+            (json.dumps({**json.loads(raw), "fight": {"round": 1}}),),
+        )
+    assert 'id="open-orders"' not in client.get(url).text
+    fought = client.post(f"{url}/turn", data={"csrf": token, "who": ["pc2"], "order": ["I run."]})
+    assert fought.status_code == 409 and "Orders are for turns outside a fight." in fought.text
+
+
+def test_details_the_player_added_show_on_the_sheet(client: TestClient, tmp_path: Path) -> None:
+    """D-201: the sheet's Details tab lists the hero's own details, then the places'."""
+    token = login(client)
+    form = {"csrf": token, "name": "told", "ruleset": "simple_d6", "character": "Wren"}
+    client.post("/campaigns", data=form)
+    page = client.get("/campaigns/told").text
+    assert "Details you added" not in page and 'data-tab="Details"' not in page
+    path = tmp_path / "campaigns" / "told.sqlite3"
+    with closing(sqlite3.connect(path)) as db, db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        state["entities"]["player"]["player_facts"] = ["Wren's father drowned at sea."]
+        state["entities"]["mill"] = {
+            "kind": "place",
+            "name": "Mill",
+            "player_facts": ["The mill was built on a giant's grave."],
+        }
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    sheet = client.get("/campaigns/told").text.split('id="character-sheet"', 1)[1]
+    sheet = sheet.split("</dialog>", 1)[0]
+    assert 'data-tab="Details"' in sheet
+    told = sheet.split('<h3 class="sheet-title">Details you added</h3>', 1)[1]
+    told = told.split('class="sheet-panel"')[0]
+    assert told.index("About Wren") < told.index("About Mill")
+    assert "Wren&#39;s father drowned at sea." in told
+    assert "a giant&#39;s grave" in told
+    assert "player_facts" not in sheet
+
+
+def test_an_open_question_gets_a_quiet_marker() -> None:
+    """D-201: only the turn that asked, while the question is open."""
+    from jinja2 import Environment, FileSystemLoader
+
+    from aigm.web.markup import narration_blocks
+
+    env = Environment(loader=FileSystemLoader(web.ASSETS / "templates"), autoescape=True)
+    env.filters["narration_blocks"] = narration_blocks
+    macro = env.get_template("_story_turn.html").module.story_turn
+    turn = {"turn": 6, "player_input": "I sit", "narration": 'Olla: "Where were you born?"'}
+    marked = str(macro(turn, "Wren", open_question=True))
+    assert '<p class="invite-note"><span aria-hidden="true">❦ </span>Yours to add' in marked
+    assert "invite-note" not in str(macro(turn, "Wren"))
+
+
+def after_of(html: str) -> str:
+    match = re.search(r'name="after" value="(\d+)"', html)
+    assert match
+    return match[1]
+
+
+def test_a_resent_turn_form_plays_no_second_turn(client: TestClient) -> None:
+    # issue #800: a retried or double-pressed form names the turn its page showed
+    token = login(client)
+    play_url = create_campaign(client, token).headers["location"]
+    form = {"action": "I wait", "csrf": token, "after": after_of(client.get(play_url).text)}
+    first = client.post(f"{play_url}/turn", data=form, follow_redirects=False)
+    again = client.post(f"{play_url}/turn", data=form, follow_redirects=False)
+    assert first.status_code == again.status_code == 303
+    assert again.headers["location"].endswith("#latest-turn")
+    page = client.get(play_url).text
+    assert 'aria-label="Turn 1"' in page and 'aria-label="Turn 2"' not in page
+    # the same words sent from the fresh page are a new turn
+    fresh = {**form, "after": after_of(page)}
+    assert client.post(f"{play_url}/turn", data=fresh).status_code == 200
+    assert 'aria-label="Turn 2"' in client.get(play_url).text
+    pressed = client.post(
+        f"{play_url}/press", data={"button": "x", "csrf": token, "after": "0"},
+        follow_redirects=False,
+    )  # fmt: skip
+    assert pressed.status_code == 303  # a stale fight button plays nothing either
+
+
+def test_two_copies_of_one_turn_sent_at_once_play_one_turn(web_config: Path) -> None:
+    entered, finish = ThreadEvent(), ThreadEvent()
+
+    def providers(text: str) -> Providers:
+        if text == "I wait":
+            entered.set()
+            assert finish.wait(10)
+        return fake_providers(text)
+
+    with TestClient(
+        create_app(providers_factory=providers), base_url="https://testserver"
+    ) as client:
+        token = login(client)
+        play_url = create_campaign(client, token).headers["location"]
+        form = {"action": "I wait", "csrf": token, "after": after_of(client.get(play_url).text)}
+        post = {"data": form, "follow_redirects": False}
+        with ThreadPoolExecutor() as pool:
+            one = pool.submit(client.post, f"{play_url}/turn", **post)
+            try:
+                assert entered.wait(5)
+                two = pool.submit(client.post, f"{play_url}/turn", **post)
+            finally:
+                finish.set()
+            assert one.result(timeout=10).status_code == 303
+            assert two.result(timeout=10).status_code == 303
+        page = client.get(play_url).text
+        assert 'aria-label="Turn 1"' in page and 'aria-label="Turn 2"' not in page
+
+
+def test_last_time_recap_is_ready_after_a_story_so_far(web_config: Path) -> None:
+    """#868: once a story so far exists, the play page carries a hidden "Last time" card
+    above the latest turn, which the page's script shows after a break (D-224)."""
+
+    def providers(text: str) -> Providers:
+        base = fake_providers(text)
+        story = Completion("You crossed the river and met Brenna.", Usage(0, 0, 0.0))
+        return replace(base, summary=FakeProvider([story]))
+
+    with TestClient(
+        create_app(providers_factory=providers), base_url="https://testserver"
+    ) as client:
+        token = login(client)
+        create_campaign(client, token)
+        client.post("/campaigns/first/turn", data={"action": "step 1", "csrf": token})
+        early = client.get("/campaigns/first").text
+        assert 'id="recap"' not in early  # no story yet
+        assert 'data-recap-key="first"' in early  # visits are kept from the start
+        for n in range(2, 6):
+            client.post("/campaigns/first/turn", data={"action": f"step {n}", "csrf": token})
+        page = client.get("/campaigns/first").text
+
+    card = page.split('<aside class="recap"', 1)[1].split("</aside>", 1)[0]
+    assert ' data-recap-turn="5" hidden>' in card
+    assert "Last time" in card and "You crossed the river and met Brenna." in card
+    assert "Play on" in card and "Your jobs" not in card  # no accepted job yet
+    assert page.index('<aside class="recap"') < page.index('id="latest-turn"')

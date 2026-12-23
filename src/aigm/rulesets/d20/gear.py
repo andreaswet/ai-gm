@@ -9,7 +9,8 @@ action. What is dropped in a fight lies in the fight's ``ground`` list until pic
 A special weapon or armor (D-136) goes in its slot as the pack's own item, with an
 ``finds_in_use`` row naming the find; put away, dropped or taken off, it is the find again.
 A special weapon is never kept at hand: putting it away puts it in the pack. A special
-shield goes in the shield slot when picked up, if a hand is free for it.
+shield, or a weapon the pack marks as a shield, goes in the shield slot when taken up, if a
+hand is free for it: beside a one-handed weapon, never a two-handed one.
 """
 
 from __future__ import annotations
@@ -19,8 +20,19 @@ from typing import TYPE_CHECKING
 from aigm.core.delta import FIGHT_TARGET
 from aigm.core.names import entity_title
 from aigm.finds import DROPPED, IN_USE, in_use, records
-from aigm.ruleset import JSON, Action, Button, IntentError, Resolution, StateDelta
-from aigm.rulesets.d20 import equipment, kit, lasting, riding, treasure
+from aigm.ruleset import (
+    JSON,
+    Action,
+    Bar,
+    Button,
+    GearRow,
+    GearView,
+    IntentError,
+    Resolution,
+    StateDelta,
+    StoryOnly,
+)
+from aigm.rulesets.d20 import carry, equipment, kit, lasting, lights, riding, treasure
 from aigm.rulesets.d20 import fight as fights
 
 if TYPE_CHECKING:
@@ -84,6 +96,12 @@ def _free(rules: D20, char: JSON, slot: str, key: str) -> bool:
     )
 
 
+def is_shield(rules: D20, name: object) -> bool:
+    """The pack marks ``name`` as a shield: it goes in the shield hand when taken up."""
+    weapon = rules.pack.weapons.get(name) if isinstance(name, str) else None
+    return bool(weapon and weapon.shield)
+
+
 def _uses(char: JSON, slot: str, row: JSON | None) -> dict[str, JSON]:
     """The character's ``finds_in_use`` with ``slot`` set to ``row`` or emptied."""
     table = char.get(IN_USE)
@@ -132,6 +150,17 @@ def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
         if thing not in kept:
             raise IntentError(f"{who} has no {thing or 'weapon'} at hand")
         weapon = rules.pack.weapons[thing]
+        if is_shield(rules, thing) and not char.get("shield"):  # beside the weapon in hand
+            rest, fields = _without(kept, thing), {"shield": thing}
+            both = rules._weapon(char)
+            if held and both and both.grip == 2:  # a two-handed weapon is put away first
+                if special:
+                    items[special] = items.get(special, 0) + 1
+                    fields |= {"items": items, IN_USE: _uses(char, "weapon", None)}
+                else:
+                    rest.append(held)
+                fields["weapon"] = None
+            return done(f"{who} takes up the {thing}", at_hand=rest, **fields)
         if weapon.grip == 2 and char.get("shield"):
             raise IntentError(f"the {thing} needs both hands, and {who} holds a shield")
         rest = _without(kept, thing)
@@ -148,12 +177,26 @@ def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
         verb = f"swaps the {held} for" if held else "draws"
         return done(f"{who} {verb} the {thing}", weapon=thing, at_hand=rest)
     if action.kind == "stow":
+        shield = char.get("shield")
+        names = {str(n).lower() for n in (shield, guard) if n}
+        if shield and (thing.lower() in names or (not thing and not held)):
+            if guard:  # a special shield goes back in the pack, by its name
+                items[guard] = items.get(guard, 0) + 1
+                fields = {"shield": None, "items": items, IN_USE: _uses(char, "shield", None)}
+                return done(f"{who} puts {guard} away in the pack", **fields)
+            if len(kept) + 1 >= rules.pack.at_hand:  # no room left at hand: into the pack
+                items[shield] = items.get(shield, 0) + 1
+                return done(f"{who} puts the {shield} away in the pack", shield=None, items=items)
+            return done(f"{who} puts the {shield} away", shield=None, at_hand=[*kept, shield])
         if not held:
             raise IntentError(f"{who} has no weapon in hand")
         if special:  # a special find goes back in the pack, by its name
             items[special] = items.get(special, 0) + 1
             fields = {"weapon": None, "items": items, IN_USE: _uses(char, "weapon", None)}
             return done(f"{who} puts {special} away in the pack", **fields)
+        if len(kept) + 1 >= rules.pack.at_hand:  # no room left at hand: into the pack
+            items[held] = items.get(held, 0) + 1
+            return done(f"{who} puts the {held} away in the pack", weapon=None, items=items)
         return done(f"{who} puts the {held} away", weapon=None, at_hand=[*kept, held])
     ground = list(fight.get(GROUND, [])) if fight else []
     if action.kind == "drop":
@@ -187,6 +230,8 @@ def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
             if place and place[0] in ("weapon", "shield") and _free(rules, char, *place):
                 fields[place[0]] = place[1]
                 fields[IN_USE] = _uses(char, place[0], _row(rules, state, thing, place[1]))
+            elif is_shield(rules, thing) and _free(rules, char, "shield", thing):
+                fields["shield"] = thing
             elif thing in rules.pack.weapons and _hands_free(rules, char, thing):
                 fields["weapon"] = thing
             else:
@@ -210,9 +255,26 @@ def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
             fields = {"shield": place[1], "items": items}
             fields[IN_USE] = _uses(char, "shield", _row(rules, state, key, place[1]))
             return done(f"{who} takes up {key}", **fields)
+        if place is None and is_shield(rules, key) and _free(rules, char, "shield", str(key)):
+            _take(items, str(key))
+            return done(f"{who} takes up the {key}", shield=key, items=items)
         weapon = place[1] if place and place[0] == "weapon" else key
         if key is None or weapon not in rules.pack.weapons:
-            raise IntentError(f"there is no {thing or 'such weapon'} to pick up")
+            # Outside a fight, what lies here is the story's to move (D-176).
+            raise StoryOnly(f"there is no {thing or 'such weapon'} to pick up")
+        swap: dict[str, object] = {}
+        if weapon != key and held:  # a special find swaps for the weapon in hand (issue #622)
+            if special:
+                back = {**items, special: items.get(special, 0) + 1}
+                after, swap = {**char, "weapon": None, "items": back}, {"items": back}
+                put = special
+            else:
+                after = {**char, "weapon": None, AT_HAND: [*kept, held]}
+                swap, put = {AT_HAND: [*kept, held]}, f"the {held}"
+            if _hands_free(rules, after, weapon):
+                char, items = after, dict(swap.get("items", items))
+            else:
+                swap = {}
         if not _hands_free(rules, char, weapon):
             raise IntentError(
                 f"{who} has no free hand, or already has {rules.pack.at_hand} weapons at hand"
@@ -220,8 +282,9 @@ def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
         _take(items, key)
         if weapon != key:  # a special find, wielded as its pack weapon (D-136)
             row = _row(rules, state, key, weapon)
-            fields = {"weapon": weapon, "items": items, IN_USE: _uses(char, "weapon", row)}
-            return done(f"{who} takes {key} out of the pack", **fields)
+            fields = {**swap, "weapon": weapon, "items": items, IN_USE: _uses(char, "weapon", row)}
+            lead = f"puts {put} away and " if swap else ""
+            return done(f"{who} {lead}takes {key} out of the pack", **fields)
         return done(f"{who} takes the {key} out of the pack", weapon=key, items=items)
     if action.kind == "recall":  # a legendary weapon flies back to hand (D-140)
         return _recall(rules, action, state, char, who)
@@ -512,9 +575,9 @@ def buttons(rules: D20, char: JSON, state: JSON, up: bool, acts: bool, why: str)
 
     return [
         Button(
-            "draw", "Draw or swap", up and bool(kept), why or "No other weapon at hand.", pick(kept)
+            "draw", "Take in hand", up and bool(kept), why or "No other weapon at hand.", pick(kept)
         ),  # fmt: skip
-        Button("stow", "Put weapon away", up and bool(held), why or "No weapon in hand."),
+        Button("stow", "Put away", up and bool(held or shield), why or "No weapon in hand."),
         Button("drop", "Drop", up and bool(droppable), why or "Nothing to drop.", pick(droppable)),
         Button(
             "pick_up_item",
@@ -551,3 +614,77 @@ def press(rules: D20, actor: str, button: str, option: str | None, state: JSON) 
         slot = place[0] if place else "armor" if option in rules.pack.armor else "helmet"
         return "put_on", {"slot": slot, "item": option}
     return button, ({"item": option} if option else {})
+
+
+MOVES = {"draw": "draw", "take": "pick_up_item", "stow": "stow"}
+"""Items drawer buttons (issue #582) and the fight panel button each one is; both say
+"Take in hand" or "Put away"."""
+
+
+def view(rules: D20, actor: str, state: JSON) -> GearView:
+    """The Items drawer by slot: worn, in hand, at hand, pack, with Take in hand and Put
+    away on weapon rows. A pack row's button sits behind a tap (``folded``). In a fight a
+    button shows only while the panel's would work, and pack rows have none: the panel's
+    Pick up takes from the pack and says why it can't."""
+    char = state["entities"][actor]
+    items, uses = _items(char), in_use(char)
+    panel = rules.panel(actor, state) if state.get("fight") else None
+    offered = {b.id: b for b in panel.buttons} if panel else None
+
+    def move(kind: str, name: str) -> Button | None:
+        panel_id = MOVES[kind]
+        label = "Put away" if kind == "stow" else "Take in hand"
+        if offered is not None:
+            pressed = offered.get(panel_id)
+            if not pressed or not pressed.enabled:
+                return None
+            if pressed.options and name not in dict(pressed.options):
+                return None
+        return Button(f"gear:{kind}:{name}", label)
+
+    def find(slot: str) -> str:
+        return uses.get(slot, {}).get("find") or str(char.get(slot))
+
+    worn = [
+        GearRow(find(s), state="down" if s == "helmet" and char.get(equipment.VISOR) else "")
+        for s in SLOTS
+        if char.get(s)
+    ]
+    hand: list[GearRow] = []
+    if rules._weapon(char):
+        broken = "damaged" if char.get("weapon_damaged") else ""
+        hand.append(GearRow(find("weapon"), state=broken, move=move("stow", "")))
+    if char.get("shield"):
+        hand.append(GearRow(find("shield"), move=move("stow", find("shield"))))
+    lit = lights.held(char)
+    if lit and lit != char.get("weapon") and items.get(lit):
+        hand.append(GearRow(lit, state="lit"))
+        items[lit] -= 1
+    kept = ready(char)
+    near = [GearRow(w, kept.count(w), move=move("draw", w)) for w in dict.fromkeys(kept)]
+    pack = []
+    for name, n in carry.carried({"items": items}).items():
+        place = _slot(rules, state, name)
+        base = place[1] if place and place[0] == "weapon" else name
+        wield = not panel and base in rules.pack.weapons and _hands_free(rules, char, base)
+        wield = wield or (
+            not panel
+            and not place
+            and is_shield(rules, name)
+            and _free(rules, char, "shield", name)
+        )
+        pack.append(GearRow(name, n, move=move("take", name) if wield else None, folded=True))
+    room = carry.capacity(rules.pack, char)
+    load = Bar("Load", carry.load(rules.pack, char), room) if room is not None else None
+    slots = (("Worn", worn), ("In hand", hand), ("At hand", near), ("Pack", pack))
+    return GearView(load, tuple((t, tuple(rows)) for t, rows in slots if rows))
+
+
+def press_move(rules: D20, actor: str, button: str, state: JSON) -> tuple[str, JSON]:
+    """The action kind and params for an Items drawer button, if the drawer offers it."""
+    rows = (r for _, rows in view(rules, actor, state).slots for r in rows)
+    row = next((r for r in rows if r.move and r.move.id == button), None)
+    if row is None:
+        raise IntentError(f"there is no button {button!r} now")
+    _, kind, name = button.split(":", 2)
+    return press(rules, actor, MOVES[kind], name or None, state)

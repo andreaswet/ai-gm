@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from aigm.core.names import entity_title
 from aigm.dice import Dice
+from aigm.ruleset import FOE_BREAKS as BREAKS
 from aigm.ruleset import JSON, Action, IntentError, Resolution
 from aigm.rulesets.d20 import treasure
 from aigm.rulesets.d20.pack import ANY_CONDITION, FoeSheet, MonsterAttack
@@ -246,9 +247,14 @@ def flock_cards(fight: JSON, changes: _Changes) -> JSON:
 
 
 def cowardly(char: JSON) -> bool:
-    """A cowardly foe flees once it is down to half its HP (half its flock)."""
-    top = char.get("max_hp", 0)
-    return bool(char.get("cowardly")) and 0 < char.get("hp", 0) * 2 <= top
+    """A cowardly foe flees once it is down to half its HP (half its flock); a foe the
+    setting gave a breaking point flees at that point (D-198)."""
+    top, hp = char.get("max_hp", 0), char.get("hp", 0)
+    if char.get(BREAKS) in ("never", "leader"):  # "leader": only when its leader falls
+        return False
+    if char.get(BREAKS) == "first_blood":  # the setting says when this foe breaks (D-198)
+        return 0 < hp < top
+    return (bool(char.get("cowardly")) or char.get(BREAKS) == "half") and 0 < hp * 2 <= top
 
 
 def sun_banes(char: JSON) -> list[str]:
@@ -257,7 +263,7 @@ def sun_banes(char: JSON) -> list[str]:
 
 
 def action_specs(rules: D20) -> list[JSON]:
-    from aigm.rulesets.d20 import _action_spec
+    from aigm.rulesets.d20.schema import _action_spec
 
     targets = {"type": "array", "items": {"type": "string"}, "description": "Exact IDs."}
     sheets = rules.pack.foes.values()

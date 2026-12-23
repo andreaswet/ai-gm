@@ -37,16 +37,156 @@ window.addEventListener("pageshow", () => {
   if (status) status.textContent = "";
 });
 
-document.querySelector("#open-sheet")?.addEventListener("click", () => {
-  document.querySelector("#character-sheet").showModal();
+// The Sheet shows one hero at a time when there is a party (D-157); without scripts, all show.
+const sheetTabs = [...document.querySelectorAll("[data-sheet]")];
+function showSheet(id) {
+  const shown = sheetTabs.some((tab) => tab.dataset.sheet === id) ? id : sheetTabs[0]?.dataset.sheet;
+  sheetTabs.forEach((tab) => {
+    const on = tab.dataset.sheet === shown;
+    tab.setAttribute("aria-pressed", String(on));
+    document.getElementById(`sheet-${tab.dataset.sheet}`).hidden = !on;
+  });
+}
+sheetTabs.forEach((tab) => tab.addEventListener("click", () => showSheet(tab.dataset.sheet)));
+// Each hero's sheet shows one part at a time behind tabs (D-168). The open tab is kept for the
+// browser tab's session, by name, so it stays put across turns and heroes.
+const partKey = "aigm-sheet-part";
+let openPart = null; // kept here too, for a browser that refuses storage
+function savedPart() {
+  try {
+    return sessionStorage.getItem(partKey) ?? openPart;
+  } catch {
+    return openPart;
+  }
+}
+function showPart(list, name) {
+  const tabs = [...list.querySelectorAll("[role=tab]")];
+  const pick = tabs.find((t) => t.dataset.tab === name) || tabs[0];
+  tabs.forEach((t) => {
+    const on = t === pick;
+    t.setAttribute("aria-selected", String(on));
+    t.tabIndex = on ? 0 : -1;
+    document.getElementById(t.getAttribute("aria-controls")).hidden = !on;
+  });
+  return pick;
+}
+document.querySelectorAll(".sheet-tabs").forEach((list) => {
+  list.hidden = false;
+  list.closest(".sheet").classList.add("tabbed");
+  showPart(list, savedPart());
+  list.addEventListener("click", (event) => {
+    const tab = event.target.closest("[role=tab]");
+    if (!tab) return;
+    openPart = tab.dataset.tab;
+    try {
+      sessionStorage.setItem(partKey, openPart);
+    } catch {
+      // storage refused: the tab is kept only until the page reloads
+    }
+    document.querySelectorAll(".sheet-tabs").forEach((l) => showPart(l, tab.dataset.tab));
+  });
+  list.addEventListener("keydown", (event) => {
+    const tabs = [...list.querySelectorAll("[role=tab]")];
+    const at = tabs.indexOf(document.activeElement);
+    const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tabs.length - 1 }[event.key];
+    if (at < 0 || to === undefined) return;
+    event.preventDefault();
+    const next = tabs[(to + tabs.length) % tabs.length];
+    next.focus();
+    next.click();
+  });
 });
+showSheet("");
+// The Sheet tab opens the sheet drawer here, on the hero picked to act (D-175).
+function openSheet() {
+  const sheet = document.querySelector("#character-sheet");
+  if (!sheet) return;
+  showSheet(document.querySelector("#actor")?.value || "");
+  sheet.showModal();
+}
+document.querySelector("[data-open-sheet]")?.addEventListener("click", (event) => {
+  if (!document.querySelector("#character-sheet")) return;
+  event.preventDefault();
+  openSheet();
+});
+if (window.location.hash === "#sheet") {
+  history.replaceState(null, "", window.location.pathname + window.location.search);
+  openSheet();
+}
 
 document.querySelector("#open-abilities")?.addEventListener("click", () => {
   document.querySelector("#abilities").showModal();
 });
+document.querySelector("#open-orders")?.addEventListener("click", () => {
+  document.querySelector("#orders").showModal();
+});
+document.querySelector("#open-rest")?.addEventListener("click", () => {
+  document.querySelector("#rest").showModal();
+});
+document.querySelector("#open-data")?.addEventListener("click", () => {
+  document.querySelector("#diagnostics").showModal();
+});
 document.querySelector("#open-jobs")?.addEventListener("click", () => {
   document.querySelector("#jobs").showModal();
+  showNews();
 });
+
+// New jobs and rumors (issue #658): a count on the Jobs button until Jobs is opened.
+// What was seen is kept per campaign in this browser. A campaign's first visit marks
+// everything seen, so the count starts with the next new item.
+const newsTools = document.querySelector("[data-news-key]");
+const newsItems = [...document.querySelectorAll("#jobs [data-news]")];
+const newsKeys = newsItems.map((item) => item.dataset.news);
+const newsStore = newsTools && `seen-news:${newsTools.dataset.newsKey}`;
+let fresh = [];
+function rememberNews() {
+  try {
+    localStorage.setItem(newsStore, JSON.stringify(newsKeys));
+  } catch {
+    // Private browsing can refuse storage: the count then shows again next load.
+  }
+}
+if (newsTools) {
+  let seen = null;
+  try {
+    seen = JSON.parse(localStorage.getItem(newsStore));
+  } catch {
+    seen = null;
+  }
+  if (Array.isArray(seen)) {
+    fresh = newsItems.filter((item) => !seen.includes(item.dataset.news));
+  } else {
+    rememberNews();
+  }
+}
+const newsBadge = document.querySelector("#jobs-news");
+if (fresh.length && newsBadge) {
+  const count = fresh.length > 9 ? "9+" : String(fresh.length);
+  newsBadge.textContent = count;
+  newsBadge.hidden = false;
+  document.querySelector("#open-jobs").setAttribute("aria-label", `Jobs, ${count} new`);
+  document.querySelector("#jobs-news-status").textContent = `${count} new in Jobs`;
+}
+
+// Opening Jobs marks the new items in it and clears the count.
+function showNews() {
+  if (!fresh.length) return;
+  fresh.forEach((item) => {
+    item.querySelector("[data-news-tag]").hidden = false;
+  });
+  fresh[0].scrollIntoView({ block: "nearest" });
+  fresh = [];
+  newsBadge.hidden = true;
+  document.querySelector("#open-jobs").removeAttribute("aria-label");
+  document.querySelector("#jobs-news-status").textContent = "";
+  rememberNews();
+}
+
+// Pinning a job comes back to the Jobs drawer (issue #585).
+if (window.location.hash === "#jobs" && document.querySelector("#open-jobs")) {
+  history.replaceState(null, "", window.location.pathname + window.location.search);
+  document.querySelector("#open-jobs").click();
+}
 
 // Safari can shrink or pan only the visual viewport when the keyboard opens.
 const viewport = window.visualViewport;
@@ -67,8 +207,62 @@ if (viewport) {
   fitViewport();
 }
 
+// "Last time": the story so far after a break of six hours or more (#868, D-224). The
+// card stays through a reload until a turn is played; seen is kept as the player leaves.
+// Visits are kept for every campaign page, also before the first story so far exists, so
+// the first recap waits for a real break; a tab come back to after a break shows it too.
+const recap = document.querySelector("#recap");
+const recapKey = document.querySelector("[data-recap-key]")?.dataset.recapKey;
+const RECAP_BREAK = 6 * 60 * 60 * 1000;
+function recapMemory() {
+  try {
+    return JSON.parse(localStorage.getItem(`recap:${recapKey}`)) || {};
+  } catch {
+    return {};
+  }
+}
+function rememberRecap(memory) {
+  try {
+    localStorage.setItem(`recap:${recapKey}`, JSON.stringify(memory));
+  } catch {
+    // Private browsing can refuse storage: the card then shows only after a fresh load.
+  }
+}
+function recapDue(memory) {
+  const turn = recap ? Number(recap.dataset.recapTurn) : null;
+  const away = !memory.seen || Date.now() - memory.seen > RECAP_BREAK;
+  return Boolean(recap) && (memory.open === turn || away);
+}
+let recapShown = false;
+if (recapKey) {
+  recapShown = recapDue(recapMemory());
+  if (recap) recap.hidden = !recapShown;
+  const open = recapShown ? Number(recap.dataset.recapTurn) : null;
+  rememberRecap({ seen: Date.now(), open });
+  const leave = () => rememberRecap({ ...recapMemory(), seen: Date.now() });
+  window.addEventListener("pagehide", leave);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      leave();
+    } else if (recap && recap.hidden && recapDue({ ...recapMemory(), open: null })) {
+      recap.hidden = false;
+      rememberRecap({ seen: Date.now(), open: Number(recap.dataset.recapTurn) });
+      recap.scrollIntoView({ block: "start" });
+    }
+  });
+}
+if (recap) {
+  document.querySelector("#recap-close").addEventListener("click", () => {
+    recap.hidden = true;
+    rememberRecap({ seen: Date.now(), open: null });
+    document.querySelector("#latest-turn")?.focus();
+  });
+}
+
 const latest = document.querySelector("#latest-turn");
-if (latest && (!window.location.hash || window.location.hash === "#latest-turn")) {
+if (recapShown && (!window.location.hash || window.location.hash === "#latest-turn")) {
+  recap.scrollIntoView({ block: "start" });
+} else if (latest && (!window.location.hash || window.location.hash === "#latest-turn")) {
   latest.scrollIntoView({ block: "start" });
 }
 
@@ -82,6 +276,21 @@ function openOnWide() {
 }
 wide.addEventListener("change", openOnWide);
 openOnWide();
+
+// The fight order is one line that scrolls sideways: keep whoever acts now in view.
+const actingNow = document.querySelector(".fight-strip .is-actor");
+if (actingNow) {
+  const strip = actingNow.parentElement;
+  strip.scrollLeft = Math.max(0, actingNow.offsetLeft - strip.offsetLeft - 8);
+}
+
+// After each result a phone shows the story first: the fight panel starts folded to its one
+// summary line, and the player opens it for the buttons (#451).
+if (window.matchMedia("(max-width: 43rem)").matches) {
+  document.querySelectorAll(".fight-panel").forEach((fold) => {
+    fold.open = false;
+  });
+}
 
 // Leave it (issue #569): only closes the find's card; nothing changes, so no turn is spent.
 document.querySelectorAll("[data-leave]").forEach((button) => {
@@ -129,3 +338,25 @@ if (rollCards.length) {
   rollCards[0].querySelector('[data-step="-1"]').disabled = true;
   rollCards[rollCards.length - 1].querySelector('[data-step="1"]').disabled = true;
 }
+
+// Tapping a hero's portrait picks who acts this turn; tapping them again goes back to whoever
+// the words name. The pick is the composer's actor field.
+const actor = document.querySelector("#actor");
+const actsNote = document.querySelector("#acts-note");
+const actsHint = actsNote?.textContent;
+const picks = [...document.querySelectorAll("[data-acts]")];
+function pickActor(id) {
+  actor.value = id;
+  let picked = null;
+  picks.forEach((pick) => {
+    pick.setAttribute("aria-pressed", String(pick.dataset.acts === id));
+    if (pick.dataset.acts === id) picked = pick;
+  });
+  if (actsNote) actsNote.textContent = picked ? picked.getAttribute("aria-label") : actsHint;
+}
+picks.forEach((pick) => {
+  pick.addEventListener("click", () => pickActor(actor.value === pick.dataset.acts ? "" : pick.dataset.acts));
+});
+window.addEventListener("pageshow", () => {
+  if (actor) pickActor("");
+});

@@ -22,6 +22,8 @@ Tables:
 - Weapons, armor, hats, guns and foe sheets: see :mod:`aigm.rulesets.d20_dr.gear`.
 - ``[ships.<id>]``: ship types, see :mod:`aigm.rulesets.d20_dr.ships`.
 - ``[sea]``: sea fights, see :mod:`aigm.rulesets.d20_dr.sea`.
+- ``[magic]``, ``[relics]``, ``[rituals]``, ``[[mishaps]]``: see
+  :mod:`aigm.rulesets.d20_dr.magic`.
 """
 
 from __future__ import annotations
@@ -38,6 +40,10 @@ from aigm.rulesets.d20_dr.features import Feature
 from aigm.rulesets.d20_dr.features import read as read_features
 from aigm.rulesets.d20_dr.gear import Gear
 from aigm.rulesets.d20_dr.gear import read as read_gear
+from aigm.rulesets.d20_dr.levels import Levels
+from aigm.rulesets.d20_dr.levels import read as read_levels
+from aigm.rulesets.d20_dr.magic import Magic
+from aigm.rulesets.d20_dr.magic import read as read_magic
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
 from aigm.rulesets.d20_dr.sea import Sea
 from aigm.rulesets.d20_dr.sea import read as read_sea
@@ -166,6 +172,10 @@ class RulesPack:
     """Ship types (D-123)."""
     sea: Sea | None = None
     """The sea-fight board, range, DR and sinking table (D-123); ``None`` without ships."""
+    magic: Magic | None = None
+    """Relics, rituals and mishaps (issue #486); ``None`` without them."""
+    levels: Levels | None = None
+    """Milestones and the rolls for getting better (issue #487); ``None`` without them."""
 
     def modifier(self, total: int) -> int:
         """The ability modifier for a 3d6 (or best-of-4d6) total."""
@@ -254,7 +264,10 @@ def parse(data: dict[str, Any]) -> RulesPack:
     carry = data["carry"]
     treat = data["treatment"]
     gear = read_gear(data)
-    features = read_features(data, set(gear.weapons))
+    features = read_features(data, set(gear.weapons), gear.conditions)
+    creation = read_creation(
+        data, set(gear.weapons), set(gear.armor), set(gear.hats), set(features)
+    )
     return RulesPack(
         name=_text(data["name"], "name"),
         abilities=abilities,
@@ -296,12 +309,21 @@ def parse(data: dict[str, Any]) -> RulesPack:
         texts={_text(k, "texts"): _text(v, f"texts.{k}") for k, v in data.get("texts", {}).items()},
         gear=gear,
         features=features,
-        creation=read_creation(
-            data, set(gear.weapons), set(gear.armor), set(gear.hats), set(features)
-        ),
+        creation=creation,
         ships=read_ships(data),
         sea=read_sea(data),
+        magic=_powers_known(features, read_magic(data, gear.conditions, gear.foes)),
+        levels=read_levels(data, creation.tables),
     )
+
+
+def _powers_known(features: dict[str, Feature], magic: Magic | None) -> Magic | None:
+    known = magic.powers if magic is not None else {}
+    for feature in features.values():
+        unknown = [p for p in feature.powers if p not in known]
+        if unknown:
+            raise ValueError(f"features.{feature.name}.powers: unknown {unknown}")
+    return magic
 
 
 def _armor(value: object, where: str) -> int:

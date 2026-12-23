@@ -73,6 +73,12 @@ position = { x = 30, y = 45 }
   narrator gets the notes of the place the party is at and of the places it is
   inside, never other places' notes, so it can't spoil a site the party hasn't
   reached. Notes stay in the pack and never show to the player (D-127).
+- **Foes** are optional on a place: the foes that wait there, as `[[places.foes]]`
+  blocks with a `kind`, a `count` and a `name`, like a start's foes below (no
+  `distance`). The first time the party is at the place, code puts them in the
+  scene, so the hero can talk to them, sneak past or attack them by name. They
+  are made once per campaign: if they die or flee, they don't come back (D-180).
+  Say in the notes how they behave.
 - **Background** is optional: hidden text of at most 300 words about the whole
   campaign, which the narrator gets every turn and the player never sees. Put it
   near the top, before the first `[[places]]` block (D-127).
@@ -95,12 +101,54 @@ notes = "Goblins sleep in the loft by day. A loose stone by the wheel hides a si
   offered one open rumor to tell if it fits; once told it shows on the Jobs tab.
   When every open rumor is heard, or its site already reached, the next three
   open (D-127).
+- **Rumors in order** is optional: `rumors_in_order = true`, near the top before
+  the first `[[places]]` block, keeps the rumors in the order listed, for a
+  series of missions handed out one after another. Code doesn't shuffle them;
+  one is open at a time, and the next opens once the one before has been told
+  and the party has then reached its site (D-156).
 
 ```toml
 [[rumors]]
 id = "mill_goblins"
 text = "Goblins have been seen carrying sacks up to the old mill."
 site = "old_mill"
+```
+
+- **Plan** is optional: a hidden `[plan]` for the campaign's other side, which
+  moves on the game clock while the party is elsewhere (D-144). `who` says who
+  wants what and why (at most 60 words). Each `[[plan.moves]]` has a unique
+  `id`, a `day` (the clock's day number, Day 1 at the start), a `place` ID,
+  `what` happens and the `trace` it leaves (each at most 40 words); mark the
+  last move `final = true` for where it comes to a head. Each `[[plan.clues]]`
+  has a `place` and a `text`. Code marks a move done when its day comes, never
+  by turns. A move at the party's place comes into the scene (a quiet scene
+  holds it back); one elsewhere leaves its trace there and becomes news someone
+  may tell. The final move happens where the party is. The narrator sees only
+  these released parts and the clues where the party is; the player never sees
+  the plan.
+
+```toml
+[plan]
+who = "The miller's widow wants the ford toll back and pays goblins to scare travellers off."
+
+[[plan.moves]]
+id = "bridge_burned"
+day = 3
+place = "old_mill"
+what = "Goblins set the footbridge by the mill alight."
+trace = "The footbridge is charred, and goblin tracks lead uphill."
+
+[[plan.moves]]
+id = "toll_taken"
+day = 6
+place = "old_mill"
+what = "The widow's hirelings block the ford and demand the toll."
+trace = "A rope and a toll box stand across the ford."
+final = true
+
+[[plan.clues]]
+place = "old_mill"
+text = "A purse with the widow's mark lies in the goblins' loft."
 ```
 
 - **Goal** is optional: a `[goal]` table for a campaign goal made of hidden
@@ -115,6 +163,17 @@ site = "old_mill"
   must carry before it can go in, such as `gate = { "crown piece" = 4 }`. The
   narrator is told the place is shut, and a move into it (or a place inside it)
   is refused until the party holds the items (D-127).
+- **Threat** is optional on a place: `threat = { text = "...", strikes = "..." }`,
+  each at most 30 words. While the party is at or inside the place, code keeps a
+  danger level from 1 to 6. It rises by one on each turn that takes a stretch of
+  game time or more, or whose roll failed outside a fight, and by two on a roll's
+  worst result, such as a demon (D-187); at 6 the narrator is told the threat strikes now and the
+  level goes back to 1. The play screen shows "Danger here: N of 6" (D-160).
+- **Path** is optional on a place: `path = { after = "<place>", unknown = N }`.
+  The party reaches the place only after it has stood at `after` and then at `N`
+  places the pack doesn't describe (waypoints made in play); `unknown` is 0 to 6
+  and defaults to 0. Code keeps the places reached in the campaign's trail and
+  tells the intent model and narrator what comes next (D-184).
 
 ```toml
 [goal]
@@ -128,9 +187,11 @@ given = 1
   `region` (a region's place ID) and `rows`, each a `text` of at most 150 words
   and an optional `weight`, how many faces of the book's die the row covers
   (default 1). Leave out rows where nothing happens: the rules' encounter die
-  already decides whether something turns up (D-119). When it does, code rolls
-  about one chance in two to take a row from the table of the region the party
-  is in; otherwise, or in a region without a table, the GM makes one up (D-128).
+  already decides whether something turns up (D-119, D-206). When it does, code
+  rolls about one chance in two to take a row from the table of the region the
+  party is in, or always with `always = true` (D-206); otherwise, or in a region
+  without a table, the GM makes one up (D-128). Each row comes up once a
+  campaign; once a region's rows are all used, the GM makes one up (D-206).
 - **Omens** are optional: `[[omens]]` rows, each a `text` and an optional
   `weight`. The GM may ask for an omen at most once a game day, and code rolls
   which. They stop once the `[goal]` is reached. Any roll an omen asks for, such
@@ -148,6 +209,46 @@ rows = [
 text = "The river runs red for an hour."
 ```
 
+- **Tables** are optional (D-167). `[[tables]]` each have an `id`, the book's
+  `rows`, and optional `added` rows: new ideas written later, kept apart from
+  the book's but rolled together with them. A row's `then` lists tables rolled
+  after it (shown in brackets after the row); a table's own `then` is rolled
+  after every row. `times = 4` rolls the table one to four times. Code refuses
+  links to missing tables and loops.
+- **New places** are optional: one `[[new_places]]` block per region, with a
+  `region` and either a named `table` or its own `rows`. While the party is in
+  that region, the GM may ask for a new place when the story leads somewhere
+  nobody has described yet; code rolls the table and the GM writes the place
+  from the roll (D-167).
+- An `[[encounters]]` block may name a `table` instead of giving `rows`, and
+  `always = true` makes every encounter there come from the table (D-167).
+- **Asked tables** are optional: an `[[asks]]` block names a `region`, one of
+  the named `table`s, `ask` (when the GM should ask for it, at most 30 words)
+  and `on_success` (roll it only when the action succeeded). While the party is
+  in that region the GM may ask for it; code rolls it and the narrator keeps
+  the result. A row's `treasure = N` (0 to 6) has code draw that many treasure
+  cards at the party's place (D-186).
+
+```toml
+[[tables]]
+id = "mere_folk"
+rows = [{ text = "Eel fishers" }, { text = "Bog wights", weight = 2 }]
+added = [{ text = "A lost bell-ringer" }]
+
+[[tables]]
+id = "mere_space"
+rows = [{ text = "Reed maze" }, { text = "Sunken chapel", then = ["mere_folk"] }]
+
+[[new_places]]
+region = "mereward"
+table = "mere_space"
+
+[[encounters]]
+region = "mereward"
+table = "mere_folk"
+always = true
+```
+
 - **Kin** is optional on a place: a table of the ruleset's kin names and
   whole-number weights, such as `kin = { dwarf = 7, human = 3 }`, for a
   mostly-dwarf town. People first named there (or in a place inside it) pick
@@ -161,6 +262,55 @@ text = "The river runs red for an hour."
   rules pack's treasure deck the first time the party is there, with the
   turn's seeded dice, and lays them there as items (D-134). A special card
   lies there as "unusual <item>" until the story names it.
+- **Law** is optional on a place: who keeps the law there, in at most 12
+  words, such as `law = "the town watch"`, or `law = "none"` where nobody
+  patrols. A place without it uses the place it is inside. When the player's
+  crime is wanted there, the law comes; code sets the fine or the time in the
+  cells from the rules pack, and what the player can't pay is owed for a week
+  (D-143). Without a keeper anywhere, crimes are only remembered (D-083).
+- **Tasks** are optional on a place: up to five hard tasks that take several
+  tries, such as a ritual or a cursed mechanism (D-145). Each `[[places.tasks]]`
+  has an `id`, a `name`, the `roll` (a skill or attribute in the rules pack's
+  words), the `successes` it needs, an optional `failures` limit, the cost of
+  each try (`time = { amount = 1, unit = "stretch" }` in the rules' clock
+  units, `points = { wp = 1 }`, an `item` used up), and the `done` and
+  optional `failed` texts. The rules roll each try; code counts it, charges
+  the cost and ends the task once. With `blocks = true` the task bars the way
+  on (D-179): while it is open, a party at the place can't move on to a new
+  place or to another place beside it, only deeper in, back out, or elsewhere.
+  Use it for a waypoint's obstacle, such as a hidden door to find; leave out
+  `failures` so a failure costs time rather than ending the task.
+  A task may also have a `trap = { skill = "Evade", damage = "2d6" }` (D-183):
+  on each failed try it springs on whoever tried, who rolls that skill to avoid
+  it and otherwise takes the damage, armor not helping, as a treasure's trap.
+  The damage may be a severity table instead (D-185): code rolls a die as big as
+  the last row's `up_to` and uses the first row at or above it.
+
+```toml
+trap = { skill = "Evade", damage = [
+  { up_to = 2, name = "Slight", dice = "1d6" },
+  { up_to = 5, name = "Moderate", dice = "2d6" },
+  { up_to = 6, name = "Severe", dice = "2d10" },
+] }
+```
+
+```toml
+[[places.tasks]]
+id = "wheel"
+name = "Free the cursed mill wheel"
+roll = "Mending"
+successes = 3
+failures = 2
+time = { amount = 1, unit = "stretch" }
+done = "The wheel turns again and the curse on the mill lifts."
+failed = "The wheel cracks; the curse holds for good."
+```
+- **Placed treasure** is optional on a place: `specials` lists treasures laid
+  there the first time the party arrives (D-138). Either write one out (name,
+  history, category, item, effect) or name a rules-pack card by its ID, such as
+  `specials = [{ card = "legend-grimjaw" }]`, to lay that card with all its
+  powers, name and history (D-142). A card is laid once a game; a card ID the
+  rules pack doesn't have stops the campaign from being created.
 - **Personalities** are optional. Each `[[personalities]]` block has a `name`,
   what they `wants`, what `wins_over` them, and a `rarity` of `common`,
   `less common` or `rare`. A pack that lists any replaces the built-in types
@@ -214,7 +364,21 @@ job_examples = ["clear a lair", "hunt a beast", "lay a ghost to rest"]
   from the rules pack's foe sheets, a `count` (1 to 12, or `"party"` for one
   per player character) and an optional `name`. Several of one kind are
   numbered ("Goblin archer 1", "Goblin archer 2"). They join the fight on the
-  first turn and get their sheet from the rules pack then.
+  first turn and get their sheet from the rules pack then. An optional
+  `distance` (0 to 100 meters) puts them that far away when the fight begins,
+  such as archers on a ledge; without it they start in melee.
+  An optional `joins` (1 to 5) keeps a foe hidden until that fight round; it
+  then strikes first, by surprise (D-208). `breaks = "leader"` makes foes flee
+  once a foe marked `leader` on their side is down (D-208).
+- A start may say **`solo = true`** when it is written for one hero (D-156).
+  The new-campaign form marks it "One hero only", and a campaign with more
+  than one character name can't use it.
+- A start may carry **its own story** (D-161), so one pack can hold a whole
+  land and, say, a solo adventure set in it. `background` replaces the pack's
+  hidden background for campaigns begun there. `rumors` lists rumor IDs from
+  the pack: only those, handed out in that order, one at a time. `goal = false`
+  leaves out the pack's `[goal]` and omens. Campaigns begun at any other start
+  never hear the rumors a start lists as its own.
 
 ```toml
 [[starts.foes]]
@@ -255,8 +419,80 @@ When a running campaign is opened, it copies in every pack place and person whos
 ID it does not have yet. It never changes places it already has, so renaming or
 rewriting an old place in the pack only affects new campaigns. Don't reuse an
 old ID for a new place. The game reads the pack without modifying it.
-Lore files can live alongside the manifest, for example in a `lore` folder.
-The game does not load lore files yet.
+
+### World maps the game reads
+
+A picture is only for the player. To let code work out distances, headings and
+routes (D-217), list map files in `setting.toml`: `maps = ["isles.toml"]`. Each
+file is a hex grid; its name without `.toml` is the map's ID. A pack may have
+several maps, one per region, joined by links.
+
+```toml
+name = "The Sample Isles"
+hex_size = 25          # across one hex
+unit = "miles"
+rows = [               # one character per hex, flat-topped, odd columns half a hex lower
+  "~~~~~~",
+  "~ff,%~",
+  "~~~~~~",
+]
+
+[lands]                # what each character is; water hexes are sailed, others walked
+"~" = { type = "sea", water = true }
+"," = { type = "shallows", water = true }
+"%" = { type = "reef", water = true, cost = 4 }   # routes go round when they can
+"f" = { type = "forest" }
+
+[[features]]           # named islands, reefs, channels; hexes are [column, row] from 0
+name = "Gull Island"
+kind = "island"
+hexes = [[1, 1], [2, 1]]
+
+[places]               # the pack's places on this map
+gull_harbour = [2, 1]
+
+[[links]]              # optional: a way to another map of the same unit
+to_map = "south"
+at = [5, 2]
+to = [0, 0]
+length = 50
+```
+### Made-up people, rumors and quests
+
+With `[sparks]`, the AI makes up the people, rumors, jobs and sea quests of any
+place the pack wrote no rumors for (D-225). While someone present could tell a
+rumor or offer work, code hands it a few random pieces of the live world (a kind
+of quest, a place on the map, someone met, something that happened lately, the
+last quests made) so ideas vary. `examples` names the pack's own `[[tables]]`
+for the AI to learn the setting's range and tone from; a few rows are shown at a
+time and none is ever rolled.
+
+```toml
+[sparks]
+examples = ["sea_rumors", "port_folk"]
+```
+
+### Lore
+
+A pack can hold lore, facts of its world, in a `lore` folder beside
+`setting.toml`: one TOML file per entry (D-014, D-173).
+
+```toml
+id = "ferry-toll"            # lowercase letters, digits, - or _; unique in the pack
+title = "The ferry toll"
+tags = ["ferry", "toll"]     # words that should find this entry
+summary = "Crossing the river costs a copper a head."   # at most 40 words
+body = "The toll pays for the rope and the barge."       # at most 250 words
+```
+
+Each turn the narrator gets up to five entries whose title, tags, summary or
+body share words with what the player wrote, the last narration, the scene and
+the names of the places and people around. Title and tag words count most, so
+put the names people will use in them. Write lore in your own words: never copy
+a published setting into the repository. When play changes the world for good,
+such as a town burning down, the campaign keeps its own changed version of the
+entry; the pack file never changes. The sample pack has three
+entries.
 
 The [map play-test](../playtests/map.toml) selects the sample with
 `setting = "brackenreach"`. Play-tests look for packs in `settings` next to
@@ -269,7 +505,8 @@ known regions with `regions = 1`.
    sample. Check that `setting.toml` and any pictures are directly inside it.
 2. Select the folder and use your file manager's **Compress** or **Create ZIP**
    action. Zip the folder itself so that opening the ZIP shows one pack folder.
-3. Sign in, open **Campaigns**, and find **Setting packs**. Choose the ZIP file
+3. Sign in, open **Packs and storage** from the settings menu, and find
+   **Setting packs**. Choose the ZIP file
    and select **Upload setting pack**.
 4. Check the list for the pack name, place count, and whether it has a map.
    If the app lists problems, fix the files in the original folder and zip it again.

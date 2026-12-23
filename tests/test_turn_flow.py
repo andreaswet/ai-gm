@@ -82,7 +82,7 @@ def test_move_attack_move_in_one_turn_with_an_evade_roll_on_leaving(tmp_path: Pa
     assert "Orc attack" not in _play(session, "move_in", "orc")  # 6 of 10 m: the turn goes on
     assert fights.distance(_fight(session), "orc") == 0
     row = {r.id: r.detail for r in session.panel("player").rows}["player"]
-    assert "4 m left to move" in row and _buttons(session)["hold"].label == "Done"
+    assert "4 m left to move" in row and _buttons(session)["hold"].label == "End my turn"
     assert not _buttons(session)["wait"].enabled  # the turn has begun
     labels = _play(session, "attack", "orc")
     assert "Blades attack" in labels and "Orc attack" not in labels

@@ -85,6 +85,9 @@ def test_the_first_blow_after_sneaking_up_has_a_boon_no_defence_and_a_subtle_die
     assert result.details["attack"]["hit"] is True
     assert "Wren sneak attack" in [r.label for r in dice.log]
     assert not any("Rook" in r.label for r in dice.log)  # no parry or dodge
+    # The card's dice (D-155): both d20s, the Dirk's die, the damage bonus and the sneak die.
+    shown = [(die.sides, die.face) for die in RS.roll_cards(result)[0].dice]
+    assert shown == [(20, 2), (20, 9), (4, 3), (4, 4), (4, 4)]
     fight = _fight(result)
     assert fight["sneak"] == ["ash"] and fight["sneaked"] == ["rook"]
 

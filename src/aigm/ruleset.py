@@ -17,6 +17,30 @@ JSON = dict[str, Any]
 START_FOE = "start_foe"
 """The attribute holding a start foe's kind from the rules pack (D-129)."""
 
+START_DISTANCE = "start_distance"
+"""The attribute holding how far, in meters, a start foe stands when the fight begins (#620)."""
+
+FOE_PURPOSE = "foe_purpose"
+"""The attribute holding what a setting's foe is there for, in one line (D-198)."""
+
+FOE_BREAKS = "foe_breaks"
+"""The attribute holding when a setting's foe gives up the fight: one of
+:data:`BREAK_POINTS` (D-198). A ruleset that knows the idea applies it; others ignore it."""
+
+BREAK_POINTS = ("first_blood", "half", "leader", "never")
+"""``leader``: it flees once a leader on its side is down (D-208)."""
+
+START_JOINS = "start_joins"
+"""The attribute holding the round in which a hidden start foe joins the fight (D-208)."""
+
+TYPED = "typed"
+"""Set on a resolution's details when the action came from the player's own words, not a
+button (D-226). Typed play has no End-turn button, so a ruleset may end a fight turn once
+its action is used."""
+
+FOE_DISTANCE_MAX = 100
+"""The farthest a foe may start a fight from the party, in meters (#620)."""
+
 DANGER_WORDS = ("weak", "normal", "tough")
 """How dangerous a character is the first time it fights, in words (D-033)."""
 
@@ -39,6 +63,12 @@ class IntentError(ValueError):
     """
 
 
+class StoryOnly(IntentError):
+    """The action is no matter for the rules, such as walking to a spot in the same place
+    or using an item with no rule effect (D-176). Outside a fight the turn goes on as
+    story, with no refusal shown; in a fight it is refused like any intent failure."""
+
+
 @dataclass(frozen=True)
 class Foe:
     """A present character fighting the actor this turn, as the intent model named it.
@@ -47,12 +77,15 @@ class Foe:
     none. A ruleset uses it only on the character's first fight (D-033). ``creature``
     is one of :data:`CREATURE_WORDS`, or ``None``, used the same way (D-049). ``kind`` is
     a foe kind the ruleset offers, or ``None``; the ruleset checks it (D-054).
+    ``distance`` is how far from the party, in meters, the foe stands when a fight without
+    a board begins; 0 is melee (issue #620).
     """
 
     id: str
     danger: str | None = None
     creature: str | None = None
     kind: str | None = None
+    distance: int = 0
 
 
 @dataclass(frozen=True)
@@ -72,6 +105,12 @@ class Action:
     board: JSON | None = field(default=None, kw_only=True)
     """The square-grid board a fight that begins this turn is fought on (D-120), as
     ``aigm.core.board.Board.to_json`` gives it; set by the pipeline, ``None`` without one."""
+    route: JSON | None = field(default=None, kw_only=True)
+    """The way to the place ``params["to"]`` names, worked out by code from the setting's
+    map (D-217); set by the pipeline, ``None`` when either end is on no map. Keys: ``to``
+    (place ID), ``unit``, ``hex_size``, and ``water`` and ``land``, each ``None`` or
+    ``{"hexes", "length", "heading", "passes"}``. A ruleset takes a journey's length from
+    it instead of the model's."""
 
 
 @dataclass(frozen=True)
@@ -106,6 +145,10 @@ class Resolution:
     ``details["encounter"]`` is ``True`` when the ruleset rolled that a random encounter
     happens (D-119). The pipeline then writes ``details["encounter_source"]``: ``"table"``
     when the setting's encounter table gave it, else ``"made up"`` (D-128).
+
+    ``details["setback"]`` is ``1`` when the action's roll failed outside a fight and ``2``
+    when it came out at its worst (such as a demon): a mission's threat grows by that much
+    (D-187). Rolls that didn't happen, and attacks in a fight, leave it out.
 
     ``details["picks"]`` is written by the pipeline, not the ruleset: the
     player's picks at a waiting roll, in order, so the turn can be replayed (D-038).
@@ -142,9 +185,7 @@ class Choice:
 
     The engine shows it as a button without knowing what it means. ``options``
     are ``(value, label)`` pairs; when there are any the player must pick one.
-    When ``ask`` is set the player must also write a short answer to it, and
-    when ``judge`` is set the AI as GM answers that question about the answer
-    and may reject it with a reason.
+    When ``ask`` is set the player must also write a short answer to it.
     """
 
     id: str
@@ -152,10 +193,11 @@ class Choice:
     hint: str = ""
     options: tuple[tuple[str, str], ...] = ()
     ask: str = ""
-    judge: str = ""
     enabled: bool = True
     """False for a choice shown greyed, with ``reason`` why it can't be picked now."""
     reason: str = ""
+    default: bool = False
+    """Picking it does what Continue does (D-163): the page shows it in Continue's place."""
 
 
 @dataclass(frozen=True)
@@ -183,6 +225,41 @@ class Button:
     options: tuple[tuple[str, str], ...] = ()
     intent: bool = False
     """Send its label and selected option as player intent for a GM judgment (D-057)."""
+    roll: str = ""
+    """The roll a press makes, one short line from :class:`RollPreviews` (D-165): what every
+    option shares."""
+    option_rolls: tuple[str, ...] = ()
+    """What each option adds to ``roll``, in the order of ``options`` (D-165)."""
+    why: str = ""
+    """The reasons for the roll's boons and banes that every option shares (D-165)."""
+    option_whys: tuple[str, ...] = ()
+    """What each option adds to ``why``, in the order of ``options`` (D-165)."""
+    group: str = ""
+    """Where the fight panel lists it: ``"attack"``, ``"defend"`` or ``""`` for anything else
+    (D-200). The ruleset decides; the engine only sorts and styles by it."""
+
+
+@dataclass(frozen=True)
+class RollPreview:
+    """A roll shown before the press (D-165), in player words written by the ruleset."""
+
+    parts: tuple[str, ...]
+    """Short parts for the one line on the button: first the skill and the number to roll
+    against, then a short count such as "bane" or "3 banes"."""
+    reasons: tuple[str, ...] = ()
+    """One line for each boon or bane known now, such as "Bane: worn condition"."""
+
+
+@runtime_checkable
+class RollPreviews(Protocol):
+    """Optional: the roll a button press will make, shown on the button before the press
+    (D-165)."""
+
+    def roll_preview(
+        self, actor: str, button: str, option: str | None, state: JSON
+    ) -> RollPreview | None:
+        """The roll a press makes, or ``None`` when it makes no such roll."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -193,6 +270,8 @@ class PanelRow:
     name: str
     detail: str = ""
     hp: tuple[int, int] | None = None
+    acted: bool = False
+    """True once this fighter has acted this round: the order strip marks it (D-163)."""
 
 
 @dataclass(frozen=True)
@@ -241,11 +320,14 @@ class ClockUnit:
     """A unit of game time: its name and its length in the ruleset's smallest unit.
 
     A ruleset lists its units smallest first; the first has ``size`` 1 and each
-    one is a whole number of the one before (D-039).
+    one is a whole number of the one before (D-039). ``names``, when given, name each
+    count of the unit within the next larger one, such as the parts of a day, and the
+    clock then shows the name instead of a number (D-204).
     """
 
     name: str
     size: int
+    names: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -279,12 +361,23 @@ class CardHealth:
 
 
 @dataclass(frozen=True)
+class CardDie:
+    """One die as it landed: how many sides it has and the face it shows."""
+
+    sides: int
+    face: int
+
+
+@dataclass(frozen=True)
 class RollCard:
     """What the dice panel shows for one roll (D-065). The ruleset writes every word; the
     engine draws it without knowing what it means.
 
     ``outcome`` is the badge, such as "Hit"; ``good`` colours it, from the roller's side
     (``None`` for neither). ``tags`` sit beside ``subtitle``, such as a weapon's damage.
+
+    ``dice`` are the dice to show spinning (D-155). The play page spins the dice of a turn's
+    first card that has any, so a ruleset gives them to the player's own rolls only.
     """
 
     title: str
@@ -296,6 +389,7 @@ class RollCard:
     versus: CardVersus | None = None
     health: tuple[CardHealth, ...] = ()
     notes: tuple[str, ...] = ()
+    dice: tuple[CardDie, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -384,25 +478,106 @@ class ExtraBars(Protocol):
     def bars(self, character: JSON) -> tuple[Bar, ...]: ...
 
 
-@runtime_checkable
-class SheetFacts(Protocol):
-    """Optional: figures the rules work out from a player character's sheet, such as a
-    damage bonus, shown on the character sheet as ``(label, value)`` rows (#565)."""
+@dataclass(frozen=True)
+class SheetBox:
+    """One attribute box across the top of the character sheet (D-157). ``short`` is the
+    box's label (three letters or fewer), ``name`` the full word for screen readers and
+    skill groups, ``note`` a short figure under the value ("+D4"), and ``harmed`` the
+    condition that weighs on it now, if any."""
 
-    def sheet_facts(self, character: JSON) -> tuple[tuple[str, str], ...]: ...
+    short: str
+    name: str
+    value: str
+    note: str = ""
+    harmed: str = ""
+
+
+@dataclass(frozen=True)
+class SheetRow:
+    """One line of a sheet section: a label, a value, a short ``mark`` before the label
+    (such as trained) and a ``note`` on how the value is made, opened on a tap."""
+
+    label: str
+    value: str = ""
+    mark: str = ""
+    note: str = ""
+
+
+@dataclass(frozen=True)
+class SheetSection:
+    """A titled part of the sheet, such as skills or weapons. ``groups`` are ``(title,
+    rows)``; a section with one group may leave its title empty. ``legend`` explains the
+    marks in one line."""
+
+    title: str
+    groups: tuple[tuple[str, tuple[SheetRow, ...]], ...]
+    legend: str = ""
+
+
+@dataclass(frozen=True)
+class SheetView:
+    """How the character sheet shows a player character, in the ruleset's own words
+    (D-157): a ``line`` under the name ("Human · Fighter"), the active conditions with
+    what they harm, the attribute boxes and the sections below them, in order."""
+
+    line: str = ""
+    conditions: tuple[str, ...] = ()
+    boxes: tuple[SheetBox, ...] = ()
+    sections: tuple[SheetSection, ...] = ()
+
+
+@runtime_checkable
+class SheetLayout(Protocol):
+    """Optional: the character sheet's layout for a player character (D-157). Without it
+    the sheet shows only the name, HP and bars."""
+
+    def sheet_view(self, character: JSON) -> SheetView: ...
+
+
+@dataclass(frozen=True)
+class GearRow:
+    """One line of the Items drawer (issue #582): the item, how many, one state word such
+    as lit, and a button that moves it, such as "Take in hand". The button's id goes to
+    :meth:`Ruleset.press` like an Abilities drawer button; with ``folded`` it sits behind
+    a tap on the row, so a long list doesn't show a button per line."""
+
+    name: str
+    count: int = 1
+    state: str = ""
+    move: Button | None = None
+    folded: bool = False
+
+
+@dataclass(frozen=True)
+class GearView:
+    """A character's gear by where it is (issue #582): the ``load`` first, then ``slots``
+    as ``(title, rows)`` in the ruleset's order and words, such as worn, in hand, pack."""
+
+    load: Bar | None = None
+    slots: tuple[tuple[str, tuple[GearRow, ...]], ...] = ()
+
+
+@runtime_checkable
+class GearSlots(Protocol):
+    """Optional: the Items drawer as slots. Without it the drawer lists the items."""
+
+    def gear_view(self, actor: str, state: JSON) -> GearView: ...
 
 
 @dataclass(frozen=True)
 class AbilityRow:
     """One line of the Abilities drawer (D-093): what the ability costs and does, and its
     Use button when it is used on its own. ``note`` says how else it is used, such as on a
-    roll or always on."""
+    roll or always on. A greyed Use button (``enabled`` false) folds the row under "Not
+    possible now" with its ``reason`` (issue #584). ``group`` is the heading the row sits
+    under, such as a spell's school; empty for the character's own abilities."""
 
     name: str
     text: str = ""
     cost: str = ""
     use: Button | None = None
     note: str = ""
+    group: str = ""
 
 
 @runtime_checkable
@@ -460,6 +635,65 @@ class Coins(Protocol):
     """Optional: the coins characters carry, each with its worth in the smallest coin."""
 
     def coin_units(self) -> dict[str, int]: ...
+
+
+@runtime_checkable
+class Orders(Protocol):
+    """Optional: the test a risky order to a companion needs (D-035, D-146)."""
+
+    def order_test(self, actor: str, companion: str) -> Action | None:
+        """The ruleset's action for ``actor`` persuading ``companion``, or ``None``."""
+        ...
+
+
+@runtime_checkable
+class Tasks(Protocol):
+    """Optional: rolls for a hard task a setting place names (D-145)."""
+
+    def task_action(self, actor: str, roll: str) -> Action | None:
+        """The ruleset's own action that rolls ``roll`` (a skill or attribute name) for
+        ``actor``, or ``None`` when these rules have no such roll."""
+        ...
+
+    def task_points(
+        self, actor: str, points: Mapping[str, int], state: JSON, most: bool = False
+    ) -> list[StateDelta] | None:
+        """Deltas taking ``points`` such as ``hp`` or ``wp`` from ``actor``, or ``None``
+        when they can't be paid. With ``most``, take what can be taken instead: the try
+        was paid for when it began, but the roll or a blow may have spent some since."""
+        ...
+
+    def task_time(
+        self, actor: str, amount: int, state: JSON, dice: Dice
+    ) -> tuple[list[StateDelta], list[str]]:
+        """Deltas passing ``amount`` of the smallest clock unit, with everything these
+        rules run as time passes (healing, lights, effects running out), and a line for
+        the narrator for each such change."""
+        ...
+
+
+@runtime_checkable
+class Errands(Protocol):
+    """Optional: how an errand went when a person sent off by the party is due back (D-149).
+    ``kind`` is ``ask``, ``buy``, ``scout`` or ``deliver``."""
+
+    def errand(self, person: str, kind: str, state: JSON, dice: Dice) -> tuple[str, str]:
+        """``done``, ``part`` (a lead), ``failed`` or ``held`` (caught, alive, until the
+        party frees them), rolled with ``dice``, and a short line saying what was rolled."""
+        ...
+
+    def hired(self, person: str, state: JSON) -> bool:
+        """Whether ``person`` works for the party under these rules, such as a hire."""
+        ...
+
+
+@runtime_checkable
+class Sentences(Protocol):
+    """Optional: what the law asks for a crime of each size, ``minor``, ``serious`` or
+    ``grave`` (D-143): a fine in the smallest coin and a stay in the cells in the smallest
+    clock unit. Without it, crimes are remembered but nobody fines the player."""
+
+    def sentence(self, size: str) -> tuple[int, int]: ...
 
 
 @runtime_checkable
@@ -540,6 +774,11 @@ class TreasureDeck(Protocol):
         find's name is never one of them, so it can't be mistaken for ordinary gear."""
         ...
 
+    def treasure_card(self, card_id: str) -> Find | None:
+        """The special card ``card_id`` as a find a setting may place by hand, with all
+        its fixed powers, or ``None`` when the deck has no such card (issue #623)."""
+        ...
+
 
 @runtime_checkable
 class Traps(Protocol):
@@ -548,6 +787,47 @@ class Traps(Protocol):
     def spring_trap(self, trap: JSON, victim: str, state: JSON, dice: Dice) -> Resolution:
         """The roll to avoid ``trap`` and its harm to ``victim`` on a failure."""
         ...
+
+
+@runtime_checkable
+class FailureCosts(Protocol):
+    """Optional: what a failed roll outside a fight costs, when it cost nothing yet (D-197)."""
+
+    def failure_cost(self, actor: str, state: JSON, dice: Dice) -> Resolution | None:
+        """The cost of ``actor``'s failed roll this turn: a resolution whose deltas apply
+        it and whose summary names it for the narrator, or ``None`` for no cost. The
+        pipeline asks once a turn, only when the roll was a ``setback``, no time passed
+        and no place threat took the failure up."""
+        ...
+
+
+@runtime_checkable
+class Departures(Protocol):
+    """Optional: whether the party may go to a place on the narration alone (#821)."""
+
+    def departure_refusal(self, before: JSON, state: JSON, pcs: list[str], to: str) -> str | None:
+        """Why the party can't move to ``to`` because the narration says so, or ``None``
+        when it can. ``before`` is the state as the turn began, ``state`` after the rules.
+        The pipeline refuses the extractor's move with this reason; such a move then goes
+        through the ruleset's own actions, such as moving away from the foes in reach."""
+        ...
+
+    def flight(self, actor: str, state: JSON) -> Action | None:
+        """The ruleset's action for ``actor`` getting away from the fight, such as moving
+        away from the foes, or ``None`` when it has none (#837). The pipeline plays it when
+        the player's words say the character leaves the fight; when the model picked an
+        action of the same kind, its params are added to that one. A flight that gets the
+        party away ends the fight in the ruleset (D-227)."""
+        ...
+
+
+@runtime_checkable
+class Travels(Protocol):
+    """Optional: whether the party is part way along a journey (D-217). The scene's place
+    is then where they set out from, not where they are, so the game gives no spot on the
+    world map until they arrive."""
+
+    def under_way(self, state: JSON) -> bool: ...
 
 
 @runtime_checkable
@@ -598,6 +878,10 @@ class CreationStep:
     """Steps with the same panel show together on one page under this title (issue #535)."""
     summary: bool = False
     """Only carries the hero's numbers for the creator's summary; it is no page of its own."""
+    tallies: tuple[tuple[str, int, int], ...] = ()
+    """``(option family, picked, limit)`` for families with their own limit, shown as "1/4"."""
+    folded: tuple[str, ...] = ()
+    """Option families shown only when the player asks for more (D-174)."""
 
 
 @runtime_checkable
@@ -667,8 +951,7 @@ class Ruleset(Protocol):
     ) -> Resolution:
         """Apply a pick of one of :meth:`choices` and return the action's new resolution.
 
-        Raises ``IntentError`` for a pick that isn't offered. The judge, if any, has
-        already accepted the answer.
+        Raises ``IntentError`` for a pick that isn't offered.
         """
         ...
 

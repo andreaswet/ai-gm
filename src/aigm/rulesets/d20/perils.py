@@ -66,7 +66,7 @@ def read_water(raw: Any, skills: dict[str, str], armor: dict[str, Any]) -> Water
 
 
 def action_specs(rules: D20) -> list[JSON]:
-    from aigm.rulesets.d20 import _action_spec
+    from aigm.rulesets.d20.schema import _action_spec
 
     targets = {"type": "array", "items": {"type": "string"}, "description": "Exact IDs."}
     specs = []

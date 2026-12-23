@@ -32,10 +32,11 @@ Scene deltas target the reserved ID :data:`SCENE_TARGET` (``"@scene"``); entity
 IDs may not start with ``@``. See D-019.
 
 ``set`` ``location``
-    Move the scene to entity ``value`` (which must exist), or to nowhere with
+    Move the scene to place ``value`` (which must exist), or to nowhere with
     ``None``.
 ``add`` ``present``
-    Entity ``value`` (which must exist and not be present yet) joins the scene.
+    Character or item ``value`` (which must exist and not be present yet) joins
+    the scene.
 ``remove`` ``present``
     Entity ``value`` (which must be present) leaves the scene. Its record stays.
 
@@ -117,8 +118,30 @@ def _check_text(delta: StateDelta) -> None:
             stack.extend(node)
 
 
+NOT_PRESENT_KINDS = ("place", "faction", "job", "appointment")
+"""Kinds that are never present in a scene: only people and things are (#320)."""
+
+
+def _check_scene_kind(state: GameState, delta: StateDelta) -> None:
+    """A new location must be a place, a new arrival a character or item (#320).
+
+    Recorded deltas skip this, so older saves still load.
+    """
+    entity = state.entities.get(delta.value) if isinstance(delta.value, str) else None
+    if entity is None:
+        return  # the scene delta itself reports a missing or malformed ID
+    if (delta.op, delta.path) == ("set", "location") and entity.kind != "place":
+        raise DeltaError(f"the location must be a place, {delta.value!r} is a {entity.kind}")
+    if (delta.op, delta.path) == ("add", "present") and entity.kind in NOT_PRESENT_KINDS:
+        raise DeltaError(
+            f"only a character or item can be present, {delta.value!r} is a {entity.kind}"
+        )
+
+
 def apply_delta(state: GameState, delta: StateDelta) -> GameState:
     check_value_depth(delta.value)
+    if delta.target == SCENE_TARGET:
+        _check_scene_kind(state, delta)
     if delta.target in (SCENE_TARGET, CLOCK_TARGET, FIGHT_TARGET, PARTY_TARGET, CAMPAIGN_TARGET):
         return apply_recorded_delta(state, delta)
     _check_text(delta)
@@ -169,9 +192,16 @@ def apply_delta(state: GameState, delta: StateDelta) -> GameState:
 
 def apply_recorded_delta(state: GameState, delta: StateDelta) -> GameState:
     """Apply a committed delta as recorded, without the checks it passed when it was made."""
+    new = state.copy()
+    apply_recorded_in_place(new, delta)
+    return new
+
+
+def apply_recorded_in_place(new: GameState, delta: StateDelta) -> None:
+    """:func:`apply_recorded_delta` on ``new`` itself, for a replay that owns its copy
+    (issue #322). A failed delta may leave ``new`` half changed."""
     if delta.op not in OPS:
         raise DeltaError(f"unknown op {delta.op!r}")
-    new = state.copy()
     if delta.target == SCENE_TARGET:
         _apply_scene(new, delta)
     elif delta.target == FIGHT_TARGET:
@@ -213,7 +243,6 @@ def apply_recorded_delta(state: GameState, delta: StateDelta) -> GameState:
             raise DeltaError(f"no entity {delta.target!r}")
         parts = _split(delta.path)
         _apply_attr(new.entities[delta.target].attrs, parts, delta)
-    return new
 
 
 def _place_fields(entity: Entity | None) -> JSON | None:
@@ -340,6 +369,8 @@ def _apply_scene(state: GameState, delta: StateDelta) -> None:
             raise DeltaError("the location must be an entity ID or None")
         if value is not None and value not in state.entities:
             raise DeltaError(f"no entity {value!r} for the location")
+        if scene.location is not None and value is not None and value != scene.location:
+            scene.came_from = scene.location  # the way back (D-192)
         scene.location = value
     elif (op, path) in (("add", "present"), ("remove", "present")) and not isinstance(value, str):
         raise DeltaError(f"{op} present needs an entity ID")

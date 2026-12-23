@@ -409,8 +409,8 @@ def test_campaign_records_its_pack_and_rolls_a_skill(tmp_path: Path) -> None:
 CONDITIONS = ["worn", "feverish", "clumsy", "muddled", "fearful", "glum"]
 
 
-def _push(condition: str = "clumsy", text: str = "I scrape my knuckles raw") -> Pick:
-    return Pick("push", condition, text)
+def _push(condition: str = "clumsy") -> Pick:
+    return Pick("push", condition)
 
 
 def test_push_is_offered_under_a_failed_roll_with_the_conditions_not_held() -> None:
@@ -419,7 +419,10 @@ def test_push_is_offered_under_a_failed_roll_with_the_conditions_not_held() -> N
     (push,) = RS.choices(_action("Climbing"), failed, state)
     assert (push.id, push.label) == ("push", "Push")
     assert [value for value, _ in push.options] == ["feverish", "clumsy", "muddled", "fearful"]
-    assert push.ask and push.judge and "Climbing" in push.hint
+    assert not push.ask  # a button press is enough (D-170)
+    # Each condition says what it harms; the short hint says what the push costs (#451).
+    assert push.options[0][1] == "Feverish: GRT rolls"
+    assert push.hint == "Roll again; the new roll stands. Costs a condition."
 
 
 @pytest.mark.parametrize(
@@ -445,18 +448,15 @@ def test_push_rerolls_once_with_the_same_boons_and_banes_and_adds_the_condition(
     assert pushed.success and pushed.details["roll"] == 15  # the new result stands
     assert pushed.deltas == [StateDelta("add", "pc", "conditions", "clumsy")]
     assert all(RS.validate_delta(d, state) for d in pushed.deltas)
-    assert pushed.details["pushed"] == {
-        "condition": "clumsy",
-        "reason": "I scrape my knuckles raw",
-        "first_roll": 18,
-    }
+    assert pushed.details["pushed"] == {"condition": "clumsy", "first_roll": 18}
     assert pushed.details["slip"][-2:] == [
-        ["Pushed", "Clumsy: I scrape my knuckles raw"],
+        ["Pushed", "Clumsy"],
         ["Re-roll", "15 against 16"],
     ]
     brief = RS.narration_brief(pushed)
     assert "fails at Climbing (rolled 18" in brief
-    assert "pushes the roll, becoming clumsy (I scrape my knuckles raw)" in brief
+    assert "pushes the roll, becoming clumsy, and re-rolls" in brief
+    assert "Show in the story how pushing on leaves them clumsy." in brief
     assert "re-rolls: succeeds (rolled 15 against 16)" in brief
     assert RS.choices(action, pushed, state) == []  # already pushed
 
@@ -509,3 +509,38 @@ def test_open_opposed_push_rerolls_both_after_a_tie() -> None:
     # The pushed 2 ties their 2, so both roll again: 9 fails, their 4 succeeds.
     assert not pushed.success and pushed.details["opponent"]["roll"] == 4
     assert pushed.details["roll"] == 9
+
+
+def _liked(score: int) -> dict:
+    return {**NPC, "relationship": {"score": score}}
+
+
+def test_standing_tilts_persuasion_and_haggling_rolls() -> None:
+    """D-219: a Friendly person is easier to sway, an Unfriendly one harder."""
+    persuade = {"opponent": {"id": "ash", "skill": "Noticing"}}
+    for score, word in ((50, "Boon"), (-50, "Bane")):
+        state = _state(ash=_liked(score))
+        result = RS.resolve(_action("Pleading", **persuade), state, ScriptedDice(5, 5, 5))
+        assert [word, "Ash " + ("thinks well of you" if score > 0 else "dislikes you")] in (
+            result.details["slip"]
+        )
+    plain = RS.resolve(_action("Pleading", **persuade), _state(ash=_liked(0)), ScriptedDice(5, 5))
+    assert not any("Ash" in row[1] for row in plain.details["slip"] if row[0] in ("Boon", "Bane"))
+    climb = RS.resolve(_action("Climbing", **persuade), _state(ash=_liked(-50)), ScriptedDice(5, 5))
+    assert not any("dislikes" in row[1] for row in climb.details["slip"])
+    haggle = RS.resolve(
+        _action("Pleading", trader="ash"), _state(ash=_liked(-80)), ScriptedDice(5, 5)
+    )
+    assert ["Bane", "Ash dislikes you"] in haggle.details["slip"]
+
+
+def test_a_failed_sneak_makes_noise() -> None:
+    """D-220: the pack's sneak skill, failed outside a fight, sets ``noise``."""
+    sneak = RS.pack.sneak_skill
+    assert sneak is not None
+    failed = RS.resolve(_action(sneak), _state(), ScriptedDice(19))
+    assert not failed.success and failed.details["noise"] == 1
+    worst = RS.resolve(_action(sneak), _state(), ScriptedDice(20))
+    assert worst.details["noise"] == 2
+    other = RS.resolve(_action("Climbing"), _state(), ScriptedDice(19))
+    assert "noise" not in other.details

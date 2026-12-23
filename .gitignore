@@ -9,3 +9,6 @@ __pycache__/
 aigm.local.toml
 # Commercial / copyrighted rulesets stay local
 rulesets_private/
+
+# In-game developer notes stay out of the repo (D-188)
+.devnotes/

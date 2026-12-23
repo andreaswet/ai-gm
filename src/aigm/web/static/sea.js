@@ -319,10 +319,12 @@ form.addEventListener("submit", (event) => {
   else if (now.act === "load") location.reload();
 });
 find("[data-sea-clear]").addEventListener("click", () => {
+  if (busy) return; // a voyage on this course is on its way
   clear();
   (main.hidden ? box : main).focus();
 });
 find("[data-sea-undo]").addEventListener("click", () => {
+  if (busy) return;
   const via = order.via.slice(0, -1);
   if (via.length || order.to) plot({ to: order.to, via });
   else clear();

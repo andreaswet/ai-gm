@@ -476,7 +476,7 @@ def test_a_start_gives_the_party_its_own_ship(tmp_path: Path) -> None:
     shutil.copytree(RULES, data / "rules" / "sample")
     sailing_saltreach(data / "settings" / "saltreach")
 
-    def begin(name: str) -> CampaignSession:
+    def begin(name: str, build: bool = False) -> CampaignSession:
         return CampaignSession.create(
             tmp_path / name,
             "d20_dr",
@@ -488,7 +488,18 @@ def test_a_start_gives_the_party_its_own_ship(tmp_path: Path) -> None:
             rules_pack="sample",
             data_dir=data,
             start="own_ship",
+            build=build,
         )
+
+    made = begin("made.sqlite3", build=True)  # heroes made step by step keep the ship too
+    for pc in made._pcs():
+        for action in ("start_over", "roll_rest", "finish"):
+            made.create_step(pc, action)
+    made = CampaignSession.open(made.path, providers_factory=fake_providers, data_dir=data)
+    assert made.creating() is None
+    sheets = [made._state.entities[pc].attrs for pc in made._pcs()]
+    assert [(c["own_ship"], c["captain"]) for c in sheets] == [("gull", True), ("gull", False)]
+    assert made.sea_view() is not None
 
     game = begin("a.sqlite3")
     view = game.sea_view()

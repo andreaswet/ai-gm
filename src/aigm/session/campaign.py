@@ -751,6 +751,9 @@ def _initialize_campaign(
                 raise SettingPackError(f"{chosen.id}: {exc}") from exc
             for delta in gifts:
                 apply_recorded_in_place(state, delta)
+                making = state.entities[delta.target].attrs.get(CREATION)
+                if making is not None:  # kept for the finished sheet, which replaces this one
+                    making.setdefault("gifts", {})[delta.path] = delta.value
         # Foes waiting where play begins are there before the first action (D-180).
         for delta in place_foe_deltas(state, _waiting_foes(setting, len(members))):
             apply_recorded_in_place(state, delta)
@@ -1143,7 +1146,8 @@ class CampaignSession:
                 # provisional sheet is replaced by the finished character.
                 goal = self.setting.goal if self.setting is not None else None
                 given = carried(entity.attrs).get(goal.item, 0) if goal is not None else 0
-                entity.attrs = self.ruleset.finish(record["draft"])
+                gifts = record.get("gifts", {})  # and what the start gave, such as a ship
+                entity.attrs = {**self.ruleset.finish(record["draft"]), **gifts}
                 if goal is not None and given:
                     items = entity.attrs.setdefault(ITEMS, {})
                     items[goal.item] = items.get(goal.item, 0) + min(given, goal.given)

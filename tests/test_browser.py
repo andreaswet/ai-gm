@@ -447,7 +447,12 @@ def test_sailing_on_the_map(server: str, browser: object, size: str) -> None:
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     _shot(page, size, "7-course")
 
-    main.click()  # the same button pauses and sails on, so focus stays on it
+    # Set sail and Clear course in one breath: the voyage keeps the course it was sent with.
+    page.evaluate(
+        "() => { document.querySelector('.sea-main').click();"
+        " document.querySelector('[data-sea-clear]').click(); }"
+    )
+    main.focus()  # the same button pauses and sails on, so focus stays on it
     expect(main).to_have_text("Pause")
     page.wait_for_timeout(500)
     main.press("Enter")

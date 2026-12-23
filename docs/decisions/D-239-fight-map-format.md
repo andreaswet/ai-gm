@@ -13,6 +13,7 @@
 - **Walking** goes up or down one level a step. More needs stairs, a ladder or a slope, until climbing with a roll is built.
 - **Sight** runs from head to head. What reaches the line blocks it. What reaches one level below it, or the line down to the target's feet, hides part of the target. On level ground a half wall anywhere between two gives partial cover; from high up only one near the target does. Someone at a floor's edge can see down over it.
 - **Next to each other through a wall is out of reach.** It counts as two squares, and no blow passes a wall.
+- **Closing in to strike takes the fewest squares** to a place the weapon reaches from, so a long weapon stops two squares away. Heroes and foes do the same.
 - **The ruleset names the squares a character can still reach**, for the play page. The page no longer works them out.
 
 **Why:** Andreas chose D-236's plan. This fixes the details that saved games and packs will depend on, so later work (the map maker, lasting places, the 3D view) can't drift from them. It rules out looks in a saved map, rules lists in core, and a level size that differs per game.

@@ -156,6 +156,24 @@ def close_in(fight: JSON, eid: str, goal: int, stride: int, walker: str | None =
     return _walk(fight, mover, spot, refs, goal, stride)
 
 
+def strike_from(fight: JSON, eid: str, others: list[str], far: int, stride: int) -> JSON | None:
+    """On a board: the fight with ``eid`` on the nearest square, within ``stride`` meters of
+    walking, from where something that reaches ``far`` meters gets at one of ``others``.
+    ``None`` when there is no such square."""
+    board, spot = board_of(fight), at(fight, eid)
+    if board is None or spot is None:
+        return None
+    blocked, occupied = taken(fight, eid)
+    targets = [sq for sq in (at(fight, o) for o in others) if sq is not None]
+    for square in reach(board, spot, stride // square_meters(fight), blocked, WAYS):
+        if square not in occupied and any(
+            _meters(fight, square, [sq]) <= far and look(board, square, sq, WAYS).state != "blocked"
+            for sq in targets
+        ):
+            return _with_at(fight, eid, square)
+    return None
+
+
 # -- The board (D-040, D-120) --------------------------------------------------------------
 # A fight on a board keeps ``board``: the board's JSON plus ``size`` (meters a square) and
 # ``at`` ({id: [column, row]}, with the floor after them above the ground one). Distances

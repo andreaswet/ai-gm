@@ -276,3 +276,45 @@ def test_the_shaded_squares_do_not_give_a_hidden_foe_away() -> None:  # D-208
     state["fight"] = {**fights._with_at(state["fight"], "orc", (2, 1)), "late": {"orc": 3}}
     data, positions = RS.fight_board(state) or ({}, {})
     assert "orc" not in positions and (2, 1) in data["reach"]["pc"]
+
+
+def _long_reach_map() -> dict:
+    """The hero at C1 on the ground, the orc at F1/1 on a ledge with its ladder at the far end."""
+    ledge = {"grid": "_____..", "heights": ["0000044"]}
+    row = parse_board(
+        "ledge",
+        "A ledge",
+        "P.....F",
+        environment="yard",
+        floors=[ledge],
+        links={"ladder": [["A1", "G1/1"]]},
+    )
+    fight = fights.join(None, ["pc", "orc"], ["pc"], Dice(1))
+    fight = fights.on_board(fight, row, 2, ["pc", "orc"])
+    return fights._with_at(fights._with_at(fight, "pc", (2, 0)), "orc", (5, 0, 1))
+
+
+def test_a_long_weapon_strikes_from_the_nearest_square_it_reaches_from() -> None:
+    fight = _long_reach_map()
+    near = fights.strike_from(fight, "pc", ["orc"], 4, 2)
+    assert near is not None and fights.at(near, "pc") == (3, 0)  # not back to the ladder
+    state = {**_state(), "fight": fight}
+    state["entities"]["pc"] |= {"weapon": "Hookblade"}
+    attack = {b.id: b for b in RS.panel("pc", state).buttons}["attack"]
+    assert attack.enabled
+    struck = RS.resolve(
+        Action("attack", "pc", {"target": "orc", "damage_type": "slash"}), state, Dice(1)
+    )
+    assert fights.at(_fight(struck), "pc") == (3, 0) and struck.details["closed"] == 2
+    assert fights.strike_from(fight, "pc", ["orc"], 4, 0) is None
+    assert fights.strike_from(fight, "pc", ["orc"], 2, 2) is None
+
+
+def test_a_long_weapon_goes_round_a_wall_it_is_near_enough_to_strike_over() -> None:
+    state = _yard(edges={"wall": ["D2w"]})
+    fight = fights._with_at(fights._with_at(state["fight"], "pc", (2, 1)), "orc", (4, 1))
+    assert fights.distance(fight, "pc", "orc") == 4
+    for eid, other in (("pc", "orc"), ("orc", "pc")):
+        near = fights.strike_from(fight, eid, [other], 4, 10)
+        assert near is not None and fights.at(near, eid) != fights.at(fight, eid)
+        assert fights.sight(near, eid, other).state != "blocked"

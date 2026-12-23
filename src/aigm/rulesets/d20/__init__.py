@@ -2900,7 +2900,13 @@ class D20:
                         log.append(f"{name} reloads the {held_key}")
                         continue
                     reach = apart  # in range: it shoots from where it stands
-                elif apart > reach and stride is not None:
+                elif stride is not None and (
+                    apart > reach
+                    or fights.at(fight, foe.id) is not None  # near, but through a wall
+                    and not fights.strike_from(
+                        fight, foe.id, fights.foes_of(fight, foe.id), reach, 0
+                    )
+                ):
                     # A foe out of reach closes in on each of its turns; it attacks only if it
                     # gets there.
                     if stride and changes[foe.id].get(equipment.MARBLED):
@@ -2918,8 +2924,11 @@ class D20:
                             continue
                     if stride:  # a long-reach row attacks from its reach (D-115)
                         far = monsters.row_reach(self, char)
-                        goal = far if far > self.pack.reach else 0
-                        fight = fights.close_in(fight, foe.id, goal, stride)
+                        on_board = fights.at(fight, foe.id) is not None
+                        goal = far if far > self.pack.reach and not on_board else 0
+                        fight = fights.strike_from(
+                            fight, foe.id, fights.foes_of(fight, foe.id), reach, stride
+                        ) or fights.close_in(fight, foe.id, goal, stride)
                         apart = fights.distance(fight, foe.id)  # D-120
                         moves.append({"name": name, "meters": apart})
                         log.append(
@@ -4489,10 +4498,13 @@ class D20:
         return fights.with_distance(fight, eid, fights.distance(fight, eid) + meters)
 
     @staticmethod
-    def _gets_at(fight: JSON, eid: str, target: str, reach: int, meters: int) -> bool:
-        """Whether ``eid`` gets within ``reach`` of a foe with ``meters`` of movement."""
+    def _get_at(fight: JSON, eid: str, target: str, reach: int, meters: int) -> JSON | None:
+        """The fight with ``eid`` close enough to strike a foe from ``reach``, or ``None``
+        when ``meters`` of movement don't get there."""
+        if fights.at(fight, eid) is not None and fights.at(fight, target) is not None:
+            return fights.strike_from(fight, eid, [target], reach, meters)
         near = fights.close_in(fight, target, 0, meters, walker=eid)
-        return fights.distance(near, target, eid) <= reach
+        return near if fights.distance(near, target, eid) <= reach else None
 
     @staticmethod
     def _party(fight: JSON | None, eid: str, char: JSON) -> bool:
@@ -6290,10 +6302,14 @@ class D20:
         reach = self._reach(weapon)
         movement = self._left(fight, action.actor, char)
         steps = 0
-        if not ranged and apart > reach and (pack.movement or weapon.reach is not None):
-            near = fights.close_in(fight, target, 0, movement, walker=action.actor)
-            if fights.distance(near, target, action.actor) > reach:  # or walls in the way (D-120)
+        seen = fights.sight(fight, action.actor, target)
+        walks = bool(pack.movement) or weapon.reach is not None
+        if not ranged and (seen.state == "blocked" or walks and apart > reach):
+            near = self._get_at(fight, action.actor, target, reach, movement) if walks else None
+            if near is None and walks and apart > reach:
                 raise IntentError(f"{foe_name} is out of reach")
+            if near is None:  # a long weapon doesn't strike through a wall (D-236)
+                raise IntentError(f"{name} can't reach {foe_name}: {seen.by} is in the way")
             if fights.is_prone(fight, action.actor):
                 raise IntentError(f"{name} is prone: stand up first (a free action)")
             used = fights.turn_used(fight, action.actor)
@@ -6307,9 +6323,6 @@ class D20:
             fight = near
             state = {**state, "fight": fight}
             closed.append(StateDelta("set", FIGHT_TARGET, "", fight))
-        if not ranged and (seen := fights.sight(fight, action.actor, target)).state == "blocked":
-            # A long weapon reaches two squares, but not through a wall (D-236).
-            raise IntentError(f"{name} can't reach {foe_name}: {seen.by} is in the way")
         helper = action.params.get("helper")
         help_boon: list[str] = []
         if helper is not None:
@@ -7846,7 +7859,7 @@ class D20:
             t
             for t in targets
             if (not partner or t[0] == partner)
-            and (not has_distance or self._gets_at(fight, actor, t[0], span, steps))
+            and (not has_distance or self._get_at(fight, actor, t[0], span, steps))
         )
         kinds: tuple[str | None, ...] = (None,)
         if weapon is not None and len(weapon.types) > 1:

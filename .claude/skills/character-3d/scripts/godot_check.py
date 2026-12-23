@@ -43,7 +43,7 @@ def main(paths, style):
     for n in names:
         q = out[n]
         lacks, still = MOVES - set(q["moves"]), LOOPS - set(q["loops"])
-        good = not q["missing"] and not lacks and q["meshes"] == 1 and q["surfaces"] == 1 and q["grips"] and not q["keeps"] and q["looks"] == q["face_shapes"]
+        good = not q["missing"] and not lacks and not still and q["meshes"] == 1 and q["surfaces"] == 1 and q["grips"] and not q["keeps"] and q["looks"] == q["face_shapes"]
         ok &= good
         print(
             f"{n}: {'ok' if good else 'NOT OK'}, {q['bones']} bones, {len(q['moves'])} moves, {q['face_shapes']} face shapes, triangles near to far {q['levels']}, click shape {q['capsule']}, {q['texture']}, missing {q['missing']} {sorted(lacks)}; not looping: {sorted(still)}; keeps from the move before: {q['keeps']}"

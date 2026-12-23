@@ -19,6 +19,9 @@ def style_file(name):
 
 def shoot(scenes, timeout=600):
     """Run a list of scenes (see godot/shoot.gd for the fields)."""
+    for out in {c["out"] for s in scenes for c in s["cameras"]}:  # so that an old picture can't pass for a new one
+        if os.path.exists(out):
+            os.remove(out)
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
         json.dump({"scenes": scenes}, f)
     cmd = ["xvfb-run", "-a", "-s", "-screen 0 320x240x24", GODOT, "--path", STUDIO]

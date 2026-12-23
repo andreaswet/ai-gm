@@ -7,8 +7,8 @@ storyboard: {"place": glb, "hide": [name starts], "seconds": 12, "lamps": [...],
   "cameras": [[from second, {fight_camera settings}]],
   "actors": [{"built": folder, "held": "sword", "acts": [[second, move, {"at": [x, z], "yaw": degrees, "to": [x, z]}]]}]}
 Paths in it start from --built, or else from where the storyboard lies. See benchmarks/fight.json.
-A move that ends hands over to "guard"; "to" walks or runs there at the speed the move was made for; "face" is the
-way to look afterwards.
+The first act and the first camera start at 0. A move that ends hands over to "guard", or to the one named in "then".
+"to" walks or runs there at the speed the move was made for; "face" is the way to look afterwards.
 """
 
 import json
@@ -19,7 +19,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from c3d.photo import fight_camera, shoot, style_file  # noqa: E402
-from review import film  # noqa: E402
+from review import bend, film  # noqa: E402
 
 FADE = 0.16  # seconds in which one move melts into the next
 
@@ -69,7 +69,8 @@ class Actor:
     def state(self, t):
         i = max(k for k, s in enumerate(self.line) if s["t"] <= t + 1e-6)
         s = self.line[i]
-        out = dict(clip=s["clip"], time=self.moment(s["clip"], t - s["t"]), yaw=s["yaw"], morphs={})
+        now = self.moment(s["clip"], t - s["t"])
+        out = dict(clip=s["clip"], time=now, yaw=s["yaw"], morphs={"drawn": bend(now) if s["clip"] == "shoot" else 0})
         at = s["at"]
         if s["to"]:
             k = min((t - s["t"]) / max(s["end"] - s["t"], 1e-6), 1)

@@ -475,6 +475,41 @@ north-west, packed with zlib. Its north-west corner is the middle of hex `[0, 0]
 `scripts/raster_to_hexmap.py` writes both files. A place's exact spot on the chart comes from
 its `position` on the map picture.
 
+### Fight maps the game makes
+
+List a file per kind of place in `setting.toml`, and code makes a new fight map of that kind
+whenever a fight needs one (D-245): `place_kinds = ["orchard.toml"]`. A ready `[[boards]]`
+map of the place itself always wins. The
+[sample orchard](../playtests/settings/board-road/orchard.toml) shows every part.
+
+```toml
+name = "An old orchard"
+fits = ["orchard_farm", "village", "coast"]  # place IDs, place types, land types, or coast
+tags = { g = "grass", d = "dirt" }           # what each letter in the grids is
+counts_as = { apple_tree = "tree" }          # what a name does in the rules
+
+[scatter]                                    # percent of a ground's squares
+grass = { apple_tree = 7 }
+
+[[layouts]]                                  # draw two or more; the longest side is 16 to 40
+grid = """..."""
+heights = """..."""                          # optional: levels of half a square
+slots = [{ at = "B1:F4", takes = ["press", "nothing"] }]
+
+[pieces.press]                               # fits inside every slot that takes it
+feature = true                               # the game master may ask for it
+grid = """
+d?d
+???
+"""                                          # ? keeps the ground that is there
+objects = [{ at = "B1", name = "apple_tree" }]
+```
+
+Leave out `fits` to offer the kind everywhere. A piece may have `edges`, `floors`, `links` and
+`heights` like any board. Names count as `wall`, `half_wall`, `window`, `door`, `rail`, `tree`,
+`bush`, `rough` or `water` for the rules. A layout needs open ground with something to hide
+behind, and heights if someone should be able to stand higher.
+
 ### Made-up people, rumors and quests
 
 With `[sparks]`, the AI makes up the people, rumors, jobs and sea quests of any

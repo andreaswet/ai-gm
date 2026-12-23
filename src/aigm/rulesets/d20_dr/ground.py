@@ -58,6 +58,17 @@ def read(data: dict[str, Any]) -> Movement | None:
     return Movement(row["square"], row["round"], row["reach"], row["slow"])
 
 
+def ways(move: Movement) -> Ways:
+    """What the names on a board do to walking and sight."""
+    return Ways(
+        walls=frozenset({"wall", "window"}),
+        solid=frozenset({"wall", "half_wall", "tree"}),
+        tall={"wall": 4, "door": 4, "window": 4, "tree": 4, "bush": 2, "half_wall": 1},
+        thin=frozenset({"window", "tree", "bush"}),
+        cost=dict.fromkeys(HARD, move.slow),
+    )
+
+
 def begin(fight: JSON, board: JSON, move: Movement, foes: list[str]) -> JSON:
     """A fight just begun, set on ``board`` with nobody on it yet."""
     return {**fight, "foes": foes, "board": {**board, "size": move.square, "unit": UNIT, "at": {}}}
@@ -81,13 +92,7 @@ class Ground:
         self.board = Board.from_json(fight["board"])
         self.at: dict[str, Square] = {e: tuple(sq) for e, sq in fight["board"]["at"].items()}
         self.moved: dict[str, int] = dict(fight.get("moved") or {})
-        self.ways = Ways(
-            walls=frozenset({"wall", "window"}),
-            solid=frozenset({"wall", "half_wall", "tree"}),
-            tall={"wall": 4, "door": 4, "window": 4, "tree": 4, "bush": 2, "half_wall": 1},
-            thin=frozenset({"window", "tree", "bush"}),
-            cost=dict.fromkeys(HARD, move.slow),
-        )
+        self.ways = ways(move)
 
     def into(self, fight: JSON) -> JSON:
         at = {eid: list(square) for eid, square in self.at.items()}

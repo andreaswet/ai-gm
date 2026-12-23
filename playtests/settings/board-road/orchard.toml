@@ -1,0 +1,103 @@
+# A made-up kind of place for the map maker's tests (D-245). No published content.
+name = "An old orchard"
+fits = ["orchard_farm", "village"]
+tags = { g = "grass", d = "dirt", m = "mud", f = "floorboards" }
+counts_as = { apple_tree = "tree", mud = "rough", crate = "half_wall", low_stone = "half_wall", hedge = "bush", trunk = "half_wall", boards = "wall", shutter = "window", ladder = "stairs" }
+
+[scatter]
+grass = { apple_tree = 7, hedge = 5 }
+dirt = { low_stone = 2 }
+
+[[layouts]]
+grid = """
+gggggggggggggggggggg
+gggggggggggggggggggg
+gggggggggggggggggggg
+gggggggggggggggggggg
+gggggggggggggggggggg
+dddddddddddggggggggg
+ddddddddddddddgggggg
+gggggggdddddddddddgg
+gggggggggggdddddddgg
+ggggggggggggggddddgg
+gggggggggggggggddddd
+gggggggggggggggggddd
+gggggggggggggggggggg
+gggggggggggggggggggg
+"""
+heights = """
+22222222222111111111
+22222222222111111111
+22222222222111111111
+22222222221111111111
+11111111111111110000
+11111111111111100000
+11111111111000000000
+11111110000000000000
+11111000000000000000
+00000000000000000000
+00000000000000000000
+00000000000000000000
+00000000000000000000
+00000000000000000000
+"""
+slots = [
+  { at = "B1:F4", takes = ["shed", "wood_pile", "press"] },
+  { at = "K1:P4", takes = ["wood_pile", "press", "nothing"] },
+  { at = "B9:G13", takes = ["shed", "press", "wood_pile"] },
+  { at = "I11:M14", takes = ["wood_pile", "press"] },
+]
+
+[[layouts]]
+grid = """
+gggggggggggggggggg
+gggggggggggggggggg
+gggggggggggggggggg
+ggggggggggggmmmggg
+gggggggggggmmmmmgg
+gggggddddddddmmmgg
+dddddddddddddddddd
+dddddddggggddddddd
+gggggggggggggggggg
+gggggggggggggggggg
+gggggggggggggggggg
+gggggggggggggggggg
+"""
+slots = [
+  { at = "B1:F4", takes = ["shed", "wood_pile"] },
+  { at = "G1:K4", takes = ["press", "nothing"] },
+  { at = "B9:G12", takes = ["wood_pile", "press"] },
+  { at = "K9:P12", takes = ["shed", "press"] },
+]
+
+[pieces.shed]
+feature = true
+grid = """
+ffff
+ffff
+ffff
+"""
+floors = [{ grid = """
+ffff
+____
+____
+""", heights = """
+4444
+4444
+4444
+""" }]
+edges = { boards = ["A1n", "B1n", "C1n", "D1n", "A1w", "A2w", "A3w", "D1e", "D3e", "A3s", "C3s", "D3s"], door = ["B3s"], shutter = ["D2e"] }
+links = { ladder = [["D1", "D1/1"]] }
+objects = [{ at = "A1", name = "crate" }]
+
+[pieces.press]
+feature = true
+grid = """
+d?d
+???
+"""
+objects = [{ at = "B1", name = "crate", hp = 10 }, { at = "A2", name = "low_stone" }]
+
+[pieces.wood_pile]
+grid = "????"
+objects = [{ at = "A1", name = "trunk" }, { at = "B1", name = "trunk" }, { at = "D1", name = "trunk" }]

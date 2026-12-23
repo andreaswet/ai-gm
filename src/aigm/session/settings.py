@@ -13,6 +13,7 @@ from threading import Lock
 
 from aigm.core.board import MAP_FIELDS, Board, BoardError, parse_board
 from aigm.core.delta import DeltaError, validate_place
+from aigm.core.mapmaker import COAST, Kind, parse_kind
 from aigm.core.state import PLACE_SCALES, Entity, GameState
 from aigm.core.terrain import Terrain
 from aigm.core.worldmap import (
@@ -32,6 +33,7 @@ from aigm.pipeline.people import PERSONALITIES, Personality
 from aigm.pipeline.plan import Clue, Move, Plan
 from aigm.pipeline.prep import KINDS
 from aigm.pipeline.prepared import RUMOR_LIMIT, Goal, Rumor
+from aigm.pipeline.sites import TYPES
 from aigm.pipeline.tables import ROW_LIMIT, Asked, Row, Table
 from aigm.pipeline.threats import Threat
 from aigm.ruleset import (
@@ -231,6 +233,8 @@ class SettingPack:
     atlas: Atlas | None = None
     """The pack's world maps that code reads its geography from (D-217); ``None`` without."""
     """Load-time warnings: too few ways into a site, a start with no opening (D-195)."""
+    place_kinds: tuple[Kind, ...] = ()
+    """The kinds of place code makes fight maps of, each from its own file (D-245)."""
 
     @property
     def has_map_tab(self) -> bool:
@@ -561,6 +565,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
             errors.append(f"{chosen.id}: rumors names no rumor {', '.join(unknown)}")
     lore = load_lore(folder, errors)
     atlas = _atlas(folder, data.get("maps", []), [p.id for p in places], errors)
+    place_kinds = _place_kinds(folder, data.get("place_kinds", []), places, atlas, errors)
     if errors:
         raise SettingPackError(f"Setting {folder.name!r}", tuple(errors))
     assert name is not None
@@ -600,6 +605,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
         warnings=_warnings(starts, rumors, plan, waypoints),
         atlas=atlas,
         sparks=sparks,
+        place_kinds=place_kinds,
     )
 
 
@@ -618,23 +624,69 @@ def _sparks(raw: object, tables: Mapping[str, Table], errors: list[str]) -> tupl
     return tuple(examples)
 
 
-def _atlas(folder: Path, files: object, place_ids: list[str], errors: list[str]) -> Atlas | None:
-    """Optional ``maps``: the pack's world map files, each a TOML file in the pack folder
-    whose name without ``.toml`` is the map's ID (D-217)."""
+def _own_files(folder: Path, key: str, files: object, errors: list[str]) -> dict[Path, str]:
+    """The text of the TOML files a pack lists under ``key``, each in the pack folder."""
     if not isinstance(files, list) or not all(isinstance(f, str) for f in files):
-        errors.append("maps must be a list of map file names")
-        return None
-    maps = {}
+        errors.append(f"{key} must be a list of file names")
+        return {}
+    found = {}
     for name in files:
         path = folder / name
         if Path(name).name != name or not name.endswith(".toml") or path.is_symlink():
-            errors.append(f"map file {name!r} must be a .toml file inside the pack folder")
+            errors.append(f"{key}: {name!r} must be a .toml file inside the pack folder")
             continue
         try:
-            with path.open("rb") as file:
-                data = tomllib.load(file)
+            found[path] = path.read_text(encoding="utf-8")
         except (OSError, ValueError) as exc:
-            errors.append(f"map file {name!r}: {exc}")
+            errors.append(f"{key}: {name!r}: {exc}")
+    return found
+
+
+def _place_kinds(
+    folder: Path,
+    files: object,
+    places: Sequence[Entity],
+    atlas: Atlas | None,
+    errors: list[str],
+) -> tuple[Kind, ...]:
+    """Optional ``place_kinds``: the files that describe the kinds of place code makes fight
+    maps of, see :mod:`aigm.core.mapmaker` (D-245)."""
+    known = {p.id for p in places} | {str(p.attrs.get("type")) for p in places} | {COAST, *TYPES}
+    known |= {
+        land.type
+        for world in (atlas.maps if atlas else {}).values()
+        for land in world.lands.values()
+    }
+    kinds = []
+    for path, text in _own_files(folder, "place_kinds", files, errors).items():
+        try:
+            kind = _place_kind(path.stem, text)
+        except ValueError as exc:
+            errors.append(str(exc))
+            continue
+        if unknown := sorted(kind.fits - known):
+            errors.append(
+                f"place kind {kind.id!r}: fits names no place or land {', '.join(unknown)}"
+            )
+        kinds.append(kind)
+    return tuple(kinds)
+
+
+@lru_cache(maxsize=32)
+def _place_kind(kind_id: str, text: str) -> Kind:
+    """A kind from its file's text, kept between page loads: a pack is read afresh for each."""
+    return parse_kind(kind_id, tomllib.loads(text))
+
+
+def _atlas(folder: Path, files: object, place_ids: list[str], errors: list[str]) -> Atlas | None:
+    """Optional ``maps``: the pack's world map files, each a TOML file in the pack folder
+    whose name without ``.toml`` is the map's ID (D-217)."""
+    maps = {}
+    for path, text in _own_files(folder, "maps", files, errors).items():
+        try:
+            data = tomllib.loads(text)
+        except ValueError as exc:
+            errors.append(f"map file {path.name!r}: {exc}")
             continue
         if (world := parse_world_map(path.stem, data, errors)) is not None:
             if "terrain" in data:

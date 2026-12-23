@@ -70,6 +70,15 @@ def test_more_fighters_than_start_squares_take_the_nearest_free_ones() -> None:
     assert fights.at(fight, "c") == (7, 1)
 
 
+def test_nobody_starts_inside_a_solid_object() -> None:
+    yard = parse_board(
+        "yard", "A yard", "P..F", environment="yard", objects=[{"at": "A1", "name": "tree"}]
+    )
+    fight = fights.join(None, ["pc", "orc"], ["pc"], Dice(1))
+    fight = fights.on_board(fight, yard, 2, ["pc", "orc"])
+    assert fights.at(fight, "pc") == (1, 0) and fights.at(fight, "orc") == (3, 0)
+
+
 def test_a_fight_begun_with_a_board_is_set_on_it() -> None:
     state = _state()
     del state["fight"]

@@ -46,6 +46,7 @@ from aigm.core.board import (
     apart,
     beside,
     can_stand,
+    free_start,
     path,
     reach,
     square_name,
@@ -310,17 +311,10 @@ def place(fight: JSON, ids: list[str]) -> JSON:
     for eid in ids:
         if at(fight, eid) is not None:
             continue
-        starts = board.starts(foes=eid not in fight.get("pcs", []))
         _, occupied = taken(fight, eid)
-        free = [sq for sq in starts if sq not in occupied]
-        if not free:
-            near = reach(board, starts[0], board.width + board.height, (), WAYS)
-            free = sorted(
-                (sq for sq in near if sq not in occupied),
-                key=lambda sq: (min(apart(board, sq, s) for s in starts), sq[1], sq[0], sq[2:]),
-            )
-        if free:
-            fight = _with_at(fight, eid, free[0])
+        spot = free_start(board, eid not in fight.get("pcs", []), occupied, WAYS)
+        if spot is not None:
+            fight = _with_at(fight, eid, spot)
     return fight
 
 

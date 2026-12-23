@@ -585,6 +585,23 @@ def reach(
     return found
 
 
+def free_start(
+    board: Board, foes: bool, occupied: Collection[Square], ways: Ways = PLAIN
+) -> Square | None:
+    """Where the next one of a side starts: its first free start square, else the free square
+    nearest to one that can be walked to from there."""
+    starts = board.starts(foes)
+
+    def free(squares: Iterable[Square]) -> list[Square]:
+        return [sq for sq in squares if sq not in occupied and can_stand(board, sq, ways)]
+
+    return min(
+        free(starts) or free(reach(board, starts[0], board.width * board.height, (), ways)),
+        key=lambda sq: (min(apart(board, sq, s) for s in starts), sq[1], sq[0], sq[2:]),
+        default=None,
+    )
+
+
 def path(
     board: Board,
     start: Square,

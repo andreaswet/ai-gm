@@ -275,7 +275,7 @@ def test_a_flight_out_of_reach_ends_the_fight_and_the_party_leaves(tmp_path: Pat
 def test_a_flight_toward_a_far_place_goes_on_as_the_journey(tmp_path: Path, to: str | None) -> None:
     """#922, D-227: "I run for the ferry and cross" is the getaway, then the journey, on the
     same turn; a flight with nowhere named ends at the getaway."""
-    trip = {"to": to, "km": 3, "terrain": "road", "reason": "over the river"}
+    trip = {"to": to, "km": 3, "terrain": "open", "reason": "over the river"}
     params = trip if to else {"terrain": "road"}
     intent = {"kind": "travel", "params": params, "foes": [], "leaves_fight": True}
     told: list[Providers] = []
@@ -321,8 +321,11 @@ def test_a_flight_toward_a_far_place_goes_on_as_the_journey(tmp_path: Path, to: 
         return
     assert session._state.scene.location == "reedcross" and session._state.clock > clock
     assert "brute" not in session._state.scene.present
-    assert "They reach Reedcross" in brief
+    assert "They reach Reedcross" in brief and "They reach Reedcross" in view.outcome
+    # The trip's own pathfinding roll has its card too (Codex on PR 925).
+    assert view.cards[-1].title == "Tracking" and view.cards[-1].dice
     # The saved turn holds the whole trip, so a reopened campaign stands in the same place.
     reopened = CampaignSession.open(path, providers_factory=providers, data_dir=data)
     assert reopened._state.scene.location == "reedcross"
     assert reopened._state.clock == session._state.clock
+    assert reopened.history()[-1].cards == view.cards

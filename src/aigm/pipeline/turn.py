@@ -391,6 +391,7 @@ from aigm.pipeline.treasure import (
 from aigm.pipeline.wants import want_deltas
 from aigm.ruleset import (
     JSON,
+    ONWARD,
     TYPED,
     Action,
     Choice,
@@ -1844,7 +1845,12 @@ class TurnPipeline:
             new_state, _, went = self._apply_results(new_state, None, trip, turn, dropped)
             also, parts = [*also, *trip], [*parts, *went]
             deltas = [*resolution.deltas, *(d for part in went for d in part.deltas)]
-            resolution = replace(resolution, deltas=deltas)
+            # The trip's result and roll are kept with the turn, for its line and roll card.
+            kept = [
+                {"success": r.success, "summary": r.summary, "details": r.details} for r in went
+            ]
+            details = {**resolution.details, ONWARD: kept}
+            resolution = replace(resolution, deltas=deltas, details=details)
         rules_location = new_state.scene.location
         ruled_arrivals = _ruled_arrivals((resolution, *parts))
 

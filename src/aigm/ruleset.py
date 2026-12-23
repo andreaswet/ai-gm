@@ -37,6 +37,10 @@ BREAK_POINTS = ("first_blood", "half", "leader", "never")
 START_JOINS = "start_joins"
 """The attribute holding the round in which a hidden start foe joins the fight (D-208)."""
 
+ONWARD = "onward"
+"""On the details of a flight that got the party away: the trip played after it on the same
+turn, as rows of its ``success``, ``summary`` and ``details`` (D-227, #922)."""
+
 TYPED = "typed"
 """Set on a resolution's details when the action came from the player's own words, not a
 button (D-226). Typed play has no End-turn button, so a ruleset may end a fight turn once

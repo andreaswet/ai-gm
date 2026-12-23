@@ -4,14 +4,14 @@
 #
 # Every role uses Anthropic, so one ANTHROPIC_API_KEY is enough.
 # Prices are Anthropic's list prices in US dollars per million tokens,
-# checked 2026-11-30. Update them here when the provider changes them.
+# checked 2026-12-23. Update them here when the provider changes them.
 # Cache rates are for the 1-hour prompt cache the Anthropic adapter uses:
-# writes cost 2x input; reads cost 0.1x on Haiku 5.5 and 0.05x on Sonnet 5.5.
+# writes cost 2x input; reads cost 0.1x on Haiku 5.5 and 0.05x on Sonnet 5.6.
 
 [models]
 intent = "anthropic:claude-haiku-5-5"
-narrator = "anthropic:claude-sonnet-5-5"
-extractor = "anthropic:claude-sonnet-5-5"  # chosen by play-test: Sonnet 93/93 checks, Haiku 75/93 (2026-12-01)
+narrator = "anthropic:claude-sonnet-5-6"
+extractor = "anthropic:claude-sonnet-5-6"  # Sonnet by play-test: Sonnet 5.5 93/93 checks, Haiku 75/93 (2026-12-01)
 
 # Haiku 5.5 list price for prompts up to 100K tokens; turn prompts stay below that.
 [pricing.intent]

@@ -460,6 +460,40 @@ def test_a_guard_and_an_order_end_with_the_fight(rules: D20) -> None:
     }
 
 
+def test_a_mastered_feature_lasts_into_the_critical_pick(rules: D20) -> None:
+    state = _state(rules, weapon="Sword")
+    result = _attack(rules, state, Scripted(1, 3, 3, 3, 3), "Master", feature="piercing")
+    act = Action("attack", "pc", {"target": "orc", "abilities": ["Master"], "feature": "piercing"})
+    pierce = [c for c in rules.choices(act, result, state) if c.id == "crit_armor"]
+    assert pierce and pierce[0].enabled
+
+
+def test_a_free_blow_may_follow_the_action(rules: D20) -> None:
+    state = _state(rules, weapon=None, armor="Plate")
+    state["fight"]["turn"] = {"pc": "pc", "moved": 0, "action": True, "dash": False, "free": []}
+    elbows = Action("attack", "pc", {"target": "orc", "abilities": ["Elbows"]})
+    assert rules.cannot_act(elbows, state) is None
+    punch = Action("attack", "pc", {"target": "orc"})
+    assert "already used" in (rules.cannot_act(punch, state) or "")
+
+
+def test_a_daze_waits_for_a_roll(rules: D20) -> None:
+    state = _state(rules, weapon="Sword")
+    state["entities"]["pc"][abilities.DAZED] = "Gut punch"
+    state["fight"] = fights.with_distance(state["fight"], "orc", 6)
+    moved = rules.resolve(Action("move", "pc", {"meters": 2, "toward": "orc"}), state, Dice(1))
+    assert not any(d.path == abilities.DAZED for d in moved.deltas)
+
+
+def test_armor_free_damage_stays_on_a_critical_recount(rules: D20) -> None:
+    state = _state(rules, weapon="Sword")
+    result = _attack(rules, state, Scripted(1, 3, 3, 3, 3), "Crusher")
+    through = result.details.get("through", 0)
+    weapon = rules._struck_with(state["entities"]["pc"], result.details)
+    single = rules._single(weapon, result, state)
+    assert through and single.details["attack"]["damage"] >= through
+
+
 def test_a_second_shot_at_a_downed_foe_is_refused_with_a_reason(rules: D20) -> None:
     # Issue #622: the second arrow was dropped without a word.
     state = _state(rules, weapon="Sling", items={"Stones": 5})

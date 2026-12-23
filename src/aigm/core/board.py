@@ -1,35 +1,96 @@
-"""Square-grid fight boards from a setting pack, and the geometry on them (D-040, D-120).
+"""Square-grid fight boards from a setting pack, and the paths on them (D-040, D-120, D-236).
 
-A board is a text grid, one character per square. Core knows only what the fixed
-characters mean for movement and sight; what a square's terrain tag does is the ruleset's.
-Squares are ``(column, row)`` from the top left, counted from 0, and are named like ``D8``
-(column letter, row number from 1) for the AI and the player.
+A board is a text grid, one character per square. Squares are ``(column, row)`` from the top
+left, counted from 0, and are named like ``D8`` (column letters, row number from 1) for the
+AI and the player. A board may also hold, all of it optional:
+
+- ``heights``: a second grid of the same size, one digit (then ``a`` to ``z``) per square:
+  how many levels up the ground is. A level is half a square's side.
+- ``floors``: grids above the ground one, each with its own heights, counted from the same
+  zero. ``_`` is a gap: no floor there. A square up there is ``(column, row, floor)``, ``D8/1``.
+- ``edges``: names on the lines between squares: ``{"wall": ["D8n", "D8/1e"]}``.
+- ``links``: ways between two squares, such as stairs: ``{"ladder": [["D8", "D8/1"]]}``.
+- ``objects``: one a square: ``{"at": "D8", "name": "crate", "hp": 10}``, ``hp`` optional.
+- ``counts_as``: what a name counts as for the rules: ``{"crate": "half_wall"}``.
+
+Everything is a name, never a look. Core knows only what the fixed characters mean; what a
+name does to movement and sight comes from the ruleset, as :class:`Ways`.
+Sight is in :mod:`aigm.core.sight`.
 """
 
 from __future__ import annotations
 
 import re
 import textwrap
-from collections import deque
-from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from heapq import heappop, heappush
 
 from aigm.dice import Dice
 
-Square = tuple[int, int]
+Square = tuple[int, int] | tuple[int, int, int]
+"""``(column, row)`` on the ground floor, ``(column, row, floor)`` above it."""
+Edge = tuple[Square, str]
+"""The line on the north (``n``) or west (``w``) side of a square."""
 
 OPEN, BLOCKED, DOOR, ASCENT, PARTY, FOES = ".", "#", "+", "^", "P", "F"
 FIXED = {OPEN: None, BLOCKED: None, DOOR: "door", ASCENT: "ascent", PARTY: None, FOES: None}
 """Each fixed character and the tag it shows (doors and ascents are open squares)."""
-MAX_SIDE = 26
-"""At most A to Z columns and 26 rows, so every square has a short name."""
+GAP = "_"
+"""On a floor above the ground: no floor here."""
+MAX_SIDE = 40
+"""At most 40 columns (A to Z, then AA to AN) and 40 rows."""
 _TAG = re.compile(r"[a-z][a-z_]*")
-_SQUARE = re.compile(r"([A-Za-z])([0-9]{1,2})")
+_SQUARE = re.compile(r"([A-Za-z]{1,2})([0-9]{1,2})(?:/([0-9]))?")
+_LEVELS = re.compile(r"[0-9a-z]+")
 _STEPS = ((0, -1), (1, 0), (0, 1), (-1, 0), (1, -1), (1, 1), (-1, 1), (-1, -1))
 
 
 class BoardError(ValueError):
     """A board whose grid or tags can't be used."""
+
+
+@dataclass(frozen=True)
+class Ways:
+    """What a ruleset says the names on a board do. Core only looks them up."""
+
+    walls: frozenset[str] = frozenset()
+    """What no one can walk through on the line between two squares."""
+    solid: frozenset[str] = frozenset()
+    """Objects no one can stand on or walk through."""
+    tall: Mapping[str, int] = field(default_factory=dict)
+    """How many levels up an object or an edge hides what is behind it."""
+    thin: frozenset[str] = frozenset()
+    """Tall things that never hide anyone completely, such as a tree."""
+    cost: Mapping[str, int] = field(default_factory=dict)
+    """Steps it takes to enter a ground or an object's square, to cross an edge or to use a
+    link, where that is more than one."""
+    climb: tuple[int, ...] = (1,)
+    """Steps it takes to go up or down 1 level, 2 levels and so on. More can't be walked."""
+
+
+PLAIN = Ways()
+
+
+@dataclass(frozen=True)
+class Floor:
+    rows: tuple[str, ...]
+    heights: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Link:
+    name: str
+    a: Square
+    b: Square
+
+
+@dataclass(frozen=True)
+class Thing:
+    """An object on a square."""
+
+    name: str
+    hp: int | None = None
 
 
 @dataclass(frozen=True)
@@ -46,6 +107,14 @@ class Board:
     picture: str | None = None
     """Artwork made from the grid, a file in the pack; only shown, never read (D-120)."""
 
+    heights: tuple[str, ...] = ()
+    floors: tuple[Floor, ...] = ()
+    """The floors above the ground one, from the lowest up."""
+    counts_as: dict[str, str] = field(default_factory=dict)
+    edges: dict[Edge, str] = field(default_factory=dict)
+    links: tuple[Link, ...] = ()
+    objects: dict[Square, Thing] = field(default_factory=dict)
+
     @property
     def width(self) -> int:
         return len(self.rows[0])
@@ -54,50 +123,116 @@ class Board:
     def height(self) -> int:
         return len(self.rows)
 
+    def _floor(self, number: int) -> Floor:
+        return self.floors[number - 1] if number else Floor(self.rows, self.heights)
+
     def inside(self, square: Square) -> bool:
-        x, y = square
-        return 0 <= x < self.width and 0 <= y < self.height
+        x, y = square[:2]
+        return (
+            0 <= x < self.width and 0 <= y < self.height and 0 <= floor_of(square) <= self.top_floor
+        )
 
-    def is_open(self, square: Square) -> bool:
-        """Whether a creature can stand on or move through this square."""
-        return self.inside(square) and self.rows[square[1]][square[0]] != BLOCKED
+    @property
+    def top_floor(self) -> int:
+        return len(self.floors)
 
-    def tag(self, square: Square) -> str | None:
-        """The square's tag: a door, an ascent or a terrain tag, else ``None``."""
+    def char(self, square: Square) -> str | None:
+        """The square's grid character; ``None`` outside the board and in a floor's gap."""
         if not self.inside(square):
             return None
-        char = self.rows[square[1]][square[0]]
+        floor = floor_of(square)
+        char = self._floor(floor).rows[square[1]][square[0]]
+        return None if floor and char == GAP else char
+
+    def level(self, square: Square) -> int:
+        """How many levels up the square's ground is."""
+        heights = self._floor(floor_of(square)).heights
+        return int(heights[square[1]][square[0]], 36) if heights else 0
+
+    def is_open(self, square: Square) -> bool:
+        """Whether there is open ground here, whatever stands on it."""
+        return self.char(square) not in (None, BLOCKED)
+
+    def tag(self, square: Square) -> str | None:
+        """The square's tag: a door, an ascent or the name of its ground, else ``None``."""
+        char = self.char(square)
+        if char is None:
+            return None
         return FIXED[char] if char in FIXED else self.tags[char]
+
+    def kind(self, name: str | None) -> str | None:
+        """What a name counts as for the rules: itself, unless the board says otherwise."""
+        return self.counts_as.get(name, name) if name is not None else None
+
+    def edge(self, a: Square, b: Square) -> str | None:
+        """The name on the line between two squares side by side on one floor."""
+        return self.edges.get(_edge(a, b))
 
     def starts(self, foes: bool) -> list[Square]:
         """The start squares of the party, or of the foes, row by row."""
         mark = FOES if foes else PARTY
         return [
-            (x, y) for y, row in enumerate(self.rows) for x, char in enumerate(row) if char == mark
+            at_floor(x, y, n)
+            for n in range(self.top_floor + 1)
+            for y, row in enumerate(self._floor(n).rows)
+            for x, char in enumerate(row)
+            if char == mark
         ]
 
     def to_json(self) -> dict[str, object]:
+        edges: dict[str, list[str]] = {}
+        for (square, side), name in self.edges.items():
+            if self.char(square) is None:  # past the rim or over a gap: name it from this side
+                dx, dy = _SIDES[side]
+                square, side = _shift(square, dx, dy), {"n": "s", "w": "e"}[side]
+            edges.setdefault(name, []).append(square_name(square) + side)
+        links: dict[str, list[list[str]]] = {}
+        for link in self.links:
+            links.setdefault(link.name, []).append([square_name(link.a), square_name(link.b)])
+        objects = [
+            {
+                "at": square_name(at),
+                "name": thing.name,
+                **({"hp": thing.hp} if thing.hp is not None else {}),
+            }
+            for at, thing in self.objects.items()
+        ]
+        floors = [{"rows": list(f.rows), "heights": list(f.heights)} for f in self.floors]
+        extra = {
+            "place": self.place,
+            "environment": self.environment,
+            "picture": self.picture,
+            "heights": list(self.heights),
+            "floors": floors,
+            "counts_as": dict(self.counts_as),
+            "edges": edges,
+            "links": links,
+            "objects": objects,
+        }
         return {
             "id": self.id,
             "name": self.name,
             "rows": list(self.rows),
             "tags": dict(self.tags),
-            **({"place": self.place} if self.place else {}),
-            **({"environment": self.environment} if self.environment else {}),
-            **({"picture": self.picture} if self.picture else {}),
+            **{key: value for key, value in extra.items() if value},
         }
 
     @classmethod
-    def from_json(cls, data: dict[str, object]) -> Board:
+    def from_json(cls, data: Mapping[str, object]) -> Board:
         return parse_board(
             str(data["id"]),
             str(data["name"]),
-            list(data["rows"]),  # type: ignore[call-overload]
-            dict(data.get("tags") or {}),  # type: ignore[call-overload]
+            data["rows"],  # type: ignore[arg-type]
+            data.get("tags"),  # type: ignore[arg-type]
             data.get("place"),  # type: ignore[arg-type]
             data.get("environment"),  # type: ignore[arg-type]
             data.get("picture"),  # type: ignore[arg-type]
+            **{key: data[key] for key in MAP_FIELDS if key in data},
         )
+
+
+MAP_FIELDS = ("heights", "floors", "counts_as", "edges", "links", "objects")
+"""The optional parts of a board, spelled the same in a pack and in a saved fight."""
 
 
 def parse_board(
@@ -108,41 +243,206 @@ def parse_board(
     place: str | None = None,
     environment: str | None = None,
     picture: str | None = None,
+    *,
+    heights: object = None,
+    floors: object = None,
+    counts_as: object = None,
+    edges: object = None,
+    links: object = None,
+    objects: object = None,
 ) -> Board:
     """A checked board: rectangular, known characters only, start squares for both sides,
-    and either a place or an environment."""
+    and either a place or an environment. The optional parts are described at the top."""
     if (place is None) == (environment is None):
         raise BoardError(f"board {board_id!r} needs either a place or an environment")
     if environment is not None and _TAG.fullmatch(environment) is None:
         raise BoardError(f"board {board_id!r}: environment must be a lowercase name")
     tags = dict(tags or {})
     for char, tag in tags.items():
-        if len(char) != 1 or char in FIXED or char.isspace():
+        if len(char) != 1 or char in FIXED or char.isspace() or (floors and char == GAP):
             raise BoardError(f"board {board_id!r}: tag key {char!r} must be one new character")
-        if not isinstance(tag, str) or _TAG.fullmatch(tag) is None:
-            raise BoardError(f"board {board_id!r}: tag {tag!r} must be a lowercase name")
-    if isinstance(grid, str):
-        rows = [line.strip() for line in textwrap.dedent(grid).splitlines() if line.strip()]
-    else:
-        rows = [str(line) for line in grid]
+        _named(board_id, "tag", tag)
+    rows = _rows(grid)
     if not rows:
         raise BoardError(f"board {board_id!r} has an empty grid")
     if len({len(row) for row in rows}) != 1:
         raise BoardError(f"board {board_id!r}: every grid row must have the same length")
     if len(rows) > MAX_SIDE or len(rows[0]) > MAX_SIDE:
         raise BoardError(f"board {board_id!r} is larger than {MAX_SIDE} by {MAX_SIDE} squares")
-    unknown = sorted({c for row in rows for c in row if c not in FIXED and c not in tags})
-    if unknown:
-        raise BoardError(f"board {board_id!r} uses unknown characters: {''.join(unknown)!r}")
-    board = Board(board_id, name, tuple(rows), tags, place, environment, picture)
+    _known(board_id, rows, {*FIXED, *tags})
+    kinds = _table(board_id, "counts_as", counts_as)
+    for thing, kind in kinds.items():
+        _named(board_id, "counts_as", thing)
+        _named(board_id, "counts_as", kind)
+    ground = _levels(board_id, heights, rows) if heights else ()
+    upper = tuple(
+        _upper_floor(board_id, n, row, rows, {*FIXED, *tags, GAP})
+        for n, row in enumerate(_list(board_id, "floors", floors), 1)
+    )
+    board = Board(
+        board_id, name, rows, tags, place, environment, picture, ground, upper, dict(kinds)
+    )
+    if upper:
+        _check_stacked(board)
+    _read_edges(board, edges)
+    _read_objects(board, objects)
+    board = replace(board, links=tuple(_read_links(board, links)))
     if not board.starts(foes=False) or not board.starts(foes=True):
         raise BoardError(f"board {board_id!r} needs at least one P and one F square")
     return board
 
 
+def _rows(grid: object) -> tuple[str, ...]:
+    if isinstance(grid, str):
+        lines = textwrap.dedent(grid).splitlines()
+        return tuple(line.strip() for line in lines if line.strip())
+    return tuple(str(line) for line in grid)  # type: ignore[attr-defined]
+
+
+def _known(board_id: str, rows: Sequence[str], known: Collection[str]) -> None:
+    unknown = sorted({c for row in rows for c in row} - set(known))
+    if unknown:
+        raise BoardError(f"board {board_id!r} uses unknown characters: {''.join(unknown)!r}")
+
+
+def _named(board_id: str, what: str, name: object) -> None:
+    if not isinstance(name, str) or _TAG.fullmatch(name) is None:
+        raise BoardError(f"board {board_id!r}: {what} {name!r} must be a lowercase name")
+
+
+def _table(board_id: str, what: str, value: object) -> dict[str, object]:
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise BoardError(f"board {board_id!r}: {what} must be a table")
+    return value
+
+
+def _list(board_id: str, what: str, value: object) -> list[object]:
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise BoardError(f"board {board_id!r}: {what} must be a list")
+    return value
+
+
+def _levels(board_id: str, heights: object, rows: Sequence[str]) -> tuple[str, ...]:
+    if not isinstance(heights, str | list):
+        raise BoardError(f"board {board_id!r}: heights must be a grid")
+    found = _rows(heights)
+    if [len(row) for row in found] != [len(row) for row in rows]:
+        raise BoardError(f"board {board_id!r}: heights must be a grid the size of the floor")
+    if not all(_LEVELS.fullmatch(row) for row in found):
+        raise BoardError(f"board {board_id!r}: heights must be digits, or a to z above 9")
+    return found
+
+
+def _upper_floor(
+    board_id: str, number: int, row: object, ground: Sequence[str], known: Collection[str]
+) -> Floor:
+    data = _table(board_id, f"floor {number}", row)
+    grid = data.get("rows", data.get("grid"))
+    if data.keys() - {"rows", "grid", "heights"} or not isinstance(grid, str | list):
+        raise BoardError(f"board {board_id!r}: floor {number} needs a grid and heights only")
+    rows = _rows(grid)
+    if [len(r) for r in rows] != [len(r) for r in ground]:
+        raise BoardError(f"board {board_id!r}: floor {number} must be the size of the ground floor")
+    _known(board_id, rows, known)
+    return Floor(rows, _levels(board_id, data.get("heights"), rows))
+
+
+def _check_stacked(board: Board) -> None:
+    for y in range(board.height):
+        for x in range(board.width):
+            levels = [board.level(sq) for sq in column(board, x, y)]
+            if levels != sorted(set(levels)):
+                name = square_name((x, y))
+                raise BoardError(f"board {board.id!r}: at {name} a floor is not above the last")
+
+
+def _place(board: Board, name: object, what: str) -> Square:
+    square = parse_square(name) if isinstance(name, str) else None
+    if square is None or not board.is_open(square):
+        raise BoardError(f"board {board.id!r}: {what} at {name!r}, which is not an open square")
+    return square
+
+
+def _read_edges(board: Board, edges: object) -> None:
+    for name, places in _table(board.id, "edges", edges).items():
+        _named(board.id, "edge", name)
+        for place in _list(board.id, f"edge {name}", places):
+            text = str(place)
+            square, side = parse_square(text[:-1]), text[-1:]
+            if square is None or side not in _SIDES or board.char(square) is None:
+                raise BoardError(f"board {board.id!r}: edge {text!r} must be like D8n, on the map")
+            dx, dy = _SIDES[side]
+            key = _edge(square, _shift(square, dx, dy))
+            if key in board.edges:
+                raise BoardError(f"board {board.id!r}: two edges on {text}")
+            board.edges[key] = name
+
+
+def _read_objects(board: Board, objects: object) -> None:
+    for row in _list(board.id, "objects", objects):
+        data = _table(board.id, "object", row)
+        name, hp = data.get("name"), data.get("hp")
+        _named(board.id, "object", name)
+        square = _place(board, data.get("at"), f"object {name}")
+        if data.keys() - {"at", "name", "hp"}:
+            raise BoardError(f"board {board.id!r}: an object has only at, name and hp")
+        if hp is not None and (type(hp) is not int or hp < 0):
+            raise BoardError(f"board {board.id!r}: hp of {name} must be a whole number")
+        if square in board.objects:
+            raise BoardError(f"board {board.id!r}: two objects on {square_name(square)}")
+        board.objects[square] = Thing(str(name), hp)
+
+
+def _read_links(board: Board, links: object) -> Iterator[Link]:
+    for name, pairs in _table(board.id, "links", links).items():
+        _named(board.id, "link", name)
+        for pair in _list(board.id, f"link {name}", pairs):
+            if not isinstance(pair, list) or len(pair) != 2 or pair[0] == pair[1]:
+                raise BoardError(f"board {board.id!r}: link {name} needs pairs of two squares")
+            a, b = (_place(board, end, f"link {name}") for end in pair)
+            yield Link(name, a, b)
+
+
+_SIDES = {"n": (0, -1), "e": (1, 0), "s": (0, 1), "w": (-1, 0)}
+
+
+def floor_of(square: Square) -> int:
+    return square[2] if len(square) > 2 else 0
+
+
+def at_floor(x: int, y: int, floor: int) -> Square:
+    return (x, y, floor) if floor else (x, y)
+
+
+def _shift(square: Square, dx: int, dy: int) -> Square:
+    return at_floor(square[0] + dx, square[1] + dy, floor_of(square))
+
+
+def _edge(a: Square, b: Square) -> Edge:
+    """The one name for the line between two squares side by side."""
+    return max(a, b), "n" if a[0] == b[0] else "w"
+
+
+def column(board: Board, x: int, y: int) -> list[Square]:
+    """The squares above each other here, from the ground up, without the gaps."""
+    found = (at_floor(x, y, n) for n in range(board.top_floor + 1))
+    return [square for square in found if board.char(square) is not None]
+
+
+def column_name(x: int) -> str:
+    """0 is ``A``, 25 is ``Z``, 26 is ``AA``."""
+    first = chr(ord("A") + x // 26 - 1) if x >= 26 else ""
+    return first + chr(ord("A") + x % 26)
+
+
 def square_name(square: Square) -> str:
-    """``(3, 7)`` is ``D8``."""
-    return f"{chr(ord('A') + square[0])}{square[1] + 1}"
+    """``(3, 7)`` is ``D8``; ``(3, 7, 1)``, on the floor above, is ``D8/1``."""
+    floor = floor_of(square)
+    return f"{column_name(square[0])}{square[1] + 1}" + (f"/{floor}" if floor else "")
 
 
 def parse_square(name: str) -> Square | None:
@@ -150,7 +450,10 @@ def parse_square(name: str) -> Square | None:
     match = _SQUARE.fullmatch(name.strip())
     if match is None or int(match[2]) < 1:
         return None
-    return ord(match[1].upper()) - ord("A"), int(match[2]) - 1
+    x = 0
+    for letter in match[1].upper():
+        x = x * 26 + ord(letter) - ord("A") + 1
+    return at_floor(x - 1, int(match[2]) - 1, int(match[3] or 0))
 
 
 def steps(a: Square, b: Square) -> int:
@@ -158,82 +461,135 @@ def steps(a: Square, b: Square) -> int:
     return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
 
 
-def _next(board: Board, square: Square, taken: Collection[Square]) -> Iterable[Square]:
-    x, y = square
+def apart(board: Board, a: Square, b: Square) -> int:
+    """Squares between two squares, counting height too: two levels are one square's side,
+    and a part of one counts as whole."""
+    return max(steps(a, b), (abs(board.level(a) - board.level(b)) + 1) // 2)
+
+
+def can_stand(board: Board, square: Square, ways: Ways = PLAIN) -> bool:
+    """Whether a creature can stand on or move through this square."""
+    if not board.is_open(square):
+        return False
+    thing = board.objects.get(square)
+    return thing is None or board.kind(thing.name) not in ways.solid
+
+
+def _price(board: Board, ways: Ways, *names: str | None) -> int:
+    """Steps for a move past all of these: the hardest one counts, they don't add up."""
+    return max(ways.cost.get(board.kind(name) or "", 1) for name in names)
+
+
+def _rise(board: Board, a: Square, b: Square, ways: Ways) -> int | None:
+    """Steps to go up or down between two squares side by side; ``None`` when it's too much."""
+    levels = abs(board.level(a) - board.level(b))
+    if levels == 0:
+        return 1
+    return ways.climb[levels - 1] if levels <= len(ways.climb) else None
+
+
+def _cross(board: Board, way: Sequence[Square], ways: Ways) -> int | None:
+    """Steps to cross the lines between squares side by side; ``None`` through a wall."""
+    names = [board.edge(a, b) for a, b in zip(way, way[1:], strict=False)]
+    if any(board.kind(name) in ways.walls for name in names):
+        return None
+    return _price(board, ways, *names)
+
+
+def _next(
+    board: Board, square: Square, taken: Collection[Square], ways: Ways
+) -> Iterator[tuple[Square, int]]:
+    """The squares one move away and the steps each takes."""
     for dx, dy in _STEPS:
-        to = (x + dx, y + dy)
-        if not board.is_open(to) or to in taken:
+        to = _shift(square, dx, dy)
+        if to in taken or not can_stand(board, to, ways):
             continue
-        if dx and dy and not (board.is_open((x + dx, y)) or board.is_open((x, y + dy))):
-            continue  # no squeezing diagonally between two blocked squares
-        yield to
+        rise = _rise(board, square, to, ways)
+        if rise is None:
+            continue
+        if dx and dy:  # past one of the two corners, not squeezing between two blocked ones
+            corners = (_shift(square, dx, 0), _shift(square, 0, dy))
+            crossed = [
+                _cross(board, (square, corner, to), ways)
+                for corner in corners
+                if can_stand(board, corner, ways)
+                and board.level(corner) - board.level(square) <= len(ways.climb)
+            ]
+            cross = min((c for c in crossed if c is not None), default=None)
+        else:
+            cross = _cross(board, (square, to), ways)
+        if cross is None:
+            continue
+        thing = board.objects.get(to)
+        ground = _price(board, ways, board.tag(to), thing.name if thing else None)
+        yield to, max(rise, cross, ground)
+    for link in board.links:
+        if square not in (link.a, link.b):
+            continue
+        to = link.b if square == link.a else link.a
+        if to not in taken and can_stand(board, to, ways):
+            yield to, _price(board, ways, link.name, board.tag(to))
+
+
+def _spread(
+    board: Board,
+    start: Square,
+    taken: Collection[Square],
+    ways: Ways,
+    came: dict[Square, Square],
+) -> Iterator[tuple[Square, int]]:
+    """Every square a creature at ``start`` can walk to, nearest first, with the steps it
+    takes. ``came`` is filled with the square each was reached from."""
+    best = {start: 0}
+    queue = [(0, 0, start)]
+    order = 0  # squares equally far come in the order they were found
+    while queue:
+        cost, _, here = heappop(queue)
+        if cost > best[here]:
+            continue
+        yield here, cost
+        for to, more in _next(board, here, taken, ways):
+            if to not in best or cost + more < best[to]:
+                best[to], came[to] = cost + more, here
+                order += 1
+                heappush(queue, (cost + more, order, to))
 
 
 def reach(
-    board: Board, start: Square, limit: int, taken: Collection[Square] = ()
+    board: Board,
+    start: Square,
+    limit: int,
+    taken: Collection[Square] = (),
+    ways: Ways = PLAIN,
 ) -> dict[Square, int]:
     """Every square a creature at ``start`` can walk to in ``limit`` steps or fewer, with
     the steps it takes. ``taken`` are squares it can't pass (a standing foe)."""
-    found = {start: 0}
-    queue = deque([start])
-    while queue:
-        here = queue.popleft()
-        if found[here] >= limit:
-            continue
-        for to in _next(board, here, taken):
-            if to not in found:
-                found[to] = found[here] + 1
-                queue.append(to)
+    found: dict[Square, int] = {}
+    for square, cost in _spread(board, start, taken, ways, {}):
+        if cost > limit:
+            break
+        found[square] = cost
     return found
 
 
 def path(
-    board: Board, start: Square, goals: Collection[Square], taken: Collection[Square] = ()
+    board: Board,
+    start: Square,
+    goals: Collection[Square],
+    taken: Collection[Square] = (),
+    ways: Ways = PLAIN,
 ) -> list[Square] | None:
     """The shortest walk from ``start`` to the first goal square it meets, without ``start``;
     ``[]`` when ``start`` is a goal, ``None`` when no goal can be reached."""
-    if start in goals:
-        return []
-    came: dict[Square, Square] = {start: start}
-    queue = deque([start])
-    while queue:
-        here = queue.popleft()
-        for to in _next(board, here, taken):
-            if to in came:
-                continue
-            came[to] = here
-            if to in goals:
-                walk = [to]
-                while came[walk[-1]] != start:
-                    walk.append(came[walk[-1]])
-                return walk[::-1]
-            queue.append(to)
+    came: dict[Square, Square] = {}
+    for square, _ in _spread(board, start, taken, ways, came):
+        if square in goals:
+            walk = []
+            while square != start:
+                walk.append(square)
+                square = came[square]
+            return walk[::-1]
     return None
-
-
-def line(a: Square, b: Square) -> list[Square]:
-    """The squares the straight line between the centres of ``a`` and ``b`` passes through,
-    in order, without the two ends. A line that only touches a square's corner doesn't count
-    it. Exact: it steps from one grid line crossing to the next (no sampling)."""
-    dx, dy = b[0] - a[0], b[1] - a[1]
-    sx, sy = (dx > 0) - (dx < 0), (dy > 0) - (dy < 0)
-    nx, ny = abs(dx), abs(dy)
-    x, y = a
-    found: list[Square] = []
-    ix = iy = 0  # vertical and horizontal grid lines crossed so far
-    while ix < nx or iy < ny:
-        # The next crossings are at t = (2 * ix + 1) / (2 * nx) and (2 * iy + 1) / (2 * ny);
-        # compare them without fractions.
-        across = (2 * ix + 1) * ny - (2 * iy + 1) * nx
-        if ix < nx and (iy >= ny or across < 0):
-            x, ix = x + sx, ix + 1
-        elif iy < ny and (ix >= nx or across > 0):
-            y, iy = y + sy, iy + 1
-        else:  # through a corner exactly: straight to the diagonal square
-            x, y, ix, iy = x + sx, y + sy, ix + 1, iy + 1
-        if (x, y) != b:
-            found.append((x, y))
-    return found
 
 
 def board_for_place(boards: Iterable[Board], chain: Sequence[str]) -> Board | None:
@@ -262,18 +618,19 @@ def describe(
     board: Board, positions: Mapping[str, Square], names: Mapping[str, str], size: int
 ) -> str:
     """The board as text for the AI: its grid with each creature as a number, and a key."""
-    rows = [list(row) for row in board.rows]
+    grids = [[list(row) for row in f.rows] for f in (Floor(board.rows), *board.floors)]
     key: list[str] = []
-    for n, (eid, (x, y)) in enumerate(sorted(positions.items(), key=lambda p: p[1][::-1]), 1):
+    order = sorted(positions.items(), key=lambda p: (floor_of(p[1]), p[1][1], p[1][0]))
+    for n, (eid, square) in enumerate(order, 1):
         mark = str(n) if n < 10 else chr(ord("a") + n - 10)
-        if board.inside((x, y)):
-            rows[y][x] = mark
-        tag = board.tag((x, y))
+        if board.inside(square):
+            grids[floor_of(square)][square[1]][square[0]] = mark
+        tag = board.tag(square)
         key.append(
-            f"{mark} {names.get(eid, eid)} at {square_name((x, y))}" + (f" ({tag})" if tag else "")
+            f"{mark} {names.get(eid, eid)} at {square_name(square)}" + (f" ({tag})" if tag else "")
         )
     legend = ", ".join(f"{char} {tag}" for char, tag in sorted(board.tags.items()))
-    last = chr(ord("A") + board.width - 1)
+    last = column_name(board.width - 1)
     return "\n".join(
         [
             f"{board.name}: {board.width} by {board.height} squares of {size} m, columns "
@@ -281,7 +638,31 @@ def describe(
             "Grid: . open, # wall, + door, ^ ascent, P and F start squares"
             + (f", {legend}" if legend else "")
             + "; numbers are creatures.",
-            *("".join(row) for row in rows),
+            *("".join(row) for row in grids[0]),
+            *_describe_more(board, grids),
             "; ".join(key) + ".",
         ]
     )
+
+
+def _describe_more(board: Board, grids: list[list[list[str]]]) -> list[str]:
+    """The lines for what only some boards have: heights, floors, edges, links and objects."""
+    out: list[str] = []
+    if board.heights:
+        out += ["Height of each square, in levels of half a square:", *board.heights]
+    for n, floor in enumerate(board.floors, 1):
+        out += [f"Floor {n}, squares named like A1/{n}; _ is a gap:"]
+        out += ["".join(row) for row in grids[n]]
+        out += [f"Heights on floor {n}:", *floor.heights]
+    data = board.to_json()
+    edges: dict[str, list[str]] = data.get("edges", {})  # type: ignore[assignment]
+    if edges:
+        named = "; ".join(f"{name} {' '.join(places)}" for name, places in edges.items())
+        out.append(f"On the lines between squares (D8n is D8's north side, w its west): {named}.")
+    if board.links:
+        ways = (f"{k.name} {square_name(k.a)} to {square_name(k.b)}" for k in board.links)
+        out.append(f"Ways up and down: {'; '.join(ways)}.")
+    if board.objects:
+        things = (f"{thing.name} {square_name(at)}" for at, thing in board.objects.items())
+        out.append(f"Objects: {'; '.join(things)}.")
+    return out

@@ -107,7 +107,7 @@ from itertools import accumulate
 from pathlib import Path
 from typing import Any
 
-from aigm.core.board import Board, parse_square
+from aigm.core.board import Board, Square, parse_square
 from aigm.core.delta import CAMPAIGN_TARGET, CLOCK_TARGET, FIGHT_TARGET, SCENE_TARGET
 from aigm.core.names import entity_label, entity_name, entity_title
 from aigm.dice import BACKGROUND, Dice
@@ -2942,7 +2942,7 @@ class D20:
                         for t in options
                         if fights.distance(fight, foe.id, t)
                         <= (reach if shot is None else 2 * shot)
-                        and (shot is None or fights.sight(fight, foe.id, t) != "blocked")
+                        and fights.sight(fight, foe.id, t).state != "blocked"
                     ]
                     if not options:
                         log.append(f"{name} can't reach anyone from where it stands")
@@ -3020,8 +3020,9 @@ class D20:
                     shot_banes = self._shot_banes(
                         surroundings.shot_params(fight), char, self._weapon(char), apart, name
                     )
-                    if fights.sight(fight, foe.id, target) == "partly":  # D-120
-                        shot_banes.append(f"{target_name} is partly hidden behind someone")
+                    seen_by = fights.sight(fight, foe.id, target)  # D-120
+                    if seen_by.state == "partly":
+                        shot_banes.append(f"{target_name} is partly hidden behind {seen_by.by}")
                     roll = self._foe_roll(
                         char, boons, dice, name, f"{name} shot", shot_banes, records(state)
                     )
@@ -5946,7 +5947,7 @@ class D20:
             t
             for t in targets
             if fights.distance(fight, t[0], actor) <= 2 * reach
-            and fights.sight(fight, actor, t[0]) != "blocked"
+            and fights.sight(fight, actor, t[0]).state != "blocked"
         )
         return shot, "" if shot else f"No foe is within {2 * reach} m."
 
@@ -6192,11 +6193,13 @@ class D20:
                 raise IntentError(f"{name} needs a ranged or throwing weapon in hand to shoot")
             apart = fights.distance(fight, target, action.actor)
             shot_banes = self._shot_banes(lit, char, weapon, apart, name)
-            seen = fights.sight(fight, action.actor, target)  # D-120
-            if seen == "blocked":
-                raise IntentError(f"{name} has no clear shot at {foe_name}: a wall is in the way")
-            if seen == "partly":
-                shot_banes.append("partly hidden behind someone")
+            sight = fights.sight(fight, action.actor, target)  # D-120
+            if sight.state == "blocked":
+                raise IntentError(
+                    f"{name} has no clear shot at {foe_name}: {sight.by} is in the way"
+                )
+            if sight.state == "partly":
+                shot_banes.append(f"partly hidden behind {sight.by}")
         elif weapon.range is not None:
             raise IntentError(f"{name} can't strike in melee with the {char.get('weapon')}")
         elif foe.get("airborne") and not weapon.long:  # D-115
@@ -6300,6 +6303,9 @@ class D20:
                 raise IntentError(f"{foe_name} is out of reach")
             state = {**state, "fight": fight}
             closed.append(StateDelta("set", FIGHT_TARGET, "", fight))
+        if not ranged and (seen := fights.sight(fight, action.actor, target)).state == "blocked":
+            # A long weapon reaches two squares, but not through a wall (D-236).
+            raise IntentError(f"{name} can't reach {foe_name}: {seen.by} is in the way")
         helper = action.params.get("helper")
         help_boon: list[str] = []
         if helper is not None:
@@ -9001,18 +9007,21 @@ class D20:
     def roll_cards(self, resolution: Resolution) -> list[RollCard]:
         return roll_cards(resolution)
 
-    def fight_board(self, state: JSON) -> tuple[JSON, dict[str, tuple[int, int]]] | None:
+    def fight_board(self, state: JSON) -> tuple[JSON, dict[str, Square]] | None:
         """The board of the fight in progress and where everyone in it stands (D-120)."""
         fight = state.get("fight")
         if fights.board_of(fight) is None:
             return None
         board = {k: v for k, v in fight["board"].items() if k != "at"}
         board["party"] = list(fight.get("pcs", []))
+        # A foe still hiding is not shown (D-208), and the shaded squares don't give it away.
+        at = {e: sq for e, sq in fight["board"]["at"].items() if e not in fight.get("late", {})}
+        seen = {**fight, "board": {**fight["board"], "at": at}}
         due = self.turn_of(state)
         if due is not None and self.pack.movement:  # what the page shades as reachable
-            board["left"] = {due: self._left(fight, due, state["entities"][due])}
-        hidden = fight.get("late", {})  # a foe still hiding is not shown (D-208)
-        return board, {e: sq for e, sq in fights.standing(fight).items() if e not in hidden}
+            left = self._left(fight, due, state["entities"][due])
+            board["reach"] = {due: fights.reachable(seen, due, left)}
+        return board, fights.standing(seen)
 
     def narration_brief(self, resolution: Resolution) -> str:
         details = resolution.details

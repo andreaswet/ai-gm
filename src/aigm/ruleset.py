@@ -8,9 +8,12 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from aigm.dice import Dice, Roll
+
+if TYPE_CHECKING:
+    from aigm.core.board import Square
 
 JSON = dict[str, Any]
 
@@ -611,10 +614,10 @@ class HexBoards(Protocol):
 class FightBoards(Protocol):
     """Optional: the square-grid board of the fight in progress, for the AI and the play
     page (D-120): the board's JSON with ``size`` (meters a square), ``party`` (the ids on
-    the player's side) and ``left`` (meters the character whose turn it is may still move),
-    and where each fighter stands as ``(column, row)``; ``None`` without a board fight."""
+    the player's side) and ``reach`` (by id, the squares the character whose turn it is may
+    still walk to), and the square each fighter stands on; ``None`` without a board fight."""
 
-    def fight_board(self, state: JSON) -> tuple[JSON, dict[str, tuple[int, int]]] | None: ...
+    def fight_board(self, state: JSON) -> tuple[JSON, dict[str, Square]] | None: ...
 
 
 @runtime_checkable

@@ -12,7 +12,7 @@ from collections.abc import Mapping
 
 from markupsafe import Markup, escape
 
-from aigm.session import FACINGS, Board, BoardView, HexView, square_name
+from aigm.session import FACINGS, Board, BoardView, HexView, column_name, square_name
 
 CELL = 44
 EDGE = 24
@@ -39,7 +39,7 @@ def board_svg(
     for x in range(board.width):
         parts.append(
             f'<text class="b-label" x="{EDGE + x * CELL + CELL / 2}" y="{EDGE - 7}" '
-            f'text-anchor="middle">{chr(ord("A") + x)}</text>'
+            f'text-anchor="middle">{column_name(x)}</text>'
         )
     for y in range(board.height):
         parts.append(

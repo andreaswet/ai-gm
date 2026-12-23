@@ -118,14 +118,14 @@ def test_moving_away_from_melee_takes_the_evade_roll() -> None:
 
 def test_a_wall_blocks_a_shot_and_someone_in_the_way_gives_a_bane() -> None:
     fight = _state(pc=(1, 3), orc=(7, 3))["fight"]
-    assert fights.sight(fight, "pc", "orc") == "blocked"
+    assert fights.sight(fight, "pc", "orc").state == "blocked"
     fight = fights._with_at(fights._with_at(fight, "pc", (1, 1)), "orc", (7, 1))
-    assert fights.sight(fight, "pc", "orc") == "clear"
+    assert fights.sight(fight, "pc", "orc").state == "clear"
     fight = fights.place(
         {**fight, "fighters": [*fight["fighters"], "ally"], "pcs": ["pc", "ally"]}, []
     )
     fight = fights._with_at(fight, "ally", (4, 1))
-    assert fights.sight(fight, "pc", "orc") == "partly"
+    assert fights.sight(fight, "pc", "orc").state == "partly"
 
 
 def test_a_rough_square_counts_as_rough_ground() -> None:
@@ -145,7 +145,7 @@ def test_without_a_board_distances_work_as_before() -> None:
     fight = fights.join(None, ["pc", "orc"], ["pc"], Dice(1))
     fight = fights.with_distance(fight, "orc", 6)
     assert fights.distance(fight, "orc") == 6 == fights.distance(fight, "pc", "orc")
-    assert fights.board_of(fight) is None and fights.sight(fight, "pc", "orc") == "clear"
+    assert fights.board_of(fight) is None and fights.sight(fight, "pc", "orc").state == "clear"
 
 
 def test_moving_away_from_a_corner_with_nowhere_farther_is_refused() -> None:
@@ -171,7 +171,7 @@ def test_the_ruleset_shows_the_board_and_who_stands_where() -> None:
     assert view is not None
     data, positions = view
     assert data["id"] == "hall" and data["size"] == 2 and "at" not in data
-    assert data["party"] == ["pc"] and set(data.get("left", {})) <= {"pc"}
+    assert data["party"] == ["pc"] and set(data.get("reach", {})) <= {"pc"}
     assert positions == {"pc": (1, 1), "orc": (8, 3)}
     assert RS.fight_board({**state, "fight": None}) is None
 
@@ -183,3 +183,59 @@ def test_walking_past_a_foe_takes_the_evade_roll() -> None:
     result = RS.resolve(Action("move", "pc", {"to": "I2"}), state, dice)
     assert fights.at(_fight(result), "pc") == (8, 1)
     assert [roll.label for roll in dice.log] == [f"{RS.pack.evade_skill} roll"]
+
+
+def _yard(**more: object) -> dict:
+    """The orc at F2 of an open yard, the hero at B2."""
+    yard = parse_board("yard", "A yard", "P......\n.......\n......F", environment="yard", **more)  # type: ignore[arg-type]
+    fight = fights.join(None, ["pc", "orc"], ["pc"], Dice(1))
+    fight = fights.on_board(fight, yard, 2, ["pc", "orc"])
+    fight = fights._with_at(fights._with_at(fight, "pc", (1, 1)), "orc", (5, 1))
+    return {**_state(), "fight": fight}
+
+
+def test_a_half_wall_on_the_line_partly_hides_the_target() -> None:  # D-236
+    for more in (
+        {"edges": {"half_wall": ["D2w"]}},
+        {
+            "objects": [{"at": "D2", "name": "old_crate"}],
+            "counts_as": {"old_crate": "half_wall"},
+        },
+    ):
+        seen = fights.sight(_yard(**more)["fight"], "pc", "orc")
+        assert seen.state == "partly"
+        assert seen.by == ("a half wall" if "edges" in more else "an old crate")
+
+
+def test_a_shot_past_a_half_wall_gets_a_bane_and_through_a_wall_is_refused() -> None:
+    def shoot(more: dict) -> Resolution:
+        state = _yard(**more)
+        state["entities"]["pc"] |= {"weapon": "Sling"}
+        return RS.resolve(Action("attack", "pc", {"target": "orc"}), state, Dice(1))
+
+    result = shoot({"edges": {"half_wall": ["D2w"]}})
+    assert "partly hidden behind a half wall" in str(result.details)
+    with pytest.raises(IntentError, match="a wall is in the way"):
+        shoot({"edges": {"wall": ["D2w"]}})
+
+
+def test_a_wall_between_two_squares_keeps_blows_out() -> None:
+    state = _yard(edges={"wall": ["F1w", "F2w", "F3w"]})
+    state["fight"] = fights._with_at(state["fight"], "pc", (4, 1))
+    assert fights.distance(state["fight"], "pc", "orc") == 4  # beside it, but out of reach
+    with pytest.raises(IntentError, match="out of reach"):
+        RS.resolve(Action("attack", "pc", {"target": "orc"}), state, Dice(1))
+
+
+def test_the_page_gets_the_squares_the_hero_can_still_reach() -> None:
+    state = _yard(objects=[{"at": "C2", "name": "half_wall"}])
+    data, _ = RS.fight_board(state) or ({}, {})
+    shown = data["reach"]["pc"]
+    assert (2, 0) in shown and (2, 1) not in shown and (5, 1) not in shown
+
+
+def test_the_shaded_squares_do_not_give_a_hidden_foe_away() -> None:  # D-208
+    state = _yard()
+    state["fight"] = {**fights._with_at(state["fight"], "orc", (2, 1)), "late": {"orc": 3}}
+    data, positions = RS.fight_board(state) or ({}, {})
+    assert "orc" not in positions and (2, 1) in data["reach"]["pc"]

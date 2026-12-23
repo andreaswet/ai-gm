@@ -11,7 +11,7 @@ from functools import lru_cache
 from pathlib import Path
 from threading import Lock
 
-from aigm.core.board import Board, BoardError, parse_board
+from aigm.core.board import MAP_FIELDS, Board, BoardError, parse_board
 from aigm.core.delta import DeltaError, validate_place
 from aigm.core.state import PLACE_SCALES, Entity, GameState
 from aigm.core.terrain import Terrain
@@ -1092,14 +1092,16 @@ def _rumors(rows: object, state: GameState, errors: list[str]) -> tuple[Rumor, .
 
 
 def _boards(folder: Path, rows: object, state: GameState, errors: list[str]) -> tuple[Board, ...]:
-    """Optional ``[[boards]]``: id, name, place or environment, grid, tags and picture."""
+    """Optional ``[[boards]]``: id, name, place or environment, grid, tags, picture and the
+    optional parts :mod:`aigm.core.board` describes."""
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         errors.append("boards must be a list of board tables")
         return ()
     boards: list[Board] = []
     for index, row in enumerate(rows, 1):
         label = str(row.get("id") or f"board {index}")
-        unknown = row.keys() - {"id", "name", "place", "environment", "grid", "tags", "picture"}
+        known = {"id", "name", "place", "environment", "grid", "tags", "picture", *MAP_FIELDS}
+        unknown = row.keys() - known
         if unknown:
             errors.append(f"{label}: unknown fields {', '.join(sorted(unknown))}")
         board_id = _text(row.get("id"), f"{label} id", errors)
@@ -1130,6 +1132,7 @@ def _boards(folder: Path, rows: object, state: GameState, errors: list[str]) -> 
                     str(place) if place is not None else None,
                     environment if isinstance(environment, str) or environment is None else "",
                     picture.name if picture is not None else None,
+                    **{key: row[key] for key in MAP_FIELDS if key in row},
                 )
             )
         except BoardError as exc:

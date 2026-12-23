@@ -39,7 +39,10 @@ class Order:
 class SeaView:
     """The party's ship as the Map tab shows it."""
 
+    id: str
+    """The ship's place ID."""
     ship: str
+    """Its name."""
     clock: int
     """The game's clock, which the browser sends back so a stale page can't sail."""
     time: str
@@ -52,6 +55,14 @@ class SeaView:
     """The IDs of the places on this map it can sail to."""
     held: CourseView | None = None
     """The course it holds, if any."""
+    remedy: str = ""
+    """What the party can do when it isn't aboard (:attr:`aigm.ruleset.Helm.remedy`)."""
+    stop: str = ""
+    """Why the ship last stopped, or empty when a turn has been played since."""
+    lines: tuple[str, ...] = ()
+    """What happened on the way to that stop, in plain sentences."""
+    hour: int = 1
+    """The clock ticks in an hour, for the browser's speeds."""
 
 
 @dataclass(frozen=True)
@@ -78,6 +89,8 @@ class VoyageView:
     """Why it ended (:attr:`aigm.ruleset.Passage.stop`)."""
     lines: tuple[str, ...]
     """What happened, in plain sentences."""
+    facts: tuple[tuple[int, tuple[tuple[str, str], ...]], ...] = ()
+    """(clock, :attr:`SeaView.facts`) each time they changed on the way."""
 
 
 @dataclass(frozen=True)
@@ -91,20 +104,38 @@ class Sea:
     world: WorldMap
     here: Point
     json: JSON = field(repr=False)
+    last: Leg | None = None
+    """The last stretch sailed since the latest turn."""
 
     @classmethod
-    def of(cls, ruleset: Ruleset, state: GameState, atlas: Atlas | None) -> Sea | None:
+    def of(
+        cls,
+        ruleset: Ruleset,
+        state: GameState,
+        atlas: Atlas | None,
+        last: Leg | None = None,
+        refusal: str = "",
+    ) -> Sea | None:
+        """The ship as it lies, or ``None`` when the party has none on a chart. ``refusal``
+        is a reason of the session's own why it can't sail now."""
         helm = helm_of(ruleset, state, atlas)
         spot = ship_spot(state, atlas, helm) if helm and atlas else None
         if atlas is None or helm is None or spot is None or len(atlas.maps) != 1:
             return None  # the picture lines up with one map only
         if helm.ahead[:1] != (spot[1],):  # none, or the story has moved the ship off it
             helm = replace(helm, course=None, ahead=())
-        return cls(ruleset, state, atlas, helm, *spot, state.to_json())
+        if last is not None and last.resolution.details.get("stop") == "met":
+            refusal = refusal or "Something is met at sea, and the story goes on there"
+        helm = replace(helm, refusal=refusal or helm.refusal)
+        return cls(ruleset, state, atlas, helm, *spot, state.to_json(), last)
 
     def _name(self, place: str | None) -> str | None:
         entity = self.state.entities.get(place or "")
         return (entity_title(entity.attrs) or entity.id) if entity else None
+
+    @property
+    def _hour(self) -> int:
+        return next((u.size for u in self.ruleset.clock_units() if u.name == "hour"), 1)
 
     def _time(self, clock: int) -> str:
         return clock_label(clock, self.ruleset.clock_units()) or ""
@@ -113,6 +144,7 @@ class Sea:
         """The ship as it lies, with the places it can be ordered to."""
         held = self.helm.course
         return SeaView(
+            self.helm.ship,
             self._name(self.helm.ship) or self.helm.ship,
             self.state.clock,
             self._time(self.state.clock),
@@ -129,12 +161,14 @@ class Sea:
                 and berth(self.state, self.atlas, p) is not None
             ),
             self.course_view(held, self.helm.ahead) if held and not self.helm.refusal else None,
+            self.helm.remedy,
+            self.last.resolution.details.get("stop", "") if self.last else "",
+            passage_text(self.last.resolution) if self.last else (),
+            self._hour,
         )
 
     def course(self, order: Order) -> JSON:
         """The course an order means. Raises :class:`IntentError` when there is none."""
-        if self.state.turn == 0:
-            raise IntentError("the story has not begun yet")
         if self.helm.refusal:
             raise IntentError(self.helm.refusal)
         if order.to is None and not order.via:
@@ -154,7 +188,6 @@ class Sea:
     def course_view(self, held: JSON, ahead: Sequence[Point]) -> CourseView:
         assert isinstance(self.ruleset, Sails)
         arrival = self.ruleset.arrival(self.json, held)
-        hour = next((u.size for u in self.ruleset.clock_units() if u.name == "hour"), 1)
         word, unit = held["unit"]
         return CourseView(
             tuple(map(self.world.point_percent, ahead)),
@@ -162,7 +195,7 @@ class Sea:
             round(sum(distance(a, b) for a, b in pairwise(ahead)) / unit),
             word,
             self._time(arrival),
-            max(1, round((arrival - self.state.clock) / hour)),
+            max(1, round((arrival - self.state.clock) / self._hour)),
         )
 
     def plot(self, order: Order) -> CourseView:
@@ -195,6 +228,7 @@ class Sea:
             ),
             sailed.stop,
             passage_text(sailed.resolution),
+            sailed.facts,
         )
 
     def sailed(self, passage: Passage) -> tuple[GameState, Leg, list[str]]:

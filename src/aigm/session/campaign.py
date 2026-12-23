@@ -102,6 +102,7 @@ from aigm.ruleset import (
     RollPreviews,
     Ruleset,
     RulesPackError,
+    Sails,
     SheetLayout,
     SheetView,
     StateDelta,
@@ -741,6 +742,18 @@ def _initialize_campaign(
         if setting.goal is not None and setting.goal.given:  # pieces the party starts with
             items = player.attrs.setdefault(ITEMS, {})
             items[setting.goal.item] = items.get(setting.goal.item, 0) + setting.goal.given
+        if chosen is not None and chosen.ship is not None:  # the party's own (D-238)
+            try:
+                if not isinstance(ruleset, Sails):
+                    raise IntentError("the rules have no ships")
+                gifts = ruleset.give_ship(state.to_json(), chosen.ship)
+            except IntentError as exc:
+                raise SettingPackError(f"{chosen.id}: {exc}") from exc
+            for delta in gifts:
+                apply_recorded_in_place(state, delta)
+                making = state.entities[delta.target].attrs.get(CREATION)
+                if making is not None:  # kept for the finished sheet, which replaces this one
+                    making.setdefault("gifts", {})[delta.path] = delta.value
         # Foes waiting where play begins are there before the first action (D-180).
         for delta in place_foe_deltas(state, _waiting_foes(setting, len(members))):
             apply_recorded_in_place(state, delta)
@@ -1133,7 +1146,8 @@ class CampaignSession:
                 # provisional sheet is replaced by the finished character.
                 goal = self.setting.goal if self.setting is not None else None
                 given = carried(entity.attrs).get(goal.item, 0) if goal is not None else 0
-                entity.attrs = self.ruleset.finish(record["draft"])
+                gifts = record.get("gifts", {})  # and what the start gave, such as a ship
+                entity.attrs = {**self.ruleset.finish(record["draft"]), **gifts}
                 if goal is not None and given:
                     items = entity.attrs.setdefault(ITEMS, {})
                     items[goal.item] = items.get(goal.item, 0) + min(given, goal.given)
@@ -1751,15 +1765,19 @@ class CampaignSession:
 
     def _sea(self) -> Sea | None:
         atlas = self.setting.atlas if self.setting is not None else None
-        return Sea.of(self.ruleset, self._state, atlas)
+        legs = self._latest.legs if self._latest is not None else ()
+        refusal = ""
+        if self._state.turn == 0:
+            refusal = "The story has not begun yet"
+        elif self._ended():
+            refusal = "The campaign has ended"
+        elif self._waiting_turn() is not None:
+            refusal = "A roll waits in the story"
+        return Sea.of(self.ruleset, self._state, atlas, legs[-1] if legs else None, refusal)
 
     def _ready_sea(self, clock: int) -> Sea:
         """The ship ready for an order given at ``clock``. Raises :class:`IntentError` when it
         can't sail or the game has moved on since."""
-        if self._ended():
-            raise CampaignEndedError
-        if self._waiting_turn() is not None:
-            raise TurnWaitingError
         sea = self._sea()
         if sea is None:
             raise IntentError("the party has no ship to sail here")

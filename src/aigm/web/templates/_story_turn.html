@@ -39,6 +39,18 @@
   </div>
   {% endif %}
   {{ turn.narration|narration_blocks }}
+  {# What the party sailed after this turn, on the Map tab (D-238): the latest stretch, the rest folded. #}
+  {% if turn.sailed %}
+  <div class="sailed">
+    <p class="kicker">At sea</p>
+    {% if turn.sailed|length > 1 %}
+    <details><summary>Earlier at sea ({{ turn.sailed|length - 1 }})</summary>
+      {% for stretch in turn.sailed[:-1] %}<p>{{ stretch }}</p>{% endfor %}
+    </details>
+    {% endif %}
+    <p>{{ turn.sailed[-1] }}</p>
+  </div>
+  {% endif %}
   {# The turn ended with a question that invites a detail; answering is optional (D-201). #}
   {% if open_question %}<p class="invite-note"><span aria-hidden="true">❦ </span>Yours to add, or play on.</p>{% endif %}
 {% endmacro %}

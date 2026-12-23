@@ -313,7 +313,8 @@ def _course_ok(value: object) -> bool:
     )
 
 
-def _whole_ok(value: JSON, types: Mapping[str, ShipType]) -> bool:
+def whole_ok(value: JSON, types: Mapping[str, ShipType]) -> bool:
+    """Whether a ship's block holds only what the rules know, in their ranges."""
     if not set(value) <= KEYS or "type" not in value:
         return False
     if not all(_value_ok(k, v, types) for k, v in value.items()):
@@ -344,7 +345,7 @@ def valid(delta: StateDelta, state: JSON, types: Mapping[str, ShipType]) -> bool
             return False
         if delta.op == "create":
             return set(delta.value) == {"type"} and _value_ok("type", delta.value["type"], types)
-        return _whole_ok(delta.value, types)
+        return whole_ok(delta.value, types)
     if "." in key or key not in KEYS:
         return False
     if delta.op == "create" and key != "type":
@@ -353,5 +354,5 @@ def valid(delta: StateDelta, state: JSON, types: Mapping[str, ShipType]) -> bool
         return False
     held = (target or {}).get("ship") if isinstance(target, dict) else None
     if delta.op == "set" and isinstance(held, dict) and _value_ok("type", held.get("type"), types):
-        return _whole_ok({**held, key: delta.value}, types)
+        return whole_ok({**held, key: delta.value}, types)
     return True

@@ -150,6 +150,8 @@ class Start:
     """False: no goal of pieces and no omens in a campaign begun here (D-161)."""
     opening: str | None = None
     """What happens as play begins, pulling the party in (D-195)."""
+    ship: str | None = None
+    """The place that is the party's own ship from the start (D-238)."""
 
     @property
     def own_story(self) -> bool:
@@ -1145,7 +1147,7 @@ def _starts(rows: object, state: GameState, errors: list[str]) -> tuple[Start, .
     for index, row in enumerate(rows, 1):
         label = str(row.get("id") or f"start {index}")
         keys = {"id", "title", "situation", "place", "people", "pace", "foes", "solo"}
-        keys |= {"background", "rumors", "goal", "opening"}
+        keys |= {"background", "rumors", "goal", "opening", "ship"}
         unknown = row.keys() - keys
         if unknown:
             errors.append(f"{label}: unknown fields {', '.join(sorted(unknown))}")
@@ -1179,6 +1181,9 @@ def _starts(rows: object, state: GameState, errors: list[str]) -> tuple[Start, .
         if not isinstance(goal, bool):
             errors.append(f"{label}: goal must be true or false")
         opening = _limited(row, "opening", f"{label} opening", OPENING_LIMIT, errors)
+        ship = state.entities.get(str(row["ship"])) if "ship" in row else None
+        if "ship" in row and (ship is None or "ship" not in ship.attrs):
+            errors.append(f"{label}: ship must name a place in the pack with a ship type")
         if None not in texts.values() and place is not None and row.get("pace") in PACES:
             starts.append(
                 Start(
@@ -1194,6 +1199,7 @@ def _starts(rows: object, state: GameState, errors: list[str]) -> tuple[Start, .
                     tuple(rumors),
                     goal is not False,
                     opening,
+                    ship.id if ship is not None else None,
                 )
             )
     return tuple(starts)
@@ -1422,6 +1428,10 @@ def _place(index: int, row: dict[str, object], errors: list[str]) -> Entity | No
             errors.append(f"{label}: treasure needs a whole number of cards from 1 to 10")
         else:
             attrs["treasure"] = row["treasure"]
+    if "ship" in row:  # its type in the rules pack, which gives its numbers (D-123)
+        ship = row["ship"] if isinstance(row["ship"], dict) else {"type": row["ship"]}
+        if _text(ship.get("type"), f"{label} ship type", errors) is not None:
+            attrs["ship"] = dict(ship)
     if "specials" in row:  # named treasures placed by hand, checked by the rules (D-138)
         specials = _specials(row["specials"], label, errors)
         if specials:

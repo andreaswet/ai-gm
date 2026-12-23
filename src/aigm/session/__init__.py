@@ -58,6 +58,7 @@ from aigm.session.portraits import (
     save_portrait,
 )
 from aigm.session.providers import config_path, fake_providers, live_providers
+from aigm.session.sailing import Order
 from aigm.session.setting_upload import (
     SETTING_UPLOAD_LIMIT,
     SettingUploadNoSpace,
@@ -96,6 +97,7 @@ __all__ = [
     "IntentError",
     "NarratorView",
     "OldCampaignError",
+    "Order",
     "PORTRAIT_LIMIT",
     "PortraitError",
     "ProvidersFactory",

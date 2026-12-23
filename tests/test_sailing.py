@@ -2,12 +2,15 @@
 
 import json
 import random
+import re
 import shutil
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from charted import ROOT, charted_saltreach
+from charted import ROOT, charted_saltreach, sailing_saltreach
+from fastapi.testclient import TestClient
+from httpx import Response
 
 from aigm.core import Entity, GameState, apply_delta
 from aigm.core.state import Scene
@@ -22,7 +25,8 @@ from aigm.rulesets.d20_dr import D20DR, with_rules_pack
 from aigm.rulesets.d20_dr.sheet import DAY, HOUR
 from aigm.session import CampaignSession, fake_providers
 from aigm.session.sailing import Order
-from aigm.session.settings import SettingPack
+from aigm.session.settings import SettingPack, SettingPackError
+from aigm.web import create_app
 
 RULES = ROOT / "rules" / "d20_dr-sample"
 COG = 3 * 50  # the sample ship's speed in hexes, and the book's 50 miles a hex
@@ -165,7 +169,7 @@ def test_stores_go_down_at_midnight_and_running_out_stops_the_ship(
     assert done.resolution.details["notes"] == ["The food has run out."]
     ship = after.entities["gull"].attrs["ship"]
     assert (ship["food"], ship["water"]) == (0, 89)
-    assert after.entities["gull"].attrs["inside"] == "gull_island"  # out of the harbour
+    assert "inside" not in after.entities["gull"].attrs  # out of the harbour and its island
 
 
 def test_a_day_ends_even_when_the_ship_arrives_at_midnight(pack: SettingPack, rules: D20DR) -> None:
@@ -465,3 +469,126 @@ def test_the_next_turn_hears_of_the_voyage(game: CampaignSession) -> None:
     assert game.latest().sailed == ()  # type: ignore[union-attr]
     first = game.history()[0]
     assert len(first.sailed) == 1 and json.dumps(first.sailed)
+
+
+def test_a_start_gives_the_party_its_own_ship(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    shutil.copytree(RULES, data / "rules" / "sample")
+    sailing_saltreach(data / "settings" / "saltreach")
+
+    def begin(name: str, build: bool = False) -> CampaignSession:
+        return CampaignSession.create(
+            tmp_path / name,
+            "d20_dr",
+            "Ann",
+            7,
+            providers_factory=fake_providers,
+            more_names=["Bo"],
+            setting_id="saltreach",
+            rules_pack="sample",
+            data_dir=data,
+            start="own_ship",
+            build=build,
+        )
+
+    made = begin("made.sqlite3", build=True)  # heroes made step by step keep the ship too
+    for pc in made._pcs():
+        for action in ("start_over", "roll_rest", "finish"):
+            made.create_step(pc, action)
+    made = CampaignSession.open(made.path, providers_factory=fake_providers, data_dir=data)
+    assert made.creating() is None
+    sheets = [made._state.entities[pc].attrs for pc in made._pcs()]
+    assert [(c["own_ship"], c["captain"]) for c in sheets] == [("gull", True), ("gull", False)]
+    assert made.sea_view() is not None
+
+    game = begin("a.sqlite3")
+    view = game.sea_view()
+    assert view is not None and view.refusal == "The story has not begun yet"
+    crew = [game._state.entities[pc].attrs for pc in game._pcs()]
+    assert [(c["own_ship"], c["captain"]) for c in crew] == [("gull", True), ("gull", False)]
+    game.play_turn("We cast off.")
+    view = game.sea_view()
+    assert view is not None and not view.refusal and view.facts[0] == ("Food", "9 days")
+    manifest = data / "settings" / "saltreach" / "setting.toml"
+    good = manifest.read_text()
+    manifest.write_text(good.replace('type = "cog"', 'type = "ark"'))
+    with pytest.raises(SettingPackError, match="own_ship: gull is not a ship"):
+        begin("b.sqlite3")
+    manifest.write_text(good.replace('ship = "gull"', 'ship = "gullhaven"'))
+    with pytest.raises(SettingPackError, match="ship must name a place in the pack with a ship"):
+        begin("c.sqlite3")
+
+
+def test_a_meeting_waits_for_the_story(game: CampaignSession) -> None:
+    for seed in range(100):  # a campaign seed that meets something on the way
+        game._campaign_seed = seed
+        if game.voyage(Order("thorn_landing"), 0).stop == "met":
+            break
+    end = game.voyage(Order("thorn_landing"), 0).track[-1][0]
+    game.stop_ship(Order("thorn_landing"), 0, end)
+    view = game.sea_view()
+    assert view is not None and view.stop == "met" and view.lines[-1] == "Something is met at sea."
+    with pytest.raises(IntentError, match="the story goes on there"):
+        game.plot(Order("thorn_landing"), end)
+    game.play_turn("I look.")
+    view = game.sea_view()
+    assert view is not None and (view.stop, view.refusal, view.lines) == ("", "", ())
+    assert view.held is not None
+
+
+def test_the_map_tab_asks_and_answers_over_the_web(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = tmp_path / "data"
+    shutil.copytree(RULES, data / "rules" / "sample")
+    sailing_saltreach(data / "settings" / "saltreach")
+    for key, value in (
+        ("AIGM_PASSWORD", "pw"),
+        ("AIGM_SECRET_KEY", "key"),
+        ("AIGM_DATA_DIR", str(data)),
+        ("AIGM_CONFIG", str(data / "aigm.toml")),
+    ):
+        monkeypatch.setenv(key, value)
+    CampaignSession.create(
+        data / "sea.sqlite3",
+        "d20_dr",
+        "Ann",
+        7,
+        providers_factory=fake_providers,
+        setting_id="saltreach",
+        rules_pack="sample",
+        data_dir=data,
+        start="own_ship",
+    ).play_turn("I look out over the harbour.")
+    client = TestClient(create_app(providers_factory=fake_providers), base_url="https://testserver")
+
+    def token(page: str) -> str:
+        found = re.search(r'name="csrf" value="([^"]+)"', page)
+        assert found is not None
+        return found[1]
+
+    client.post("/login", data={"password": "pw", "csrf": token(client.get("/login").text)})
+    page = client.get("/campaigns/sea/map").text
+    assert 'id="sea-ship">The Gull</h2>' in page and "You are here" not in page
+    order = {"csrf": token(page), "to": "thorn_landing", "via": "50.5,85", "clock": 0}
+
+    def ask(what: str, **more: object) -> Response:
+        return client.post(f"/campaigns/sea/sea/{what}", data={**order, **more})
+
+    plot = ask("plot").json()
+    assert plot["bound"] == "Thorn Landing" and plot["length"] > 130
+    assert ask("voyage").json()["course"] == plot
+    assert ask("stop", until=900).json()["clock"] == 900
+    late = ask("stop", until=900)
+    assert late.status_code == 409 and late.json()["moved"] is True
+    for via, clock in (("here", 900), ("nan,nan", 900), ("1,2,3", 900), ("25,45", 900)):
+        bad = ask("plot", via=via, clock=clock)
+        assert bad.status_code == 409 and bad.json()["moved"] is False, via
+    assert ask("plot", csrf="wrong").status_code == 403
+    assert ask("sink").status_code == 422
+    play = client.get("/campaigns/sea").text
+    assert "Undo the last stretch sailed" in play and "Sail it on the map" in play
+    undo = {"csrf": order["csrf"], "turn": 1, "legs": 1}
+    assert client.post("/campaigns/sea/undo", data=undo).status_code == 200
+    assert client.post("/campaigns/sea/undo", data=undo).status_code == 409
+    assert "Undo last turn" in client.get("/campaigns/sea").text

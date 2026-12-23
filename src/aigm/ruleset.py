@@ -856,6 +856,9 @@ class Helm:
     """What the player sees beside the map, as (label, value), such as the food left."""
     refusal: str = ""
     """Why it can't sail now, in the player's words, or empty when it can."""
+    remedy: str = ""
+    """What the party can do about that, as a button and as the words of a turn, if one thing
+    would do ("Go aboard The Gull"). Not empty exactly when the party isn't aboard."""
 
 
 @dataclass(frozen=True)
@@ -872,6 +875,8 @@ class Passage:
     track: tuple[tuple[int, int, int], ...]
     """Where it was: (clock, x, y) at the start, at each turn of the way and change of pace,
     and at the end. Between two of them it goes at an even pace."""
+    facts: tuple[tuple[int, tuple[tuple[str, str], ...]], ...] = ()
+    """(clock, :attr:`Helm.facts`) each time they changed on the way."""
 
 
 @runtime_checkable
@@ -897,6 +902,11 @@ class Sails(Protocol):
 
     def arrival(self, state: JSON, course: JSON) -> int:
         """The clock time ``course`` would take the ship to its end, if nothing stops it."""
+        ...
+
+    def give_ship(self, state: JSON, ship: str) -> list[StateDelta]:
+        """What makes the place ``ship`` the party's own ship as a campaign begins. Raises
+        :class:`IntentError` when it is no ship the rules know."""
         ...
 
 

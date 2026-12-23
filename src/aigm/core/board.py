@@ -12,6 +12,8 @@ AI and the player. A board may also hold, all of it optional:
 - ``links``: ways between two squares, such as stairs: ``{"ladder": [["D8", "D8/1"]]}``.
 - ``objects``: one a square: ``{"at": "D8", "name": "crate", "hp": 10}``, ``hp`` optional.
 - ``counts_as``: what a name counts as for the rules: ``{"crate": "half_wall"}``.
+- ``starts``: ``{"party": ["B2"], "foes": ["K9"]}``, in place of ``P`` and ``F`` in the grid,
+  so the ground there keeps its name.
 
 Everything is a name, never a look. Core knows only what the fixed characters mean; what a
 name does to movement and sight comes from the ruleset, as :class:`Ways`.
@@ -118,6 +120,8 @@ class Board:
     edges: dict[Edge, str] = field(default_factory=dict)
     links: tuple[Link, ...] = ()
     objects: dict[Square, Thing] = field(default_factory=dict)
+    first: dict[str, tuple[Square, ...]] = field(default_factory=dict)
+    """The start squares by side (``party``, ``foes``), when the grid doesn't mark them."""
 
     @property
     def width(self) -> int:
@@ -183,7 +187,9 @@ class Board:
         return self.edges.get(_edge(a, b))
 
     def starts(self, foes: bool) -> list[Square]:
-        """The start squares of the party, or of the foes, row by row."""
+        """The start squares of the party, or of the foes: as listed, else row by row."""
+        if self.first:
+            return list(self.first["foes" if foes else "party"])
         mark = FOES if foes else PARTY
         return [
             at_floor(x, y, n)
@@ -222,6 +228,7 @@ class Board:
             "edges": edges,
             "links": links,
             "objects": objects,
+            "starts": {side: [square_name(sq) for sq in at] for side, at in self.first.items()},
         }
         return {
             "id": self.id,
@@ -246,7 +253,7 @@ def _read_board(saved: bytes) -> Board:
     return parse_board(*first, **dict(zip(MAP_FIELDS, more, strict=True)))
 
 
-MAP_FIELDS = ("heights", "floors", "counts_as", "edges", "links", "objects")
+MAP_FIELDS = ("heights", "floors", "counts_as", "edges", "links", "objects", "starts")
 """The optional parts of a board, spelled the same in a pack and in a saved fight."""
 
 
@@ -265,10 +272,13 @@ def parse_board(
     edges: object = None,
     links: object = None,
     objects: object = None,
+    starts: object = None,
+    part: bool = False,
 ) -> Board:
     """A checked board: rectangular, known characters only, start squares for both sides,
-    and either a place or an environment. The optional parts are described at the top."""
-    if (place is None) == (environment is None):
+    and either a place or an environment. The optional parts are described at the top.
+    ``part`` is for what a map is made from, which needs no start squares and no place."""
+    if (place is None) == (environment is None) and not part:
         raise BoardError(f"board {board_id!r} needs either a place or an environment")
     if environment is not None and _TAG.fullmatch(environment) is None:
         raise BoardError(f"board {board_id!r}: environment must be a lowercase name")
@@ -303,7 +313,11 @@ def parse_board(
         _check_stacked(board)
     _read_edges(board, edges)
     _read_objects(board, objects)
-    board = replace(board, links=tuple(_read_links(board, links)))
+    board = replace(
+        board, links=tuple(_read_links(board, links)), first=_read_starts(board, starts)
+    )
+    if part:
+        return board
     if not board.starts(foes=False) or not board.starts(foes=True):
         raise BoardError(f"board {board_id!r} needs at least one P and one F square")
     return board
@@ -422,6 +436,16 @@ def _read_links(board: Board, links: object) -> Iterator[Link]:
                 raise BoardError(f"board {board.id!r}: link {name} needs pairs of two squares")
             a, b = (_place(board, end, f"link {name}") for end in pair)
             yield Link(name, a, b)
+
+
+def _read_starts(board: Board, starts: object) -> dict[str, tuple[Square, ...]]:
+    sides = _table(board.id, "starts", starts)
+    if sides and set(sides) != {"party", "foes"}:
+        raise BoardError(f"board {board.id!r}: starts must list squares for party and foes")
+    return {
+        side: tuple(_place(board, at, f"{side} start") for at in _list(board.id, "starts", squares))
+        for side, squares in sides.items()
+    }
 
 
 _SIDES = {"n": (0, -1), "e": (1, 0), "s": (0, 1), "w": (-1, 0)}

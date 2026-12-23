@@ -15,6 +15,7 @@ from string import Template
 
 from aigm.core import GameState, entity_title
 from aigm.core.hexes import Hex, distance
+from aigm.core.mapmaker import COAST
 from aigm.core.worldmap import Atlas, WorldMap, heading
 from aigm.ruleset import JSON, Action
 
@@ -89,6 +90,20 @@ def here_on_map(state: GameState, atlas: Atlas) -> tuple[WorldMap, Hex, str] | N
         if (found := locate(state, atlas, place.id)) is not None:
             return found[0], found[1], place.id
     return None
+
+
+def spot_names(state: GameState, atlas: Atlas | None) -> set[str]:
+    """What the party's spot is called where a kind of fight map may fit (D-245): the IDs and
+    types of the places it is in, the land there, and ``coast``."""
+    chain = state.place_chain(state.scene.location)
+    names = {p.id for p in chain} | {str(p.attrs["type"]) for p in chain if p.attrs.get("type")}
+    here = here_on_map(state, atlas) if atlas is not None else None
+    if here is not None and "point" not in (state.entities[here[2]].attrs.get(AT) or {}):
+        world, at, _ = here
+        land = world.land(at)
+        names |= {land.type} if land else set()
+        names |= {COAST} if world.is_coast(at) else set()
+    return names
 
 
 def _leg(world: WorldMap, start: Hex, end: Hex, *, by_water: bool) -> JSON | None:

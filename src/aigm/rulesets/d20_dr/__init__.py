@@ -15,7 +15,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from aigm.core import CLOCK_TARGET, hexes
-from aigm.core.board import Square, parse_square, square_name
+from aigm.core.board import Square, Ways, parse_square, square_name
 from aigm.core.state import IN_SIGHT_OF
 from aigm.dice import Dice
 from aigm.ruleset import (
@@ -64,7 +64,7 @@ from aigm.rulesets.d20_dr import (
     yard,
 )
 from aigm.rulesets.d20_dr.gear import FoeAttack, Weapon
-from aigm.rulesets.d20_dr.ground import UNIT, Ground, begin, next_round
+from aigm.rulesets.d20_dr.ground import UNIT, Ground, begin, next_round, ways
 from aigm.rulesets.d20_dr.magic import Effect
 from aigm.rulesets.d20_dr.pack import ABILITIES, RulesPack, load_rules_pack
 from aigm.rulesets.d20_dr.sea import HEADINGS, STORES, Sea
@@ -2344,6 +2344,10 @@ class D20DR:
         phase: str = "after",
     ) -> FoeTurn | None:
         return None  # foes attack the acting character
+
+    def board_ways(self) -> Ways | None:
+        """What the names on a board do in a land fight; ``None`` in a pack without a grid."""
+        return ways(self.pack.movement) if self.pack.movement is not None else None
 
     def fight_board(self, state: JSON) -> tuple[JSON, dict[str, Square]] | None:
         """The board of a land fight and where everyone still in it stands (D-120, D-236)."""

@@ -1,4 +1,4 @@
-# D-243 · A move by button that rolls nothing shows the board, not the latest turn
+# D-244 · A move by button that rolls nothing shows the board, not the latest turn
 
 **Date:** 2026-12-23
 

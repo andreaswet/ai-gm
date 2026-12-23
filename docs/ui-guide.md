@@ -191,7 +191,7 @@ characters.
 - Smallest text 13 px (`0.8125rem`) on a phone.
 - Every control works with the keyboard and has a label. After a button
   press, focus goes to the latest turn, so its result is read out first.
-  One exception (D-243): a press that only walked, with the hero still to act and
+  One exception (D-244): a press that only walked, with the hero still to act and
   no dice rolled, goes to the fight board.
 - Headings sit outside clickable fold summaries.
 - Respect reduced motion.

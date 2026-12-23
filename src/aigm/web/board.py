@@ -30,7 +30,8 @@ def board_svg(
     board = view.board
     width, height = board.width * CELL, board.height * CELL
     parts = [
-        f'<svg class="board-svg" viewBox="0 0 {width + EDGE} {height + EDGE}" '
+        f'<svg class="board-svg" style="--cols: {board.width}" '
+        f'viewBox="0 0 {width + EDGE} {height + EDGE}" '
         f'role="img" aria-labelledby="board-title board-desc">',
         f'<title id="board-title">{escape(board.name)}</title>',
         f'<desc id="board-desc">{escape(_description(view))}</desc>',

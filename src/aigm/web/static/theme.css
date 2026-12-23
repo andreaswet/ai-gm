@@ -1568,7 +1568,8 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 }
 
 /* The fight board (D-120): the grid drawn from the pack's text, or its artwork, with a
-   marker per fighter. A view only; wide boards scroll sideways on a phone. */
+   marker per fighter. A view only. A large board keeps readable squares and
+   scrolls inside its frame. */
 .fight-board {
   margin-block: var(--space-4);
   border-block: var(--double-rule);
@@ -1593,8 +1594,17 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 }
 .fight-board:not([open]) > summary::after { content: "Show"; }
 .board-figure { margin: 0; padding-block-end: var(--space-3); }
-.board-scroll { overflow-x: auto; }
-.board-svg { display: block; inline-size: 100%; min-inline-size: 20rem; block-size: auto; }
+.board-scroll { overflow: auto; max-block-size: 70vh; }
+.board-svg {
+  --square: 2.5rem;
+  display: block;
+  inline-size: 100%;
+  min-inline-size: max(20rem, var(--cols, 1) * var(--square));
+  block-size: auto;
+}
+@media (max-width: 43rem) {
+  .board-svg { --square: 1.4rem; }
+}
 .board-svg .b-label { fill: var(--muted); font: .8125rem var(--serif); }
 .board-svg .b-open { fill: var(--card); }
 .board-svg .b-wall { fill: var(--binding); }

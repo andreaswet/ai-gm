@@ -2769,7 +2769,7 @@ def test_the_play_page_shows_the_fight_board(client: TestClient, tmp_path: Path)
     _board_campaign(tmp_path)
     login(client)
     page = client.get("/campaigns/road")
-    assert page.status_code == 200 and 'class="board-svg"' in page.text
+    assert page.status_code == 200 and 'class="board-svg" style="--cols: 14"' in page.text
     assert "Board · The rutted road" in page.text
     assert "Wren at C3 (acting now)" in page.text and "Orc at M3" in page.text
     assert 'class="b-reach"' in page.text  # Wren may still move this turn

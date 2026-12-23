@@ -61,6 +61,13 @@ def test_a_way_keeps_off_a_reef_unless_it_ends_there() -> None:
     assert sea.path(at(1, 5), at(9, 5)) is not None
 
 
+def test_a_way_goes_round_a_wide_stretch_of_costly_water() -> None:
+    bank = "~" * 30 + "%" * 40 + "~" * 30
+    sea = chart(*["~" * 100] * 20, *[bank] * 60, *["~" * 100] * 20)
+    way = sea.path(at(10, 50), at(90, 50))
+    assert way is not None and at(30, 19) in way and at(69, 19) in way  # along its north side
+
+
 def test_ways_on_random_charts_never_touch_land() -> None:
     rng = random.Random(7)
     found = 0

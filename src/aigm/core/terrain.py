@@ -103,10 +103,12 @@ class Terrain:
         return tuple(p for i, p in enumerate(way) if i == 0 or p != way[i - 1])
 
     @cached_property
-    def _rough(self) -> tuple[bytes, int, int]:
-        """The grid of blocks: 1 where a block holds any water, else 0."""
+    def _rough(self) -> tuple[bytes | bytearray, int, int]:
+        """The grid of blocks: the cost of the cheapest water in each, or 0 with none."""
         across, down = -(-self.width // _BLOCK), -(-self.height // _BLOCK)
-        water = self.costs.translate(bytes([0]) + bytes([1]) * 255)
+        # A bit per cost (8 stands for 8 and up), so a block's bits join with ``|``.
+        water = self.costs.translate(bytes([0] + [1 << min(c, 8) - 1 for c in range(1, 256)]))
+        cheapest = bytes([0] + [(bits & -bits).bit_length() for bits in range(1, 256)])
         out = bytearray()
         for top in range(down):
             row = 0
@@ -116,7 +118,7 @@ class Terrain:
             row |= row >> 16
             row |= row >> 8
             out += row.to_bytes(across * _BLOCK, "little")[::_BLOCK]
-        return bytes(out), across, down
+        return out.translate(cheapest), across, down
 
     def _near(self, blocks: list[int], reach: int) -> bytearray:
         """A flag per block: whether it lies within ``reach`` blocks of the rough way."""
@@ -170,7 +172,7 @@ class Terrain:
 
 
 def _search(
-    grid: tuple[bytes, int, int], start: int, end: int, near: bytearray | None
+    grid: tuple[bytes | bytearray, int, int], start: int, end: int, near: bytearray | None
 ) -> list[int] | None:
     """The cheapest way over a grid of costs (A*), as cell numbers. A slanting step needs
     both cells beside it open. ``near`` limits the search to flagged blocks."""

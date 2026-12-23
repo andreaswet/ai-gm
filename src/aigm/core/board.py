@@ -40,6 +40,8 @@ GAP = "_"
 """On a floor above the ground: no floor here."""
 MAX_SIDE = 40
 """At most 40 columns (A to Z, then AA to AN) and 40 rows."""
+MAX_FLOORS = 9
+"""At most nine floors above the ground one: a square's name has one digit for its floor."""
 _TAG = re.compile(r"[a-z][a-z_]*")
 _SQUARE = re.compile(r"([A-Za-z]{1,2})([0-9]{1,2})(?:/([0-9]))?")
 _LEVELS = re.compile(r"[0-9a-z]+")
@@ -275,9 +277,11 @@ def parse_board(
         _named(board_id, "counts_as", thing)
         _named(board_id, "counts_as", kind)
     ground = _levels(board_id, heights, rows) if heights else ()
+    above = _list(board_id, "floors", floors)
+    if len(above) > MAX_FLOORS:
+        raise BoardError(f"board {board_id!r} has more than {MAX_FLOORS} floors above the ground")
     upper = tuple(
-        _upper_floor(board_id, n, row, rows, {*FIXED, *tags, GAP})
-        for n, row in enumerate(_list(board_id, "floors", floors), 1)
+        _upper_floor(board_id, n, row, rows, {*FIXED, *tags, GAP}) for n, row in enumerate(above, 1)
     )
     board = Board(
         board_id, name, rows, tags, place, environment, picture, ground, upper, dict(kinds)

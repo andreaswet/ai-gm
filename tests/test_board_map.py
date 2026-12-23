@@ -99,6 +99,7 @@ def test_square_names_past_z_and_on_other_floors() -> None:
         ({"floors": [{"grid": "......"}]}, "heights must be a grid"),
         ({"floors": [{"grid": "......", "heights": "000000"}]}, "not above the last"),
         ({"floors": [{"grid": "......", "heights": "444444"}], "tags": {"_": "mud"}}, "new char"),
+        ({"floors": [{"grid": "......", "heights": "444444"}] * 10}, "more than 9 floors"),
         ({"edges": {"wall": ["H1n"]}}, "on the map"),
         ({"edges": {"wall": ["B1x"]}}, "on the map"),
         ({"edges": {"wall": ["B1e"], "door": ["C1w"]}}, "two edges"),

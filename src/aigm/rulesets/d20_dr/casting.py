@@ -13,7 +13,6 @@ caster. Kept on the sheet: ``rituals`` (known), ``casts`` (``day`` and ``left``)
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -23,6 +22,7 @@ from aigm.ruleset import JSON, IntentError, StateDelta
 from aigm.rulesets.d20_dr import effects, features, fight, sheet
 from aigm.rulesets.d20_dr.magic import UNITS, Effect, Magic
 from aigm.rulesets.d20_dr.pack import RulesPack
+from aigm.rulesets.d20_dr.pets import free_id
 from aigm.rulesets.d20_dr.rolls import Roll
 from aigm.rulesets.d20_dr.sheet import DAY, HOUR, MINUTE, ROUND, Changes
 
@@ -147,13 +147,10 @@ def _summon(
 ) -> None:
     """``count`` creatures of the effect's foe kind, at the caster's side until dawn."""
     kind = pack.gear.foes[effect.foe]
-    slug = re.sub(r"[^a-z0-9_-]+", "-", effect.foe.lower()).strip("-_")[:50] or "helper"
     made = []
     for _ in range(count):
-        n = 1
-        while changes.taken(f"{slug}-{n}"):
-            n += 1
-        eid, name = f"{slug}-{n}", f"{kind.kind.replace('-', ' ').capitalize()} {n}"
+        eid = free_id(changes, effect.foe)
+        name = f"{kind.kind.replace('-', ' ').capitalize()} {eid.rsplit('-', 1)[1]}"
         changes.create(eid, {"kind": "character", "name": name, "companion": True})
         hp = max(1, sheet.roll(dice, kind.hp, f"{name} HP"))
         for key, value in fight.foe_values(kind, hp).items():

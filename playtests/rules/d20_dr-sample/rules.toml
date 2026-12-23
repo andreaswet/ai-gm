@@ -296,6 +296,7 @@ clothing = "clothing"
 hats = "hats"
 traits = ["habit", "look"]
 names = "names"
+pets = "pets"
 shot = 3
 
 [tables.pack]

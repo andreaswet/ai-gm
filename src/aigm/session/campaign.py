@@ -95,6 +95,7 @@ from aigm.ruleset import (
     IntentError,
     ItemHints,
     Panel,
+    Pets,
     Pick,
     Resolution,
     RollCard,
@@ -1153,6 +1154,9 @@ class CampaignSession:
                 if goal is not None and given:
                     items = entity.attrs.setdefault(ITEMS, {})
                     items[goal.item] = items.get(goal.item, 0) + min(given, goal.given)
+                if isinstance(self.ruleset, Pets):
+                    for delta in self.ruleset.pets(self._state.to_json()):
+                        apply_recorded_in_place(self._state, delta)
                 store.replace_initial_state(self._state)
                 return
             else:

@@ -311,6 +311,12 @@ class Sail:
         """An enemy ship that can still fight: afloat, no derelict, its colours flying."""
         return self.afloat(sid) and not self.derelict(sid) and not self.block(sid).get("broken")
 
+    def nerve(self, sid: str) -> int:
+        """What specialists and songs add to a crew's morale tests."""
+        block = self.block(sid)
+        bonus = sum(s.morale for s in self.sea.aboard(block))
+        return bonus + yard.boon(block, "morale", self.changes.clock)
+
     def falter(self, sid: str, why: str) -> None:
         """An enemy crew tests its morale, once a fight for each reason (D-247); one that
         fails strikes its colours and takes no further turn."""
@@ -319,13 +325,13 @@ class Sail:
         if sid not in self.fight["foes"] or not self.able(sid) or fearless or why in tried:
             return
         tried.append(why)
-        name, skill = self.changes.name(sid), self.skill(sid)
-        total = sum(self.dice.roll(2, 6, label=f"{name} morale")) + skill
+        name, bonus = self.changes.name(sid), self.skill(sid) + self.nerve(sid)
+        total = sum(self.dice.roll(2, 6, label=f"{name} morale")) + bonus
         ok = total >= self.sea.morale
         if not ok:
             self.set_block(sid, broken=True)
         self.changes.notes.append(
-            f"{name}'s crew tests its morale after {why}: {total} with crew skill {skill:+d}, "
+            f"{name}'s crew tests its morale after {why}: {total} with {bonus:+d}, "
             f"{self.sea.morale} needed. "
             + ("They fight on." if ok else "They strike their colours and surrender the ship.")
         )
@@ -718,9 +724,7 @@ def party_turn(sail: Sail, actor: str, params: JSON, pcs: list[str]) -> None:
 
 def _steady(sail: Sail, party: str) -> bool:
     """A morale test against a terrifying foe: 2d6 + crew skill, under 4 fails."""
-    bonus = sum(s.morale for s in sail.sea.aboard(sail.block(party)))
-    bonus += yard.boon(sail.block(party), "morale", sail.changes.clock)
-    total = sum(sail.dice.roll(2, 6, label="morale")) + sail.skill(party) + bonus
+    total = sum(sail.dice.roll(2, 6, label="morale")) + sail.skill(party) + sail.nerve(party)
     if total < sail.sea.morale:
         sail.changes.notes.append(f"Morale {total}: the crew is frozen with terror.")
         return False
@@ -764,14 +768,17 @@ def _turn_wind(sail: Sail, party: str, order: JSON) -> None:
 
 
 def _alongside(sail: Sail, party: str, target: object, order: str) -> str | None:
-    """The enemy ship touching the party's ship that ``order`` is aimed at."""
+    """The enemy ship touching the party's ship that ``order`` is aimed at. One that has
+    struck its colours is boarded, not rammed."""
     foes = [f for f in sail.fight["foes"] if sail.afloat(f)]
+    if order == "ram":
+        foes = [f for f in foes if not sail.block(f).get("broken")]
     at = _hex(sail.spot(party))
     touching = [f for f in foes if hexes.distance(at, _hex(sail.spot(f))) <= 1]
     if target is None and len(touching) == 1:
         target = touching[0]
     if target in sail.fight["foes"] and target not in foes:
-        sail.changes.notes.append(f"No {order}: the target is gone.")
+        sail.changes.notes.append(f"No {order}: the target is gone or has struck its colours.")
         return None
     if target not in touching:
         raise IntentError(f"to {order}, end the move touching an enemy ship and name it")
@@ -808,11 +815,14 @@ def _party_volley(
 
 
 def _party_fire(sail: Sail, party: str, order: str, target: object, by: str | None) -> None:
-    foes = [f for f in sail.fight["foes"] if sail.afloat(f)]
+    foes = [f for f in sail.fight["foes"] if sail.afloat(f) and not sail.block(f).get("broken")]
     if target is None and len(foes) == 1:
         target = foes[0]
     if (target is None and not foes) or (target in sail.fight["foes"] and target not in foes):
-        sail.changes.notes.append(f"The {order.replace('_', ' ')} hold fire: the target is gone.")
+        guns = order.replace("_", " ")
+        sail.changes.notes.append(
+            f"The {guns} hold fire: the target is gone or has struck its colours."
+        )
         return
     if target not in foes:
         raise IntentError("name an enemy ship in the fight to fire at")

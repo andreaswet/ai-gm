@@ -898,6 +898,27 @@ def test_the_black_flag_can_end_a_fight_before_a_shot(rs):
     assert ship["broken"] is False
 
 
+def test_no_shot_or_ram_hits_a_crew_that_has_surrendered(rs):
+    state = _state(rs)
+    state["fight"] = _touching(rs, state)
+    for order in ("small_arms", "ram"):
+        sail = _sail(rs, state, copy.deepcopy(state["fight"]), Script(1, 1))
+        sail.falter("raven", "a crit")
+        before = sail.block("raven")["hp"]
+        moves = [] if order == "ram" else ["ahead"]
+        turn = {"moves": moves, "orders": [{"order": order, "target": "raven"}]}
+        seafight.party_turn(sail, "ann", turn, ["ann", "bo"])
+        assert sail.block("raven")["hp"] == before and len(sail.dice.log) == 1
+        assert "struck its colours" in sail.changes.notes[-1]
+
+
+def test_specialists_steady_an_enemy_crew_too(rs):
+    state, fight_now = _met(rs, {"specialists": ["purser"]})
+    sail = _sail(rs, state, fight_now, Script(1, 1))
+    sail.falter("raven", "a crit")  # 2 and the purser's 3
+    assert sail.able("raven")
+
+
 @pytest.mark.parametrize(
     ("dice", "words"), [((1, 1), "no fight on deck"), ((6, 6), "hand to hand")]
 )

@@ -30,8 +30,10 @@ from aigm.ruleset import (
     CreationStep,
     Foe,
     FoeTurn,
+    Helm,
     IntentError,
     Panel,
+    Passage,
     Pick,
     Resolution,
     RollCard,
@@ -47,6 +49,7 @@ from aigm.rulesets.d20_dr import (
     fight,
     growth,
     panel,
+    sailing,
     seafight,
     shanty,
     sheet,
@@ -751,7 +754,7 @@ class D20DR:
         ):
             who = changes.name(action.actor)
             return Resolution(False, f"{who} is in a sea fight: give the ship's turn (D-124)")
-        _bleed_out(changes)
+        sheet.bleed_out(changes)
         reason = self._cannot_act(action.actor, changes)
         if action.kind == "rest" and not sheet.is_dead(changes[action.actor]):
             reason = None  # time passes for those out cold, so they can wake
@@ -1035,22 +1038,114 @@ class D20DR:
             raise IntentError(f"{changes.name(here)} lies on the sea bed")
         return here, block
 
+    def _cant_sail(self, name: str, block: JSON) -> str:
+        """Why a ship can't sail for now, or empty."""
+        if block.get("boarded"):
+            return f"{name} is lashed to another ship"
+        if block["hp"] <= 0:
+            return f"{name} is a derelict and can't sail"
+        if block.get("broken"):
+            return f"{name}'s crew has broken and takes no orders"
+        return ""
+
     def _sail(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         if self.pack.sea is None:
             raise IntentError("this game has no sea travel")
         here, block = self._own_ship(action, state, changes)
         if state.get("fight"):
             return Resolution(False, f"{changes.name(here)} can't sail on mid-fight")
-        if block.get("boarded"):
-            return Resolution(False, f"{changes.name(here)} is lashed to another ship")
-        if block["hp"] <= 0:
-            return Resolution(False, f"{changes.name(here)} is a derelict and can't sail")
-        if block.get("broken"):
-            why = f"{changes.name(here)}'s crew has broken and takes no orders"
+        if why := self._cant_sail(changes.name(here), block):
             return Resolution(False, why)
+        if self.pack.sea.hex and "course" in (action.route or {}):  # on a chart (D-238)
+            return self._set_course(changes, here, block, (action.route or {})["course"])
+        if (held := sailing.held_course(changes, here, block)) and not action.params.get("to"):
+            return self._set_course(changes, here, block, held)
+        sailing.leave_chart(changes, here)
         voyage.sail_day(self.pack.sea, changes, here, block, action.params, dice, action.route)
         summary = f"{changes.name(here)} sails for a day"
         return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
+
+    def _set_course(
+        self, changes: Changes, ship: str, block: JSON, course: JSON | None
+    ) -> Resolution:
+        """On a map with a chart, words only set the course: the Map tab sails it (D-238)."""
+        name = changes.name(ship)
+        if course is None:
+            raise IntentError(f"there is no way by sea for {name} to get there")
+        now = sailing.held_course(changes, ship, block)
+        # The same way on from the same spot is kept, with the points the player gave it.
+        if (
+            not now
+            or now["to"] != course["to"]
+            or sailing.ahead(now)[0] != sailing.ahead(course)[0]
+        ):
+            changes.set(ship, "ship", {**(changes[ship].get("ship") or {}), "course": course})
+        return Resolution(
+            True,
+            f"{name}'s course is set"
+            + (f" for {changes.name(course['to'])}" if course["to"] in changes else ""),
+            deltas=changes.deltas,
+            details={
+                "notes": [
+                    "Nothing is sailed yet and no time passes: the player sails the ship on the "
+                    "Map tab. Tell at most the crew making ready, not the voyage or the arrival."
+                ]
+            },
+        )
+
+    # --- sailing freely (D-238) ---------------------------------------------------------
+
+    def helm(self, state: JSON) -> Helm | None:
+        entities = state["entities"]
+        crew = [*(state.get("party") or ()), *entities]  # a lone hero is in no party list
+        ship = next((s for pc in crew if (s := (entities.get(pc) or {}).get("own_ship"))), None)
+        if self.pack.sea is None or not self.pack.sea.hex or ship not in entities:
+            return None
+        changes = Changes(state)
+        block = ships.block(changes[ship], self.pack.ships)
+        if block is None or block.get("sunk"):
+            return None
+        port = changes[ship].get("inside")
+        name, spot = changes.name(ship), changes[ship].get(sailing.AT)
+        if yard.in_port(changes, ship):  # however it got there: the story may bring it in
+            spot = None
+        course = sailing.held_course(changes, ship, block)
+        aboard = ships.ship_place(state, (state.get("scene") or {}).get("location")) == ship
+        return Helm(
+            ship,
+            (spot["point"][0], spot["point"][1]) if spot else None,
+            None if spot else port,
+            course,
+            sailing.ahead(course),
+            tuple(
+                (store.capitalize(), f"{days} day{'' if days == 1 else 's'}")
+                for store in STORES
+                if type(days := block.get(store, 0)) is int
+            ),
+            f"{name} can't sail mid-fight"
+            if state.get("fight")
+            else f"The party is not aboard {name}"
+            if not aboard
+            else self._cant_sail(name, block),
+        )
+
+    def _under_sail(self, state: JSON) -> tuple[Sea, Changes, str, JSON]:
+        helm = self.helm(state)
+        if helm is None or helm.refusal:
+            raise IntentError(helm.refusal if helm else "the party has no ship to sail")
+        changes = Changes(state)
+        block = ships.block(changes[helm.ship], self.pack.ships)
+        assert self.pack.sea is not None and block is not None
+        return self.pack.sea, changes, helm.ship, block
+
+    def sail(self, state: JSON, course: JSON, seed: int, until: int | None = None) -> Passage:
+        sea, changes, ship, block = self._under_sail(state)
+        aboard = [eid for eid in state["scene"]["present"] if eid in changes]
+        return sailing.sail(sea, changes, ship, block, course, seed, until, aboard)
+
+    def arrival(self, state: JSON, course: JSON) -> int:
+        sea, changes, _, block = self._under_sail(state)
+        return sailing.arrival(sea, block, block, course, changes.clock)
 
     def _crew_morale(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         here, block = self._own_ship(action, state, changes)
@@ -2026,7 +2121,7 @@ class D20DR:
         dead carrier back, or the pack's after-death class does; summoned creatures leave
         at dawn."""
         changes = Changes(state)
-        _bleed_out(changes)
+        sheet.bleed_out(changes)
         present = (state.get("scene") or {}).get("present") or []
         casting.dismiss(changes, _party(state), list(present))
         casting.dawn(self.pack, changes, _heroes(state), dice)
@@ -2199,22 +2294,6 @@ SOLO_HERO = "player"  # the engine's id for the lone player character
 def _heroes(state: JSON) -> list[str]:
     """The player characters: the party, or the lone hero when there is no party."""
     return _party(state) or [SOLO_HERO]
-
-
-def _bleed_out(changes: Changes) -> None:
-    """Those whose bleeding time has run out die, before anything else happens."""
-    for eid in changes.ids():
-        char = changes[eid]
-        bleeding = char.get("bleeding") if isinstance(char, dict) else None
-        if (
-            isinstance(bleeding, dict)
-            and type(bleeding.get("dies_at")) is int
-            and changes.clock >= bleeding["dies_at"]
-            and not sheet.is_dead(char)
-        ):
-            sheet.kill(changes, eid)
-            changes.set(eid, "bleeding", None)
-            changes.notes.append(f"{changes.name(eid)} bleeds to death.")
 
 
 def _test_record(ability: str, strike: fight.Strike) -> JSON:

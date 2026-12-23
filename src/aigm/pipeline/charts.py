@@ -19,7 +19,8 @@ from aigm.core.worldmap import Atlas, WorldMap, heading
 from aigm.ruleset import JSON, Action
 
 AT = "at"
-"""A made place's spot on a world map: ``{"map": map ID, "hex": [column, row]}`` (D-217)."""
+"""A made place's spot on a world map: ``{"map": map ID, "hex": [column, row]}`` (D-217).
+A ship at sea on a map with a chart has a ``point`` on it instead of a hex (D-238)."""
 LEAD, VAGUE, EXACT = "lead", "vague", "exact"
 """A made place's lead: a vague rumor names only an area, an exact lead the place (D-217)."""
 AREA = "lead_area"
@@ -52,6 +53,11 @@ def locate(
         area = entity.attrs.get(AREA)
         at = {**at, "hex": area.get("hex")} if isinstance(area, dict) and at else None
     if isinstance(at, dict) and (world := atlas.maps.get(str(at.get("map")))) is not None:
+        if at.get("point") and world.terrain is not None:
+            port = state.entities.get(str(entity.attrs.get("inside"))) if entity else None
+            if port is not None and port.scale == "location":
+                return None  # the story brought the ship into port: it lies there now
+            return world, world.hex_at((at["point"][0], at["point"][1]))
         spot = at.get("hex")
         whole = isinstance(spot, list) and len(spot) == 2
         if whole and all(type(n) is int for n in spot) and world.inside((spot[0], spot[1])):
@@ -134,7 +140,7 @@ def route_to(state: GameState, atlas: Atlas, place_id: str) -> JSON | None:
     return None
 
 
-def _named(state: GameState, name: str) -> str | None:
+def named_place(state: GameState, name: str) -> str | None:
     """The place with this ID or name, if the game holds one."""
     key = name.strip().casefold()
     for entity in state.entities.values():
@@ -153,7 +159,7 @@ def with_route(action: Action, state: GameState, atlas: Atlas | None) -> Action 
     to = action.params.get("to")
     if action.route is not None:
         return action  # a pressed or replayed action keeps the way it was given
-    if atlas is None or not isinstance(to, str) or (place := _named(state, to)) is None:
+    if atlas is None or not isinstance(to, str) or (place := named_place(state, to)) is None:
         return action
     route = route_to(state, atlas, place)
     if vague(state, place):  # only the area is known: the party goes there, not to the spot
@@ -227,8 +233,11 @@ def map_brief(state: GameState, atlas: Atlas | None, guide: str, said: str = "")
     world, at, place_id = here
     chain = {p.id for p in state.place_chain(state.scene.location)}
     land = world.land(at)
-    where = [land.type] if land else []
-    if world.is_coast(at):
+    if "point" in (state.entities[place_id].attrs.get(AT) or {}):
+        where = ["at sea" if world.is_water(at) else "at sea, close to land"]
+    else:
+        where = [land.type] if land else []
+    if "at sea" not in where[:1] and world.is_coast(at):
         where.append("on the coast")
     where += [f.name for f in world.features_at(at)]
     text = Template(guide.strip()).safe_substitute(

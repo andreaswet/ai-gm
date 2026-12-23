@@ -94,7 +94,7 @@ from aigm.pipeline.bonds import (
     bonds_brief,
 )
 from aigm.pipeline.changes import change_deltas, ending_brief, return_brief
-from aigm.pipeline.charts import here_on_map, map_brief, with_route
+from aigm.pipeline.charts import here_on_map, map_brief
 from aigm.pipeline.companions import bond, companion_deltas, travelling_companions
 from aigm.pipeline.crimes import crime_deltas, crimes_brief
 from aigm.pipeline.deaths import dead, death_deltas
@@ -232,6 +232,7 @@ from aigm.pipeline.orders import (
     persuaded,
     unmarked,
 )
+from aigm.pipeline.passages import passage_lines, passages_brief, with_way
 from aigm.pipeline.paths import Waypoint, path_brief, path_refusal, trail_deltas
 from aigm.pipeline.people import (
     MORE_SCHEMA,
@@ -560,6 +561,7 @@ class TurnPrompts:
     """How to handle a hidden piece at its site, added to the narrator's brief (D-127)."""
     shut: str = field(default_factory=lambda: load_fragment("shut", 1))
     refused: str = field(default_factory=lambda: load_fragment("refused", 1))
+    sailed: str = field(default_factory=lambda: load_fragment("sailed", 1))
     ruled: str = field(default_factory=lambda: load_fragment("ruled", 1))
     """What code stopped this turn before the narrator told it (D-222)."""
     """What code refused last turn that the story may have shown (#867)."""
@@ -872,7 +874,10 @@ class TurnPipeline:
                 scene=scene_text,
                 action_schema=json.dumps(self.ruleset.action_schema(), sort_keys=True),
                 entities=_render_intent_entities(state, known),
-                recent="\n".join(_turn_line(event) for event in recent[-1:]) or "(none)",
+                recent="\n".join(
+                    line for e in recent[-1:] for line in (_turn_line(e), *passage_lines(e))
+                )
+                or "(none)",
                 people=people_brief(
                     state, pcs, logged_minds(recent[-1] if recent else None, state, pcs)
                 )
@@ -965,7 +970,7 @@ class TurnPipeline:
         if action is not None and board is not None:
             action = replace(action, board=board)
         if action is not None and not self._under_way(state):  # the way there by map (D-217)
-            action = with_route(action, state, self.atlas)
+            action = with_way(action, state, self.atlas, self.ruleset)
 
         who = action.actor if action is not None else acting
         plan = _Plan(actor, pressed, pcs, data, action, foes, acting, surprise, board)
@@ -1979,6 +1984,7 @@ class TurnPipeline:
             if len(set(names)) > 1:  # one hero's flight and trip are both "you"
                 brief += _acting_pcs(new_state, names)
         brief += refused_brief(recent[-1] if recent else None, self.prompts.refused)
+        brief += passages_brief(recent[-1] if recent else None, self.prompts.sailed)
         # 3c. An encounter the ruleset rolled: from the setting's table or made up (D-128).
         met: list[str] = []
         if any(r is not None and r.details.get("encounter") is True for r in (resolution, *parts)):
@@ -3023,7 +3029,7 @@ class TurnPipeline:
             return None
         if not isinstance(meant.params.get("to"), str):
             return None  # another try at getting away, not a trip
-        return with_route(replace(meant, actor=action.actor), state, self.atlas)
+        return with_way(replace(meant, actor=action.actor), state, self.atlas, self.ruleset)
 
     def _under_way(self, state: GameState) -> bool:
         """The party is part way along a journey, so its spot on the map is unknown (D-217)."""

@@ -1,16 +1,17 @@
 """The SQLite schema for campaign memory.
 
 There is one current schema. A file made under another schema version is
-refused (D-034), except versions 8 and 9: version 8's search index is rebuilt
-(issue #12), and both get the events' ``refused`` column (#867).
+refused (D-034), except versions 8 to 10: version 8's search index is rebuilt
+(issue #12), and all get the events' columns they lack (#867, D-238).
 Bump :data:`SCHEMA_VERSION` whenever the schema changes.
 """
 
 import sqlite3
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 """Versions 1–6 were the upgrade steps used before D-034. 8 adds ``rules_pack``.
-9 keys search rows by rowid. 10 adds the events' ``refused`` column (#867)."""
+9 keys search rows by rowid. 10 adds the events' ``refused`` column (#867),
+11 their ``legs`` (D-238)."""
 
 
 class OldCampaignError(ValueError):
@@ -106,7 +107,8 @@ _SCHEMA = (
         llm_calls TEXT NOT NULL,
         extracted TEXT NOT NULL,
         narrator_input TEXT,
-        refused TEXT
+        refused TEXT,
+        legs TEXT
     )
     """,
     """
@@ -145,22 +147,23 @@ def _upgrade_search(connection: sqlite3.Connection) -> None:
         connection.execute(statement)
 
 
-def _add_refused(connection: sqlite3.Connection) -> None:
-    """Versions 8 and 9 had no ``refused`` column on events (#867)."""
+def _add_columns(connection: sqlite3.Connection) -> None:
+    """Versions 8 and 9 had no ``refused`` column on events (#867), 10 no ``legs`` (D-238)."""
     columns = {row[1] for row in connection.execute("PRAGMA table_info(events)")}
-    if "refused" not in columns:
-        connection.execute("ALTER TABLE events ADD COLUMN refused TEXT")
+    for column in ("refused", "legs"):
+        if column not in columns:
+            connection.execute(f"ALTER TABLE events ADD COLUMN {column} TEXT")
 
 
 def check_version(connection: sqlite3.Connection) -> None:
     """Refuse a file made under another schema version. A new, empty file passes."""
     version = connection.execute("PRAGMA user_version").fetchone()[0]
-    if version not in (0, _UPGRADABLE_VERSION, 9, SCHEMA_VERSION):
+    if version not in (0, _UPGRADABLE_VERSION, 9, 10, SCHEMA_VERSION):
         raise OldCampaignError
 
 
 def create_schema(connection: sqlite3.Connection) -> None:
-    """Create the schema in a new file or upgrade a version 8 or 9 file; a current file is
+    """Create the schema in a new file or upgrade a version 8 to 10 file; a current file is
     left alone."""
     with connection:
         connection.execute("BEGIN IMMEDIATE")
@@ -170,8 +173,8 @@ def create_schema(connection: sqlite3.Connection) -> None:
             return
         if version == _UPGRADABLE_VERSION:
             _upgrade_search(connection)
-        if version in (_UPGRADABLE_VERSION, 9):
-            _add_refused(connection)
+        if version in (_UPGRADABLE_VERSION, 9, 10):
+            _add_columns(connection)
         else:
             for statement in _SCHEMA:
                 connection.execute(statement)

@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import heapq
 import math
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from functools import cached_property, partial
+from itertools import pairwise
 
 Point = tuple[int, int]
 Cell = tuple[int, int]
@@ -31,6 +32,21 @@ _STEPS = tuple(
 def distance(a: Point, b: Point) -> int:
     """How far it is from ``a`` to ``b``, in whole decimetres."""
     return math.isqrt((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2)
+
+
+def along(way: Sequence[Point], gone: int) -> Point:
+    """The point ``gone`` decimetres along ``way``, or its end."""
+    for a, b in pairwise(way):
+        leg = distance(a, b)
+        if gone < leg:
+            return a[0] + (b[0] - a[0]) * gone // leg, a[1] + (b[1] - a[1]) * gone // leg
+        gone -= leg
+    return way[-1]
+
+
+def bearing(a: Point, b: Point) -> float:
+    """The compass bearing from ``a`` to ``b`` in degrees, 0 for north."""
+    return math.degrees(math.atan2(b[0] - a[0], a[1] - b[1])) % 360
 
 
 @dataclass(frozen=True)

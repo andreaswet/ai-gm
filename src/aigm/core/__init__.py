@@ -10,7 +10,7 @@ from aigm.core.delta import (
     apply_delta,
     apply_deltas,
 )
-from aigm.core.events import Event, LLMCall, NarratorInput, estimate_tokens
+from aigm.core.events import Event, Leg, LLMCall, NarratorInput, estimate_tokens
 from aigm.core.names import (
     LABEL_KEY,
     NAME_KEY,
@@ -34,6 +34,7 @@ __all__ = [
     "LABEL_KEY",
     "GameState",
     "LLMCall",
+    "Leg",
     "NAME_KEY",
     "NarratorInput",
     "Scene",

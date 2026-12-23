@@ -25,6 +25,27 @@ class LLMCall:
     cost_usd: float = 0.0
 
 
+@dataclass(frozen=True)
+class Leg:
+    """One stretch travelled between two turns, resolved by the ruleset alone (D-238)."""
+
+    resolution: Resolution
+    rolls: tuple[Roll, ...] = ()
+
+    def to_json(self) -> JSON:
+        return {
+            "resolution": resolution_to_json(self.resolution),
+            "rolls": [roll_to_json(r) for r in self.rolls],
+        }
+
+    @classmethod
+    def from_json(cls, data: JSON) -> Leg:
+        return cls(
+            resolution_from_json(data["resolution"]),
+            tuple(roll_from_json(r) for r in data.get("rolls", [])),
+        )
+
+
 @dataclass
 class Event:
     turn: int
@@ -38,6 +59,8 @@ class Event:
     extracted: list[StateDelta] = field(default_factory=list)
     refused: list[str] = field(default_factory=list)
     """What code refused that the story may have shown, for the next turn (#867)."""
+    legs: list[Leg] = field(default_factory=list)
+    """What the party travelled after this turn and before the next one, in order (D-238)."""
 
     def to_json(self) -> JSON:
         data: JSON = {
@@ -53,6 +76,8 @@ class Event:
         }
         if self.refused:
             data["refused"] = list(self.refused)
+        if self.legs:
+            data["legs"] = [leg.to_json() for leg in self.legs]
         return data
 
     @classmethod
@@ -70,6 +95,7 @@ class Event:
             llm_calls=[llm_call_from_json(c) for c in data.get("llm_calls", [])],
             extracted=[delta_from_json(d) for d in data.get("extracted", [])],
             refused=[str(r) for r in data.get("refused", [])],
+            legs=[Leg.from_json(leg) for leg in data.get("legs", [])],
         )
 
 

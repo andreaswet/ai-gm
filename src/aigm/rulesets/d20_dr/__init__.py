@@ -659,6 +659,11 @@ class D20DR:
                                     "description": "Roll for changing winds this round, "
                                     "when the story calls for it.",
                                 },
+                                "black_flag": {
+                                    "type": "boolean",
+                                    "description": "The party raises the black flag as the "
+                                    "fight starts, to frighten the enemy crew.",
+                                },
                                 "moves": {"type": "array", "items": {"enum": list(seafight.MOVES)}},
                                 "orders": {
                                     "type": "array",
@@ -1188,6 +1193,9 @@ class D20DR:
         return Resolution(True, f"{who} takes command of {name}", deltas=changes.deltas)
 
     def _own(self, changes: Changes, ship: str, pcs: list[str], captain: str) -> None:
+        block = changes[ship].get("ship") or {}
+        if block.get("broken") and changes[captain].get("own_ship") != ship:
+            changes.set(ship, "ship", {**block, "broken": False})  # a prize has a new crew
         for pc in pcs:
             if pc in changes:
                 changes.set(pc, "own_ship", ship)
@@ -1661,6 +1669,8 @@ class D20DR:
                 raise IntentError(f"{changes.name(enemy)} has already sunk")
             if enemy_block.get("boarded"):
                 raise IntentError(f"{changes.name(enemy)} is lashed to another ship")
+            if enemy_block.get("broken"):
+                raise IntentError(f"{changes.name(enemy)} has surrendered: there is no fight")
             env = params.get("environment")
             fight_now = seafight.start(
                 sea, here, [enemy], pcs, env if isinstance(env, str) else None, dice
@@ -1670,6 +1680,10 @@ class D20DR:
         sail.fight["aboard"] = {here: pcs}
         if started and any("terrifying" in sail.traits(f) for f in sail.fight["foes"]):
             sail.fight["terrified"] = True  # until the crew passes a morale test
+        if started and params.get("black_flag") is True:
+            changes.notes.append(f"{changes.name(here)} raises the black flag.")
+            for foe in sail.fight["foes"]:
+                sail.falter(foe, "the black flag")
         weathered = False  # the weather's harm stands whatever the party then orders
         if sea.wind and "wind" in sail.fight:
             weathered = True

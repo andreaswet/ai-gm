@@ -682,7 +682,7 @@ ram = "d8"
 crew_min = 6
 crew_max = 20
 cargo = 8
-traits = ["winds_of_hell", "undead_fortitude", "terrifying"]
+traits = ["winds_of_hell", "undead_fortitude", "terrifying", "never_yields"]
 
 [ships.sea_beast]
 name = "Sea beast"

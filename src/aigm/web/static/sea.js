@@ -329,9 +329,21 @@ find("[data-sea-undo]").addEventListener("click", () => {
   if (via.length || order.to) plot({ to: order.to, via });
   else clear();
 });
+let speed = null;
+try {
+  speed = localStorage.getItem("sea-speed");
+} catch {
+  // Storage can be blocked; the voyage still plays, at Fast.
+}
 for (const radio of panel.querySelectorAll("[name=speed]")) {
-  radio.checked = radio.value === (localStorage.getItem("sea-speed") || "Fast");
-  radio.addEventListener("change", () => localStorage.setItem("sea-speed", radio.value));
+  radio.checked = radio.value === (speed || "Fast");
+  radio.addEventListener("change", () => {
+    try {
+      localStorage.setItem("sea-speed", radio.value);
+    } catch {
+      // The choice still works for this page.
+    }
+  });
 }
 
 // --- the map: choose, drag, zoom ---

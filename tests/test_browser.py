@@ -416,6 +416,11 @@ def test_sailing_on_the_map(server: str, browser: object, size: str) -> None:
     ).play_turn("I look out over the harbour.")
     width, height = SIZES[size]
     page = browser.new_page(viewport={"width": width, "height": height})
+    if size == "desktop":  # sailing works in a browser that blocks storage
+        page.add_init_script(
+            "Object.defineProperty(window, 'localStorage',"
+            " { get() { throw new DOMException('blocked', 'SecurityError'); } });"
+        )
     watch = Watch(page)
     expect = sync_api.expect
     page.goto(f"{server}/login")

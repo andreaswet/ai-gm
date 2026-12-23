@@ -12,14 +12,14 @@ midnight; and the encounter die is thrown for the calendar day, from dice seeded
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from itertools import accumulate, pairwise
 
 from aigm.core.terrain import Point, along, bearing, distance
 from aigm.dice import Dice, Roll
 from aigm.ruleset import JSON, Passage, Resolution, StateDelta
-from aigm.rulesets.d20_dr import voyage, yard
+from aigm.rulesets.d20_dr import sheet, voyage, yard
 from aigm.rulesets.d20_dr.sea import HEADINGS, Sea
 from aigm.rulesets.d20_dr.sheet import DAY, HOUR, Changes
 
@@ -96,6 +96,16 @@ def ahead(course: JSON | None) -> tuple[Point, ...]:
     return (along(way, gone), *(p for p, end in zip(way[1:], ends, strict=True) if end > gone))
 
 
+def held_course(changes: Changes, ship: str, block: JSON) -> JSON | None:
+    """The course a ship still holds: none once the story has moved it off its way."""
+    course, spot = block.get(COURSE), changes[ship].get(AT)
+    if not course:
+        return None
+    if yard.in_port(changes, ship) or not spot:
+        return course if not course["done"] else None
+    return course if list(ahead(course)[0]) == list(spot["point"]) else None
+
+
 def leave_chart(changes: Changes, ship: str) -> None:
     """Forget the spot and the course: the ship sails by the day to a place off the chart."""
     if changes[ship].pop(AT, None) is not None:
@@ -119,8 +129,10 @@ def sail(
     course: JSON,
     seed: int,
     until: int | None = None,
+    aboard: Sequence[str] = (),
 ) -> Passage:
-    """Sail to the first event or to ``until``; see :meth:`aigm.ruleset.Sails.sail`."""
+    """Sail to the first event or to ``until``; see :meth:`aigm.ruleset.Sails.sail`. When
+    someone ``aboard`` bleeds to death, that is an event too."""
     start, name, notes = changes.clock, changes.name(ship), changes.notes
     yard.stamp(changes, ship)
     voyage.put_to_sea(changes, ship)
@@ -128,25 +140,26 @@ def sail(
     run = _run(sea, held, {**block, **held}, course, start)
     rolls: list[Roll] = []
     stop = "ordered"
-    while until is None or run.clock < until:
-        run.hour(until)
+    dying = [due for eid in aboard if (due := sheet.dies_at(changes[eid])) and due > start]
+    last = min(t for t in (until, *dying) if t is not None) if dying else until
+    while stop == "ordered" and (last is None or run.clock < last):
+        run.hour(last)
         now = run.clock
         if run.arrived:
             stop = "arrived"
-            break
+        elif now in dying:
+            stop = "event"
         if now % HOUR:
             continue
         thrown, at = _met(sea, seed, ship, (now - 1) // DAY) if sea.encounter else ([], None)
         if at == now or (at is None and now % DAY == 0):
             rolls += thrown  # shown once the day's die is settled, so it gives nothing away
         if now % DAY == 0 and (out := voyage.use_stores(held)):
-            stop = "event"
+            stop = "arrived" if run.arrived else "event"
             notes += [f"The {store} has run out." for store in out]
         if at == now:
             stop = "met"
             notes.append("Something is met at sea.")
-        if stop != "ordered":
-            break
 
     way: list[Point] = [(x, y) for x, y in course["way"]]
     spot = along(way, run.done // DAY)
@@ -169,6 +182,7 @@ def sail(
     else:
         changes.set(ship, AT, {"map": course["map"], "point": list(spot)})
     changes.tick(run.clock - start)
+    sheet.bleed_out(changes, aboard)
     marks = [*run.marks, (run.clock, run.done)]
     return Passage(
         Resolution(True, summary, deltas=changes.deltas, details={"notes": notes, "stop": stop}),

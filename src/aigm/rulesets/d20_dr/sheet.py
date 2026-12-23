@@ -6,6 +6,8 @@ resolution changes and the deltas it makes, so each rule stays a small pure step
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 from aigm.core.names import entity_title
 from aigm.dice import Dice
 from aigm.ruleset import JSON, StateDelta
@@ -128,6 +130,23 @@ def bleeding_dr(char: JSON, clock: int) -> int:
     last_hour = bleeding["dies_at"] - clock <= HOUR
     value = bleeding.get("last_dr" if last_hour else "dr", 0)
     return value if type(value) is int else 0
+
+
+def dies_at(char: JSON) -> int | None:
+    """When someone bleeding out dies, if no one stops it."""
+    bleeding = char.get("bleeding") if isinstance(char, dict) and not is_dead(char) else None
+    due = bleeding.get("dies_at") if isinstance(bleeding, dict) else None
+    return due if type(due) is int else None
+
+
+def bleed_out(changes: Changes, who: Iterable[str] | None = None) -> None:
+    """Those whose bleeding time has run out die, before anything else happens."""
+    for eid in changes.ids() if who is None else who:
+        due = dies_at(changes[eid])
+        if due is not None and changes.clock >= due:
+            kill(changes, eid)
+            changes.set(eid, "bleeding", None)
+            changes.notes.append(f"{changes.name(eid)} bleeds to death.")
 
 
 def take_damage(

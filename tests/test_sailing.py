@@ -168,6 +168,33 @@ def test_stores_go_down_at_midnight_and_running_out_stops_the_ship(
     assert after.entities["gull"].attrs["inside"] == "gull_island"  # out of the harbour
 
 
+def test_a_day_ends_even_when_the_ship_arrives_at_midnight(pack: SettingPack, rules: D20DR) -> None:
+    rules = _calm(0, rules)
+    held = _course(pack, rules, _state(pack, rules), "thorn_landing")
+    for start in range(DAY):  # find a start that ends the voyage at midnight
+        if rules.arrival(_state(pack, rules, clock=start).to_json(), held) % DAY == 0:
+            break
+    after, done = _sail(rules, _state(pack, rules, clock=start), held)
+    assert done.stop == "arrived" and done.clock % DAY == 0
+    days = done.clock // DAY - start // DAY
+    assert after.entities["gull"].attrs["ship"]["food"] == 90 - days
+
+
+def test_someone_bleeding_aboard_dies_on_time_and_stops_the_ship(
+    pack: SettingPack, rules: D20DR
+) -> None:
+    rules = _calm(0, rules)
+    state = _state(pack, rules)
+    state.entities["ann"].attrs |= {"hp": 0, "bleeding": {"dies_at": 777, "dr": 16, "last_dr": 18}}
+    held = _course(pack, rules, state, "thorn_landing")
+    after, done = _sail(rules, state, held)
+    assert (done.stop, done.clock) == ("event", 777)
+    assert done.resolution.details["notes"] == ["Ann bleeds to death."]
+    early, _ = _sail(rules, state, held, until=500)
+    late, _ = _sail(rules, early, early.entities["gull"].attrs["ship"]["course"])
+    assert late.to_json() == after.to_json()
+
+
 def test_the_encounter_die_is_thrown_for_the_day_and_kept_quiet_until_it_settles(
     pack: SettingPack, rules: D20DR
 ) -> None:
@@ -223,6 +250,14 @@ def test_a_ship_the_story_brought_into_port_lies_there(pack: SettingPack, rules:
     assert found is not None and found[2] == "thorn_landing"
     home, _ = _sail(rules, state, _course(pack, rules, state, "gullhaven"))
     assert home.entities["gull"].attrs["inside"] == "gullhaven"
+    # Told to sail to the old end again, the ship gets a new way there from where it is now.
+    state.entities["gull"].attrs["inside"] = "gullhaven"
+    assert helm_of(rules, state, pack.atlas).course is None  # type: ignore[union-attr]
+    said = with_way(Action("sail", "ann", {"to": "Thorn Landing"}), state, pack.atlas, rules)
+    assert said is not None
+    for delta in rules.resolve(said, state.to_json(), Dice(1)).deltas:
+        state = _apply_checked(rules, state, delta)
+    assert helm_of(rules, state, pack.atlas).course["done"] == 0  # type: ignore[union-attr,index]
 
 
 def test_words_set_the_course_and_no_time_passes(pack: SettingPack, rules: D20DR) -> None:

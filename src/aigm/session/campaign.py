@@ -1962,15 +1962,20 @@ class CampaignSession:
         name."""
         with self._open():
             state = self._state
-        pc, raw, moves = actor or self._due(state), state.to_json(), []
+        moves = self._gear_moves(actor or self._due(state), state.to_json())
+        return next((f"{m.label}: {name}" for m, name in moves if m.id == button), button)
+
+    def _gear_moves(self, pc: str, raw: JSON) -> list[tuple[Button, str]]:
+        """Each button for a hero's things, in the Items drawer or on the Inventory page, with
+        the name of its thing."""
         if isinstance(self.ruleset, GearSlots):
             slots = self.ruleset.gear_view(pc, raw).slots
-            moves = [(r.move, r.name) for _, rows in slots for r in rows if r.move]
-        elif isinstance(self.ruleset, Inventory):
+            return [(r.move, r.name) for _, rows in slots for r in rows if r.move]
+        if isinstance(self.ruleset, Inventory):
             page = self.ruleset.gear_page(pc, raw)
             things = (*(p.item for p in page.body if p.item), *page.pack)
-            moves = [(m, t.name) for t in things for m in t.moves]
-        return next((f"{m.label}: {name}" for m, name in moves if m.id == button), button)
+            return [(m, t.name) for t in things for m in t.moves]
+        return []
 
     def _gear(self, state: GameState) -> dict[str, GearView]:
         if not isinstance(self.ruleset, GearSlots):
@@ -2100,15 +2105,19 @@ class CampaignSession:
     ) -> str | TurnView | WaitingView:
         """Do what a button on the Inventory page says (D-248). In a fight it plays a turn;
         otherwise code alone does it at once, saves it with the latest turn, and what was
-        done comes back in a line. Raises ``IntentError`` when it can't be done."""
+        done comes back in a line. Raises ``IntentError`` when it can't be done, and for
+        anyone but a player character or any button but that page's."""
         with self._open() as store:
             if self._ended():
                 raise CampaignEndedError
             if self._waiting_turn() is not None:
                 raise TurnWaitingError
+            raw, pcs = self._state.to_json(), self._state.pcs(self._player_id)
+            moves = self._gear_moves(actor, raw) if self.has_inventory and actor in pcs else []
+            if button not in {move.id for move, _ in moves}:
+                raise IntentError("That is no longer there")
             if self._state.fight is not None:
                 return self.press_turn(button, option, actor)
-            raw = self._state.to_json()
             action = self.ruleset.press(actor, button, option, raw)
             action = replace(action, params={**action.params, "count": count})
             seed = turn_seed(self._campaign_seed, self._state.turn)
@@ -2125,8 +2134,11 @@ class CampaignSession:
 
     def undo_gear(self, legs: int) -> None:
         """Take back the last thing moved on the Inventory page, when the latest turn still
-        has ``legs`` records after it and the last one is such a move."""
+        has ``legs`` records after it and the last one is such a move. Raises
+        :class:`TurnWaitingError` while a roll waits, and ``LookupError`` with no such move."""
         with self._open() as store:
+            if self._waiting_turn() is not None:
+                raise TurnWaitingError
             latest = self._latest
             last = latest.legs[-1] if latest is not None and latest.legs else None
             if latest is None or last is None or len(latest.legs) != legs or not last.gear:

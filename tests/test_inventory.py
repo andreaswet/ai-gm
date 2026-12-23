@@ -16,7 +16,7 @@ from aigm.core import Entity, GameState, Leg, apply_delta
 from aigm.dice import Dice
 from aigm.ruleset import GearItem, GearPage, IntentError, Resolution
 from aigm.rulesets.d20_dr import D20DR, with_rules_pack
-from aigm.session import CampaignSession, fake_providers
+from aigm.session import CampaignSession, TurnWaitingError, fake_providers
 from aigm.session.inventory import HeroGear, sentence_with
 from aigm.web import create_app
 from aigm.web.item_art import CLOTHES, HATS, HELD, KINDS, WORDS, art_of, layers
@@ -268,6 +268,35 @@ def test_moves_are_kept_and_undone(data: Path, tmp_path: Path) -> None:
     assert _worn(again)["hand"] == "Club"
     with pytest.raises(LookupError):
         again.undo_gear(0)
+
+
+def test_only_a_hero_and_only_the_pages_buttons_move_things(data: Path, tmp_path: Path) -> None:
+    session = _campaign(data, tmp_path / "strict.sqlite3")
+    ann = session._state.party[0]
+    with session._open() as store:
+        state = session._state
+        state.entities[ann].attrs["hp"] = 1
+        merchant = {"name": "Merchant", "hp": 4, "max_hp": 4, "items": {"Spear": 1}}
+        state.add(Entity("merchant", "character", merchant))
+        state.scene.present.append("merchant")
+        store.replace_initial_state(state)
+    session = CampaignSession.open(session.path, providers_factory=fake_providers, data_dir=data)
+    for who, button, to in (("merchant", "gear:give:Spear", ann), (ann, "rest_short", None)):
+        with pytest.raises(IntentError, match="no longer there"):
+            session.move_gear(who, button, to)
+    assert session._latest is None and session._state.entities[ann].attrs["hp"] == 1
+
+
+def test_nothing_is_undone_while_a_roll_waits(
+    data: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = _campaign(data, tmp_path / "undo.sqlite3")
+    session.move_gear(session._state.party[0], "gear:wear:Spear")
+    with monkeypatch.context() as waits:
+        waits.setattr(CampaignSession, "_waiting_turn", lambda self: object())
+        with pytest.raises(TurnWaitingError):
+            session.undo_gear(1)
+    assert _worn(session)["hand"] == "Spear"
 
 
 def test_a_weapon_changed_in_a_fight_is_the_heros_action(data: Path, tmp_path: Path) -> None:

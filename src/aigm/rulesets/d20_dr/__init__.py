@@ -52,6 +52,7 @@ from aigm.rulesets.d20_dr import (
     fight,
     growth,
     panel,
+    pets,
     sailing,
     seafight,
     shanty,
@@ -220,6 +221,11 @@ class D20DR:
 
     def finish(self, draft: JSON) -> JSON:
         return creation.finish(self.pack.creation, self.pack, draft)
+
+    def pets(self, state: JSON) -> list[StateDelta]:
+        changes = Changes(state)
+        pets.let_out(self.pack.creation.pets, changes, _heroes(state))
+        return changes.deltas
 
     def join_late(self, sheet: JSON, state: JSON, dice: Dice) -> tuple[JSON, list[str]]:
         """Nothing to catch up on until getting better is built (issue #487)."""
@@ -2388,11 +2394,12 @@ class D20DR:
     def upkeep(self, state: JSON, dice: Dice) -> Resolution | None:
         """Those bleeding out die when their time runs out; a passive relic brings its
         dead carrier back, or the pack's after-death class does; summoned creatures leave
-        at dawn."""
+        at dawn; a pet in someone's bag joins the scene."""
         changes = Changes(state)
         sheet.bleed_out(changes)
         present = (state.get("scene") or {}).get("present") or []
         casting.dismiss(changes, _party(state), list(present))
+        pets.let_out(self.pack.creation.pets, changes, _heroes(state))
         casting.dawn(self.pack, changes, _heroes(state), dice)
         fighting = bool(state.get("fight"))
         casting.return_from_death(self.pack, changes, _party(state), fighting)

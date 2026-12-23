@@ -884,6 +884,15 @@ class Passage:
 
 
 @runtime_checkable
+class Pets(Protocol):
+    """Optional: characters may start with a living pet (D-243)."""
+
+    def pets(self, state: JSON) -> list[StateDelta]:
+        """Pets among the finished characters' things leave the bag as companions."""
+        ...
+
+
+@runtime_checkable
 class Sails(Protocol):
     """Optional: ships that sail freely on a map with a chart (D-238). Code outside plans
     the way round land; the ruleset knows how fast the ship goes and what happens on the way.

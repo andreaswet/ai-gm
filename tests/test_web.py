@@ -6,6 +6,7 @@ import shutil
 import sqlite3
 import stat
 import zipfile
+import zlib
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -757,12 +758,17 @@ def test_upload_installs_a_setting_with_a_world_map(client: TestClient, tmp_path
     saltreach = SETTING_SAMPLE.parent / "saltreach"
     payload = BytesIO()
     with zipfile.ZipFile(payload, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for name in ("setting.toml", "isles.toml"):
-            archive.write(saltreach / name, f"saltreach/{name}")
+        archive.write(saltreach / "setting.toml", "saltreach/setting.toml")
+        chart = (  # and the fine chart ships sail on (D-238)
+            '\n[terrain]\nfile = "isles.terrain"\nwidth = 2\nheight = 1\n'
+            "cell_metres = 1500\nunit_metres = 1609.344\n"
+        )
+        archive.writestr("saltreach/isles.toml", (saltreach / "isles.toml").read_text() + chart)
+        archive.writestr("saltreach/isles.terrain", zlib.compress(b"~~"))
     uploaded = _upload_setting(client, token, payload.getvalue())
     assert uploaded.status_code == 303, uploaded.text
     root = tmp_path / "campaigns" / "settings" / "saltreach"
-    assert {file.name for file in root.iterdir()} == {"setting.toml", "isles.toml"}
+    assert {f.name for f in root.iterdir()} == {"setting.toml", "isles.toml", "isles.terrain"}
 
 
 def test_a_place_made_in_play_shows_on_a_map_with_hidden_dots(

@@ -456,7 +456,20 @@ to_map = "south"
 at = [5, 2]
 to = [0, 0]
 length = 50
+
+[terrain]              # optional: a fine chart, so ships sail freely (D-238)
+file = "isles.terrain" # beside this file
+width = 2328           # cells across and down
+height = 1482
+cell_metres = 1500     # one cell's side
+unit_metres = 1609.344 # the map's unit, here a mile
 ```
+
+A chart file holds one of the map's land characters for each cell, row by row from the
+north-west, packed with zlib. Its north-west corner is the middle of hex `[0, 0]`.
+`scripts/raster_to_hexmap.py` writes both files. A place's exact spot on the chart comes from
+its `position` on the map picture.
+
 ### Made-up people, rumors and quests
 
 With `[sparks]`, the AI makes up the people, rumors, jobs and sea quests of any

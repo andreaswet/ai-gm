@@ -124,6 +124,24 @@ def test_a_made_up_island_becomes_land_with_its_name_and_port(tmp_path: Path) ->
     assert spot not in features["Ring Bank"].hexes and features["Ring Bank"].hexes
 
 
+def test_the_chart_marks_the_open_sea_apart_from_lakes(tmp_path: Path) -> None:
+    land = np.zeros((9, 12), dtype=bool)
+    land[2:7, 3:9] = True
+    land[4, 5] = False  # a lake
+    land[6, 8] = land[7, 9] = False
+    shallow = np.zeros_like(land)
+    shallow[4, :] = True
+    reef = np.zeros_like(land)
+    reef[0, :3] = True
+    frame = np.ones_like(land)
+    frame[:, 11] = False
+    layer = {"land": land, "shallow": shallow, "reef": reef, "inframe": frame}
+    cells = _script().chart(layer, np.where(land, 10, 80))
+    rows = ["".join(map(chr, row)) for row in cells]
+    assert rows[0] == "%%%~~~~~~~~w"  # outside the frame no ship sails
+    assert rows[4] == ",,,ffwfff,,w"
+
+
 def _box(west: float, south: float, east: float, north: float) -> list[list[float]]:
     return [[west, south], [east, south], [east, north], [west, north]]
 

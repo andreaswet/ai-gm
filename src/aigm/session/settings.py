@@ -4,15 +4,25 @@ import logging
 import os
 import re
 import tomllib
+import zlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from pathlib import Path
 from threading import Lock
 
 from aigm.core.board import Board, BoardError, parse_board
 from aigm.core.delta import DeltaError, validate_place
 from aigm.core.state import PLACE_SCALES, Entity, GameState
-from aigm.core.worldmap import Atlas, check_atlas, parse_world_map
+from aigm.core.terrain import Terrain
+from aigm.core.worldmap import (
+    NO_LAND,
+    Atlas,
+    WorldMap,
+    check_atlas,
+    parse_terrain,
+    parse_world_map,
+)
 from aigm.pipeline.free_secrets import Secret
 from aigm.pipeline.intent import START_FOE
 from aigm.pipeline.items import NAME_LIMIT
@@ -625,12 +635,51 @@ def _atlas(folder: Path, files: object, place_ids: list[str], errors: list[str])
             errors.append(f"map file {name!r}: {exc}")
             continue
         if (world := parse_world_map(path.stem, data, errors)) is not None:
+            if "terrain" in data:
+                world = _with_terrain(folder, world, data["terrain"], errors)
             maps[world.id] = world
     if not maps:
         return None
     atlas = Atlas(maps)
     check_atlas(atlas, place_ids, errors)
     return atlas
+
+
+def _with_terrain(folder: Path, world: WorldMap, table: object, errors: list[str]) -> WorldMap:
+    """The map with its fine chart (D-238): a file of map characters, one per cell, row by
+    row from the north-west, packed with zlib."""
+    label = f"map {world.id}"
+    if (found := parse_terrain(table, world.lands, label, errors)) is None:
+        return world
+    name, sizes = found
+    path = folder / name
+    if Path(name).name != name or path.is_symlink() or not path.is_file():
+        errors.append(f"{label}: terrain file {name!r} must be a file inside the pack folder")
+        return world
+    try:
+        about = path.stat()
+        terrain = _terrain(path, about.st_mtime_ns, about.st_size, **sizes)
+    except (OSError, ValueError, zlib.error) as exc:
+        errors.append(f"{label}: terrain file {name!r}: {exc}")
+        return world
+    return replace(world, terrain=terrain)
+
+
+@lru_cache(maxsize=2)
+def _terrain(
+    path: Path, changed: int, size: int, *, width: int, height: int, cell: int, unit: float,
+    costs: bytes,
+) -> Terrain:  # fmt: skip
+    """The chart in a file, kept between page loads: a pack is read afresh for each one.
+    ``changed`` and ``size`` are only there so a new file is read again."""
+    unpack = zlib.decompressobj()
+    cells = unpack.decompress(path.read_bytes(), width * height + 1)
+    if len(cells) != width * height:
+        raise ValueError(f"needs exactly {width} by {height} cells")
+    paid = cells.translate(costs)
+    if (at := paid.find(NO_LAND)) >= 0:
+        raise ValueError(f"uses a character with no land type: {chr(cells[at])!r}")
+    return Terrain(width, height, cell, unit, paid)
 
 
 def _secrets(rows: object, errors: list[str]) -> tuple[Secret, ...]:

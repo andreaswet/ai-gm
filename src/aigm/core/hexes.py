@@ -81,6 +81,11 @@ def _round(q: float, r: float, s: float) -> Cube:
     return int(rq), int(rr), int(rs)
 
 
+def nearest(q: float, r: float) -> Hex:
+    """The hex a spot lies in, given in hex steps along the column and row axes."""
+    return from_cube(_round(q, r, -q - r))
+
+
 def line(a: Hex, b: Hex) -> list[Hex]:
     """The hexes on the straight line from ``a`` to ``b``, both ends included."""
     n = distance(a, b)

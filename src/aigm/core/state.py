@@ -20,6 +20,8 @@ DEFAULT_KIND = "thing"
 ENTITY_KINDS = ("character", "place", "item", "faction", "job", "appointment")
 """Kinds a new entity may have. The pipeline admits a faction only when the player founds
 one (D-059)."""
+IN_SIGHT_OF = "in_sight_of"
+"""On a place that isn't inside another: the ID of the place it can be seen from (D-246)."""
 PLACE_SCALES = ("region", "location", "area")
 
 
@@ -177,6 +179,16 @@ class GameState:
             entity
             for entity in self.entities.values()
             if entity.kind == "place" and entity.attrs.get("inside") == entity_id
+        )
+
+    def places_in_sight(self, chain: tuple[Entity, ...]) -> tuple[Entity, ...]:
+        """Places that aren't here but can be seen from one of ``chain``, such as another
+        ship at sea (D-246)."""
+        here = {place.id for place in chain}
+        return tuple(
+            entity
+            for entity in self.entities.values()
+            if entity.kind == "place" and entity.attrs.get(IN_SIGHT_OF) in here
         )
 
     def to_json(self) -> JSON:

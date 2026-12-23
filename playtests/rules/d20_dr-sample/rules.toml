@@ -714,6 +714,23 @@ damaged = [[50, -2], [25, -5]]
 short_handed = -2
 morale = 4
 
+[sea.meetings.trader]
+text = "A slow trader, low in the water, that would rather not be hailed."
+weight = 2
+ships = { cog = 1 }
+
+[sea.meetings.fishers]
+text = "Fishers hauling their nets, with news of the coast."
+weight = 2
+ships = { skiff = "d3" }
+
+[sea.meetings.wreckage]
+text = "Broken planks and a floating chest."
+
+[sea.meetings.beast]
+text = "Something huge turns under the keel."
+ships = { sea_beast = 1 }
+
 [sea.repair]
 crew = 2
 crew_cost = 25

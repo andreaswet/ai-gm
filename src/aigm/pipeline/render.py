@@ -20,7 +20,7 @@ from aigm.core import (
     entity_title,
     estimate_tokens,
 )
-from aigm.core.state import KIND_KEY
+from aigm.core.state import IN_SIGHT_OF, KIND_KEY
 from aigm.llm import Message
 from aigm.memory import EntityRecord, EventRecord, RetrievedMemory
 from aigm.pipeline.story import capped
@@ -62,7 +62,8 @@ def _overlay(memory: RetrievedMemory, before: GameState, after: GameState) -> Re
 def _scene_places(state: GameState) -> tuple[tuple[Entity, ...], tuple[Entity, ...]]:
     chain = state.place_chain(state.scene.location)
     location = next((place for place in chain if place.scale == "location"), None)
-    return chain, state.places_inside(location.id) if location else ()
+    inside = state.places_inside(location.id) if location else ()
+    return chain, (*inside, *state.places_in_sight(chain))
 
 
 def _render_scene(state: GameState, board: str | None = None, *, opening: bool = False) -> str:
@@ -84,11 +85,15 @@ def _render_scene(state: GameState, board: str | None = None, *, opening: bool =
             ref["description"] = description
         return ref
 
+    in_sight = [place_ref(place) for place in nearby if IN_SIGHT_OF in place.attrs]
     return json.dumps(
         {
             "location": scene.location,
             "place_chain": [place_ref(place, describe=True) for place in chain],
-            "places_inside_location": [place_ref(place) for place in nearby],
+            "places_inside_location": [
+                place_ref(place) for place in nearby if IN_SIGHT_OF not in place.attrs
+            ],
+            **({"places_in_sight": in_sight} if in_sight else {}),
             "present": scene.present,
             **({"summary": scene.summary} if opening and scene.summary else {}),
             "turn": state.turn,

@@ -120,10 +120,13 @@ def with_way(
 
 
 def passage_lines(event: Event | None) -> list[str]:
-    """What was sailed after a turn, in plain lines, oldest first."""
+    """What was sailed after a turn, in plain lines for the narrator, oldest first."""
     lines = []
     for leg in event.legs if event is not None else ():
-        notes = leg.resolution.details.get("notes", [])
+        details = leg.resolution.details
+        notes = [*details.get("notes", [])]
+        if met := details.get("met"):  # the player isn't told what it is (D-246)
+            notes.append(f"What is met: {met}")
         lines.append(" ".join([f"{leg.resolution.summary}.", *notes]))
     return lines
 

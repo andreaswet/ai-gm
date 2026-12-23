@@ -1306,7 +1306,7 @@ class D20DR:
     def sail(self, state: JSON, course: JSON, seed: int, until: int | None = None) -> Passage:
         sea, changes, ship, block = self._under_sail(state)
         aboard = [eid for eid in state["scene"]["present"] if eid in changes]
-        return sailing.sail(sea, changes, ship, block, course, seed, until, aboard)
+        return sailing.sail(sea, changes, ship, block, course, seed, until, aboard, self.pack.ships)
 
     def arrival(self, state: JSON, course: JSON) -> int:
         sea, changes, _, block = self._under_sail(state)

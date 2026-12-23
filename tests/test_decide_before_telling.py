@@ -299,3 +299,5 @@ def test_a_story_word_for_coins_the_payer_has_is_not_stopped() -> None:
         assert pipeline._stopped(fare, state, state) == []
         many = {"hands_over": [{"id": "pc", "item": "penny", "count": 20, "change": "used"}]}
         assert pipeline._stopped(many, state, state) == ["pc doesn't carry 20 penny"]
+        rope = {"hands_over": [{"id": "pc", "item": "rope", "change": "used"}]}
+        assert pipeline._stopped(rope, state, state) == ["pc doesn't carry 1 rope"]  # Codex

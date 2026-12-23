@@ -376,7 +376,8 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
             raise StoryOnly("a new journey needs where to and its distance in km")
         to = str(params["to"]).strip()
         place = _place(state, to)
-        if (walk := _short_walk(changes, state, place, party, names[actor])) is not None:
+        walk = None if trip else _short_walk(changes, state, place, party, names[actor])
+        if walk is not None:  # under way, the scene's place is where the journey began
             return walk
         trip = {"to": changes.name(place) if place else to, "km": km, "done": 0, "lost": False}
         if place:

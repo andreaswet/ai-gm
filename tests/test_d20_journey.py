@@ -490,3 +490,8 @@ def test_a_walk_inside_the_same_site_is_no_journey() -> None:
     assert not [d for d in walk.deltas if d.target == CLOCK_TARGET] and not walk.details["slip"]
     with pytest.raises(IntentError, match="forced march"):
         _go(state, Dice(1), to="Reedcross", km=1, reason="over the river")
+    # Codex on PR 894: under way, the scene's place is where the journey began.
+    state["entities"]["p"][journey.JOURNEY] = {"to": "Reedcross", "km": 30, "done": 12}
+    state["entities"]["p"][journey.TRAVELLED] = {"day": 0, "shifts": 1}
+    back = _go(state, Dice(1), to="East Landing", km=1, reason="turn back")
+    assert "sets out for East Landing" in back.summary

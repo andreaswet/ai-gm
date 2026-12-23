@@ -21,4 +21,4 @@
 
 **Not decided here (for later):** general boards in a pack that aren't tied to a place (a forest road, a bridge) for fights in places without a board; a tool to help draft a text grid from a map picture; hex grids; letting the player tap a square to move.
 
-**Status:** proposed
+**Status:** proposed; partly superseded by D-236 (code-made maps, floors, places that stay)

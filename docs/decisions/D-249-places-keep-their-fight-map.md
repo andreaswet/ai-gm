@@ -10,7 +10,7 @@
 - **Nothing is kept for a whole region.** A forest a week across isn't one battlefield. A region's own ready board is kept.
 - **A list of lasting changes goes with the map:** `opened`, `fallen`, `broken`, `burnt` and `dropped`, each with its square. The map itself already shows the change, so the rules read only the map; the list is for telling and drawing what happened. Today fights open doors and leave bodies. Breaking and burning come with breakable objects (#904), which writes to the same list.
 - **Walking through a door opens it,** and it stays open. An open door no longer blocks sight. The ruleset says what opens (`Ways.opens`), so core knows no doors.
-- **A body stays while its character is dead and was last seen there.** Someone brought back to life, or carried away, is no longer lying there. A body is no obstacle: neither book makes it one.
+- **A body stays while its character is dead and was last seen where they fell.** Someone brought back to life, or carried away, is no longer lying there. A body is no obstacle: neither book makes it one.
 - **On a made map the sides start on new squares** each time, fitting how the new fight starts. A ready board keeps its own start squares.
 - **Where the living stood is dropped** when the fight ends, as before.
 

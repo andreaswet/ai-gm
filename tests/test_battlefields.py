@@ -21,7 +21,9 @@ from aigm.core.board import (
     parse_board,
     parse_square,
 )
+from aigm.core.mapmaker import Ask, make_map
 from aigm.core.sight import look
+from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, TurnResult, replay
@@ -75,7 +77,12 @@ def _state(rules: str, place: str = "orchard_farm") -> GameState:
 
 
 def _play(
-    rules: str, state: GameState, intent: dict, seed: int, kinds: tuple = PACK.place_kinds
+    rules: str,
+    state: GameState,
+    intent: dict,
+    seed: int,
+    kinds: tuple = PACK.place_kinds,
+    boards: tuple = PACK.boards,
 ) -> tuple[TurnResult, FakeProvider]:
     gm = FakeProvider([Completion(json.dumps(intent), USAGE)])
     providers = Providers(
@@ -85,7 +92,7 @@ def _play(
     )
     with MemoryStore(":memory:") as memory:
         pipeline = TurnPipeline(RULES[rules], providers, memory, TurnPrompts.load(), "pc")
-        pipeline.boards, pipeline.place_kinds = PACK.boards, kinds
+        pipeline.boards, pipeline.place_kinds = boards, kinds
         result = pipeline.run("Go!", state, seed)
     assert isinstance(result, TurnResult)
     return result, gm
@@ -133,7 +140,7 @@ def test_a_place_is_as_the_party_left_it(rules: str) -> None:
     assert fight is not None and fight["board"]["at"].keys() == {"pc", "bandit"}
     board = Board.from_json(fight["board"])
     assert board.rows == _house().rows and board.edges == Board.from_json(kept).edges
-    assert Change(FALLEN, "F2", "orc", "Orc") in board.changes
+    assert Change(FALLEN, "F2", "orc", "Orc", "orchard_farm") in board.changes
     assert "Bodies from an earlier fight here: Orc F2." in describe(board, {}, {}, 2)
     schema = gm.calls[0].json_schema
     assert schema is not None
@@ -155,6 +162,35 @@ def test_someone_no_longer_dead_or_here_lies_there_no_more() -> None:
     assert bodies() == ["orc"]
     state.entities["orc"].attrs = {**orc, "dead": False}
     assert bodies() == []
+
+
+def test_a_body_on_the_board_of_a_wider_place_stays_too() -> None:
+    before = _state("d20")
+    assert before.fight is not None
+    before.fight["board"] = {**before.fight["board"], "place": "greenwood", "environment": None}
+    state = _won("d20", before).state
+    board = Board.from_json(state.entities["greenwood"].attrs[FIGHT_MAPS]["house"])
+
+    def bodies() -> list[str]:
+        return [c.who for c in kept_maps(state, board)["house"].changes if c.what == FALLEN]
+
+    assert state.entities["orc"].attrs["last_place"] == "orchard_farm" and bodies() == ["orc"]
+    state.entities["orc"].attrs = {**state.entities["orc"].attrs, "last_place": "beech_hollow"}
+    assert bodies() == []
+
+
+def test_a_ready_board_keeps_its_own_start_squares() -> None:
+    ready = make_map(PACK.place_kinds[0], Ask(), (1, 1), WAYS, Dice(4))
+    assert ready is not None and ready.first
+    state = _state("d20")
+    state.fight = None
+    state.entities["orchard_farm"].attrs[FIGHT_MAPS] = {"orchard": ready.to_json()}
+    said = {"environment": "orchard", "start": "meeting", "high_ground": "nobody", "reason": "x"}
+    start = {"kind": "freeform", "foes": [{"id": "orc"}], "board": said}
+    for boards, kept in (((ready,), True), ((), False)):  # a made map gets new ones
+        fight = _play("d20", state, start, 5, (), boards)[0].state.fight
+        assert fight is not None
+        assert (Board.from_json(fight["board"]).first == ready.first) is kept
 
 
 def test_a_whole_region_keeps_no_map() -> None:

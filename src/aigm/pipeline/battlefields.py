@@ -41,7 +41,7 @@ def _unless_region(pid: str, state: GameState) -> str | None:
 
 def kept_maps(state: GameState, own: Board | None = None) -> dict[str, Board]:
     """The maps kept where the party is, or on the place ``own`` belongs to, the latest last.
-    A body stays while its character is dead and was last seen there."""
+    A body stays while its character is dead and was last seen where they fell."""
     pid = _place(state, own)
     saved = state.entities[pid].attrs.get(FIGHT_MAPS) if pid is not None else None
 
@@ -52,7 +52,7 @@ def kept_maps(state: GameState, own: Board | None = None) -> dict[str, Board]:
         return (
             who is not None
             and who.attrs.get("dead") is True
-            and who.attrs.get(LAST_PLACE) in (None, pid)
+            and who.attrs.get(LAST_PLACE) in (None, change.place or pid)
         )
 
     boards = [Board.from_json(data) for data in (saved or {}).values()]
@@ -83,7 +83,12 @@ def map_deltas(
         and (who := after.entities.get(eid)) is not None
         and who.attrs.get("dead") is True
     ]
-    board = replace(board, changes=(*board.changes, *fallen))
+    here = before.scene.location or ""
+    changes = [
+        replace(change, place=here) if change.what == FALLEN and not change.place else change
+        for change in (*board.changes, *fallen)
+    ]
+    board = replace(board, changes=tuple(changes))
     kept = dict(after.entities[pid].attrs.get(FIGHT_MAPS) or {})
     kept.pop(_key(board), None)
     return [StateDelta("set", pid, FIGHT_MAPS, {**kept, _key(board): board.to_json()})]

@@ -117,6 +117,8 @@ class Change:
     who: str = ""
     """The ID of who fell, if anyone."""
     name: str = ""
+    place: str = ""
+    """The ID of the place where they fell, which may lie inside the board's own place."""
 
 
 @dataclass(frozen=True)
@@ -471,8 +473,8 @@ def _read_changes(board: Board, changes: object) -> Iterator[Change]:
     for row in _list(board.id, "changes", changes):
         data = _table(board.id, "change", row)
         texts = all(isinstance(value, str) for value in data.values())
-        if data.keys() - {"what", "at", "who", "name"} or not texts:
-            raise BoardError(f"board {board.id!r}: a change has only what, at, who and name")
+        if data.keys() - {"what", "at", "who", "name", "place"} or not texts:
+            raise BoardError(f"board {board.id!r}: a change has only what, at, who, name, place")
         square = parse_square(data.get("at", "").rstrip("nesw"))
         if data.get("what") not in CHANGES or square is None or not board.inside(square):
             raise BoardError(f"board {board.id!r}: change {data!r} needs what, and at on the map")

@@ -1838,7 +1838,9 @@ class TurnPipeline:
             if environment is None and kept:
                 environment = list(kept)[-1]
             board = kept.get(str(environment))
-            if board is not None and board.first and ways is not None:
+            ready = {b.id for b in self.boards}  # these keep their own start squares
+            made = board is not None and board.first and board.id not in ready
+            if board is not None and made and ways is not None:
                 begins, high = named.get("start"), named.get("high_ground")
                 board = start_again(board, begins, high, sides, ways, dice)
             if environment is None and kinds:  # nobody said, as when a button starts it

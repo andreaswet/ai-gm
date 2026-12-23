@@ -8,9 +8,11 @@ const ship = layer.querySelector(".sea-ship");
 const find = (selector) => panel.querySelector(selector);
 const form = find("form");
 const main = find(".sea-main");
+const others = find(".sea-others");
 const still = matchMedia("(prefers-reduced-motion: reduce)");
-const phone = matchMedia("(max-width: 43rem)"); // there a tap on the water opens the whole map
-const SPEEDS = { Slow: 2, Fast: 8, Fastest: 24 }; // game hours a second
+const phone = matchMedia("(max-width: 43rem)"); // the map is small there, so it opens zoomed in
+const press = matchMedia("(pointer: coarse)").matches ? "Tap" : "Click";
+const SPEEDS = { Slow: 1, Normal: 2, Fast: 8 }; // game hours a second
 const MOST_ZOOM = 6;
 
 let sea = JSON.parse(panel.dataset.sea); // the server's SeaView
@@ -21,6 +23,7 @@ let problem = "";
 let moved = false; // the story went on somewhere else: this page is stale
 let busy = false;
 let asked = 0;
+let along = ""; // who sails with the party, as the player said when the ship left
 
 // --- asking the server ---
 
@@ -30,6 +33,7 @@ async function ask(what, more = {}) {
     csrf: form.elements.csrf.value,
     to: sent.to || "",
     via: sent.via.map((p) => p.join(",")).join(" "),
+    along,
     clock: sea.clock,
     ...more,
   });
@@ -55,6 +59,7 @@ async function plot(next) {
   if (answer.error) order = before;
   else course = answer;
   show();
+  main.scrollIntoView({ block: "nearest", behavior: still.matches ? "auto" : "smooth" });
 }
 
 function clear() {
@@ -70,6 +75,7 @@ function clear() {
 async function sail() {
   busy = true;
   asked += 1;
+  along = [...others.querySelectorAll("input:checked")].map((each) => each.value).join(" ");
   const answer = await ask("voyage");
   busy = false;
   if (answer.error) {
@@ -92,9 +98,15 @@ function frame(now) {
     voyage.clock = Math.min(end, voyage.clock + (Math.max(0, wait) / 1000) * speed * sea.hour);
     voyage.last = now;
     showVoyage();
-    if (voyage.clock >= end) return void stop();
+    if (voyage.clock >= end) return void arrive();
   }
   requestAnimationFrame(frame);
+}
+
+// The voyage has played to its end: save it, and let the GM tell what stopped the ship.
+async function arrive() {
+  await stop();
+  if (now.tells) form.requestSubmit();
 }
 
 // Save where the ship is. The server sails the same way again up to that time.
@@ -221,9 +233,10 @@ function showFacts(facts) {
 // What the page offers now: the main button's words, what it does, and the lines around it.
 function offer() {
   const bound = course && (course.bound ? `Course for ${course.bound}` : "Course to open water");
-  const plan = course && `${bound}: ${course.length} ${course.unit} · arrives ${course.arrival}`;
-  const hint = phone.matches ? "" : "Click the water to add a point on the way.";
+  const plan = course && `${bound}: ${course.length} ${course.unit}, ${course.takes} · arrives ${course.arrival}`;
+  const hint = `${press} the water to add a point on the way.`;
   const plotting = { hint, plan, open: true };
+  const leaving = others.querySelector("input:not(:checked)") && "Leave them and set sail";
   if (moved) return { news: ["The story has moved on."], button: "Show the ship now", act: "load" };
   if (voyage)
     return {
@@ -233,12 +246,13 @@ function offer() {
       hint: "Pause to change course.",
       sailing: true,
     };
-  if (order) return { ...plotting, button: "Set sail", act: "sail" };
+  if (order) return { ...plotting, button: leaving || "Set sail", act: "sail" };
   if (sea.stop === "met")
     return {
       news: sea.lines,
       button: "Back to the story",
-      say: "We look at what we have met.",
+      say: sea.tell,
+      tells: true,
       hint: "The GM tells what you meet.",
     };
   if (sea.refusal)
@@ -249,24 +263,41 @@ function offer() {
       back: !sea.remedy || sea.stop,
       hint: sea.remedy && "The GM plays it as your next turn.",
     };
-  if (sea.stop === "arrived")
+  if (sea.tell)
     return {
       news: sea.lines,
       button: "Back to the story",
-      say: sea.port
-        ? `We have reached ${sea.port}. We look around.`
-        : "We have reached the spot we were bound for. We look around.",
-      hint: "The GM tells what you find here. Or plot a course to sail on.",
+      say: sea.tell,
+      tells: true,
+      hint: "The GM tells what happens here. Or plot a course to sail on.",
       open: true,
     };
   if (course)
-    return { ...plotting, news: sea.lines, button: sea.stop ? "Sail on" : "Set sail", act: "sail" };
-  const choose = `Choose a place${phone.matches ? "" : " or click the water"} to plot a course.`;
+    return { ...plotting, news: sea.lines, button: leaving || (sea.stop ? "Sail on" : "Set sail"), act: "sail" };
+  const choose = `Choose a place or ${press.toLowerCase()} the water to plot a course.`;
   return { news: sea.lines, hint: choose, open: true };
 }
 
+// The people of the scene who don't travel with the party: the player says who sails along.
+function askWho() {
+  const who = JSON.stringify(sea.others);
+  if (others.dataset.shown === who) return;
+  others.dataset.shown = who;
+  others.querySelector("div").replaceChildren(
+    ...sea.others.map(([id, name]) => {
+      const [label, tick] = [document.createElement("label"), document.createElement("input")];
+      Object.assign(tick, { type: "checkbox", value: id });
+      label.append(tick, name);
+      return label;
+    }),
+  );
+}
+others.addEventListener("change", () => show());
+others.addEventListener("keydown", (event) => event.key === "Enter" && event.preventDefault()); // it would set sail
+
 let now = {};
 function show() {
+  askWho();
   const held = panel.contains(document.activeElement) && document.activeElement;
   now = offer();
   const where = sea.port ? `In port at ${sea.port}` : sea.stop && !order ? "Stopped at sea" : "At sea";
@@ -300,7 +331,9 @@ function show() {
   find("[data-sea-clear]").hidden = !(now.open && order);
   find(".sea-speed").hidden = !now.sailing;
   find(".sea-hint").textContent = now.hint || "";
-  find(".sea-back").hidden = !now.back;
+  others.hidden = !(sea.others.length && now.act === "sail");
+  others.disabled = busy;
+  find(".sea-back").hidden = !(now.back || !others.hidden);
   if (held && held.closest("[hidden]") && !main.hidden) main.focus(); // its control is gone
   told.closest("figure").classList.toggle("is-plotting", Boolean(now.open));
 }
@@ -310,6 +343,8 @@ form.addEventListener("submit", (event) => {
     busy = true;
     main.textContent = "The GM is telling the story…";
     main.setAttribute("aria-busy", "true");
+    find(".sea-says").textContent = main.textContent;
+    find(".sea-hint").textContent = "";
     return; // a turn, played as if typed
   }
   event.preventDefault();
@@ -331,15 +366,15 @@ find("[data-sea-undo]").addEventListener("click", () => {
 });
 let speed = null;
 try {
-  speed = localStorage.getItem("sea-speed");
+  speed = localStorage.getItem("sea-pace");
 } catch {
-  // Storage can be blocked; the voyage still plays, at Fast.
+  // Storage can be blocked; the voyage still plays, at Normal.
 }
 for (const radio of panel.querySelectorAll("[name=speed]")) {
-  radio.checked = radio.value === (speed || "Fast");
+  radio.checked = radio.value === (speed || "Normal");
   radio.addEventListener("change", () => {
     try {
-      localStorage.setItem("sea-speed", radio.value);
+      localStorage.setItem("sea-pace", radio.value);
     } catch {
       // The choice still works for this page.
     }
@@ -357,26 +392,42 @@ function read(id) {
   }
 }
 
-let drag = null;
+// A mouse or one finger drags the map, two fingers zoom it. `hands` are the pointers down.
+const hands = new Map();
+let drag = null; // {far, hold}: whether it moved the map, and where it took hold of it
+function hold() {
+  const [a, b = a] = [...hands.values()];
+  const [x, y] = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+  return { x, y, apart: Math.hypot(a.x - b.x, a.y - b.y), view: { ...view } };
+}
 box.addEventListener("dragstart", (event) => event.preventDefault());
 box.addEventListener("pointerdown", (event) => {
-  if (event.button === 0 && event.pointerType === "mouse")
-    drag = { x: event.clientX, y: event.clientY, from: { ...view }, far: false };
+  if (event.button !== 0) return;
+  if (event.isPrimary) hands.clear();
+  hands.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  drag = { far: hands.size > 1, hold: hold() };
 });
 box.addEventListener("pointermove", (event) => {
-  if (!drag || !event.buttons) return;
-  const [x, y] = [event.clientX - drag.x, event.clientY - drag.y];
-  if (!drag.far && Math.hypot(x, y) <= 5) return;
+  if (!drag || !hands.has(event.pointerId)) return;
+  hands.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  const [from, to] = [drag.hold, hold()];
+  const slack = event.pointerType === "mouse" ? 5 : 10;
+  if (!drag.far && Math.hypot(to.x - from.x, to.y - from.y) <= slack) return;
   if (!drag.far) box.setPointerCapture(event.pointerId);
   drag.far = true;
-  view.x = drag.from.x + x;
-  view.y = drag.from.y + y;
-  place();
+  const edge = box.getBoundingClientRect();
+  Object.assign(view, from.view, { x: from.view.x + to.x - from.x, y: from.view.y + to.y - from.y });
+  zoom(from.apart ? to.apart / from.apart : 1, to.x - edge.left, to.y - edge.top);
 });
+for (const end of ["pointerup", "pointercancel"])
+  box.addEventListener(end, (event) => {
+    hands.delete(event.pointerId);
+    if (drag && hands.size) drag.hold = hold();
+  });
 box.addEventListener(
   "click",
   (event) => {
-    const dragged = drag && drag.far;
+    const dragged = drag && drag.far && event.detail; // a key press on a dot has no detail
     drag = null;
     const dot = event.target.closest(".map-dot, .map-area");
     if (dot) event.preventDefault();
@@ -386,7 +437,6 @@ box.addEventListener(
     if (busy || !now.open || (dot && !sea.ports.includes(id))) return;
     const { to = "", via = [] } = order || {};
     if (dot) return void plot({ to: id, via });
-    if (event.target.closest(".map-full-open")) return; // a phone opens the whole map instead
     const shape = layer.getBoundingClientRect();
     const spot = [
       (100 * (event.clientX - shape.left)) / shape.width,
@@ -418,18 +468,24 @@ box.addEventListener("keydown", (event) => {
   else return;
   event.preventDefault();
 });
+function findShip() {
+  if (view.zoom < 3) zoom(3 / view.zoom);
+  centre([parseFloat(ship.style.getPropertyValue("--x")), parseFloat(ship.style.getPropertyValue("--y"))]);
+}
 document.querySelector(".sea-tools").addEventListener("click", (event) => {
-  const how = event.target.dataset.zoom;
+  const how = event.target.closest("button")?.dataset.zoom;
   if (how === "in") zoom(1.5);
   else if (how === "out") zoom(1 / 1.5);
   else if (how === "whole") zoom(1 / MOST_ZOOM);
-  else if (how === "ship") {
-    if (view.zoom < 3) zoom(3 / view.zoom);
-    centre([parseFloat(ship.style.getPropertyValue("--x")), parseFloat(ship.style.getPropertyValue("--y"))]);
-  }
+  else if (how === "ship") findShip();
 });
 new ResizeObserver(place).observe(box);
-const fit = () => box.style.setProperty("--shape", picture.naturalWidth / picture.naturalHeight);
+if (sea.remedy) ship.hidden = true; // the marker shows the party, which is ashore
+show();
+function fit() {
+  box.style.setProperty("--shape", picture.naturalWidth / picture.naturalHeight);
+  if (phone.matches) findShip();
+}
 if (picture.complete) fit();
 else picture.addEventListener("load", fit);
 
@@ -445,5 +501,4 @@ document.addEventListener("click", async (event) => {
   location.href = link.href;
 });
 
-if (sea.remedy) ship.hidden = true; // the marker shows the party, which is ashore
-show();
+

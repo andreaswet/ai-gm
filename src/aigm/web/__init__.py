@@ -32,6 +32,7 @@ from starlette.types import Message
 
 from aigm.registry import available
 from aigm.session import (
+    AT_SEA,
     BOND_LEVELS,
     INTENT_ERROR_MESSAGE,
     MAX_PARTY,
@@ -832,18 +833,19 @@ def create_app(
         ask: Literal["plot", "voyage", "stop"],
         to: Field = "",
         via: Field = "",
+        along: Field = "",
         clock: Annotated[int, Form()] = -1,
         until: Annotated[int, Form()] = -1,
         csrf: Field = "",
     ) -> Response:
         """The Map tab's sailing (D-238): the course an order means, the voyage it leads to,
         or the ship stopped at ``until`` and saved. ``via`` is ``x,y`` percents with spaces
-        between the points."""
+        between the points, ``along`` the IDs of who sails with the party."""
         verify_form(request, csrf)
         with open_campaign(existing_campaign_path(name)) as session:
             try:
                 points = tuple((float(x), float(y)) for x, y in (p.split(",") for p in via.split()))
-                order = Order(to or None, points)
+                order = Order(to or None, points, tuple(along.split()))
                 if ask == "plot":
                     return JSONResponse(asdict(session.plot(order, clock)))
                 if ask == "voyage":
@@ -1239,7 +1241,7 @@ def create_app(
                     request,
                     name,
                     session,
-                    action=action,
+                    action="" if text.startswith(AT_SEA) else action,
                     status_code=503,
                     error="The turn could not be completed. Try again.",
                 )

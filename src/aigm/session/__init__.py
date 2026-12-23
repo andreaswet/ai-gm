@@ -58,7 +58,7 @@ from aigm.session.portraits import (
     save_portrait,
 )
 from aigm.session.providers import config_path, fake_providers, live_providers
-from aigm.session.sailing import Order
+from aigm.session.sailing import AT_SEA, Order
 from aigm.session.setting_upload import (
     SETTING_UPLOAD_LIMIT,
     SettingUploadNoSpace,
@@ -82,6 +82,7 @@ from aigm.session.settings import (
 )
 
 __all__ = [
+    "AT_SEA",
     "question_text",
     "MAX_PARTY",
     "OPENING_SCENE",

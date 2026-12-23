@@ -1,3 +1,17 @@
+{# What the party sailed after a turn, on the Map tab (D-238): the latest stretch, the rest folded. #}
+{% macro at_sea(sailed) %}
+  {% if sailed %}
+  <div class="sailed">
+    <p class="kicker">At sea</p>
+    {% if sailed|length > 1 %}
+    <details><summary>Earlier at sea ({{ sailed|length - 1 }})</summary>
+      {% for stretch in sailed[:-1] %}<p>{{ stretch }}</p>{% endfor %}
+    </details>
+    {% endif %}
+    <p>{{ sailed[-1] }}</p>
+  </div>
+  {% endif %}
+{% endmacro %}
 {% macro story_turn(turn, player_name, dice=false, arrival_title=true, open_question=false) %}
   <figure class="margin-note">
     <figcaption class="kicker">{{ turn.actor_name or player_name }} · Turn {{ turn.turn }}</figcaption>
@@ -39,18 +53,7 @@
   </div>
   {% endif %}
   {{ turn.narration|narration_blocks }}
-  {# What the party sailed after this turn, on the Map tab (D-238): the latest stretch, the rest folded. #}
-  {% if turn.sailed %}
-  <div class="sailed">
-    <p class="kicker">At sea</p>
-    {% if turn.sailed|length > 1 %}
-    <details><summary>Earlier at sea ({{ turn.sailed|length - 1 }})</summary>
-      {% for stretch in turn.sailed[:-1] %}<p>{{ stretch }}</p>{% endfor %}
-    </details>
-    {% endif %}
-    <p>{{ turn.sailed[-1] }}</p>
-  </div>
-  {% endif %}
+  {{ at_sea(turn.sailed) }}
   {# The turn ended with a question that invites a detail; answering is optional (D-201). #}
   {% if open_question %}<p class="invite-note"><span aria-hidden="true">❦ </span>Yours to add, or play on.</p>{% endif %}
 {% endmacro %}

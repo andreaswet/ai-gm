@@ -119,10 +119,10 @@ def with_way(
     return replace(routed, route=route)
 
 
-def passage_lines(event: Event) -> list[str]:
+def passage_lines(event: Event | None) -> list[str]:
     """What was sailed after a turn, in plain lines, oldest first."""
     lines = []
-    for leg in event.legs:
+    for leg in event.legs if event is not None else ():
         notes = leg.resolution.details.get("notes", [])
         lines.append(" ".join([f"{leg.resolution.summary}.", *notes]))
     return lines

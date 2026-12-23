@@ -11,8 +11,9 @@ The pack gives the tables and classes; code rolls and checks every pick.
 - ``[creation]``: ``gear`` (tables every character rolls), ``weapons``, ``clothing`` and
   ``hats`` (the tables a class rolls with its own die), ``traits`` (tables the player may
   pick from or roll), ``names`` (a table of names, optional), ``shot`` (shot a gun-user
-  starts with, plus Presence), ``after_death`` (an optional class a dead player character
-  comes back as, once; off unless set).
+  starts with, plus Presence), ``pets`` (the table whose items are animals: each becomes a
+  companion of its owner instead of a thing they carry, optional), ``after_death`` (an
+  optional class a dead player character comes back as, once; off unless set).
 - ``[classes.<id>]``: ``name``, ``text``, ``abilities`` (modifier changes), ``hp`` (dice
   added to Toughness), ``luck_die``, ``weapon_die`` / ``clothing_die`` / ``hat_die`` (0 for
   none), or a fixed ``weapon``; ``items``; ``grants`` (features every member has);
@@ -116,6 +117,8 @@ class Creation:
     names: str
     shot: int
     after_death: str = ""
+    pets: frozenset[str] = frozenset()
+    """The things that are living pets, so companions and never carried (D-243)."""
 
     def offered(self) -> list[str]:
         """The classes a player may pick or roll."""
@@ -246,6 +249,7 @@ def read(
         unknown = [t for t in spec.get(key, ()) if t not in tables]
         if unknown:
             raise ValueError(f"creation.{key}: unknown tables {unknown}")
+    pets = table("pets", required=False)
     return Creation(
         tables,
         classes,
@@ -257,6 +261,7 @@ def read(
         table("names", required=False),
         int(spec.get("shot", 0)),
         after_death,
+        frozenset(k for r in tables[pets].rows for k in r.items) if pets else frozenset(),
     )
 
 

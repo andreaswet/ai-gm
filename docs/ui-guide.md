@@ -122,15 +122,23 @@ characters.
   sidebar is compact enough that every action fits on a 1280 x 900 screen; with three or more in the fight it
   moves under the buttons so the actions stay in view. Below 80rem the order is a one-line
   strip at the top of the panel (D-200).
-- Maps and boards open full-screen on a tap on a phone.
+- Maps and boards open full-screen on a tap on a phone, except a map with the ship's panel, which
+  zooms in place.
 - On a map with a chart the Map tab is where the party sails its own ship (D-238). From 80rem the
   map and the ship's panel sit side by side, so the whole map and the main button show without
   scrolling. One main button changes its words (Set sail, Pause, Sail on, Back to the story) and
   keeps the focus. Clicks plot, a drag moves the map, the wheel zooms. What was sailed shows
   under the latest turn as "At sea", with earlier stretches folded; what was sailed before the
-  first turn shows under the opening, on the Play and Story tabs. Points on the water and zoom
-  are for the desktop; a phone can sail from place to place. Points on the water are for the mouse
-  only: they are extras, and a place's dot can be chosen with the keyboard.
+  first turn shows under the opening, on the Play and Story tabs. On a touch screen one finger
+  drags the map when it is zoomed in, two fingers zoom it and a tap plots; a phone opens the map
+  zoomed in on the ship. Points on the water need a mouse or a finger: they are extras, and a
+  place's dot can be chosen with the keyboard.
+- Before the ship leaves, the course line says how far, how long and when it arrives. When people
+  who don't travel with the party are in the scene, "Who sails with you?" lists them unticked, and
+  the main button says "Leave them and set sail" until all are ticked.
+- When the ship arrives or something stops it, the GM tells it at once, with no button to press
+  (D-242). The player lands on that turn, which shows no words of the player's, since they said
+  none. A stop of the player's own tells nothing.
 - After a break of six hours or more, a "Last time" card sits in the story column just
   above the turn where play stopped: the story so far, then up to three accepted jobs,
   then "Play on". It scrolls with the story, never floats, and never takes focus on load

@@ -6,21 +6,35 @@ worked out. It never says where the ship is: only when the player stopped it.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field, replace
 from itertools import pairwise
 
-from aigm.core import GameState, Leg, entity_title
+from aigm.core import SCENE_TARGET, GameState, Leg, entity_title
 from aigm.core.clock import clock_label
 from aigm.core.terrain import Point, distance
 from aigm.core.worldmap import Atlas, WorldMap
 from aigm.pipeline.apply import _apply_checked, _committed_delta
 from aigm.pipeline.charts import places_on, vague
+from aigm.pipeline.companions import travelling_companions
+from aigm.pipeline.deaths import dead
+from aigm.pipeline.extraction import LAST_PLACE
 from aigm.pipeline.passages import berth, course, helm_of, ship_spot
-from aigm.ruleset import JSON, Helm, IntentError, Passage, Resolution, Ruleset, Sails
+from aigm.ruleset import (
+    JSON,
+    Helm,
+    IntentError,
+    Passage,
+    Resolution,
+    Ruleset,
+    Sails,
+    StateDelta,
+)
 
 Spot = tuple[float, float]
 """Percent across and down the map picture."""
+AT_SEA = "(At sea) "
+"""Starts the words of a turn that a voyage began, not the player (D-242)."""
 MOST_POINTS = 20
 """The most points a player may put on the way."""
 
@@ -33,6 +47,8 @@ class Order:
     to: str | None = None
     """A place ID, or ``None`` for the last point of ``via``."""
     via: tuple[Spot, ...] = ()
+    along: tuple[str, ...] = ()
+    """The IDs of :attr:`SeaView.others` who sail along. The rest stay behind."""
 
 
 @dataclass(frozen=True)
@@ -63,6 +79,12 @@ class SeaView:
     """What happened on the way to that stop, in plain sentences."""
     hour: int = 1
     """The clock ticks in an hour, for the browser's speeds."""
+    others: tuple[tuple[str, str], ...] = ()
+    """``(ID, name)`` of the people in the story's scene who don't travel with the party. The
+    player says who sails along when the ship first leaves after a turn."""
+    tell: str = ""
+    """The words of the turn in which the GM tells why the ship stopped, or empty when it only
+    stopped as the player asked (D-242)."""
 
 
 @dataclass(frozen=True)
@@ -75,7 +97,8 @@ class CourseView:
     unit: str
     arrival: str
     """The game time it gets there, if nothing stops it."""
-    hours: int
+    takes: str
+    """How long that is, such as "about 2 days"."""
 
 
 @dataclass(frozen=True)
@@ -106,6 +129,8 @@ class Sea:
     json: JSON = field(repr=False)
     last: Leg | None = None
     """The last stretch sailed since the latest turn."""
+    others: tuple[str, ...] = ()
+    """See :attr:`SeaView.others`."""
 
     @classmethod
     def of(
@@ -113,6 +138,7 @@ class Sea:
         ruleset: Ruleset,
         state: GameState,
         atlas: Atlas | None,
+        pcs: Collection[str],
         last: Leg | None = None,
         refusal: str = "",
     ) -> Sea | None:
@@ -127,7 +153,17 @@ class Sea:
         if last is not None and last.resolution.details.get("stop") == "met":
             refusal = refusal or "Something is met at sea, and the story goes on there"
         helm = replace(helm, refusal=refusal or helm.refusal)
-        return cls(ruleset, state, atlas, helm, *spot, state.to_json(), last)
+        friends = {*pcs, *travelling_companions(ruleset, state, None)}
+        others = tuple(
+            eid
+            for eid in state.scene.present
+            if eid not in friends
+            and state.entities[eid].kind == "character"
+            and not dead(state, eid)
+        )
+        # Whoever is still there after a first stretch has sailed along.
+        others = () if last is not None else others
+        return cls(ruleset, state, atlas, helm, *spot, state.to_json(), last, others)
 
     def _name(self, place: str | None) -> str | None:
         entity = self.state.entities.get(place or "")
@@ -165,7 +201,19 @@ class Sea:
             self.last.resolution.details.get("stop", "") if self.last else "",
             passage_text(self.last.resolution) if self.last else (),
             self._hour,
+            tuple((eid, self._name(eid) or eid) for eid in self.others),
+            self._tell(),
         )
+
+    def _tell(self) -> str:
+        stop = self.last.resolution.details.get("stop") if self.last else None
+        port = self._name(self.helm.port)
+        why = {
+            "arrived": f"The ship has reached {port or 'the spot it was bound for'}.",
+            "met": "Something is met on the way.",
+            "event": "Something happens on the way.",
+        }.get(stop or "")
+        return f"{AT_SEA}{why} The party has done nothing here yet." if why else ""
 
     def course(self, order: Order) -> JSON:
         """The course an order means. Raises :class:`IntentError` when there is none."""
@@ -195,8 +243,15 @@ class Sea:
             round(sum(distance(a, b) for a, b in pairwise(ahead)) / unit),
             word,
             self._time(arrival),
-            max(1, round((arrival - self.state.clock) / self._hour)),
+            self._takes(arrival - self.state.clock),
         )
+
+    def _takes(self, ticks: int) -> str:
+        day = next((u.size for u in self.ruleset.clock_units() if u.name == "day"), None)
+        if day is not None and ticks > 1.5 * day:
+            return f"about {round(ticks / day)} days"
+        hours = max(1, round(ticks / self._hour))
+        return f"{hours} hour{'' if hours == 1 else 's'}"
 
     def plot(self, order: Order) -> CourseView:
         """The course an order means, with nothing sailed."""
@@ -212,10 +267,35 @@ class Sea:
         held = self.course(order)
         if until is not None and until <= self.state.clock:
             raise IntentError("no time has passed")
-        sailed = self.ruleset.sail(self.json, held, seed, until)
+        behind = [eid for eid in self.others if eid not in order.along]
+        leaving, notes = self._leaving(behind)
+        scene = self.json["scene"]
+        present = [eid for eid in scene["present"] if eid not in behind]
+        before = {**self.json, "scene": {**scene, "present": present}}
+        sailed = self.ruleset.sail(before, held, seed, until)
         if until is not None and sailed.clock < until:
             raise IntentError("the ship stopped before that")
-        return sailed, held
+        resolution = sailed.resolution
+        details = {**resolution.details, "notes": [*notes, *resolution.details.get("notes", [])]}
+        resolution = replace(resolution, deltas=[*leaving, *resolution.deltas], details=details)
+        return replace(sailed, resolution=resolution), held
+
+    def _leaving(self, behind: Collection[str]) -> tuple[list[StateDelta], list[str]]:
+        """Who the ship leaves behind as it sails, and the words for it and for who comes."""
+        port, deltas, notes = self.helm.port, [], []
+        for eid in self.others:
+            name = self._name(eid) or eid
+            name = name[:1].upper() + name[1:]
+            if eid not in behind:
+                notes.append(f"{name} sailed along.")
+                continue
+            deltas.append(StateDelta("remove", SCENE_TARGET, "present", eid))
+            if port is not None:  # the ship was their last place, and it is gone (D-032)
+                deltas.append(StateDelta("set", eid, LAST_PLACE, port))
+            elif self.state.entities[eid].attrs.get(LAST_PLACE) is not None:
+                deltas.append(StateDelta("remove", eid, LAST_PLACE))
+            notes.append(f"{name} was left behind at {self._name(port) if port else 'sea'}.")
+        return deltas, notes
 
     def voyage(self, order: Order, seed: int) -> VoyageView:
         """An order played to its first event, for the browser to show. Nothing is saved."""

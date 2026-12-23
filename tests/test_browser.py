@@ -415,7 +415,8 @@ def test_sailing_on_the_map(server: str, browser: object, size: str) -> None:
         start="own_ship",
     )
     width, height = SIZES[size]
-    page = browser.new_page(viewport={"width": width, "height": height})
+    phone = {"has_touch": True, "is_mobile": True} if size == "phone" else {}
+    page = browser.new_page(viewport={"width": width, "height": height}, **phone)
     if size == "desktop":  # sailing works in a browser that blocks storage
         page.add_init_script(
             "Object.defineProperty(window, 'localStorage',"
@@ -431,8 +432,39 @@ def test_sailing_on_the_map(server: str, browser: object, size: str) -> None:
     expect(page.locator(".sea-where")).to_have_text("In port at Gullhaven · Day 1, hour 1")
     expect(main).to_be_hidden()
 
+    if size == "phone":  # zoomed in on the ship; fingers drag and zoom, and plot nothing
+        layer, box = page.locator(".sea-layer"), page.locator(".map-picture").bounding_box()
+        look = "e => [new DOMMatrix(getComputedStyle(e).transform)].map(m => [m.a, m.e, m.f])[0]"
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        zoom, left, top = layer.evaluate(look)
+        assert zoom == 3 and left < 0
+        fingers = page.context.new_cdp_session(page)
+
+        def touch(kind: str, *points: tuple[float, float]) -> None:
+            places = [{"x": a, "y": b, "id": i} for i, (a, b) in enumerate(points)]
+            fingers.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": places})
+
+        touch("touchStart", (x, y))
+        for step in range(1, 5):
+            touch("touchMove", (x - 10 * step, y + 5 * step))
+        touch("touchEnd")
+        assert layer.evaluate(look) == pytest.approx([3, left - 40, top + 20], abs=1)
+        touch("touchStart", (x - 20, y))
+        touch("touchStart", (x - 20, y), (x + 20, y))
+        touch("touchMove", (x - 30, y), (x + 30, y))
+        touch("touchEnd")
+        assert layer.evaluate(look)[0] == pytest.approx(4.5)
+        assert page.evaluate("scrollY") == 0
+        page.locator("[data-zoom=whole]").tap()
+        expect(plan).to_be_empty()
+        page.touchscreen.tap(x, box["y"] + box["height"] * 0.85)
+        expect(plan).to_contain_text("Course to open water: ")
+        page.locator("[data-sea-clear]").tap()
+
     page.locator('.map-dot[href="#map-place-thorn_landing"]').click()
     expect(plan).to_contain_text("Course for Thorn Landing: ")
+    expect(plan).to_contain_text("miles, 26 hours · arrives")
+    expect(main).to_be_in_viewport()
     straight = plan.text_content()
     if size == "desktop":  # by way of a point on the water; a drag moves the map instead
         box = page.locator(".map-picture").bounding_box()
@@ -452,6 +484,11 @@ def test_sailing_on_the_map(server: str, browser: object, size: str) -> None:
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     _shot(page, size, "7-course")
 
+    # Someone is in the scene who doesn't travel with the party: the player says who comes.
+    expect(main).to_have_text("Leave them and set sail")
+    page.locator(".sea-others label", has_text="Marra Quill").click()
+    expect(main).to_have_text("Set sail")
+
     # Set sail and Clear course in one breath: the voyage keeps the course it was sent with.
     page.evaluate(
         "() => { document.querySelector('.sea-main').click();"
@@ -464,6 +501,8 @@ def test_sailing_on_the_map(server: str, browser: object, size: str) -> None:
     expect(main).to_have_text("Sail on")
     expect(main).to_be_focused()
     expect(news).to_contain_text("The Gull sails ")
+    expect(news).to_contain_text("Marra Quill sailed along.")
+    expect(page.locator(".sea-others")).to_be_hidden()
     paused = page.locator(".sea-where").text_content()
     page.reload()
     expect(page.locator(".sea-where")).to_have_text(paused)
@@ -476,20 +515,17 @@ def test_sailing_on_the_map(server: str, browser: object, size: str) -> None:
 
     for _ in range(5):  # a meeting on the way leads through the story, then on
         page.wait_for_load_state()
-        expect(main).to_be_visible()
-        if main.text_content() in ("Sail on", "Set sail"):
-            main.click()
-            page.locator(".sea-speed label", has_text="Fastest").click()
-            expect(main).not_to_have_text("Pause", timeout=15_000)
-        _shot(page, size, "8-stopped")
-        arrived = "The Gull reaches Thorn Landing" in news.text_content()
-        expect(main).to_have_text("Back to the story")
         main.click()
-        page.wait_for_url("**#latest-turn")
-        if arrived:
+        page.locator(".sea-speed label", has_text="Fast").click()
+        page.wait_for_url("**#latest-turn", timeout=20_000)  # the GM tells it with no button
+        told = page.locator("#latest-turn")
+        expect(told).to_contain_text("(At sea) ")  # the fake GM repeats what it was sent
+        expect(told.locator("blockquote")).to_have_count(0)  # the player said nothing
+        if "The ship has reached Thorn Landing." in told.text_content():
             break
         page.goto(f"{server}/campaigns/plot-{size}/map")
-    assert arrived
-    expect(page.locator("#latest-turn")).to_contain_text("We have reached Thorn Landing.")
+    else:
+        raise AssertionError("the ship never arrived")
+    _shot(page, size, "8-arrived")
     assert watch.problems == []
     page.close()

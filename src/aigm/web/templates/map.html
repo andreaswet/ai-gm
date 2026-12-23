@@ -38,8 +38,8 @@
   <figure class="campaign-map">
     {% if sea %}
     <div class="sea-tools" role="group" aria-label="The map">
-      <button class="button secondary" type="button" data-zoom="in">Zoom in</button>
-      <button class="button secondary" type="button" data-zoom="out">Zoom out</button>
+      <button class="button secondary" type="button" data-zoom="in" aria-label="Zoom in"><span>Zoom in</span></button>
+      <button class="button secondary" type="button" data-zoom="out" aria-label="Zoom out"><span>Zoom out</span></button>
       <button class="button secondary" type="button" data-zoom="whole">Whole map</button>
       <button class="button secondary" type="button" data-zoom="ship">Find the ship</button>
     </div>
@@ -48,8 +48,9 @@
       {% if sea %}<div class="sea-layer">{% endif %}
       {% set picture = url_for('map_picture', name=name).path ~ ("?place=" ~ campaign_map.place|urlencode if campaign_map.place else "") %}
       <img src="{{ picture }}" alt="Map of {{ campaign_map.name }}">
-      {# On a phone a tap on the map, away from the dots, opens it full-screen to zoom (issue #453). #}
-      <button class="map-full-open" type="button" data-opens="map-full" aria-haspopup="dialog" aria-label="Open the map full-screen"></button>
+      {# On a phone a tap on the map, away from the dots, opens it full-screen to zoom (issue #453).
+         A map to sail on zooms in place instead. #}
+      {% if not sea %}<button class="map-full-open" type="button" data-opens="map-full" aria-haspopup="dialog" aria-label="Open the map full-screen"></button>{% endif %}
       {# Vague leads (D-217) first, as soft circles clipped to the picture, so a dot inside one stays on top. #}
       {% set areas = points|selectattr("radius")|list %}
       {% if areas %}
@@ -76,11 +77,13 @@
       {% endif %}
       {% if sea %}</div>{% endif %}
     </div>
+    {% if not sea %}
     <p class="section-note map-zoom-note">Tap the map to open it full-screen.</p>
     <dialog class="map-full" id="map-full" aria-label="Map of {{ campaign_map.name }}">
       <form method="dialog" class="profile-close"><button aria-label="Close">×</button></form>
       <img src="{{ picture }}" alt="Map of {{ campaign_map.name }}" loading="lazy">
     </dialog>
+    {% endif %}
     {% if sea or points %}
       <figcaption class="map-details">
         {% if sea %}
@@ -95,13 +98,18 @@
             <input type="hidden" name="csrf" value="{{ session.csrf }}">
             <input type="hidden" name="after" value="{{ turn }}">
             <input type="hidden" name="action" value="">
+            <fieldset class="sea-others" hidden>
+              <legend>Who sails with you?</legend>
+              <div></div>
+              <p class="section-note">Anyone you leave unticked stays behind.</p>
+            </fieldset>
             <button class="button sea-main" type="submit" hidden></button>
             <button class="button secondary" type="button" data-sea-undo hidden>Undo last point</button>
             <button class="button secondary" type="button" data-sea-clear hidden>Clear course</button>
           </form>
           <fieldset class="sea-speed" hidden>
             <legend>Speed</legend>
-            {% for label in ("Slow", "Fast", "Fastest") %}<label><input type="radio" name="speed" value="{{ label }}">{{ label }}</label>{% endfor %}
+            {% for label in ("Slow", "Normal", "Fast") %}<label><input type="radio" name="speed" value="{{ label }}">{{ label }}</label>{% endfor %}
           </fieldset>
           <p class="section-note sea-hint"></p>
           <p class="sea-back" hidden><a href="{{ url_for('play', name=name).path }}">To the story</a></p>

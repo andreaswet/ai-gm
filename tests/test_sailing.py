@@ -1,5 +1,6 @@
 """Sailing freely on a map with a chart (D-238): courses, voyages, stopping and saving."""
 
+import copy
 import json
 import random
 import re
@@ -384,7 +385,7 @@ def test_a_voyage_is_shown_then_saved_where_the_player_stopped(
     assert "thorn_landing" in view.ports and "gullhaven" not in view.ports
     order = Order("thorn_landing")
     plot = game.plot(order, view.clock)
-    assert plot.bound == "Thorn Landing" and plot.unit == "miles" and plot.hours > 12
+    assert plot.bound == "Thorn Landing" and plot.unit == "miles" and plot.takes == "26 hours"
     voyage = game.voyage(order, view.clock)
     assert voyage.course == plot and voyage.track[0][1:3] == view.at
     assert game.sea_view() == view  # nothing is saved yet
@@ -399,7 +400,7 @@ def test_a_voyage_is_shown_then_saved_where_the_player_stopped(
     with pytest.raises(IntentError, match="moved on"):
         game.stop_ship(order, view.clock, half)  # the same request twice
     now = game.sea_view()
-    assert now is not None and now.clock == half and now.port is None
+    assert now is not None and now.clock == half and now.port is None and now.tell == ""
     assert now.held is not None and now.held.line[0] == now.at
     assert game.latest().sailed == (" ".join(lines),)  # type: ignore[union-attr]
     other = _open(game, tmp_path / "data")
@@ -408,6 +409,10 @@ def test_a_voyage_is_shown_then_saved_where_the_player_stopped(
     game.stop_ship(Order(), now.clock, going_on.track[-1][0])
     assert other.sea_view() == game.sea_view()  # another open session follows
     assert len(other.latest().sailed) == 2  # type: ignore[union-attr]
+    arrived = other.sea_view()
+    assert arrived is not None and "The ship has reached Thorn Landing." in arrived.tell
+    told = other.play_turn(arrived.tell)
+    assert told.player_input == "" and arrived.tell in other._latest.player_input  # type: ignore[union-attr]
 
 
 def test_a_course_is_dropped_when_the_story_moves_the_ship(game: CampaignSession) -> None:
@@ -496,7 +501,7 @@ def test_a_new_campaign_sails_before_its_first_turn(game: CampaignSession, tmp_p
 def test_the_next_turn_hears_of_the_voyage(game: CampaignSession) -> None:
     clock = game.sea_view().clock  # type: ignore[union-attr]
     game.stop_ship(Order("thorn_landing"), clock, clock + 5 * HOUR)
-    brief = passages_brief(game._latest, load_fragment("sailed", 1))
+    brief = passages_brief(game._latest, load_fragment("sailed", 2))
     assert "- The Gull sails " in brief and "toward Thorn Landing." in brief
     assert passages_brief(None, "x") == ""
     game.play_turn("I ask the crew how it went.")
@@ -576,6 +581,7 @@ def test_a_meeting_waits_for_the_story(game: CampaignSession) -> None:
     game.stop_ship(Order("thorn_landing"), 0, end)
     view = game.sea_view()
     assert view is not None and view.stop == "met" and view.lines[-1] == "Something is met at sea."
+    assert view.tell.startswith("(At sea) Something is met on the way.")
     with pytest.raises(IntentError, match="the story goes on there"):
         game.plot(Order("thorn_landing"), end)
     game.play_turn("I look.")
@@ -640,3 +646,40 @@ def test_the_map_tab_asks_and_answers_over_the_web(
     assert client.post("/campaigns/sea/undo", data=undo).status_code == 200
     assert client.post("/campaigns/sea/undo", data=undo).status_code == 409
     assert "Undo last turn" in client.get("/campaigns/sea").text
+
+
+def test_the_player_says_who_sails_along(game: CampaignSession, tmp_path: Path) -> None:
+    people = {"tom": {"name": "the wet sailor"}, "liv": {}, "rex": {"companion": True}}
+    for eid, attrs in people.items():
+        person = {"kind": "character", "name": eid.title(), **attrs}
+        game._state = apply_delta(game._state, StateDelta("create", eid, "", person))
+        game._state = apply_delta(game._state, StateDelta("add", "@scene", "present", eid))
+    with game._open() as store, store._connection:  # as if they were there from the start
+        start = store.load_campaign()[3]
+        start.entities.update(copy.deepcopy({e: game._state.entities[e] for e in people}))
+        start.scene.present += list(people)
+        store._connection.execute(
+            "UPDATE campaign SET initial_state = ?", (json.dumps(start.to_json()),)
+        )
+    before, view = game._state.to_json(), game.sea_view()
+    assert view is not None and view.others == (("tom", "the wet sailor"), ("liv", "Liv"))
+    order = Order("thorn_landing", along=("liv",))
+    assert "The wet sailor was left behind at Gullhaven." in game.voyage(order, 0).lines
+    lines = game.stop_ship(order, 0, 5 * HOUR)
+    assert lines[1:] == ("The wet sailor was left behind at Gullhaven.", "Liv sailed along.")
+    state = game._state
+    assert "tom" not in state.scene.present and {"liv", "rex"} <= set(state.scene.present)
+    assert state.entities["tom"].attrs["last_place"] == "gullhaven"
+    assert game.sea_view().others == ()  # type: ignore[union-attr]
+    game.stop_ship(Order(), 5 * HOUR, 6 * HOUR)  # nobody is asked about again
+    assert "liv" in game._state.scene.present
+    assert _open(game, tmp_path / "data")._state.to_json() == game._state.to_json()
+    game.undo_turn(1, legs=2)
+    game.undo_turn(1, legs=1)
+    assert game._state.to_json() == before
+
+    game.stop_ship(order, 0, 5 * HOUR)
+    game.play_turn("I look back.")
+    game.stop_ship(Order(), 5 * HOUR, 6 * HOUR)  # out at sea there is no place to be left in
+    assert game.latest().sailed[0].endswith("Liv was left behind at sea.")  # type: ignore[union-attr]
+    assert "last_place" not in game._state.entities["liv"].attrs

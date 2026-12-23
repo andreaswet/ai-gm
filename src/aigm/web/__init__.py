@@ -8,12 +8,13 @@ import secrets
 import sqlite3
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import asdict
 from datetime import datetime
 from hashlib import sha256
 from math import ceil
 from pathlib import Path
 from threading import Lock
-from typing import Annotated, BinaryIO
+from typing import Annotated, BinaryIO, Literal
 from urllib.parse import quote
 
 import uvicorn
@@ -46,6 +47,7 @@ from aigm.session import (
     CreationView,
     IntentError,
     OldCampaignError,
+    Order,
     PortraitError,
     ProvidersFactory,
     RulesPackError,
@@ -576,6 +578,7 @@ def create_app(
         scene = session.scene_snapshot()
         board = session.board_view()
         sea = session.hex_view()
+        ship = session.sea_view()
         art = (
             request.url_for("board_picture", name=name, board=board.board.id).path
             if board is not None and board.picture
@@ -631,6 +634,7 @@ def create_app(
             profiles={p.id: p for p in session.people() if p.id in {e.id for e in scene.present}},
             scene_now=scene.display(),
             has_map=session.map_view() is not None,
+            course=ship.held if ship is not None else None,
             portraits=portraits,
             error=error,
             action=action,
@@ -796,14 +800,58 @@ def create_app(
         return Response(data, media_type=media_type, headers=headers)
 
     @app.get("/campaigns/{name}/map")
-    def campaign_map(request: Request, name: str, whole: bool = False) -> Response:
+    def campaign_map(request: Request, name: str, whole: bool | None = None) -> Response:
         with open_campaign(existing_campaign_path(name)) as session:
+            sea = session.sea_view()
+            if whole is None:  # aboard its own ship, the party looks at the sea first (D-238)
+                whole = sea is not None and not sea.remedy
             view = session.map_view(whole=whole)
+            turn = session.summary().turn
         if view is None:
             raise HTTPException(404, "This campaign has no map.")
         return render(
-            request, "map.html", name=name, campaign_map=view, active_tab="map", has_map=True
+            request,
+            "map.html",
+            name=name,
+            campaign_map=view,
+            active_tab="map",
+            has_map=True,
+            # The chart lines up with the setting's own map only.
+            sea=sea if view.place is None and not view.found else None,
+            sea_data=asdict(sea) if sea is not None else None,
+            turn=turn,
         )
+
+    @app.post("/campaigns/{name}/sea/{ask}")
+    def sail(
+        request: Request,
+        name: str,
+        ask: Literal["plot", "voyage", "stop"],
+        to: Field = "",
+        via: Field = "",
+        clock: Annotated[int, Form()] = -1,
+        until: Annotated[int, Form()] = -1,
+        csrf: Field = "",
+    ) -> Response:
+        """The Map tab's sailing (D-238): the course an order means, the voyage it leads to,
+        or the ship stopped at ``until`` and saved. ``via`` is ``x,y`` percents with spaces
+        between the points."""
+        verify_form(request, csrf)
+        with open_campaign(existing_campaign_path(name)) as session:
+            try:
+                points = tuple((float(x), float(y)) for x, y in (p.split(",") for p in via.split()))
+                order = Order(to or None, points)
+                if ask == "plot":
+                    return JSONResponse(asdict(session.plot(order, clock)))
+                if ask == "voyage":
+                    return JSONResponse(asdict(session.voyage(order, clock)))
+                session.stop_ship(order, clock, until)
+                sea = session.sea_view()
+                return JSONResponse(asdict(sea) if sea is not None else None)
+            except (IntentError, ValueError) as exc:
+                now = session.sea_view()
+                moved = now is None or now.clock != clock
+                return JSONResponse({"error": str(exc), "moved": moved}, status_code=409)
 
     @app.get("/campaigns/{name}/people")
     def campaign_people(request: Request, name: str) -> Response:
@@ -1223,19 +1271,24 @@ def create_app(
         return RedirectResponse(request.url_for("play", name=name).path + "#asked", status_code=303)
 
     @app.post("/campaigns/{name}/undo")
-    def undo(request: Request, name: str, turn: Field = "", csrf: Field = "") -> Response:
-        """Take back the latest turn (D-085). ``turn`` names it, so a second press of the
-        same button can't undo the turn before it."""
+    def undo(
+        request: Request, name: str, turn: Field = "", legs: Field = "", csrf: Field = ""
+    ) -> Response:
+        """Take back the latest turn (D-085), or the last stretch sailed since (D-238).
+        ``turn`` and ``legs`` name it, so a second press of the same button can't undo the
+        one before it."""
         verify_form(request, csrf)
         path = existing_campaign_path(name)
         with open_campaign(path) as session:
             try:
-                session.undo_turn(int(turn) if turn.isdigit() else -1)
+                session.undo_turn(
+                    int(turn) if turn.isdigit() else -1, int(legs) if legs.isdigit() else None
+                )
             except TurnWaitingError:
                 return play_page(request, name, session, status_code=409, error=WAITING_MESSAGE)
             except LookupError:
                 return play_page(
-                    request, name, session, status_code=409, error="That turn is already undone."
+                    request, name, session, status_code=409, error="That is already undone."
                 )
         return RedirectResponse(request.url_for("play", name=name).path, status_code=303)
 

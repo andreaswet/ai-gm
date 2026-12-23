@@ -373,6 +373,11 @@ job_examples = ["clear a lair", "hunt a beast", "lay a ghost to rest"]
 - A start may say **`solo = true`** when it is written for one hero (D-156).
   The new-campaign form marks it "One hero only", and a campaign with more
   than one character name can't use it.
+- A start may give the party **its own ship** (D-238): `ship` names a place in the pack
+  that is a ship, such as `ship = "the_gull"`. A place is a ship when it has a `ship` too,
+  naming its type in the rules pack (`ship = "sloop"`), or a table that also sets its
+  stores (`ship = { type = "sloop", food = 14, water = 14 }`); it lies `inside` a port.
+  Only for rules with ships.
 - A start may carry **its own story** (D-161), so one pack can hold a whole
   land and, say, a solo adventure set in it. `background` replaces the pack's
   hidden background for campaigns begun there. `rumors` lists rumor IDs from

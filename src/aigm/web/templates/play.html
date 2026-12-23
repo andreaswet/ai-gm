@@ -227,12 +227,18 @@
               </form>{% endmacro %}
 {% macro undo_fold() %}
       <details class="undo-turn">
-        <summary>Undo last turn</summary>
+        <summary>{% if latest.sailed %}Undo the last stretch sailed{% else %}Undo last turn{% endif %}</summary>
         <form method="post" action="{{ url_for('undo', name=name).path }}">
           <input type="hidden" name="csrf" value="{{ session.csrf }}">
           <input type="hidden" name="turn" value="{{ latest.turn }}">
+          <input type="hidden" name="legs" value="{{ latest.sailed|length }}">
+          {% if latest.sailed %}
+          <p class="muted">This takes back the last stretch sailed: the ship goes back to where it was before it. Turn {{ latest.turn }} stays.</p>
+          <button class="button secondary" type="submit">Yes, take back the last stretch</button>
+          {% else %}
           <p class="muted">This takes back turn {{ latest.turn }} and everything it changed. Played again, it rolls the same dice.</p>
           <button class="button secondary" type="submit">Yes, undo turn {{ latest.turn }}</button>
+          {% endif %}
         </form>
       </details>
 {% endmacro %}
@@ -346,6 +352,9 @@
               {{ story_turn(turn, summary.player_name, dice=true, open_question=loop.last and not waiting and summary.open_question) }}
             </article>
           {% endfor %}
+          {% if course and not waiting %}
+          <p class="course-note">A course is set{% if course.bound %} for {{ course.bound }}{% endif %}. <a href="{{ url_for('campaign_map', name=name).path }}">Sail it on the map</a></p>
+          {% endif %}
           {% if waiting %}
             {% if history %}<div class="ornament" aria-hidden="true"><span class="imprint"></span></div>{% endif %}
             {{ last_time() }}

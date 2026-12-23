@@ -107,6 +107,15 @@ def speed_on(sea: Sea, held: JSON, block: JSON, heading: str, clock: int) -> tup
     return speed, foul
 
 
+def stores_left(block: JSON) -> tuple[tuple[str, str], ...]:
+    """The days of each store, for the player."""
+    return tuple(
+        (store.capitalize(), f"{days} day{'' if days == 1 else 's'}")
+        for store in STORES
+        if type(days := block.get(store, 0)) is int
+    )
+
+
 def use_stores(held: JSON) -> list[str]:
     """Take a day of each store from a ship's block; returns the ones that just ran out."""
     out = []

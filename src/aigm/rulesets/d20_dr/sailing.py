@@ -135,10 +135,12 @@ def sail(
     someone ``aboard`` bleeds to death, that is an event too."""
     start, name, notes = changes.clock, changes.name(ship), changes.notes
     yard.stamp(changes, ship)
-    voyage.put_to_sea(changes, ship)
+    if changes[ship].pop("inside", None) is not None:
+        changes.deltas.append(StateDelta("remove", ship, "inside"))  # out of every land's region
     held = dict(changes[ship].get("ship") or {})
     run = _run(sea, held, {**block, **held}, course, start)
     rolls: list[Roll] = []
+    facts = []
     stop = "ordered"
     dying = [due for eid in aboard if (due := sheet.dies_at(changes[eid])) and due > start]
     last = min(t for t in (until, *dying) if t is not None) if dying else until
@@ -154,9 +156,11 @@ def sail(
         thrown, at = _met(sea, seed, ship, (now - 1) // DAY) if sea.encounter else ([], None)
         if at == now or (at is None and now % DAY == 0):
             rolls += thrown  # shown once the day's die is settled, so it gives nothing away
-        if now % DAY == 0 and (out := voyage.use_stores(held)):
-            stop = "arrived" if run.arrived else "event"
-            notes += [f"The {store} has run out." for store in out]
+        if now % DAY == 0:
+            if out := voyage.use_stores(held):
+                stop = "arrived" if run.arrived else "event"
+                notes += [f"The {store} has run out." for store in out]
+            facts.append((now, voyage.stores_left(held)))
         if at == now:
             stop = "met"
             notes.append("Something is met at sea.")
@@ -190,4 +194,5 @@ def sail(
         run.clock,
         stop,
         tuple((clock, *along(way, done // DAY)) for clock, done in marks),
+        tuple(facts),
     )

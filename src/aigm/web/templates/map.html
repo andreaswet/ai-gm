@@ -1,11 +1,14 @@
 {% extends "base.html" %}
 {% set campaign_title = name|replace("-", " ") %}
 {% block title %}Map · {{ campaign_title }} · AI Game Master{% endblock %}
-{% block body_attributes %} class="single-page reading-page map-page"{% endblock %}
+{% block body_attributes %} class="single-page reading-page map-page{% if sea %} sea-page{% endif %}"{% endblock %}
 {% block content %}
+{% set aboard = sea and not sea.remedy %}
+{# The ship has its own marker and panel. #}
+{% set points = campaign_map.points|rejectattr("id", "equalto", sea.id if sea else "")|list %}
   <header class="listing-header map-heading">
     <h1>{{ campaign_map.name }}</h1>
-    {% if campaign_map.marker %}
+    {% if campaign_map.marker and not aboard %}
       <p class="map-location"><span class="map-pin" aria-hidden="true"></span>You are here · {{ campaign_map.marker.name }}</p>
     {% endif %}
     {% if campaign_map.found %}
@@ -15,7 +18,7 @@
       <p class="map-location">A ringed dot is a place a job leads to.</p>
     {% endif %}
     {% if campaign_map.other %}
-      <p class="map-switch"><a href="{{ url_for('campaign_map', name=name).path }}{% if campaign_map.place or campaign_map.found %}?whole=true{% endif %}">Show the map of {{ campaign_map.other }}</a></p>
+      <p class="map-switch"><a href="{{ url_for('campaign_map', name=name).path }}{% if campaign_map.place or campaign_map.found %}?whole=true{% elif aboard %}?whole=false{% endif %}">Show the map of {{ campaign_map.other }}</a></p>
     {% elif campaign_map.beyond %}
       <p class="map-switch"><a href="{{ url_for('campaign_map', name=name).path }}">Show the places beyond the map</a></p>
     {% endif %}
@@ -33,13 +36,22 @@
   </section>
   {% else %}
   <figure class="campaign-map">
-    <div class="map-picture"{% if not campaign_map.show_dots %} data-hidden-dots{% endif %}>
+    {% if sea %}
+    <div class="sea-tools" role="group" aria-label="The map">
+      <button class="button secondary" type="button" data-zoom="in">Zoom in</button>
+      <button class="button secondary" type="button" data-zoom="out">Zoom out</button>
+      <button class="button secondary" type="button" data-zoom="whole">Whole map</button>
+      <button class="button secondary" type="button" data-zoom="ship">Find the ship</button>
+    </div>
+    {% endif %}
+    <div class="map-picture"{% if not campaign_map.show_dots %} data-hidden-dots{% endif %}{% if sea %} tabindex="0" role="group" aria-label="Map of {{ campaign_map.name }}. Arrow keys move it, plus and minus zoom."{% endif %}>
+      {% if sea %}<div class="sea-layer">{% endif %}
       {% set picture = url_for('map_picture', name=name).path ~ ("?place=" ~ campaign_map.place|urlencode if campaign_map.place else "") %}
       <img src="{{ picture }}" alt="Map of {{ campaign_map.name }}">
       {# On a phone a tap on the map, away from the dots, opens it full-screen to zoom (issue #453). #}
       <button class="map-full-open" type="button" data-opens="map-full" aria-haspopup="dialog" aria-label="Open the map full-screen"></button>
       {# Vague leads (D-217) first, as soft circles clipped to the picture, so a dot inside one stays on top. #}
-      {% set areas = campaign_map.points|selectattr("radius")|list %}
+      {% set areas = points|selectattr("radius")|list %}
       {% if areas %}
       <div class="map-areas">
         {% for point in areas %}
@@ -49,25 +61,56 @@
         {% endfor %}
       </div>
       {% endif %}
-      {% for point in campaign_map.points|rejectattr("radius") %}
+      {% for point in points|rejectattr("radius") %}
         {% set goals = campaign_map.jobs.get(point.id, ()) %}
         <a class="map-dot{% if goals %} map-dot-job{% endif %}{% if point.made %} map-dot-made{% endif %}" href="#map-place-{{ point.id }}" aria-label="{{ point.name }}{% if goals %}, job{% endif %}"
            title="{{ point.name }}" style="--x: {{ point.x }}%; --y: {{ point.y }}%"></a>
       {% endfor %}
-      {% if campaign_map.marker %}
+      {% if sea %}
+        <svg class="sea-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline class="sea-halo"/><polyline class="sea-course"/><polyline class="sea-wake"/></svg>
+        <span class="map-marker sea-ship" aria-hidden="true"><span class="map-pin"></span></span>
+      {% endif %}
+      {% if campaign_map.marker and not aboard %}
         <span class="map-marker" aria-hidden="true" data-place="{{ campaign_map.marker.id }}"
               style="--x: {{ campaign_map.marker.x }}%; --y: {{ campaign_map.marker.y }}%"><span class="map-pin"></span></span>
       {% endif %}
+      {% if sea %}</div>{% endif %}
     </div>
     <p class="section-note map-zoom-note">Tap the map to open it full-screen.</p>
     <dialog class="map-full" id="map-full" aria-label="Map of {{ campaign_map.name }}">
       <form method="dialog" class="profile-close"><button aria-label="Close">×</button></form>
       <img src="{{ picture }}" alt="Map of {{ campaign_map.name }}" loading="lazy">
     </dialog>
-    {% if campaign_map.points %}
+    {% if sea or points %}
       <figcaption class="map-details">
-        <p class="section-note map-instructions">Choose a dot{% if areas %} or a circle{% endif %} to read about a place.</p>
-        {% for point in campaign_map.points %}
+        {% if sea %}
+        {# What the ship does (D-238); sea.js fills it in. The one main button changes its words, so focus stays on it. #}
+        <section class="sea-panel" aria-labelledby="sea-ship" data-sea="{{ sea_data|tojson|forceescape }}" data-url="{{ url_for('sail', name=name, ask='plot').path|replace('/plot', '/') }}">
+          <h2 id="sea-ship">{{ sea.ship }}</h2>
+          <p class="sea-where"></p>
+          <div class="sea-news" role="status"></div>
+          <p class="sea-plan"></p>
+          <p class="visually-hidden sea-says" role="status"></p>
+          <form method="post" action="{{ url_for('turn', name=name).path }}">
+            <input type="hidden" name="csrf" value="{{ session.csrf }}">
+            <input type="hidden" name="after" value="{{ turn }}">
+            <input type="hidden" name="action" value="">
+            <button class="button sea-main" type="submit" hidden></button>
+            <button class="button secondary" type="button" data-sea-undo hidden>Undo last point</button>
+            <button class="button secondary" type="button" data-sea-clear hidden>Clear course</button>
+          </form>
+          <fieldset class="sea-speed" hidden>
+            <legend>Speed</legend>
+            {% for label in ("Slow", "Fast", "Fastest") %}<label><input type="radio" name="speed" value="{{ label }}">{{ label }}</label>{% endfor %}
+          </fieldset>
+          <p class="section-note sea-hint"></p>
+          <p class="sea-back" hidden><a href="{{ url_for('play', name=name).path }}">To the story</a></p>
+          <dl class="sea-facts"></dl>
+          <noscript><p class="notice">Sailing needs JavaScript.</p></noscript>
+        </section>
+        {% endif %}
+        <p class="section-note map-instructions"{% if sea %} hidden{% endif %}>Choose a dot{% if areas %} or a circle{% endif %} to read about a place.</p>
+        {% for point in points %}
           <article class="map-place" id="map-place-{{ point.id }}" tabindex="-1"{% if point == campaign_map.marker %} data-current{% endif %}>
             <h2>{{ point.name }}</h2>
             {% if point.radius %}<p class="map-place-area">Somewhere in this area</p>{% endif %}
@@ -79,4 +122,7 @@
     {% endif %}
   </figure>
   {% endif %}
+{% endblock %}
+{% block scripts %}
+  {% if sea %}<script src="{{ url_for('static', path='/sea.js').path }}?v={{ asset_version }}" defer></script>{% endif %}
 {% endblock %}

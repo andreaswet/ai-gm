@@ -25,7 +25,9 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 uvicorn = pytest.importorskip("uvicorn")
 
-from aigm.session import campaign, fake_providers  # noqa: E402
+from charted import sailing_saltreach  # noqa: E402
+
+from aigm.session import CampaignSession, campaign, fake_providers  # noqa: E402
 from aigm.web import create_app  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,6 +67,8 @@ def _data(folder: Path) -> Path:
     text = (setting / "setting.toml").read_text()
     text = text.replace('start = "forest_road"', 'start = "forest_road"\npicture = "map.png"')
     (setting / "setting.toml").write_text(text + AMBUSH)
+    sailing_saltreach(folder / "settings" / "saltreach")
+    shutil.copytree(ROOT / "playtests" / "rules" / "d20_dr-sample", folder / "rules" / "sea")
     return folder
 
 
@@ -391,5 +395,91 @@ def test_a_new_job_shows_on_the_jobs_button(server: str, browser: object, size: 
     page.reload()
     expect(page.locator("#open-jobs")).to_be_visible()
     expect(page.locator("#jobs-news")).to_be_hidden()
+    assert watch.problems == []
+    page.close()
+
+
+@pytest.mark.parametrize("size", list(SIZES))
+def test_sailing_on_the_map(server: str, browser: object, size: str) -> None:
+    """Plot, set sail, pause, sail on, leave mid-voyage and arrive (D-238)."""
+    data = Path(os.environ["AIGM_DATA_DIR"])
+    CampaignSession.create(
+        data / f"sea-{size}.sqlite3",
+        "d20_dr",
+        "Ann",
+        SEED,
+        providers_factory=fake_providers,
+        setting_id="saltreach",
+        rules_pack="sea",
+        data_dir=data,
+        start="own_ship",
+    ).play_turn("I look out over the harbour.")
+    width, height = SIZES[size]
+    page = browser.new_page(viewport={"width": width, "height": height})
+    watch = Watch(page)
+    expect = sync_api.expect
+    page.goto(f"{server}/login")
+    page.fill("input[name=password]", PASSWORD)
+    page.locator("form button[type=submit]").click()
+    page.goto(f"{server}/campaigns/sea-{size}/map")
+    main, plan, news = (page.locator(css) for css in (".sea-main", ".sea-plan", ".sea-news"))
+    expect(page.locator(".sea-where")).to_have_text("In port at Gullhaven · Day 1, hour 1")
+    expect(main).to_be_hidden()
+
+    page.locator('.map-dot[href="#map-place-thorn_landing"]').click()
+    expect(plan).to_contain_text("Course for Thorn Landing: ")
+    straight = plan.text_content()
+    if size == "desktop":  # by way of a point on the water; a drag moves the map instead
+        box = page.locator(".map-picture").bounding_box()
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] * 0.85
+        page.mouse.click(x, y)
+        expect(plan).not_to_have_text(straight)
+        expect(page.locator(".sea-point")).to_have_count(1)
+        page.mouse.move(x, y)
+        page.mouse.wheel(0, -300)
+        page.mouse.down()
+        page.mouse.move(x - 90, y - 90, steps=4)
+        page.mouse.up()
+        expect(page.locator(".sea-point")).to_have_count(1)
+        page.locator("[data-zoom=whole]").click()
+        page.locator("[data-sea-undo]").click()
+        expect(plan).to_have_text(straight)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    _shot(page, size, "7-course")
+
+    main.click()  # the same button pauses and sails on, so focus stays on it
+    expect(main).to_have_text("Pause")
+    page.wait_for_timeout(500)
+    main.press("Enter")
+    expect(main).to_have_text("Sail on")
+    expect(main).to_be_focused()
+    expect(news).to_contain_text("The Gull sails ")
+    paused = page.locator(".sea-where").text_content()
+    page.reload()
+    expect(page.locator(".sea-where")).to_have_text(paused)
+    main.click()
+    page.wait_for_timeout(300)
+    page.locator(".campaign-tabs a", has_text="Play").click()  # leaving saves the ship's place
+    page.wait_for_url(f"**/campaigns/sea-{size}")
+    expect(page.locator(".sailed summary")).to_have_text("Earlier at sea (1)")
+    page.locator(".course-note a").click()
+
+    for _ in range(5):  # a meeting on the way leads through the story, then on
+        page.wait_for_load_state()
+        expect(main).to_be_visible()
+        if main.text_content() in ("Sail on", "Set sail"):
+            main.click()
+            page.locator(".sea-speed label", has_text="Fastest").click()
+            expect(main).not_to_have_text("Pause", timeout=15_000)
+        _shot(page, size, "8-stopped")
+        arrived = "The Gull reaches Thorn Landing" in news.text_content()
+        expect(main).to_have_text("Back to the story")
+        main.click()
+        page.wait_for_url("**#latest-turn")
+        if arrived:
+            break
+        page.goto(f"{server}/campaigns/sea-{size}/map")
+    assert arrived
+    expect(page.locator("#latest-turn")).to_contain_text("We have reached Thorn Landing.")
     assert watch.problems == []
     page.close()

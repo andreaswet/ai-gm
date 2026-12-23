@@ -1020,12 +1020,15 @@ class D20DR:
             return Resolution(False, f"{who} is not aboard a ship")
         if state.get("fight"):
             return Resolution(False, f"{who} can't take command mid-fight")
-        for pc in self._pcs(state, action.actor):
-            if pc in changes:
-                changes.set(pc, "own_ship", here)
-                changes.set(pc, "captain", pc == action.actor)
+        self._own(changes, here, self._pcs(state, action.actor), action.actor)
         name = changes.name(here)
         return Resolution(True, f"{who} takes command of {name}", deltas=changes.deltas)
+
+    def _own(self, changes: Changes, ship: str, pcs: list[str], captain: str) -> None:
+        for pc in pcs:
+            if pc in changes:
+                changes.set(pc, "own_ship", ship)
+                changes.set(pc, "captain", pc == captain)
 
     def _own_ship(self, action: Action, state: JSON, changes: Changes) -> tuple[str, JSON]:
         """The party's ship the actor is aboard, outside any fight, or ``IntentError``."""
@@ -1117,17 +1120,23 @@ class D20DR:
             None if spot else port,
             course,
             sailing.ahead(course),
-            tuple(
-                (store.capitalize(), f"{days} day{'' if days == 1 else 's'}")
-                for store in STORES
-                if type(days := block.get(store, 0)) is int
-            ),
+            voyage.stores_left(block),
             f"{name} can't sail mid-fight"
             if state.get("fight")
             else f"The party is not aboard {name}"
             if not aboard
             else self._cant_sail(name, block),
+            "" if aboard else f"Go aboard {name}",
         )
+
+    def give_ship(self, state: JSON, ship: str) -> list[StateDelta]:
+        changes = Changes(state)
+        held = changes[ship].get("ship") if ship in changes else None
+        if not isinstance(held, dict) or not ships.whole_ok(held, self.pack.ships):
+            raise IntentError(f"{ship} is not a ship the rules pack knows")
+        crew = _heroes(state)
+        self._own(changes, ship, crew, crew[0])
+        return changes.deltas
 
     def _under_sail(self, state: JSON) -> tuple[Sea, Changes, str, JSON]:
         helm = self.helm(state)

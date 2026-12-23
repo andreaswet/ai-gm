@@ -34,3 +34,38 @@ def charted_saltreach(folder: Path) -> SettingPack:
             f"cell_metres = {CELL}\nunit_metres = 1609.344\n"
         )
     return load_setting_pack(folder)
+
+
+SHIP = """
+[[places]]
+id = "gull"
+name = "The Gull"
+scale = "area"
+inside = "gullhaven"
+ship = { type = "cog", food = 9, water = 9, rum = 2 }
+description = "A round-bellied trader with patched brown sails."
+
+[[starts]]
+id = "own_ship"
+title = "A ship of your own"
+situation = "The Gull lies at the quay, and she is yours."
+place = "gull"
+ship = "gull"
+pace = "relaxed"
+"""
+
+
+def sailing_saltreach(folder: Path) -> SettingPack:
+    """The charted sea with a picture and a start aboard the party's own ship."""
+    charted_saltreach(folder)
+    shutil.copy(ROOT / "settings" / "brackenreach" / "map.png", folder)
+    manifest = folder / "setting.toml"
+    text = manifest.read_text().replace(
+        'start = "gullhaven"', 'start = "gullhaven"\npicture = "map.png"', 1
+    )
+    for place, x, y in (("gullhaven", 34, 47), ("thorn_landing", 76, 47)):  # their dots
+        row = f'id = "{place}"\n'
+        assert row in text
+        text = text.replace(row, f"{row}position = {{ x = {x}, y = {y} }}\n", 1)
+    manifest.write_text(text + SHIP)
+    return load_setting_pack(folder)

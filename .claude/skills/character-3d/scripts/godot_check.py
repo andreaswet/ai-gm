@@ -43,10 +43,10 @@ def main(paths, style):
     for n in names:
         q = out[n]
         lacks, still = MOVES - set(q["moves"]), LOOPS - set(q["loops"])
-        good = not q["missing"] and not lacks and q["meshes"] == 1 and q["surfaces"] == 1 and q["grips"]
+        good = not q["missing"] and not lacks and q["meshes"] == 1 and q["surfaces"] == 1 and q["grips"] and not q["faceless"]
         ok &= good
         print(
-            f"{n}: {'ok' if good else 'NOT OK'}, {q['bones']} bones, {len(q['moves'])} moves, {q['face_shapes']} face shapes, triangles near to far {q['levels']}, click shape {q['capsule']}, {q['texture']}, missing {q['missing']} {sorted(lacks)}; not looping: {sorted(still)}"
+            f"{n}: {'ok' if good else 'NOT OK'}, {q['bones']} bones, {len(q['moves'])} moves, {q['face_shapes']} face shapes, triangles near to far {q['levels']}, click shape {q['capsule']}, {q['texture']}, missing {q['missing']} {sorted(lacks)}; not looping: {sorted(still)}; face not set in: {q['faceless']}"
         )
     for far, q in out["twenty_figures"].items():
         print(f"twenty figures from {float(far):.0f} m: {q['draws']:.0f} draws, {q['triangles']:,.0f} triangles with shadows")

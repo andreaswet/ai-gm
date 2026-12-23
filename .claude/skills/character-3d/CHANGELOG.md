@@ -27,3 +27,4 @@ First version. Built from the lessons of the first human, mallard and wolfkin (s
 - The tunic came through the cloak while shooting.
 - The human's head sat too low between the shoulders, and the hair of the human and the dwarf stuck out over the forehead like the peak of a cap.
 - Feet and capes sank into the ground in the fall.
+- A move that cut off another could keep its expression: a hurt face while walking. Every move now sets the whole face, and the Godot check looks for it.

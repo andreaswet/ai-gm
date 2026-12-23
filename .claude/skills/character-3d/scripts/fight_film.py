@@ -43,14 +43,18 @@ class Actor:
             step = dict(t=t, clip=clip, at=at, yaw=yaw, to=None)
             line.append(step)
             end = t + m["seconds"]
-            if "to" in o:
-                far = math.dist(at, o["to"])
-                end = t + far / m["metres_per_second"]
-                step.update(to=o["to"], end=end, yaw=math.degrees(math.atan2(o["to"][0] - at[0], o["to"][1] - at[1])))
-                at = o["to"]
             after = acts[i + 1][0] if i + 1 < len(acts) else 1e9
-            if end < after and not m["loop"] and clip != "die" or "to" in o:
-                line.append(dict(t=end, clip=o.get("then", "guard"), at=at, yaw=o.get("face", yaw), to=None))
+            if "to" in o:
+                there = o["to"]
+                way = math.atan2(there[0] - at[0], there[1] - at[1])
+                end = t + math.dist(at, there) / m["metres_per_second"]
+                if end > after:  # the next move cuts the walk short, and starts from where the feet are
+                    k = (after - t) / (end - t)
+                    there, end = [a + (b - a) * k for a, b in zip(at, there)], after
+                step.update(to=there, end=end, yaw=math.degrees(way))
+                at, yaw = there, o.get("face", math.degrees(way))
+            if end < after and (not m["loop"] and clip != "die" or "to" in o):
+                line.append(dict(t=end, clip=o.get("then", "guard"), at=at, yaw=yaw, to=None))
         return line
 
     def moment(self, clip, t):

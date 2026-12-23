@@ -19,16 +19,21 @@ func _initialize() -> void:
 		for b in HUMANOID:
 			if sk.find_bone(b) < 0:
 				missing.append(b)
-		var loops := []
-		for a in ap.get_animation_list():
-			if ap.get_animation(a).loop_mode != Animation.LOOP_NONE:
-				loops.append(a)
 		var mesh: MeshInstance3D = s.find_children("*", "MeshInstance3D", true, false)[0]
+		var loops := []
+		var faceless := []  # moves that would keep the look of the move they cut off
+		for a in ap.get_animation_list():
+			var move := ap.get_animation(a)
+			if move.loop_mode != Animation.LOOP_NONE:
+				loops.append(a)
+			var looks := range(move.get_track_count()).filter(func(i): return move.track_get_type(i) == Animation.TYPE_BLEND_SHAPE)
+			if looks.size() < mesh.mesh.get_blend_shape_count():
+				faceless.append(a)
 		var data := RenderingServer.mesh_get_surface(mesh.mesh.get_rid(), 0)
 		var levels := [data["index_count"] / 3]
 		for l in data.get("lods", []):
 			levels.append(l["index_data"].size() / (6 if data["vertex_count"] < 65536 else 12))
-		out[n] = {"bones": sk.get_bone_count(), "missing": missing, "moves": ap.get_animation_list(), "loops": loops, "meshes": s.find_children("*", "MeshInstance3D", true, false).size(), "surfaces": mesh.mesh.get_surface_count(), "face_shapes": mesh.mesh.get_blend_shape_count(), "grips": s.find_child("RightHeld", true, false) != null and s.find_child("LeftHeld", true, false) != null, "capsule": [s.get_node("Body/Shape").shape.radius, s.get_node("Body/Shape").shape.height], "levels": levels, "texture": mesh.get_surface_override_material(0).get_shader_parameter("colour_map").get_class()}
+		out[n] = {"bones": sk.get_bone_count(), "missing": missing, "moves": ap.get_animation_list(), "loops": loops, "faceless": faceless, "meshes": s.find_children("*", "MeshInstance3D", true, false).size(), "surfaces": mesh.mesh.get_surface_count(), "face_shapes": mesh.mesh.get_blend_shape_count(), "grips": s.find_child("RightHeld", true, false) != null and s.find_child("LeftHeld", true, false) != null, "capsule": [s.get_node("Body/Shape").shape.radius, s.get_node("Body/Shape").shape.height], "levels": levels, "texture": mesh.get_surface_override_material(0).get_shader_parameter("colour_map").get_class()}
 		s.free()
 	# a full fight: twenty figures, each playing its own move, seen by the fight camera
 	var world := Node3D.new()

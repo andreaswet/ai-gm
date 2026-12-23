@@ -101,8 +101,8 @@ def add_clips(path, rig, clips, scale, fps=30, tol=0.0012):
             if not b.endswith("Grip"):
                 track(node[b], "rotation", quats(turn[b]), "VEC4", tol)
         track(node["Hips"], "translation", hips, "VEC3", 0.0006)
-        if face and shapes:
-            y = np.array([face.get(s, np.zeros(len(frames))) for s in shapes]).T
+        if shapes:  # also when the face rests, so that it lets go of the look an interrupted move left on it
+            y = np.array([(face or {}).get(s, np.zeros(len(frames))) for s in shapes]).T
             for m in meshes:
                 track(m, "weights", y, "SCALAR", 0.01)
         doc["animations"].append(anim)

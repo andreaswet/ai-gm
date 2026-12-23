@@ -125,15 +125,13 @@ def with_distance(
     meters: int,
     other: str | None = None,
     walker: str | None = None,
-    stride: int | None = None,
 ) -> JSON:
     """The fight with ``eid`` standing ``meters`` from the party (or from ``other``).
 
     On a board (D-120) someone walks instead, as close to that distance as the squares
     allow: ``walker`` (``eid`` by default) moves, measured from ``eid`` when the walker is
-    someone else, else from ``other`` or the nearest creature of the other side. ``stride``,
-    the meters of movement someone closing in has, lets them take the way round a wall or
-    over a ladder. Without a board, only ``eid``'s distance to the party is kept."""
+    someone else, else from ``other`` or the nearest creature of the other side. Without a
+    board, only ``eid``'s distance to the party is kept."""
     walker = walker or eid
     spot = at(fight, walker)
     if spot is not None:
@@ -141,8 +139,21 @@ def with_distance(
         refs = [at(fight, ref)] if ref is not None else _opposite_squares(fight, walker)
         refs = [r for r in refs if r is not None]
         if refs:
-            return _walk(fight, walker, spot, refs, max(0, meters), stride)
+            return _walk(fight, walker, spot, refs, max(0, meters))
     return {**fight, "distance": {**fight.get("distance", {}), eid: max(0, meters)}}
+
+
+def close_in(fight: JSON, eid: str, goal: int, stride: int, walker: str | None = None) -> JSON:
+    """The fight with ``eid`` and the party closer, down to ``goal`` meters if ``stride``
+    meters of movement get that far. On a board ``eid`` walks to the nearest of the other
+    side, or ``walker`` to ``eid``, by the shortest real way: round a wall, up a ladder."""
+    mover = walker or eid
+    spot = at(fight, mover)
+    refs = [at(fight, eid)] if walker else _opposite_squares(fight, eid)
+    refs = [r for r in refs if r is not None]
+    if spot is None or not refs:
+        return with_distance(fight, eid, max(goal, distance(fight, eid, walker) - stride))
+    return _walk(fight, mover, spot, refs, goal, stride)
 
 
 # -- The board (D-040, D-120) --------------------------------------------------------------
@@ -230,7 +241,12 @@ def taken(fight: JSON, eid: str) -> tuple[set[Square], set[Square]]:
 
 
 def _walk(
-    fight: JSON, eid: str, spot: Square, refs: list[Square], meters: int, stride: int | None
+    fight: JSON,
+    eid: str,
+    spot: Square,
+    refs: list[Square],
+    meters: int,
+    stride: int | None = None,
 ) -> JSON:
     board = board_of(fight)
     assert board is not None
@@ -244,14 +260,15 @@ def _walk(
         return fight
     blocked, occupied = taken(fight, eid)
     if stride is not None and near(spot) > want:
-        found = reach(board, spot, stride // square_meters(fight), blocked, WAYS)
+        budget = stride // square_meters(fight)
+        found = reach(board, spot, budget, blocked, WAYS)
         next_to = {sq for r in refs for sq in beside(board, r, WAYS)}
         goals = {sq for sq in next_to if sq not in occupied and near(sq) <= 1}
         way = path(board, spot, goals, blocked, WAYS) if goals else None
         free = [sq for sq in way or () if sq in found and sq not in occupied]
         if free:
             return _with_at(fight, eid, next((sq for sq in free if near(sq) <= want), free[-1]))
-    found = reach(board, spot, budget, blocked, WAYS)
+    found = reach(board, spot, budget, blocked, WAYS)  # as near as it gets, or away
     best = min(
         (sq for sq in found if sq == spot or sq not in occupied),
         key=lambda sq: (abs(near(sq) - want), found[sq], sq[1], sq[0], sq[2:]),

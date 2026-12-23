@@ -2883,8 +2883,7 @@ class D20:
                 shot = self._foe_shot(char, name, apart)
                 if shot is not None and apart > 2 * shot and stride:
                     # A shooter comes only as close as its range (issue #339).
-                    apart = max(shot, apart - stride)
-                    fight = fights.with_distance(fight, foe.id, apart, stride=stride)
+                    fight = fights.close_in(fight, foe.id, shot, stride)
                     apart = fights.distance(fight, foe.id)  # walls may keep it farther (D-120)
                     moves.append({"name": name, "meters": apart})
                     log.append(f"{name} moves in, now {apart} m away")
@@ -2919,8 +2918,8 @@ class D20:
                             continue
                     if stride:  # a long-reach row attacks from its reach (D-115)
                         far = monsters.row_reach(self, char)
-                        apart = max(far if far > self.pack.reach else 0, apart - stride)
-                        fight = fights.with_distance(fight, foe.id, apart, stride=stride)
+                        goal = far if far > self.pack.reach else 0
+                        fight = fights.close_in(fight, foe.id, goal, stride)
                         apart = fights.distance(fight, foe.id)  # D-120
                         moves.append({"name": name, "meters": apart})
                         log.append(
@@ -4388,7 +4387,7 @@ class D20:
             except ValueError as exc:
                 raise IntentError(f"{name} can't move to {to.upper()}: {exc}") from None
         elif fights.at(fight, action.actor) is not None:  # on a board the character walks
-            walked = self._walk(fight, action.actor, toward, meters, stride)
+            walked = self._walk(fight, action.actor, toward, stride)
         if walked is not None:
             if walked == fight:
                 raise IntentError(f"{name} has no free square to move to")
@@ -4482,13 +4481,18 @@ class D20:
         )
 
     @staticmethod
-    def _walk(fight: JSON, eid: str, toward: str | None, meters: int, stride: int) -> JSON:
-        """The fight with ``eid`` walked ``meters`` on the board: toward a foe, or away from
-        the nearest ones (D-120). ``stride`` is all the movement left, for a way round."""
+    def _walk(fight: JSON, eid: str, toward: str | None, meters: int) -> JSON:
+        """The fight with ``eid`` walked up to ``meters`` on the board: toward a foe, or away
+        from the nearest ones (D-120)."""
         if toward is not None:
-            apart = fights.distance(fight, toward, eid)
-            return fights.with_distance(fight, toward, apart - meters, walker=eid, stride=stride)
+            return fights.close_in(fight, toward, 0, meters, walker=eid)
         return fights.with_distance(fight, eid, fights.distance(fight, eid) + meters)
+
+    @staticmethod
+    def _gets_at(fight: JSON, eid: str, target: str, reach: int, meters: int) -> bool:
+        """Whether ``eid`` gets within ``reach`` of a foe with ``meters`` of movement."""
+        near = fights.close_in(fight, target, 0, meters, walker=eid)
+        return fights.distance(near, target, eid) <= reach
 
     @staticmethod
     def _party(fight: JSON | None, eid: str, char: JSON) -> bool:
@@ -6287,7 +6291,8 @@ class D20:
         movement = self._left(fight, action.actor, char)
         steps = 0
         if not ranged and apart > reach and (pack.movement or weapon.reach is not None):
-            if apart - movement > reach:
+            near = fights.close_in(fight, target, 0, movement, walker=action.actor)
+            if fights.distance(near, target, action.actor) > reach:  # or walls in the way (D-120)
                 raise IntentError(f"{foe_name} is out of reach")
             if fights.is_prone(fight, action.actor):
                 raise IntentError(f"{name} is prone: stand up first (a free action)")
@@ -6298,14 +6303,8 @@ class D20:
             if fell := self._footing(action, state, dice, movement):
                 return fell  # a fall on rough ground: the same (issue #411)
             # Movement is not an action: close in with the movement left, then strike.
-            steps = min(apart, movement)
-            stood = fight
-            fight = fights.with_distance(
-                fight, target, apart - steps, walker=action.actor, stride=movement
-            )
-            steps = max(steps, fights.walked(stood, fight, action.actor))
-            if fights.distance(fight, target, action.actor) > reach:  # walls in the way (D-120)
-                raise IntentError(f"{foe_name} is out of reach")
+            steps = fights.walked(fight, near, action.actor) or min(apart, movement)
+            fight = near
             state = {**state, "fight": fight}
             closed.append(StateDelta("set", FIGHT_TARGET, "", fight))
         if not ranged and (seen := fights.sight(fight, action.actor, target)).state == "blocked":
@@ -7839,7 +7838,7 @@ class D20:
         partner, held = maneuvers.partner(state, actor)
         unarmed = self.pack.weapons.get(self.pack.unarmed)
         weapon = unarmed if partner else self._wielded(char)
-        span = self._reach(weapon) + (0 if prone else left)  # moving first is free
+        span, steps = self._reach(weapon), 0 if prone else left  # moving first is free
         has_distance = self.pack.movement is not None or (
             weapon is not None and weapon.reach is not None
         )
@@ -7847,7 +7846,7 @@ class D20:
             t
             for t in targets
             if (not partner or t[0] == partner)
-            and (not has_distance or fights.distance(fight, t[0], actor) <= span)
+            and (not has_distance or self._gets_at(fight, actor, t[0], span, steps))
         )
         kinds: tuple[str | None, ...] = (None,)
         if weapon is not None and len(weapon.types) > 1:

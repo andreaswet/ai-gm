@@ -51,6 +51,7 @@ title = "A ship of your own"
 situation = "The Gull lies at the quay, and she is yours."
 place = "gull"
 ship = "gull"
+people = ["marra_quill"]
 pace = "relaxed"
 """
 

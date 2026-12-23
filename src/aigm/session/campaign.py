@@ -108,7 +108,7 @@ from aigm.ruleset import (
     TreasureDeck,
 )
 from aigm.session.loot import FindView, LootView, carried_finds, loot_view
-from aigm.session.sailing import CourseView, Order, Sea, SeaView, VoyageView, passage_text
+from aigm.session.sailing import AT_SEA, CourseView, Order, Sea, SeaView, VoyageView, passage_text
 from aigm.session.settings import (
     CARD,
     START_KEY,
@@ -1773,7 +1773,8 @@ class CampaignSession:
             refusal = "The campaign has ended"
         elif self._waiting_turn() is not None:
             refusal = "A roll waits in the story"
-        return Sea.of(self.ruleset, self._state, atlas, legs[-1] if legs else None, refusal)
+        pcs = self._state.pcs(self._player_id)
+        return Sea.of(self.ruleset, self._state, atlas, pcs, legs[-1] if legs else None, refusal)
 
     def _ready_sea(self, clock: int) -> Sea:
         """The ship ready for an order given at ``clock``. Raises :class:`IntentError` when it
@@ -2139,7 +2140,7 @@ class CampaignSession:
         return TurnView(
             turn=event.turn,
             actor_name=entity_title(known.attrs) if known else None,
-            player_input=event.player_input,
+            player_input="" if event.player_input.startswith(AT_SEA) else event.player_input,
             narration=event.narration,
             outcome="\n".join(map(self.ruleset.narration_brief, results)) if results else None,
             rolls=tuple(

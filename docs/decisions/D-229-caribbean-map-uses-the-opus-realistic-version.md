@@ -9,4 +9,4 @@
 
 **Why:** Andreas compared the two versions on 2026-12-23. He found the Opus version "indistinguishable from a real aerial photo" and more practical to carry on with. It met every limit in the brief and fixed its review faults in one round. Astra's first round also met the limits, but it had land and sea only and still had faults to fix. Speed on the iPhone is not yet measured for either version, so it is no part of this choice. A slow phone result can change the detail settings, not the choice of version. This rules out the Cozy chart colours for the 3D map. A painted chart can still be used for the 2D Map tab.
 
-**Status:** accepted. Supersedes the look part of D-212.
+**Status:** accepted; partly superseded by D-234 (the phone version is optional). Supersedes the look part of D-212.

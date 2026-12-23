@@ -12,4 +12,4 @@
 
 **Why:** The human plays from a phone and doesn't run a terminal. A shared session layer keeps the CLI and web app consistent and keeps rules out of the UI. The password is required because every turn spends API credit.
 
-**Status:** accepted
+**Status:** accepted; partly superseded by D-234 (desktop first, not phone and mobile-first)

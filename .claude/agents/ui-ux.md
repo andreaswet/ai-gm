@@ -27,7 +27,8 @@ touches. Answer with:
 2. What is shown and what is folded, with fold labels.
 3. How it fits the length limits in the worst case (name the worst case).
 4. The exact player-facing words for new labels and buttons.
-5. What changes on a phone.
+5. How it uses a desktop screen (1440 × 900). Desktop comes first (D-234); mention
+   the phone only if something that works there today would break.
 Keep it under 40 lines. Prefer changing or removing existing parts over
 adding new ones (golden rule 8).
 
@@ -41,9 +42,10 @@ The main agent gives you a branch with a screen change.
    never published content.
 2. Reach every state the change touches, including the worst case from the
    guide (many foes, many actions, long names).
-3. Take screenshots of each state at 390 × 844 and 1440 × 900, light and dark.
+3. Take screenshots of each state at 1440 × 900, light and dark, and one of the
+   main state at 390 × 844 for the quick phone look (guide §6).
    Save them under `/tmp/ui-check/<branch>/` with names like
-   `fight-phone-dark.png`. Look at every one.
+   `fight-desktop-dark.png`. Look at every one.
 4. Check the guide's section 9 list. Measure what you can in the page
    (heights, contrast of new colours, tap sizes, font sizes) instead of
    guessing.
@@ -52,7 +54,7 @@ Answer in this shape, under 40 lines:
 
 ```
 Verdict: PASS | FIX FIRST
-Screens checked: <state> at phone/desktop, light/dark
+Screens checked: <state> at desktop, light/dark; phone quick look: <state>
 Findings (most important first):
 1. [guide §N] What is wrong, where (file:line or screenshot), the fix.
 Screenshots: /tmp/ui-check/<branch>/

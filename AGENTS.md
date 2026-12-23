@@ -44,6 +44,7 @@ The human is not a programmer. Don't ask them to approve technical fixes.
 
 ## Screens the player sees (D-132)
 - Every change to what the player sees follows `docs/ui-guide.md`.
+- Design for desktop first. A phone sets no limits, but don't remove what works there (D-234).
 - Claude runs the `ui-ux` agent (`.claude/agents/ui-ux.md`) in plan mode before building a new or changed screen, and in check mode before opening a PR that changes `src/aigm/web/` or text a ruleset shows the player. The PR's "How I tested it" gives the verdict. No PR opens while it says FIX FIRST.
 - Codex reviews screen changes against the same guide.
 

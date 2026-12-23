@@ -17,4 +17,4 @@
 - The three.js map measured 40 to 50 frames a second on an iPhone 13. The Godot map has no phone measurement on record yet and needs one before it replaces the picture.
 - The closed PR also held work that is not tied to three.js and may be worth lifting from its branch when the Godot map is put into the Map tab: the Map tab layout around the map (place names over the map, a places list as the keyboard route, full screen, the picture as the fallback), which passed the `ui-ux` check (D-132).
 
-**Status:** accepted
+**Status:** accepted; partly superseded by D-234 (the phone measurement)

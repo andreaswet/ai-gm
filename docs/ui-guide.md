@@ -12,17 +12,13 @@ Then fix this guide in the same PR.
 ## 1. The story comes first
 
 - The story column is the game. Every other part of the page serves it.
-- On a phone, the story keeps **at least half the screen height** in every
-  state: a fight, a rest, a roll waiting for a choice, an open fold.
 - Nothing floats over story text or over a button. Panels dock beside or below
   the story (D-035, D-040), never on top of it.
 - One exception (D-155): right after the player sends a turn that rolled, one
   roll card with the spinning dice opens over the story. It shows one roll,
   closes on one tap or key, never opens with reduced motion and never opens on
   a plain page load.
-- After a result, the player reads what happened first and acts second. A panel
-  that reopens after each turn starts folded to one summary line on a phone,
-  for example "Fight · Round 2 · your move".
+- After a result, the player reads what happened first and acts second.
 
 ## 2. Order of information
 
@@ -78,8 +74,7 @@ breaks between words unless one word is wider than the column.
 | What | Limit |
 |---|---|
 | Buttons shown at once in one panel | 6. More go into groups or a "More actions (N)" fold. |
-| Inner scrolling | None for 8 items or fewer. Never two scroll areas stacked on a phone. |
-| Panel open by default on a phone | At most 40% of the screen height. |
+| Inner scrolling | None for 8 items or fewer. |
 | One line of a list row | Name, one number, one state word. Details open on tap. |
 | Choice explanation | One line per choice. |
 | Button sub-line | One line; reasons go in a fold (D-165). |
@@ -105,10 +100,16 @@ characters.
 - A button press shows in the story as a small label ("Wren · Turn 3 ·
   Attack"), not in the big italic used for typed words.
 
-## 6. Phone and desktop
+## 6. Desktop first
 
-- Check every changed screen at **390 × 844** (phone) and **1440 × 900**
-  (desktop). The phone layout starts at `max-width: 43rem`. From
+- Design for a desktop browser (D-234) and check every changed screen at
+  **1440 × 900**. A phone's size or speed is never a reason to drop or shrink
+  something on desktop.
+- What works on a phone today stays for now. Give a changed screen one quick look
+  at **390 × 844**: it opens, the story can be read, the main buttons can be
+  reached. A new feature may be desktop only; the PR says so.
+- The phone layout starts at `max-width: 43rem`; there the fight panel starts
+  folded to one summary line after each result (D-163). From
   `min-width: 80rem` the play page is an open book, with the place, opening and people
   on the left page and the story on the right; in a fight the people stay a narrow list
   so the fight panel fits beside the story (D-190).
@@ -125,7 +126,7 @@ characters.
 - After a break of six hours or more, a "Last time" card sits in the story column just
   above the turn where play stopped: the story so far, then up to three accepted jobs,
   then "Play on". It scrolls with the story, never floats, and never takes focus on load
-  (D-224). It is story content, so §4's 40% limit for open panels does not apply to it.
+  (D-224).
 - A line that starts with "?" asks the GM a question instead of playing a turn. The
   answer shows under the latest turn as "You asked the GM", in the story column, until
   the next turn; the composer's hint says so (D-223).
@@ -151,7 +152,7 @@ characters.
   read out as the page heading.
   A card's name keeps one line and may end in "…": the full name is in the
   note above the tool row once picked, the Sheet and the fight panel. Both are exceptions to "Cut-off
-  content", so the story keeps half the screen whatever the names.
+  content".
 
 ## 7. Light and dark
 
@@ -177,10 +178,10 @@ characters.
 
 The `ui-ux` agent checks this list and gives a verdict:
 
-- [ ] Story keeps half the phone screen in every state the change touches.
+- [ ] The story comes first, and nothing covers it beyond the exceptions in sections 1 and 3.
 - [ ] Order is: what happened, what I can do, reference.
 - [ ] Length limits hold in the worst case.
 - [ ] No internal words; rules words come from the ruleset.
 - [ ] Each choice explains itself in one line.
-- [ ] Phone and desktop, light and dark, all checked with screenshots.
+- [ ] Desktop, light and dark, checked with screenshots; one quick look on a phone.
 - [ ] Contrast, tap size, text size and keyboard checked.

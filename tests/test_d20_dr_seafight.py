@@ -842,3 +842,75 @@ def test_malformed_song_counts_are_refused(rs):
     assert rs.validate_delta(StateDelta("set", "gull", "ship.songs", good), state)
     for bad in ({"hushed": ["mend"]}, {"day": "x"}, {"sung": -1}, {"other": 1}):
         assert not rs.validate_delta(StateDelta("set", "gull", "ship.songs", bad), state)
+
+
+# --- the enemy's morale (D-247, issue #895) ---
+
+
+def _met(rs, theirs: dict | None = None, kind: str = "cog") -> tuple[dict, dict]:
+    """A state in a sea fight with the raven alongside, and the fight."""
+    state = _state(rs, theirs={"type": kind, **(theirs or {})})
+    fight_now = seafight.start(rs.pack.sea, "gull", ["raven"], ["ann", "bo"], None, Dice(1))
+    return {**state, "fight": fight_now}, fight_now
+
+
+@pytest.mark.parametrize(("dice", "yields"), [((1, 1), True), ((6, 6), False)])
+def test_a_crew_tests_its_morale_when_the_hull_drops_below_a_third(rs, dice, yields):
+    state, fight_now = _met(rs)
+    sail = _sail(rs, state, fight_now, Script(*dice))
+    most = sail.block("raven")["max_hp"]
+    sail.hurt("raven", most - most // 3 + 1, "Fire")
+    assert sail.able("raven") is not yields and seafight.over(sail) is yields
+    assert ("strike their colours" in sail.changes.notes[-1]) is yields
+    before = len(sail.dice.log)
+    sail.hurt("raven", 1, "Fire")  # below a third already: no second test
+    assert len(sail.dice.log) == before == 1
+    if yields:  # it moves and fires no more, and stays afloat
+        seafight.enemy_turn(sail, "raven", "gull")
+        assert len(sail.dice.log) == before and sail.afloat("raven")
+        assert "(surrendered)" in seafight.snapshot(sail)
+
+
+def test_a_crit_tests_morale_once_a_fight(rs):
+    state, fight_now = _met(rs, {"hp": 90, "max_hp": 90, "armor": 0, "armor_max": 0})
+    sail = _sail(rs, state, fight_now, Script(20, 1, 6, 6, 20, 1))
+    sail.fire("gull", "small_arms", "raven", None)
+    sail.fire("gull", "small_arms", "raven", None)
+    assert [r.label for r in sail.dice.log].count("The Raven morale") == 1
+    sail.fire("raven", "small_arms", "gull", None)  # the party's own crew is the GM's to test
+    assert "The Gull morale" not in [r.label for r in sail.dice.log]
+
+
+def test_the_black_flag_can_end_a_fight_before_a_shot(rs):
+    turn = {"target": "raven", "moves": ["ahead"], "black_flag": True}
+    result = _turn(rs, _state(rs), Script(1, 1), **turn)
+    assert _fight(result) is None
+    notes = result.details["notes"]
+    assert "The Gull raises the black flag." in notes and "The sea fight is over." in notes
+    after = _with_fight(_state(rs), result)
+    assert after["entities"]["raven"]["ship"]["broken"] is True
+    after["fight"] = None
+    with pytest.raises(IntentError, match="surrendered"):
+        _turn(rs, after, Dice(1), target="raven", moves=["ahead"])
+    after["scene"]["location"] = "raven"  # and the party can take her
+    taken = rs.resolve(Action("take_command", "ann"), after, Dice(1))
+    ship = next(d.value for d in taken.deltas if d.target == "raven" and d.path == "ship")
+    assert ship["broken"] is False
+
+
+@pytest.mark.parametrize(
+    ("dice", "words"), [((1, 1), "no fight on deck"), ((6, 6), "hand to hand")]
+)
+def test_a_boarded_crew_may_yield(rs, dice, words):
+    state = _state(rs)
+    state["fight"] = _touching(rs, state)
+    result = _turn(rs, state, Script(6, 1, *dice), moves=[], orders=[{"order": "board"}])
+    assert any(words in n for n in result.details["notes"]) and _fight(result) is None
+
+
+@pytest.mark.parametrize("kind", ["ghost_cog", "sea_beast"])
+def test_some_crews_never_yield(rs, kind):
+    state, fight_now = _met(rs, kind=kind)
+    sail = _sail(rs, state, fight_now, Script(1, 1))
+    sail.falter("raven", "a crit")
+    assert sail.able("raven") and not sail.dice.log

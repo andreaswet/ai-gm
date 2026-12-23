@@ -255,6 +255,8 @@ class Sail:
             (soak,) = self.dice.roll(1, sides, label=f"{aim} hull")
             damage = max(0, damage - soak)
         self.hurt(target, damage, f"{name}'s {order.replace('_', ' ')}")
+        if d20 == 20:
+            self.falter(target, "a crit")
 
     def attacks(self, sid: str, order: str) -> int:
         block = self.block(sid)
@@ -300,8 +302,33 @@ class Sail:
                 notes.append(f"{name} is slain and sinks beneath the waves.")
             elif left == 0:
                 notes.append(f"{name} is a derelict: no speed and no crew actions.")
+            elif left * 3 < block["max_hp"] <= block["hp"] * 3:
+                self.falter(sid, "a hull below a third")
             return
         self.sinking(sid)
+
+    def able(self, sid: str) -> bool:
+        """An enemy ship that can still fight: afloat, no derelict, its colours flying."""
+        return self.afloat(sid) and not self.derelict(sid) and not self.block(sid).get("broken")
+
+    def falter(self, sid: str, why: str) -> None:
+        """An enemy crew tests its morale, once a fight for each reason (D-247); one that
+        fails strikes its colours and takes no further turn."""
+        tried = self.fight.setdefault("tried", {}).setdefault(sid, [])
+        fearless = {"monster", "never_yields"} & self.traits(sid)
+        if sid not in self.fight["foes"] or not self.able(sid) or fearless or why in tried:
+            return
+        tried.append(why)
+        name, skill = self.changes.name(sid), self.skill(sid)
+        total = sum(self.dice.roll(2, 6, label=f"{name} morale")) + skill
+        ok = total >= self.sea.morale
+        if not ok:
+            self.set_block(sid, broken=True)
+        self.changes.notes.append(
+            f"{name}'s crew tests its morale after {why}: {total} with crew skill {skill:+d}, "
+            f"{self.sea.morale} needed. "
+            + ("They fight on." if ok else "They strike their colours and surrender the ship.")
+        )
 
     def sinking(self, sid: str) -> None:
         if not self.sea.sinking:
@@ -450,7 +477,7 @@ def enemy_turn(sail: Sail, sid: str, party: str) -> None:
     """An enemy ship's turn by code: the move that best brings its guns to bear, then fire."""
     if sail.fight.get("boarded") or not sail.afloat(sid) or not sail.afloat(party):
         return
-    if sail.derelict(sid):
+    if not sail.able(sid):
         return
     spot, block = sail.spot(sid), sail.block(sid)
     foe = _hex(sail.spot(party))
@@ -673,12 +700,18 @@ def party_turn(sail: Sail, actor: str, params: JSON, pcs: list[str]) -> None:
             by(order)
             target = _alongside(sail, party, order.get("target"), "board")
             if target is not None:
+                sail.falter(target, "being boarded")
                 sail.fight["boarded"] = target
                 sail.set_block(party, boarded=target)  # lashed together until they cast off
                 sail.set_block(target, boarded=party)
+                fights = sail.able(target) or sail.derelict(target)
                 sail.changes.notes.append(
-                    f"The crew boards {sail.changes.name(target)}: the fight goes on hand to "
-                    "hand, person against person."
+                    f"The crew boards {sail.changes.name(target)}: "
+                    + (
+                        "the fight goes on hand to hand, person against person."
+                        if fights
+                        else "its crew has surrendered, so there is no fight on deck."
+                    )
                 )
                 return
 
@@ -842,6 +875,7 @@ def snapshot(sail: Sail) -> str:
         block, at = sail.block(sid), _hex(spot)
         state = " (anchored)" if spot.get("anchored") else ""
         state += " (derelict)" if block["hp"] <= 0 else ""
+        state += " (surrendered)" if sid != party and block.get("broken") else ""
         line = (
             f"{sail.changes.name(sid)}: {hexes.hex_name(at)} facing "
             f"{hexes.FACINGS[int(spot.get('facing', 0)) % 6]}, {block['hp']}/{block['max_hp']} HP"
@@ -874,7 +908,7 @@ def over(sail: Sail) -> bool:
     """Whether the fight has ended (boarded, the party ship gone, no enemy able to fight);
     when it has, what is due to sink sinks now."""
     party = sail.fight["party_ship"]
-    able = [f for f in sail.fight["foes"] if sail.afloat(f) and not sail.derelict(f)]
+    able = [f for f in sail.fight["foes"] if sail.able(f)]
     if not (sail.fight.get("boarded") or not sail.afloat(party) or not able):
         return False
     for sid, spot in sail.fight["ships"].items():

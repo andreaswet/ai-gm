@@ -85,7 +85,7 @@
       <figcaption class="map-details">
         {% if sea %}
         {# What the ship does (D-238); sea.js fills it in. The one main button changes its words, so focus stays on it. #}
-        <section class="sea-panel" aria-labelledby="sea-ship" data-sea="{{ sea_data|tojson|forceescape }}" data-url="{{ url_for('sail', name=name, ask='plot').path|replace('/plot', '/') }}">
+        <section class="sea-panel" aria-labelledby="sea-ship" data-sea="{{ sea_data|tojson|forceescape }}" data-url="{{ url_for('sail', name=name, ask='plot').path }}">
           <h2 id="sea-ship">{{ sea.ship }}</h2>
           <p class="sea-where"></p>
           <div class="sea-news" role="status"></div>

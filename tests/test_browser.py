@@ -404,7 +404,7 @@ def test_sailing_on_the_map(server: str, browser: object, size: str) -> None:
     """Plot, set sail, pause, sail on, leave mid-voyage and arrive (D-238)."""
     data = Path(os.environ["AIGM_DATA_DIR"])
     CampaignSession.create(
-        data / f"sea-{size}.sqlite3",
+        data / f"plot-{size}.sqlite3",
         "d20_dr",
         "Ann",
         SEED,
@@ -421,7 +421,7 @@ def test_sailing_on_the_map(server: str, browser: object, size: str) -> None:
     page.goto(f"{server}/login")
     page.fill("input[name=password]", PASSWORD)
     page.locator("form button[type=submit]").click()
-    page.goto(f"{server}/campaigns/sea-{size}/map")
+    page.goto(f"{server}/campaigns/plot-{size}/map")
     main, plan, news = (page.locator(css) for css in (".sea-main", ".sea-plan", ".sea-news"))
     expect(page.locator(".sea-where")).to_have_text("In port at Gullhaven · Day 1, hour 1")
     expect(main).to_be_hidden()
@@ -465,7 +465,7 @@ def test_sailing_on_the_map(server: str, browser: object, size: str) -> None:
     main.click()
     page.wait_for_timeout(300)
     page.locator(".campaign-tabs a", has_text="Play").click()  # leaving saves the ship's place
-    page.wait_for_url(f"**/campaigns/sea-{size}")
+    page.wait_for_url(f"**/campaigns/plot-{size}")
     expect(page.locator(".sailed summary")).to_have_text("Earlier at sea (1)")
     page.locator(".course-note a").click()
 
@@ -483,7 +483,7 @@ def test_sailing_on_the_map(server: str, browser: object, size: str) -> None:
         page.wait_for_url("**#latest-turn")
         if arrived:
             break
-        page.goto(f"{server}/campaigns/sea-{size}/map")
+        page.goto(f"{server}/campaigns/plot-{size}/map")
     assert arrived
     expect(page.locator("#latest-turn")).to_contain_text("We have reached Thorn Landing.")
     assert watch.problems == []

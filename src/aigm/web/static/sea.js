@@ -35,7 +35,7 @@ async function ask(what, more = {}) {
   });
   let answer;
   try {
-    const reply = await fetch(panel.dataset.url + what, { method: "POST", body, keepalive: true });
+    const reply = await fetch(panel.dataset.url.replace(/plot$/, what), { method: "POST", body, keepalive: true });
     answer = await reply.json();
     if (!reply.ok && !answer.error) throw new Error();
   } catch {

@@ -1605,13 +1605,40 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 @media (max-width: 43rem) {
   .board-svg { --square: 1.4rem; }
 }
+/* A floor of a board with several: squares as large as on the lowest floor (#933). */
+.board-floor .board-scroll { max-block-size: 45vh; }
+.board-floor .board-svg[style*="--share"] {
+  inline-size: calc(var(--share) * 100%);
+  min-inline-size: calc(var(--share) * max(20rem, var(--wide) * var(--square)));
+}
+.board-floor > summary, .board-list > summary {
+  min-block-size: 2.75rem;
+  padding-block: var(--space-3);
+  color: var(--ink);
+  font-size: .95rem;
+}
+.board-list ul { margin: 0; padding-inline-start: 1.2rem; font-size: .9rem; }
+#fight-board:focus { outline: none; }
 .board-svg .b-label { fill: var(--muted); font: .8125rem var(--serif); }
 .board-svg .b-open { fill: var(--card); }
 .board-svg .b-wall { fill: var(--binding); }
 .board-svg .b-door { fill: var(--card); }
-.board-svg .b-door-leaf { fill: var(--gold); }
+.b-door-leaf { fill: var(--gold); }
 .board-svg .b-ascent { fill: var(--card); }
-.board-svg .b-step { stroke: var(--muted); stroke-width: 2; }
+.b-step { fill: none; stroke: var(--muted); stroke-width: 2; }
+.board-svg .b-band { fill: none; }
+.board-svg .is-moved .b-band { fill: var(--paper); }
+.board-svg .b-wave { fill: none; stroke: var(--pool); stroke-width: 1.5; stroke-opacity: .55; }
+.board-svg .b-height { fill: var(--ink); stroke: var(--card); stroke-width: 3; paint-order: stroke; font: 700 .95rem var(--serif); }
+.b-ledge { fill: none; stroke: var(--muted); stroke-width: 2.5; stroke-dasharray: 3 4; }
+.b-rim { fill: none; stroke: var(--ink); stroke-width: 1.5; }
+.b-line, .b-shape { fill: none; stroke: var(--ink); stroke-width: 2; }
+.b-thick { stroke-width: 5; }
+.b-shape.b-thick { stroke-width: 3; }
+.b-soft { stroke: var(--muted); stroke-width: 3; }
+.b-dot { fill: var(--ink); }
+.b-block { fill: var(--binding); stroke: var(--ink); stroke-width: 1.5; }
+.b-ringed { stroke: var(--ink); stroke-width: 1; }
 .board-svg .b-tag { fill: var(--facing-paper); }
 .board-svg .b-hatch { stroke: var(--rule); stroke-width: 1.5; }
 .board-svg .b-art { fill: transparent; }
@@ -1635,6 +1662,9 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .board-legend .key.wall { background: var(--binding); }
 .board-legend .key.tag { background: var(--facing-paper); }
 .board-legend .key.rough { background: repeating-linear-gradient(45deg, var(--card) 0 3px, var(--rule) 3px 4px); }
+.board-legend .key.water { background: repeating-linear-gradient(0deg, var(--facing-paper) 0 3px, color-mix(in srgb, var(--pool) 55%, var(--facing-paper)) 3px 4px); }
+.board-legend .key-mark { inline-size: 1.3rem; block-size: 1.3rem; margin-inline-end: .35rem; vertical-align: -.3rem; }
+.board-legend .key-number { margin-inline-end: .35rem; color: var(--ink); }
 .board-legend .key.reach { background: color-mix(in srgb, var(--gold) 30%, var(--card)); }
 
 /* The fight panel (D-035, D-040): docked above the composer on narrow screens, where it folds

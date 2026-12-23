@@ -123,6 +123,10 @@ characters.
   moves under the buttons so the actions stay in view. Below 80rem the order is a one-line
   strip at the top of the panel (D-200).
 - Maps and boards open full-screen on a tap on a phone.
+- A fight board with several floors shows them under each other, the highest first, each
+  behind its own fold ("Floor 1 · 3 here"). A floor starts open when someone stands on it
+  or can walk there. Heights are numbers, never a tint. The legend names only what the
+  board has, and "On this map (N)" lists objects and ladders with their squares (#933).
 - On a map with a chart the Map tab is where the party sails its own ship (D-238). From 80rem the
   map and the ship's panel sit side by side, so the whole map and the main button show without
   scrolling. One main button changes its words (Set sail, Pause, Sail on, Back to the story) and
@@ -178,6 +182,8 @@ characters.
 - Smallest text 13 px (`0.8125rem`) on a phone.
 - Every control works with the keyboard and has a label. After a button
   press, focus goes to the latest turn, so its result is read out first.
+  One exception (D-242): a press that only walked, with the hero still to act and
+  no dice rolled, goes to the fight board.
 - Headings sit outside clickable fold summaries.
 - Respect reduced motion.
 

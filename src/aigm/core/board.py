@@ -20,10 +20,12 @@ Sight is in :mod:`aigm.core.sight`.
 
 from __future__ import annotations
 
+import marshal
 import re
 import textwrap
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from functools import cached_property, lru_cache
 from heapq import heappop, heappush
 
 from aigm.dice import Dice
@@ -140,16 +142,26 @@ class Board:
 
     def char(self, square: Square) -> str | None:
         """The square's grid character; ``None`` outside the board and in a floor's gap."""
-        if not self.inside(square):
-            return None
-        floor = floor_of(square)
-        char = self._floor(floor).rows[square[1]][square[0]]
-        return None if floor and char == GAP else char
+        found = self._cells.get(square)
+        return found[0] if found else None
 
     def level(self, square: Square) -> int:
         """How many levels up the square's ground is."""
-        heights = self._floor(floor_of(square)).heights
-        return int(heights[square[1]][square[0]], 36) if heights else 0
+        return self._cells[square][1]
+
+    @cached_property
+    def _cells(self) -> dict[Square, tuple[str | None, int]]:
+        """Every square's character, ``None`` in a gap, and level: finding a way over a
+        large map looks at them many thousands of times."""
+        return {
+            at_floor(x, y, n): (
+                None if n and char == GAP else char,
+                int(floor.heights[y][x], 36) if floor.heights else 0,
+            )
+            for n, floor in enumerate((Floor(self.rows, self.heights), *self.floors))
+            for y, row in enumerate(floor.rows)
+            for x, char in enumerate(row)
+        }
 
     def is_open(self, square: Square) -> bool:
         """Whether there is open ground here, whatever stands on it."""
@@ -221,16 +233,17 @@ class Board:
 
     @classmethod
     def from_json(cls, data: Mapping[str, object]) -> Board:
-        return parse_board(
-            str(data["id"]),
-            str(data["name"]),
-            data["rows"],  # type: ignore[arg-type]
-            data.get("tags"),  # type: ignore[arg-type]
-            data.get("place"),  # type: ignore[arg-type]
-            data.get("environment"),  # type: ignore[arg-type]
-            data.get("picture"),  # type: ignore[arg-type]
-            **{key: data[key] for key in MAP_FIELDS if key in data},
-        )
+        """The saved board. A fight asks for it hundreds of times a turn, so the last few
+        are kept, by their content; nothing may change a board once it is read."""
+        first = [data["id"], data["name"], data["rows"]]
+        first += [data.get(key) for key in ("tags", "place", "environment", "picture")]
+        return _read_board(marshal.dumps((first, [data.get(key) for key in MAP_FIELDS]), 2))
+
+
+@lru_cache(maxsize=16)
+def _read_board(saved: bytes) -> Board:
+    first, more = marshal.loads(saved)
+    return parse_board(*first, **dict(zip(MAP_FIELDS, more, strict=True)))
 
 
 MAP_FIELDS = ("heights", "floors", "counts_as", "edges", "links", "objects")
@@ -501,6 +514,8 @@ def _rise(board: Board, a: Square, b: Square, ways: Ways) -> int | None:
 
 def _cross(board: Board, way: Sequence[Square], ways: Ways) -> int | None:
     """Steps to cross the lines between squares side by side; ``None`` through a wall."""
+    if not board.edges:
+        return 1
     names = [board.edge(a, b) for a, b in zip(way, way[1:], strict=False)]
     if any(board.kind(name) in ways.walls for name in names):
         return None

@@ -4,7 +4,7 @@ Front ends handle input and output only. This package must never import
 ``aigm.cli`` or any web framework.
 """
 
-from aigm.core.board import Board, column_name, square_name
+from aigm.core.board import Board, Square, at_floor, column_name, floor_of, square_name
 from aigm.core.hexes import FACINGS
 from aigm.core.names import initial
 from aigm.memory import OldCampaignError
@@ -122,7 +122,10 @@ __all__ = [
     "Board",
     "BoardView",
     "HexView",
+    "at_floor",
     "column_name",
+    "floor_of",
+    "Square",
     "square_name",
     "initial",
     "FACINGS",

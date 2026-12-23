@@ -7855,12 +7855,17 @@ class D20:
         has_distance = self.pack.movement is not None or (
             weapon is not None and weapon.reach is not None
         )
-        reach = tuple(
-            t
-            for t in targets
-            if (not partner or t[0] == partner)
-            and (not has_distance or self._get_at(fight, actor, t[0], span, steps))
+        on_board = fights.at(fight, actor) is not None
+        near = (
+            fights.in_walking_reach(fight, actor, [t[0] for t in targets], span, steps)
+            if has_distance and on_board
+            else {
+                t[0]
+                for t in targets
+                if not has_distance or fights.distance(fight, t[0], actor) <= span + steps
+            }
         )
+        reach = tuple(t for t in targets if (not partner or t[0] == partner) and t[0] in near)
         kinds: tuple[str | None, ...] = (None,)
         if weapon is not None and len(weapon.types) > 1:
             kinds = tuple(weapon.types)

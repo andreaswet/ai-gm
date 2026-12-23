@@ -39,6 +39,8 @@ rising order. Acting or defending uses the card in ``cards`` (``use_card``); a m
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 from aigm.core.board import (
     Board,
     Square,
@@ -160,18 +162,36 @@ def strike_from(fight: JSON, eid: str, others: list[str], far: int, stride: int)
     """On a board: the fight with ``eid`` on the nearest square, within ``stride`` meters of
     walking, from where something that reaches ``far`` meters gets at one of ``others``.
     ``None`` when there is no such square."""
+    for square, _ in _strikes(fight, eid, others, far, stride):
+        return _with_at(fight, eid, square)
+    return None
+
+
+def in_walking_reach(fight: JSON, eid: str, others: list[str], far: int, stride: int) -> set[str]:
+    """On a board: those of ``others`` that ``eid`` can walk up to and strike (see
+    :func:`strike_from`)."""
+    return {other for _, other in _strikes(fight, eid, others, far, stride)}
+
+
+def _strikes(
+    fight: JSON, eid: str, others: list[str], far: int, stride: int
+) -> Iterator[tuple[Square, str]]:
+    """Each square ``eid`` can walk to, nearest first, with whom it can strike from there."""
     board, spot = board_of(fight), at(fight, eid)
     if board is None or spot is None:
-        return None
+        return
     blocked, occupied = taken(fight, eid)
-    targets = [sq for sq in (at(fight, o) for o in others) if sq is not None]
+    targets = {o: sq for o in others if (sq := at(fight, o)) is not None}
+    squares = max(1, far // square_meters(fight))  # next to each other is always in reach
     for square in reach(board, spot, stride // square_meters(fight), blocked, WAYS):
-        if square not in occupied and any(
-            _meters(fight, square, [sq]) <= far and look(board, square, sq, WAYS).state != "blocked"
-            for sq in targets
-        ):
-            return _with_at(fight, eid, square)
-    return None
+        if square in occupied:
+            continue
+        for other, sq in targets.items():
+            if (
+                _squares(board, square, sq) <= squares
+                and look(board, square, sq, WAYS).state != "blocked"
+            ):
+                yield square, other
 
 
 # -- The board (D-040, D-120) --------------------------------------------------------------

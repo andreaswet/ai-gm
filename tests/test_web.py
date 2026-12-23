@@ -22,6 +22,7 @@ from httpx import Response
 
 from aigm import web
 from aigm.core import SCENE_TARGET, Event
+from aigm.core.board import parse_board
 from aigm.dice import Roll
 from aigm.llm import Completion, CompletionError, FakeProvider, Usage
 from aigm.memory import MemoryStore
@@ -2779,6 +2780,71 @@ def test_the_play_page_shows_the_fight_board(client: TestClient, tmp_path: Path)
     assert plain.status_code == 200 and plain.headers["content-type"].startswith("image/svg")
     assert "<text" not in plain.text and 'class="b-wall"' in plain.text
     assert client.get("/settings/board-road/boards/nowhere.svg").status_code == 404
+
+
+def test_a_board_with_floors_draws_each_with_its_own_fighters(
+    client: TestClient, tmp_path: Path
+) -> None:
+    """Two fighters above each other are both seen, and so is all a map can hold (#933)."""
+    path = _board_campaign(tmp_path)
+    house = parse_board(
+        "house",
+        "The old house",
+        "P.......\n......mF\n........",
+        {"m": "deep_mud"},
+        environment="house",
+        heights="00000003\n00000000\n00000000",
+        floors=[{"grid": "________\n_....___\n_....___", "heights": "44444444\n" * 3}],
+        counts_as={"deep_mud": "rough", "low_wall": "half_wall", "crate": "half_wall"},
+        edges={"low_wall": ["G3n"], "rail": ["B2/1n"], "rope": ["A3n"]},
+        links={"ladder": [["B1", "B2/1"]]},
+        objects=[{"at": "G1", "name": "crate", "hp": 10}, {"at": "H3", "name": "odd_idol"}],
+    )
+    with sqlite3.connect(path) as db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        at = {"player": [2, 1, 1], "orc": [2, 1]}
+        state["fight"]["board"] = {**house.to_json(), "size": 2, "at": at}
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    login(client)
+    page = client.get("/campaigns/road").text
+    upper, lowest = page.index("Floor 1 · height 4 · 1 here"), page.index("Lowest floor · 1 here")
+    assert (
+        upper < page.index("Wren at C2/1 (acting now)") < lowest < page.index("Orc at C2</title>")
+    )
+    assert 'class="b-reach"' in page[upper:lowest]
+    # The upper floor is cropped to its squares, and they keep their names.
+    assert "--cols: 4; --wide: 8" in page and "<title>B3/1: height 4</title>" in page
+    assert "<title>G1: crate (10 HP)</title>" in page
+    assert "<title>H1: height 3</title>" in page and "<title>B1: ladder to B2/1</title>" in page
+    legend = page[page.index('class="board-legend"') : page.index("On this map (3)")]
+    for words in ("deep mud", "low wall", "rail", "rope", "crate", "odd idol", "ladder", "ledge"):
+        assert f"{words}</span>" in legend
+    assert "height in half squares" in legend and "edge of the floor" in legend
+    assert "<b>ladder</b>: B1 to B2/1" in page
+
+
+def test_a_plain_board_has_nothing_new_in_its_legend(client: TestClient, tmp_path: Path) -> None:
+    _board_campaign(tmp_path)
+    login(client)
+    page = client.get("/campaigns/road").text
+    assert "Lowest floor" not in page and "On this map" not in page
+    assert "key-mark" not in page and "key-number" not in page
+
+
+def test_a_press_that_only_walked_goes_to_the_board(client: TestClient, tmp_path: Path) -> None:
+    """The hero still acts, so the next step needs the board, not the story (D-242)."""
+    _board_campaign(tmp_path)
+    token = login(client)
+
+    def press(**data: str) -> str:
+        form = {"csrf": token, "actor": "player", **data}
+        page = client.post("/campaigns/road/press", data=form, follow_redirects=False)
+        assert page.status_code == 303
+        return page.headers["location"]
+
+    assert press(button="move_in", option="orc").endswith("#fight-board")
+    assert press(button="hold").endswith("#latest-turn")
 
 
 def test_a_board_with_artwork_draws_it_under_the_markers(

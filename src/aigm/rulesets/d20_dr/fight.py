@@ -18,6 +18,7 @@ from aigm.ruleset import JSON
 from aigm.rulesets.d20_dr import effects, features, sheet
 from aigm.rulesets.d20_dr.effects import Condition, OnHit
 from aigm.rulesets.d20_dr.gear import Armor, FoeAttack, FoeSheet, Hat, Weapon
+from aigm.rulesets.d20_dr.ground import Movement
 from aigm.rulesets.d20_dr.pack import RulesPack
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
 from aigm.rulesets.d20_dr.sheet import Changes, break_fragile
@@ -219,6 +220,34 @@ def skipping(pack: RulesPack, char: JSON, clock: int) -> str | None:
         if rule is not None and rule.skip_turn:
             return condition
     return None
+
+
+def held(pack: RulesPack, char: JSON, clock: int) -> str | None:
+    """The active condition that keeps the character from walking, if any."""
+    return next((c.name for c in _now(pack, char, clock) if c.no_move), None)
+
+
+def weapon_feet(move: Movement, weapon: Weapon | None) -> int | None:
+    """How many feet a weapon (or a bare hand) goes on a fight board; ``None`` is any."""
+    if weapon is not None and weapon.ranged:
+        return weapon.range or None
+    return move.reach if weapon is not None and weapon.reach else move.square
+
+
+def attack_feet(pack: RulesPack, move: Movement, attack: FoeAttack) -> int | None:
+    """The same for a row of a foe's sheet: its own range, else that of the weapon it names."""
+    weapon = pack.gear.weapons.get(attack.name)
+    if attack.range or weapon is not None:
+        return attack.range or weapon_feet(move, weapon)
+    return None if attack.gun or attack.area else move.square
+
+
+def hand_feet(pack: RulesPack, move: Movement, char: JSON) -> int | None:
+    """The same for what a character has in hand; a creature uses its sheet's first attack."""
+    weapon = weapon_in_hand(pack, char)
+    if weapon is None and char.get("attacks"):
+        return attack_feet(pack, move, foe_attacks(char, pack)[0])
+    return weapon_feet(move, weapon)
 
 
 def test(
@@ -450,6 +479,7 @@ def foe_attacks(foe: JSON, pack: RulesPack | None = None) -> list[FoeAttack]:
                     row.get("gun") is True,
                     area=row.get("area") is True,
                     on_hit=effects.on_hit_from(row.get("on_hit"), conditions),
+                    range=row.get("range") if type(row.get("range")) is int else 0,
                 )
             )
         except (AttributeError, ValueError):
@@ -623,6 +653,8 @@ def attack_json(attack: FoeAttack) -> JSON:
         row["gun"] = True
     if attack.area:
         row["area"] = True
+    if attack.range:
+        row["range"] = attack.range
     if attack.on_hit is not None:
         row["on_hit"] = effects.on_hit_json(attack.on_hit)
     return row

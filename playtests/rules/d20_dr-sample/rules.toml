@@ -141,6 +141,14 @@ damage = "d8"
 [texts]
 tests = "Roll a d20, add the ability, and meet the number."
 
+# Fights on a board, in feet: a square's side, a round's walk, a reach weapon's strike, and
+# how many squares one of hard ground counts as.
+[movement]
+square = 4
+round = 20
+reach = 8
+slow = 2
+
 [weapons.Club]
 damage = "d4"
 price = 5
@@ -219,6 +227,7 @@ skip_turn = true
 [conditions.entangled]
 text = "Caught fast."
 dr = 2
+no_move = true
 escape = { ability = "strength", dr = 12 }
 [conditions.panicked]
 text = "Running scared."
@@ -262,7 +271,7 @@ on_hit = { ability = "toughness", dr = 12, condition = "stunned", rounds = "d6",
 creature = "monster"
 hp = 10
 morale = 9
-attacks = [{ name = "Lash", damage = "d4", on_hit = { ability = "agility", dr = 12, condition = "entangled" } }]
+attacks = [{ name = "Lash", damage = "d4", range = 12, on_hit = { ability = "agility", dr = 12, condition = "entangled" } }]
 terrify = { ability = "spirit", dr = 12, condition = "panicked", rounds = "d2" }
 [foes.bone-walker]
 creature = "humanoid"

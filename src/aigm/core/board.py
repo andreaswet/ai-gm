@@ -645,7 +645,11 @@ def generic_board(boards: Iterable[Board], environment: str | None, dice: Dice) 
 
 
 def describe(
-    board: Board, positions: Mapping[str, Square], names: Mapping[str, str], size: int
+    board: Board,
+    positions: Mapping[str, Square],
+    names: Mapping[str, str],
+    size: int,
+    unit: str = "m",
 ) -> str:
     """The board as text for the AI: its grid with each creature as a number, and a key."""
     grids = [[list(row) for row in f.rows] for f in (Floor(board.rows), *board.floors)]
@@ -663,7 +667,7 @@ def describe(
     last = column_name(board.width - 1)
     return "\n".join(
         [
-            f"{board.name}: {board.width} by {board.height} squares of {size} m, columns "
+            f"{board.name}: {board.width} by {board.height} squares of {size} {unit}, columns "
             f"A-{last} left to right, rows 1-{board.height} top to bottom.",
             "Grid: . open, # wall, + door, ^ ascent, P and F start squares"
             + (f", {legend}" if legend else "")

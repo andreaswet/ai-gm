@@ -613,9 +613,10 @@ class HexBoards(Protocol):
 @runtime_checkable
 class FightBoards(Protocol):
     """Optional: the square-grid board of the fight in progress, for the AI and the play
-    page (D-120): the board's JSON with ``size`` (meters a square), ``party`` (the ids on
-    the player's side) and ``reach`` (by id, the squares the character whose turn it is may
-    still walk to), and the square each fighter stands on; ``None`` without a board fight."""
+    page (D-120): the board's JSON with ``size`` (a square's side), ``unit`` (``m`` when left
+    out), ``party`` (the ids on the player's side) and ``reach`` (by id, the squares the
+    character whose turn it is may still walk to), and the square each fighter stands on;
+    ``None`` without a board fight."""
 
     def fight_board(self, state: JSON) -> tuple[JSON, dict[str, Square]] | None: ...
 

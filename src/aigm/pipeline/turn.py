@@ -1698,7 +1698,8 @@ class TurnPipeline:
             for eid in positions
             if eid in state.entities
         }
-        return describe(Board.from_json(data), positions, names, int(data.get("size", 2)))
+        size, unit = int(data.get("size", 2)), str(data.get("unit", "m"))
+        return describe(Board.from_json(data), positions, names, size, unit)
 
     def _gated(
         self, resolution: Resolution, state: GameState, start: GameState | None = None

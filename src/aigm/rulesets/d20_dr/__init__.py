@@ -15,10 +15,12 @@ from dataclasses import replace
 from pathlib import Path
 
 from aigm.core import CLOCK_TARGET, hexes
+from aigm.core.board import Square, parse_square, square_name
 from aigm.dice import Dice
 from aigm.ruleset import (
     DANGER_WORDS,
     JSON,
+    TYPED,
     Action,
     AttackRecord,
     Bar,
@@ -39,6 +41,7 @@ from aigm.ruleset import (
     RollCard,
     SheetView,
     StateDelta,
+    StoryOnly,
     UnknownTargetError,
 )
 from aigm.rulesets.d20_dr import (
@@ -58,11 +61,33 @@ from aigm.rulesets.d20_dr import (
     voyage,
     yard,
 )
+from aigm.rulesets.d20_dr.gear import FoeAttack, Weapon
+from aigm.rulesets.d20_dr.ground import UNIT, Ground, begin, next_round
 from aigm.rulesets.d20_dr.magic import Effect
 from aigm.rulesets.d20_dr.pack import ABILITIES, RulesPack, load_rules_pack
 from aigm.rulesets.d20_dr.sea import HEADINGS, STORES, Sea
 from aigm.rulesets.d20_dr.sheet import Changes
 
+MOVE_SCHEMA: JSON = {
+    "description": "Move on the fight board without attacking: toward someone, to a square, or "
+    "away from every foe. An attack walks up to its target by itself.",
+    "properties": {
+        "kind": {"const": "move"},
+        "params": {
+            "properties": {
+                "toward": {
+                    "type": "string",
+                    "description": "The exact ID of who to move closer to.",
+                },
+                "to": {
+                    "type": "string",
+                    "description": "The square to move to, like D8, from the board in the scene. "
+                    "Code finds the way and checks the movement left.",
+                },
+            },
+        },
+    },
+}
 SEA_FIGHT_ACTIONS = ("ship_turn", "crew_morale", "sing")
 MAGIC_TESTS = (
     "use_relic",
@@ -393,12 +418,13 @@ class D20DR:
                                     "type": "boolean",
                                     "default": False,
                                     "description": "True when the target is within a few "
-                                    "steps (about 10 feet).",
+                                    "steps (about 10 feet). On a fight board code decides.",
                                 },
                             },
                         },
                     },
                 },
+                *([MOVE_SCHEMA] if self.pack.movement is not None else []),
                 {
                     "description": "Reload the gun in hand: one step of its reloading. Uses "
                     "no shot until it is fired.",
@@ -743,6 +769,8 @@ class D20DR:
             "share_plunder": self._share_plunder,
             "ship_turn": self._ship_turn,
             "escape": self._escape,
+            "move": self._move,
+            "end_turn": self._end_turn,
         }.get(action.kind)
         if handler is None:
             raise ValueError(f"unknown action kind {action.kind!r}")
@@ -860,6 +888,12 @@ class D20DR:
             and weapon.name not in (changes[action.actor].get("loaded") or ())
         ):
             return Resolution(False, f"{who}'s {weapon.name} is not loaded")
+        ground = self.ground(changes, state.get("fight"), panel.party_here(state, action.actor))
+        close = action.params.get("close") is True
+        if ground is not None:
+            self._get_at(changes, ground, action.actor, target)
+            changes.deltas.append(StateDelta("set", "@fight", "", ground.into(state["fight"])))
+            close = self._up_close(ground, weapon, action.actor, target)
         danger = next((f for f in action.foes if f.id == target), Foe(target))
         self._first_fight(changes, danger, dice)
         strike = fight.player_attack(
@@ -869,10 +903,10 @@ class D20DR:
             target,
             dice,
             target_is_pc=target in self._pcs(state, action.actor),
-            close=action.params.get("close") is True,
+            close=close,
             over=over,
         )
-        more = self._more_attacks(state, changes, action, target, dice, strike)
+        more = self._more_attacks(state, changes, action, target, dice, strike, close)
         told = [  # the roll card shows the first attack and tells the others below it
             f"Next attack: d20 {s.d20} {s.modifier:+d} vs DR {s.dr}, {_struck(s)}." for s in more
         ]
@@ -908,6 +942,7 @@ class D20DR:
         target: str,
         dice: Dice,
         first: fight.Strike,
+        close: bool,
     ) -> list[fight.Strike]:
         """The extra attacks a condition gives in a turn, at the same target while it
         stands and the weapon is ready; a fumble ends the turn."""
@@ -930,10 +965,125 @@ class D20DR:
                     target,
                     fight.Labelled(dice, f"(attack {n})"),
                     target_is_pc=target in self._pcs(state, actor),
-                    close=action.params.get("close") is True,
+                    close=close,
                 )
             )
         return out
+
+    # --- moving on a fight board (D-236) ----------------------------------------------
+
+    def ground(self, changes: Changes, fight_now: JSON | None, party: list[str]) -> Ground | None:
+        """The board of a land fight and who stands where; ``None`` without one."""
+        move = self.pack.movement
+        if move is None or not fight_now or "board" not in fight_now or fight_now.get("sea"):
+            return None  # a sea fight's board is hexes (D-123)
+
+        def up(eid: str) -> bool:
+            if eid not in changes:
+                return False
+            if eid in party:
+                return sheet.awake(changes[eid], changes.clock)
+            return self._standing(changes, eid)
+
+        return Ground(move, fight_now, party, up)
+
+    def steps_left(self, changes: Changes, ground: Ground, eid: str) -> int:
+        """Squares ``eid`` can still walk this round: none while a condition holds them."""
+        held = fight.held(self.pack, changes[eid], changes.clock)
+        return 0 if held else ground.left(eid)
+
+    def _up_close(self, ground: Ground, weapon: Weapon | None, actor: str, target: str) -> bool:
+        return (
+            weapon is not None
+            and weapon.close_range > 0
+            and ground.in_range(actor, target, weapon.close_range)
+        )
+
+    def _get_at(self, changes: Changes, ground: Ground, actor: str, target: str) -> None:
+        """Walk the attacker to where the weapon in hand gets at the target, or refuse with
+        the reason. A shot is taken from where they stand."""
+        who, whom = changes.name(actor), changes.name(target)
+        limit = fight.hand_feet(self.pack, ground.move, changes[actor])
+        if ground.in_range(actor, target, limit):
+            return
+        weapon = fight.weapon_in_hand(self.pack, changes[actor])
+        away = ground.feet(actor, target)
+        if weapon is not None and weapon.ranged:
+            if limit is not None and away > limit:
+                raise IntentError(
+                    f"{whom} is {away} {UNIT} away: the {weapon.name} reaches {limit} {UNIT}"
+                )
+            by = ground.sight(actor, target).by
+            raise IntentError(f"{who} has no clear shot at {whom}: {by} is in the way")
+        steps = self.steps_left(changes, ground, actor)
+        if ground.close_in(actor, target, [limit], steps):
+            changes.notes.append(f"{who} closes in on {whom}.")
+            return
+        if held := fight.held(self.pack, changes[actor], changes.clock):
+            raise IntentError(f"{whom} is out of reach, and {who} is {held} and can't move")
+        left = steps * ground.move.square
+        if away - (limit or 0) <= left:
+            raise IntentError(f"{who} can't get to {whom} this turn: the way is too long or barred")
+        raise IntentError(
+            f"{whom} is out of reach: {away} {UNIT} away, with {left} {UNIT} of movement left "
+            "this turn"
+        )
+
+    def _move(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+        """Walk toward someone, to a square, or away from every foe, with the movement left
+        this round. It rolls nothing, and with a button the round goes on after it."""
+        if not state.get("fight"):
+            raise StoryOnly("moving about needs no rules outside a fight")
+        actor = action.actor
+        who = changes.name(actor)
+        ground = self.ground(changes, state["fight"], panel.party_here(state, actor))
+        if ground is None or actor not in ground.at:
+            return Resolution(True, f"{who} moves")
+        if held := fight.held(self.pack, changes[actor], changes.clock):
+            raise IntentError(f"{who} is {held} and can't move")
+        steps = ground.left(actor)
+        if not steps:
+            raise IntentError(f"{who} has no movement left this turn")
+        toward, to = action.params.get("toward"), action.params.get("to")
+        if isinstance(to, str):
+            square = parse_square(to)
+            if square is None:
+                raise IntentError(f"{to!r} is not a square name like D8")
+            if square == ground.at[actor]:
+                raise IntentError(f"{who} already stands on {square_name(square)}")
+            if not ground.walk_to(actor, square, steps):
+                raise IntentError(
+                    f"{who} can't move to {square_name(square)}: it is taken, too far, or the "
+                    "way is barred"
+                )
+            told = f"moves to {square_name(square)}"
+        elif toward is not None:
+            if toward not in ground.at or toward == actor:
+                raise UnknownTargetError(str(toward))
+            whom = changes.name(toward)
+            if not ground.feet(actor, toward):
+                raise IntentError(f"{who} is already next to {whom}")
+            limit = fight.hand_feet(self.pack, ground.move, changes[actor])
+            # Up to where the weapon gets at them; who is there already goes all the way.
+            near = [ground.move.square if ground.in_range(actor, toward, limit) else limit]
+            if not (
+                ground.close_in(actor, toward, near, steps) or ground.approach(actor, toward, steps)
+            ):
+                raise IntentError(f"{who} has no free square to move to")
+            away = ground.feet(actor, toward)
+            told = f"moves closer to {whom}" + (f", now {away} {UNIT} away" if away else "")
+        else:
+            if not ground.back_off(actor, steps):
+                raise IntentError(f"{who} has nowhere farther from the foes to go")
+            told = "moves away from the foes"
+        delta = StateDelta("set", "@fight", "", ground.into(state["fight"]))
+        return Resolution(True, f"{who} {told}", [*changes.deltas, delta], {"moving": True})
+
+    def _end_turn(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+        """The button that ends the round for a hero who has moved and does nothing more."""
+        if not state.get("fight"):
+            raise StoryOnly("there is no turn to end outside a fight")
+        return Resolution(True, f"{changes.name(action.actor)} ends the turn", changes.deltas)
 
     def _escape(
         self,
@@ -1753,6 +1903,8 @@ class D20DR:
         if started:
             (side,) = dice.roll(1, 6, label="initiative")
             fight_now = {"first": "foes" if side <= 3 else "pcs", "round": 1, "foes": []}
+            if action.board is not None and self.pack.movement is not None:
+                fight_now = begin(fight_now, action.board, self.pack.movement, [f.id for f in foes])
             changes.deltas.append(StateDelta("set", "@fight", "", fight_now))
             for foe in foes:  # morale and fleeing last one fight, so a new fight starts afresh
                 for flag in ("morale_tested", "fled", "surrendered"):
@@ -1764,34 +1916,54 @@ class D20DR:
                 "The foes act first." if fight_now["first"] == "foes" else "The party acts first."
             )
         attacks: list[JSON] = []
+        here = panel.party_here(state, action.actor)
+        ground = self.ground(changes, fight_now, here)
+        going = False  # on a board the hero's turn goes on after a move or a refusal
+        if ground is not None:
+            ground.place([*here, *(f.id for f in _roster(fight_now, foes, changes))])
+            details = base.details
+            going = phase == "after" and (
+                details.get("refused") is True
+                or (details.get("moving") is True and details.get(TYPED) is not True)
+            )
         if fight_now and foes:
             # A fight first seen after the action (no "before" call) lets the foes act now.
             foes_act = (phase == "before") == (fight_now["first"] == "foes") or (
                 started and phase == "after"
             )
-            if phase == "after":
+            if going or fight_now.get("foes_done"):
+                foes_act = False
+            if phase == "after" and not going:
                 self._morale(changes, _roster(fight_now, foes, changes), dice)
             if foes_act:
                 picks = _defence_picks(base, phase)
-                here = panel.party_here(state, action.actor)
                 # The foes acting now, and after the action the party too, have had their turn.
                 changes.acted = {f.id for f in foes} | (set(here) if phase == "after" else set())
-                attacks, pending = self._foes_attack(changes, action, foes, dice, picks, ask, here)
+                attacks, pending = self._foes_attack(
+                    changes, action, foes, dice, picks, ask, here, ground
+                )
                 if pending:
                     return changes, attacks, pending
+                if ground is not None:
+                    fight_now = {**fight_now, "foes_done": True}
+        if ground is not None:
+            fight_now = ground.into(fight_now)
         if phase == "after" and fight_now:
             standing = [f for f in foes if self._standing(changes, f.id)]
             if not standing:
                 changes.deltas.append(StateDelta("set", "@fight", "", None))
                 changes.notes.append("The fight is over.")
                 fight.end_fight_conditions(self.pack, changes, changes.ids())
-            else:
+            elif not going:
                 changes.tick(1)
+                fight_now = next_round(fight_now)
                 round_ = fight_now.get("round", 1) + 1
                 roster = [f.id for f in _roster(fight_now, foes, changes)]
                 changes.deltas.append(
                     StateDelta("set", "@fight", "", {**fight_now, "round": round_, "foes": roster})
                 )
+        elif phase == "before" and ground is not None and fight_now != state.get("fight"):
+            changes.deltas.append(StateDelta("set", "@fight", "", fight_now))
         return changes, attacks, []
 
     def _terrify(self, changes: Changes, foes: list[Foe], here: list[str], dice: Dice) -> None:
@@ -1882,10 +2054,12 @@ class D20DR:
         picks: list[JSON],
         ask: bool,
         here: list[str],
+        ground: Ground | None,
     ) -> tuple[list[JSON], list[Choice]]:
         """Each standing foe makes its attacks on the actor, who rolls to defend each; an
         area attack strikes every player character ``here``. A hit on the actor uses up
-        the next defence pick; with ``ask`` a hit with none left pauses."""
+        the next defence pick; with ``ask`` a hit with none left pauses. On a board a foe
+        first walks to where it can strike (:meth:`_foe_closes_in`)."""
         actor = action.actor
         rows: list[JSON] = []
         for foe in foes:
@@ -1895,13 +2069,29 @@ class D20DR:
                     changes[foe.id], changes.clock
                 ):
                     break
-                attack = options[0]
-                if len(options) > 1:
-                    (pick,) = dice.roll(1, len(options), label=f"{changes.name(foe.id)} attack")
-                    attack = options[pick - 1]
-                targets = [actor]
+                face, able = actor, options
+                if ground is not None:
+                    face, able = self._foe_closes_in(changes, ground, foe.id, actor, here, options)
+                    if not able:
+                        break
+                attack = able[0]
+                if len(able) > 1:
+                    (pick,) = dice.roll(1, len(able), label=f"{changes.name(foe.id)} attack")
+                    attack = able[pick - 1]
+                targets = [face]
                 if attack.area:
-                    targets += [p for p in here if p != actor and p in changes]
+                    targets += [
+                        p
+                        for p in here
+                        if p != face
+                        and p in changes
+                        and (
+                            ground is None
+                            or ground.in_range(
+                                foe.id, p, fight.attack_feet(self.pack, ground.move, attack)
+                            )
+                        )
+                    ]
                 if not any(sheet.awake(changes[t], changes.clock) for t in targets):
                     if not any(o.area for o in options):
                         break  # no one left this foe can reach
@@ -1928,8 +2118,51 @@ class D20DR:
                         row["target"] = changes.name(defender)
                     rows.append(row)
                     if strike.crit:
-                        self._strike_back(changes, defender, foe.id, dice)
+                        self._strike_back(changes, defender, foe.id, dice, ground)
         return rows, []
+
+    def _foe_closes_in(
+        self,
+        changes: Changes,
+        ground: Ground,
+        foe: str,
+        actor: str,
+        here: list[str],
+        options: list[FoeAttack],
+    ) -> tuple[str, list[FoeAttack]]:
+        """Walk a foe to where it can strike: at the acting character if it gets to them this
+        round, else at the nearest other it can get to. Returns whom it faces and which of
+        its attacks get there; with none, it has come as near the first as it could."""
+        others = sorted(
+            (p for p in here if p != actor and p in changes), key=lambda p: ground.feet(foe, p)
+        )
+        targets = [
+            p for p in (actor, *others) if p in ground.at and sheet.awake(changes[p], changes.clock)
+        ]
+        steps, name = self.steps_left(changes, ground, foe), changes.name(foe)
+        before = ground.at.get(foe)
+        feet = [fight.attack_feet(self.pack, ground.move, o) for o in options]
+        for target in targets:
+            if ground.close_in(foe, target, feet, steps):
+                if ground.at.get(foe) != before:
+                    away = ground.feet(foe, target)
+                    changes.notes.append(
+                        f"{name} moves into range of {changes.name(target)}, {away} {UNIT} away."
+                        if away
+                        else f"{name} closes in on {changes.name(target)}."
+                    )
+                able = [
+                    o
+                    for o, limit in zip(options, feet, strict=True)
+                    if ground.in_range(foe, target, limit)
+                ]
+                return target, able
+        if targets and ground.approach(foe, targets[0], steps):
+            away = ground.feet(foe, targets[0])
+            changes.notes.append(
+                f"{name} moves closer to {changes.name(targets[0])}, now {away} {UNIT} away."
+            )
+        return actor, []
 
     def _would_defend(self, changes: Changes, defender: str, foe: str, dice: Dice) -> bool:
         """Peek with a copy of the dice: does the next defence roll succeed?"""
@@ -1939,8 +2172,11 @@ class D20DR:
         peek = copy.deepcopy(dice)
         return fight.test(self.pack, alone, defender, "defence", dr, peek, [], other=foe).hit
 
-    def _strike_back(self, changes: Changes, defender: str, foe: str, dice: Dice) -> None:
-        """A natural 20 on defence: a free attack, if the weapon in hand can make one."""
+    def _strike_back(
+        self, changes: Changes, defender: str, foe: str, dice: Dice, ground: Ground | None
+    ) -> None:
+        """A natural 20 on defence: a free attack, if the weapon in hand can make one, on a
+        board from where the defender stands."""
         weapon = fight.weapon_in_hand(self.pack, changes[defender])
         unloaded = (
             weapon is not None
@@ -1949,7 +2185,15 @@ class D20DR:
         )
         if not self._standing(changes, foe) or unloaded:
             return
-        free = fight.player_attack(self.pack, changes, defender, foe, dice, target_is_pc=False)
+        close = False
+        if ground is not None:
+            limit = fight.hand_feet(self.pack, ground.move, changes[defender])
+            if not ground.in_range(defender, foe, limit):
+                return
+            close = self._up_close(ground, weapon, defender, foe)
+        free = fight.player_attack(
+            self.pack, changes, defender, foe, dice, target_is_pc=False, close=close
+        )
         changes.notes.append(
             f"{changes.name(defender)} turns the blow and strikes back: "
             + (f"hit for {free.damage}." if free.hit else "miss.")
@@ -2073,6 +2317,22 @@ class D20DR:
         phase: str = "after",
     ) -> FoeTurn | None:
         return None  # foes attack the acting character
+
+    def fight_board(self, state: JSON) -> tuple[JSON, dict[str, Square]] | None:
+        """The board of a land fight and where everyone still in it stands (D-120, D-236)."""
+        party = panel.party_here(state, _heroes(state)[0])
+        changes = Changes(state)
+        ground = self.ground(changes, state.get("fight"), party)
+        if ground is None:
+            return None
+        board = {k: v for k, v in state["fight"]["board"].items() if k != "at"}
+        board["party"] = [p for p in party if p in ground.at]
+        able = [p for p in board["party"] if not self._cannot_act(p, changes)]
+        if len(able) == 1:  # with more, nobody's turn is known until one of them acts
+            (pc,) = able
+            spots = ground.spots(pc, self.steps_left(changes, ground, pc))
+            board["reach"] = {pc: [sq for sq in spots if sq != ground.at[pc]]}
+        return board, ground.standing()
 
     def hex_board(self, state: JSON) -> JSON | None:
         """A sea fight's hex board, ships and wind, for the AI and the play page (D-123)."""

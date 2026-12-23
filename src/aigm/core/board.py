@@ -520,11 +520,12 @@ def _next(
             continue
         if dx and dy:  # past one of the two corners, not squeezing between two blocked ones
             corners = (_shift(square, dx, 0), _shift(square, 0, dy))
+            lowest = min(board.level(square), board.level(to))
             crossed = [
                 _cross(board, (square, corner, to), ways)
                 for corner in corners
                 if can_stand(board, corner, ways)
-                and board.level(corner) - board.level(square) <= len(ways.climb)
+                and board.level(corner) - lowest <= len(ways.climb)
             ]
             cross = min((c for c in crossed if c is not None), default=None)
         else:

@@ -130,6 +130,11 @@ def test_a_ledge_needs_a_way_up() -> None:
     assert reach(board("PF", heights="02"), (0, 0), 3, ways=climbers)[(1, 0)] == 3
 
 
+def test_a_diagonal_past_high_corners_is_barred_both_ways() -> None:
+    bumps = parse_board("bumps", "Bumps", "P.\n.F", environment="hill", heights="23\n31")
+    assert (1, 1) not in reach(bumps, (0, 0), 1) and (0, 0) not in reach(bumps, (1, 1), 1)
+
+
 def test_a_link_onto_hard_ground_costs_what_the_ground_does() -> None:
     steps = board(objects=[{"at": "F1", "name": "mud"}], links={"stairs": [["A1", "F1"]]})
     assert reach(steps, (0, 0), 2, ways=WAYS)[(5, 0)] == 2

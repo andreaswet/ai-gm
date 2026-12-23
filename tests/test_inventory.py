@@ -141,6 +141,15 @@ def test_dropping_and_picking_up_repairs_nothing(rs: D20DR) -> None:
     assert not state["entities"]["quay"]["items"] and not state["entities"]["quay"][ITEM_WEAR]
 
 
+def test_a_name_with_a_point_in_it_moves_too(rs: D20DR) -> None:
+    state = _state(rs, items={"St. Elmo's compass": 2})
+    ann, bo = (state["entities"][eid] for eid in ("ann", "bo"))
+    _press(rs, state, "gear:give:St. Elmo's compass", "bo")
+    assert ann["items"] == bo["items"] == {"St. Elmo's compass": 1}
+    _press(rs, state, "gear:drop:St. Elmo's compass")
+    assert ann["items"] == {}
+
+
 def test_a_whole_one_of_the_same_armor_replaces_the_damaged_one(rs: D20DR) -> None:
     state = _state(rs, items={"Ring vest": 1}, armor_item="Ring vest", armor=1)
     _press(rs, state, "gear:wear:Ring vest")

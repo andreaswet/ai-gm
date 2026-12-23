@@ -24,7 +24,7 @@ from aigm.core.state import KIND_KEY
 from aigm.llm import Message
 from aigm.memory import EntityRecord, EventRecord, RetrievedMemory
 from aigm.pipeline.story import capped
-from aigm.ruleset import ITEM_NAMES, JSON
+from aigm.ruleset import JSON
 
 
 def _overlay(memory: RetrievedMemory, before: GameState, after: GameState) -> RetrievedMemory:
@@ -353,7 +353,7 @@ def _entity_line(record: EntityRecord, *, describe: bool = False) -> str:
     marked = (NAME_KEY, LABEL_KEY) if name or label else ()
     # A person's sheet is listed under them in the people brief, never here (D-070), and a
     # place's crimes only as far as who knows them (D-083).
-    hidden = (*marked, "sheet", "crimes", ITEM_NAMES)  # item names: with what they carry
+    hidden = (*marked, "sheet", "crimes")
     attrs = {k: v for k, v in entity.attrs.items() if k not in hidden}
     if entity.kind == "place":
         if not describe:  # the scene chain already describes the party's own place

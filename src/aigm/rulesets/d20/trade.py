@@ -70,6 +70,14 @@ GROOMED = "groomed"
 """The day each bath-like service last healed the character (issue #407), kept by code."""
 
 
+def tidy(state: JSON, changes: _Changes) -> None:
+    """Drop the story's name for goods that are all gone, such as apples eaten (#923)."""
+    for eid, char in state["entities"].items():
+        names, held = char.get(ITEM_NAMES) or {}, char.get("items") or {}
+        if left := {k: v for k, v in names.items() if not held.get(k)}:
+            changes.set(eid, ITEM_NAMES, {k: v for k, v in names.items() if k not in left})
+
+
 def _shift(state: JSON) -> int:
     from aigm.rulesets.d20 import ACTIVITY_TIME  # the clock's rounds per shift
 
@@ -146,13 +154,9 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
             deltas.append(StateDelta("set", actor, "items", items))
             # Apples priced as a ration stay apples in the story (#923).
             called = " ".join(str(params.get("called") or "").split()[:CALLED_WORDS])
-            before, held = chars[actor].get(ITEM_NAMES) or {}, chars[actor].get("items") or {}
-            names = {k: v for k, v in before.items() if held.get(k)}
-            if called and called.lower() != name.lower():
-                names[name] = called
-            else:
-                called = ""
-            if names != before:
+            called = "" if called.lower() == name.lower() else called
+            if called:
+                names = {**(chars[actor].get(ITEM_NAMES) or {}), name: called}
                 deltas.append(StateDelta("set", actor, ITEM_NAMES, names))
     else:
         key = next((k for k in items if k.lower() == name.lower()), None)

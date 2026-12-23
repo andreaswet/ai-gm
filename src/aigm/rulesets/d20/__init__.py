@@ -4919,6 +4919,7 @@ class D20:
         poisoned += kit.upkeep(self, state, changes, dice, harm)  # flames (D-140)
         equipment.don_tick(state, changes)
         lights.tidy(state, changes)
+        trade.tidy(state, changes)
         poisoned += needs.upkeep(self, state, changes, dice)
         for eid in self._downed(state) if rules else []:
             char, name = changes[eid], changes.name(eid)  # after bleeding this turn (D-140)

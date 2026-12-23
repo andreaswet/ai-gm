@@ -18,6 +18,7 @@ the others, so only the total worth must cover it.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
@@ -103,6 +104,34 @@ def carried(attrs: JSON) -> dict[str, int]:
 def _key(held: dict[str, int], name: str) -> str:
     """The carried item ``name`` refers to, matched without case; else ``name`` itself."""
     return next((k for k in held if k.lower() == name.lower()), name)
+
+
+def item_names(attrs: JSON) -> dict[str, str]:
+    """What the story calls items kept under a rules name (#923)."""
+    named = attrs.get(ITEM_NAMES)
+    return dict(named) if isinstance(named, dict) else {}
+
+
+def _meant(names: Mapping[str, str], name: str) -> str | None:
+    """The item the story's ``name`` means: "the apples" for rations bought as "a small bag
+    of hard apples"."""
+
+    def words(text: str) -> set[str]:
+        found = re.findall(r"[^\W_]+", text.lower())
+        return {w.removesuffix("s") for w in found} - {"a", "an", "the", "of", "my", "some"}
+
+    said = words(name)
+    return next((k for k, called in names.items() if said and said <= words(called)), None)
+
+
+def _listed(attrs: JSON) -> list[str]:
+    """What someone carries or a place holds, for the narrator, each with its story name."""
+    named, lines = item_names(attrs), []
+    for k, v in carried(attrs).items():
+        notes = [str(v)] if v > 1 else []
+        notes += [f"bought as {named[k]}"] if k in named else []
+        lines.append(f"{k} ({', '.join(notes)})" if notes else k)
+    return lines
 
 
 def coin(name: str, units: Mapping[str, int]) -> str | None:
@@ -249,6 +278,7 @@ def item_deltas(
     here = {*state.scene.present, *pcs}
     place = state.scene.location if state.scene.location in state.entities else None
     holdings: dict[str, dict[str, int]] = {}
+    named: dict[str, dict[str, str]] = {}
     loans: dict[str, list[JSON]] = {}
     units = units or {}
     purses: dict[str, dict[str, int]] = {}
@@ -266,6 +296,9 @@ def item_deltas(
 
     def held(eid: str) -> dict[str, int]:
         return holdings.setdefault(eid, carried(state.entities[eid].attrs))
+
+    def called(eid: str) -> dict[str, str]:
+        return named.setdefault(eid, item_names(state.entities[eid].attrs))
 
     def owes(eid: str) -> list[JSON]:
         return loans.setdefault(eid, [dict(r) for r in borrowed(state.entities[eid].attrs)])
@@ -285,6 +318,10 @@ def item_deltas(
             theirs = held(target)
             other = _key(theirs, key)
             theirs[other] = theirs.get(other, 0) + count
+            if key in called(source):  # the story's name goes with the goods (#923)
+                called(target).setdefault(other, called(source)[key])
+        if key not in mine:
+            called(source).pop(key, None)
         return key
 
     def loot(holder: object, eid: object) -> str | None:
@@ -339,6 +376,24 @@ def item_deltas(
             continue
         count, to, source = data.get("count", 1), data.get("to"), data.get("from")
         name = " ".join(name.split()) if isinstance(name, str) else ""
+        # The story's name for goods means the item code keeps them as (#923). A gain means it
+        # only when the rules gave those goods this turn, else it is something new.
+        holder = {"picked up": place, "taken": source}.get(str(change), eid)
+        if (
+            ids(holder)
+            and holder in state.entities
+            and _key(held(holder), name) not in held(holder)
+        ):
+            real = None if coin(name, units) else _meant(called(holder), name)
+            most = held(holder).get(real or "", 0)  # or what the rules used up this turn
+            most = most or unspent.get(holder, {}).get((real or "").lower(), 0)
+            if change == "gained":
+                most = ungiven.get(holder, {}).get((real or "").lower(), 0)
+                real = real if most else None
+            if real:
+                name = real
+                if type(count) is int and most:
+                    count = min(count, most)  # "six apples" is one bag
         taken = unspent.get(eid, {}).get(name.lower(), 0) if isinstance(eid, str) else 0
         if change == "used" and taken and type(count) is int and count >= 1:
             unspent[eid][name.lower()] = max(0, taken - count)
@@ -467,6 +522,11 @@ def item_deltas(
         if items != carried(state.entities[eid].attrs)
     ]
     deltas += [
+        StateDelta("set", eid, ITEM_NAMES, names)
+        for eid, names in named.items()
+        if names != item_names(state.entities[eid].attrs)
+    ]
+    deltas += [
         StateDelta("set", eid, BORROWED, rows)
         for eid, rows in loans.items()
         if rows != borrowed(state.entities[eid].attrs)
@@ -496,12 +556,7 @@ def items_brief(
             continue
         cash = purse(entity.attrs, units) if units else {}
         own = list(gear(eid)) if gear else []
-        named = entity.attrs.get(ITEM_NAMES)
-        named = named if isinstance(named, dict) else {}
-        for k, v in carried(entity.attrs).items():
-            notes = [str(v)] if v > 1 else []
-            notes += [f"bought as {named[k]}"] if k in named else []
-            own.append(f"{k} ({', '.join(notes)})" if notes else k)
+        own += _listed(entity.attrs)
         own += [f"{v} {k}" for k, v in cash.items() if v > 0]
         held = ", ".join(own) if own else "nothing, and no coins"
         lines.append(f"\n{_title(state, eid)} carries: {held}.")
@@ -512,7 +567,7 @@ def items_brief(
             continue
         cash = purse(entity.attrs, units) if units else {}
         loot = list(gear(eid)) if gear else []
-        loot += [f"{k} ({v})" if v > 1 else k for k, v in carried(entity.attrs).items()]
+        loot += _listed(entity.attrs)
         loot += [f"{v} {k}" for k, v in cash.items() if v > 0]
         if loot:
             lines.append(
@@ -520,9 +575,7 @@ def items_brief(
             )
     place = state.scene.location
     if place in state.entities:
-        lying = [
-            f"{k} ({v})" if v > 1 else k for k, v in carried(state.entities[place].attrs).items()
-        ]
+        lying = _listed(state.entities[place].attrs)
         if lying:
             lines.append(f"\nItems left here: {', '.join(lying[:SHOWN])}.")
     here = set(state.scene.present)

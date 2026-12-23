@@ -9,7 +9,7 @@ import pytest
 from aigm import registry
 from aigm.core import Entity, GameState, Scene
 from aigm.dice import Dice, Roll
-from aigm.pipeline.items import items_brief
+from aigm.pipeline.items import item_deltas, items_brief
 from aigm.ruleset import Action, IntentError
 from aigm.rulesets.d20 import D20, trade
 
@@ -65,11 +65,48 @@ def test_goods_bought_under_another_name_keep_it() -> None:
     pc = Entity("pc", "character", {"name": "Wren", "items": items, "item_names": names})
     state = GameState(entities={"pc": pc}, scene=Scene(None, ["pc"], ""))
     assert "bought as a small bag of hard apples" in items_brief(state, ["pc"])
-    # Another ration keeps the name; once they are all gone, the name goes too.
+    # Another ration keeps the name; once they are all gone, upkeep drops it.
     more = _set(_deal(_state(items=items, item_names=names), item="Trail ration"))
     assert ("pc", "item_names") not in more
-    later = _set(_deal(_state(items={}, item_names=names), item="Trail ration"))
-    assert later[("pc", "item_names")] == {}
+    eaten = RS.upkeep(_state(items={}, item_names=names), Dice(1))
+    assert eaten is not None and _set(eaten)[("pc", "item_names")] == {}
+
+
+def test_the_storys_name_for_goods_goes_with_them() -> None:
+    """Codex on PR 925: apples given away are still apples, and the player may call them so."""
+    names = {"Trail ration": "a small bag of hard apples"}
+    wren = {"name": "Wren", "items": {"Trail ration": 1}, "item_names": names}
+    people = {
+        "pc": Entity("pc", "character", wren),
+        "osk": Entity("osk", "character", {"name": "Osk"}),
+    }
+    state = GameState(entities=people, scene=Scene(None, ["pc", "osk"], ""))
+    row = {"id": "pc", "item": "apples", "change": "given", "count": 6, "to": "osk"}
+    deltas, bad = item_deltas({"items": [row]}, state, ["pc"])
+    moved = {(d.target, d.path): d.value for d in deltas}
+    assert not bad
+    assert moved == {
+        ("pc", "items"): {},
+        ("osk", "items"): {"Trail ration": 1},
+        ("pc", "item_names"): {},
+        ("osk", "item_names"): names,
+    }
+    # Eaten by the rules already: telling it is not a second meal.
+    ate = {"id": "pc", "item": "apples", "change": "used", "count": 2}
+    gone = GameState(entities={**people, "pc": Entity("pc", "character", {**wren, "items": {}})})
+    gone.scene = state.scene
+    spent = {"pc": {"trail ration": 1}}
+    assert item_deltas({"items": [ate]}, gone, ["pc"], spent=spent)[1][0][1] == (
+        "the rules already used it up"
+    )
+    # The purchase told again by the extractor is not a second bag.
+    told = {"id": "pc", "item": "small bag of hard apples", "change": "gained", "from": "osk"}
+    got = {"pc": {"trail ration": 1}}
+    again = item_deltas({"items": [told]}, state, ["pc"], got=got)
+    assert again[0] == [] and again[1][0][1] == "the rules already gave it"
+    # A new gift that only sounds like it stays its own item.
+    gift, bad = item_deltas({"items": [told]}, state, ["pc"])
+    assert not bad and gift[0].value == {"Trail ration": 1, "small bag of hard apples": 1}
 
 
 def test_supply_and_coins_are_checked() -> None:

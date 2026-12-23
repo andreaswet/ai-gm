@@ -6,4 +6,4 @@
 
 **Why:** Screens grew fast and two critiques found the same kinds of faults: panels running off the phone screen, the story squeezed to a few lines, internal codes shown to the player, choices that don't explain themselves. The latest case is the fight panel's action list running off the screen. Fixing each case after a play-test is slow; one written standard checked on every change stops new cases. The guide only writes down what D-028, D-065, D-074, D-076 and the critiques already settled, so it adds no new design. This rules out screen changes merged without screenshots in both sizes and both themes.
 
-**Status:** accepted
+**Status:** accepted; partly superseded by D-234 (the phone gets a quick look, not the full check)

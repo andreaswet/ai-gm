@@ -469,3 +469,24 @@ def test_a_party_part_way_along_is_under_way() -> None:
     assert RS.under_way(_state()) is False
     assert RS.under_way(_state(journey={"to": "Fenmouth", "km": 50, "done": 12})) is True
     assert RS.under_way(_state(journey=None)) is False
+
+
+def test_a_walk_inside_the_same_site_is_no_journey() -> None:
+    """#842: forge to ferry dock inside one village moves the party with no shift of travel,
+    game time or encounter roll; another site is still a journey."""
+    state = _state(travelled={"day": 0, "shifts": 2})
+    town = {"kind": "place", "name": "Alderbank", "scale": "location", "position": [0, 0]}
+    state["entities"].update(
+        alderbank=town,
+        forge={"kind": "place", "name": "the forge", "inside": "alderbank"},
+        landing={"kind": "place", "name": "East Landing", "inside": "alderbank"},
+        reedcross={**town, "name": "Reedcross", "position": [1, 0]},
+    )
+    state["scene"]["location"] = "forge"
+    walk = _go(state, Dice(1), to="East Landing", km=1, reason="down the lane")
+    assert walk.summary == "Wren walks to East Landing, inside Alderbank: no journey"
+    paths = {d.path: d.value for d in walk.deltas}
+    assert paths["location"] == "landing" and journey.TRAVELLED not in paths
+    assert not [d for d in walk.deltas if d.target == CLOCK_TARGET] and not walk.details["slip"]
+    with pytest.raises(IntentError, match="forced march"):
+        _go(state, Dice(1), to="Reedcross", km=1, reason="over the river")

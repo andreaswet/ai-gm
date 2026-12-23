@@ -31,7 +31,7 @@ INTENTS = {
     "pay": {
         "kind": "freeform",
         "hands_over": [
-            {"id": "player", "item": "crown", "count": 9999, "change": "given", "to": "brute"}
+            {"id": "player", "item": "mark", "count": 9999, "change": "given", "to": "brute"}
         ],
     },
 }
@@ -95,7 +95,7 @@ def test_paying_more_coins_than_carried_is_stopped_before_the_telling(tmp_path: 
 
     session.play_turn("pay")
     brief = _brief(told)
-    assert STOPPED in brief and "Wren doesn't carry 9999 crown" in brief
+    assert STOPPED in brief and "Wren doesn't carry 9999 mark" in brief
 
 
 def test_a_turn_that_tries_nothing_refused_has_no_stop_line(tmp_path: Path) -> None:
@@ -278,3 +278,24 @@ def test_what_could_come_to_hand_this_turn_is_not_stopped() -> None:
         assert pipeline._stopped(give, state, state) == ["pc doesn't carry 1 rope"]
         state.entities["tomb"].attrs["items"] = {"rope": 1}
         assert pipeline._stopped(give, state, state) == []
+
+
+def test_a_story_word_for_coins_the_payer_has_is_not_stopped() -> None:
+    """Play-test 2026-12-23, turn 14: the ferryman asked "a copper" and the intent paid "1
+    copper", which is no coin of the game; the hero had pennies, so that is not sure."""
+    from test_paths import _state
+
+    from aigm import registry
+    from aigm.pipeline import TurnPipeline, TurnPrompts
+
+    state = _state("path")
+    fare = {"hands_over": [{"id": "pc", "item": "copper", "change": "given", "to": "osk"}]}
+    rules = registry.load("d20", SAMPLE)
+    with MemoryStore(":memory:") as memory:
+        providers = Providers(FakeProvider([]), FakeProvider([]), FakeProvider([]))
+        pipeline = TurnPipeline(rules, providers, memory, TurnPrompts.load(), "pc")
+        assert pipeline._stopped(fare, state, state) == ["pc doesn't carry 1 copper"]
+        state.entities["pc"].attrs["coins"] = {"penny": 12}
+        assert pipeline._stopped(fare, state, state) == []
+        many = {"hands_over": [{"id": "pc", "item": "penny", "count": 20, "change": "used"}]}
+        assert pipeline._stopped(many, state, state) == ["pc doesn't carry 20 penny"]

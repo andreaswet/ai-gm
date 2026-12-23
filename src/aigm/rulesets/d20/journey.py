@@ -314,6 +314,25 @@ def _place(state: JSON, to: str) -> str | None:
     return None
 
 
+def _short_walk(
+    changes: _Changes, state: JSON, place: str | None, party: list[str], name: str
+) -> Resolution | None:
+    """A walk to another place inside the party's own site is no journey (#842): code moves
+    the party there with no shift of travel, game time or encounter roll."""
+    here = (state.get("scene") or {}).get("location")
+    site = _site(state, here)
+    if place is None or place == here or site is None or _site(state, place) != site:
+        return None
+    _arrive(changes, state, place, party)
+    there, town = changes.name(place), changes.name(site)
+    return Resolution(
+        True,
+        f"{name} walks to {there}, inside {town}: no journey",
+        changes.deltas,
+        {"km": 0, "slip": []},
+    )
+
+
 def _arrive(changes: _Changes, state: JSON, place: str, party: list[str]) -> None:
     """Code moves the travellers to ``place`` and leaves everyone else behind (#560)."""
     changes.deltas.append(StateDelta("set", SCENE_TARGET, "location", place))
@@ -357,6 +376,8 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
             raise StoryOnly("a new journey needs where to and its distance in km")
         to = str(params["to"]).strip()
         place = _place(state, to)
+        if (walk := _short_walk(changes, state, place, party, names[actor])) is not None:
+            return walk
         trip = {"to": changes.name(place) if place else to, "km": km, "done": 0, "lost": False}
         if place:
             trip["place"] = place  # where code moves the party on arrival (#560)

@@ -3086,10 +3086,23 @@ class TurnPipeline:
                         return True
                 return False
 
+            def unknown_coin(row: Any) -> bool:
+                # A name that is no coin of the game and nothing anyone here carries may be
+                # the story's word for coins the payer has ("a copper" for a penny): not sure.
+                name = " ".join(str(row.get("item", "")).lower().split())
+                eid = row.get("id")
+                attrs = state.entities[eid].attrs if eid in state.entities else {}
+                if not units or coin(name, units) or not purse(attrs, units):
+                    return False
+                return not any(" ".join(k.lower().split()) == name for k in carried(attrs))
+
             why += [
                 r
                 for row, r in bad
-                if isinstance(r, Told) and not bookkeeping(r) and not could_get(row)
+                if isinstance(r, Told)
+                and not bookkeeping(r)
+                and not could_get(row)
+                and not unknown_coin(row)
             ]
         return list(dict.fromkeys(why))
 

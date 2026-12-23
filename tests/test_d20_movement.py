@@ -196,3 +196,14 @@ def test_a_flight_that_ends_out_of_reach_gets_away() -> None:
     assert away.details["escaped"] is True and "gets away" in away.summary
     plain = RS.resolve(Action("move", "pc"), state, Dice(1))  # a step back, no flight
     assert "escaped" not in plain.details
+
+
+def test_a_flight_toward_a_place_still_moves_away_from_the_foes() -> None:
+    """Play-test 2026-12-23, turn 24: "run back toward the market" came with the market as
+    the move's target; a flight moves away from every foe whatever it is aimed at."""
+    state = _state(0)
+    flight = RS.flight("pc", state)
+    assert flight is not None
+    toward = replace(flight, params={**flight.params, "toward": "reedcross"})
+    away = RS.resolve(toward, state, Dice(1))
+    assert away.details["escaped"] is True and "moves away from the foes" in away.summary

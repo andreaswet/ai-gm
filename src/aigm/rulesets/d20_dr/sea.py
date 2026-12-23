@@ -23,7 +23,9 @@ The pack's ``[sea]`` table:
 - ``[sea.meetings.<id>]``: what may be met on a map with a chart (D-246), each once a
   campaign: ``text`` (a few words for the GM), ``weight`` (default 1) and ``ships`` (how many
   of each ship type, such as ``{ cog = 1, skiff = "d4" }``). With none left, the GM makes
-  something up.
+  something up. ``mind`` is what its ships do (D-248): ``hunts`` the party, ``runs`` from it,
+  ``holds`` its own course, or ``near`` for what is beside the ship before anyone sees it.
+  Left out, a ``monster`` hunts and dice decide for the rest.
 - ``hex``: how long one hex of a ship's speed is, in the setting map's unit, for sailing
   freely on a map with a chart (D-238). Left out, ships sail by the day on every map.
 - Repairs, careening, upgrades and the crew's spirits: see ``yard``.
@@ -271,6 +273,7 @@ class Meeting:
     weight: int = 1
     ships: tuple[tuple[str, Roll], ...] = ()
     """How many ships of each type it brings."""
+    mind: str = ""
 
 
 @dataclass(frozen=True)
@@ -381,6 +384,7 @@ HEADINGS = (
     "north-west",
 )
 STORES = ("food", "water", "rum")
+MINDS = ("hunts", "runs", "holds", "near")
 
 
 def _meetings(sea: Mapping[str, Any], types: Mapping[str, Any]) -> tuple[Meeting, ...]:
@@ -393,7 +397,10 @@ def _meetings(sea: Mapping[str, Any], types: Mapping[str, Any]) -> tuple[Meeting
         if not isinstance(met, dict) or any(k not in types for k in met):
             raise ValueError(f"{at}.ships gives a number by ship type")
         ships = tuple((k, roll_of(n, f"{at}.ships.{k}")) for k, n in met.items())
-        out.append(Meeting(mid, str(row["text"]), _int(row, "weight", at, 1, 1), ships))
+        mind = row.get("mind", "")
+        if mind and mind not in MINDS:
+            raise ValueError(f"{at}.mind must be one of {', '.join(MINDS)}")
+        out.append(Meeting(mid, str(row["text"]), _int(row, "weight", at, 1, 1), ships, mind))
     return tuple(out)
 
 

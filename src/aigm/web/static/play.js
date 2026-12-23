@@ -295,14 +295,17 @@ if (actingNow) {
 document.querySelectorAll(".board-scroll").forEach((frame) => {
   const picture = frame.querySelector("svg");
   const label = frame.dataset.label ?? "Fight board, scrolls";
-  const [columns, rows] = [frame.querySelector(".b-cols"), frame.querySelector(".b-rows")];
+  const [columns, rows, corner] = ["cols", "rows", "corner"].map((part) => frame.querySelector(`.b-${part}`));
   frame.addEventListener("scroll", () => {
     if (!columns) return;
     const scale = picture.viewBox.baseVal.width / picture.getBoundingClientRect().width;
-    columns.setAttribute("transform", `translate(0 ${frame.scrollTop * scale})`);
-    rows.setAttribute("transform", `translate(${frame.scrollLeft * scale} 0)`);
+    const [left, top] = [frame.scrollLeft * scale, frame.scrollTop * scale];
+    columns.setAttribute("transform", `translate(0 ${top})`);
+    rows.setAttribute("transform", `translate(${left} 0)`);
+    corner.setAttribute("transform", `translate(${left} ${top})`);
     columns.classList.toggle("is-moved", frame.scrollTop > 0);
     rows.classList.toggle("is-moved", frame.scrollLeft > 0);
+    corner.classList.toggle("is-moved", left > 0 || top > 0);
   });
   function centre() {
     if (frame.scrollWidth <= frame.clientWidth && frame.scrollHeight <= frame.clientHeight) return;

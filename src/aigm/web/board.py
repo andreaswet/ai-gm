@@ -162,7 +162,7 @@ def board_svg(
         f'text-anchor="end">{frame.top + y + 1}</text>'
         for y in range(frame.height)
     )
-    parts.append("</g></svg>")
+    parts.append(f'</g><rect class="b-band b-corner" width="{EDGE}" height="{EDGE}"/></svg>')
     return Markup("".join(parts))
 
 
@@ -207,7 +207,8 @@ EDGE_MARKS = {
     "": '<path class="b-line b-soft" d="M0 0H44"/>',
 }
 THING_MARKS = {
-    "wall": '<rect class="b-block" x="5" y="5" width="34" height="34" rx="2"/>',
+    "wall": '<rect class="b-shape b-thick" x="6" y="6" width="32" height="32" rx="2"/>'
+    '<path class="b-shape b-thick" d="M7 7L37 37M37 7L7 37"/>',
     "half_wall": '<rect class="b-shape b-thick" x="6" y="6" width="32" height="32" rx="3"/>',
     "tree": '<circle class="b-shape" cx="22" cy="22" r="18"/>'
     '<circle class="b-dot" cx="22" cy="22" r="4"/>',

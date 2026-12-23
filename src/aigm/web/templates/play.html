@@ -338,7 +338,7 @@
               {% if not board.picture %}<span><i class="key wall"></i>wall</span>{% endif %}
               {% for tag, look in board_tags %}<span><i class="key {{ look }}"></i>{{ tag }}</span>{% endfor %}
               {% if board.reach %}<span><i class="key reach"></i>can reach this turn</span>{% endif %}
-              {% for key, names in board_legend %}<span>{{ key }}{{ names }}</span>{% endfor %}
+              {% for key, names in board_legend %}<span>{{ key }} {{ names }}</span>{% endfor %}
             </figcaption>
             {% if board_list %}
             <details class="board-list">

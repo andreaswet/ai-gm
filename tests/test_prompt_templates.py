@@ -204,6 +204,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "habit.v1.md",
         "unread.v1.md",
         "repay.v1.md",
+        "voices.v1.md",
         "undone.v1.md",
         "undone_report.v1.md",
     }

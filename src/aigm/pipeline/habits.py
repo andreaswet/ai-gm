@@ -114,7 +114,7 @@ def habit_brief(
     return "\n" + Template(fixes[habit[0]]).substitute(habit[1])
 
 
-def _plain(text: str) -> list[str]:
+def plain(text: str) -> list[str]:
     return [w.casefold().replace("’", "'") for w in WORD.findall(text)]
 
 
@@ -123,9 +123,9 @@ def _pc_names(state: GameState, pcs: Collection[str]) -> set[str]:
     the first one, unless someone else present goes by it."""
     names = {"you"}
     for eid in pcs:
-        title = " ".join(_plain(_title(state, eid)))
+        title = " ".join(plain(_title(state, eid)))
         names |= {title, title.split(" ")[0]}
-    others = {" ".join(_plain(_title(state, e))) for e in state.scene.present if e not in pcs}
+    others = {" ".join(plain(_title(state, e))) for e in state.scene.present if e not in pcs}
     return names - others - {""}
 
 
@@ -136,17 +136,17 @@ def _title(state: GameState, eid: str) -> str:
 
 def _mouth(last: Event, state: GameState, pcs: Collection[str]) -> bool:
     """Whether a player character says something the player never wrote."""
-    names, written = _pc_names(state, pcs), f" {' '.join(_plain(last.player_input))} "
+    names, written = _pc_names(state, pcs), f" {' '.join(plain(last.player_input))} "
     return any(
-        " ".join(_plain(line["speaker"])) in names
-        and f" {' '.join(_plain(line['straight'] or line['curly']))} " not in written
+        " ".join(plain(line["speaker"])) in names
+        and f" {' '.join(plain(line['straight'] or line['curly']))} " not in written
         for line in _LINE.finditer(last.narration)
     )
 
 
 def _phrases(tellings: Sequence[str], state: GameState) -> list[str]:
     here = [state.scene.location, *state.scene.present]
-    return used_phrases(tellings, {w for eid in here if eid for w in _plain(_title(state, eid))})
+    return used_phrases(tellings, {w for eid in here if eid for w in plain(_title(state, eid))})
 
 
 def used_phrases(tellings: Sequence[str], names: Collection[str] = ()) -> list[str]:
@@ -180,17 +180,21 @@ def used_phrases(tellings: Sequence[str], names: Collection[str] = ()) -> list[s
 
 def _sentences(telling: str) -> list[list[str]]:
     prose = QUOTED_TEXT.sub(" ", _LINE.sub("", telling))
-    return [_plain(s) for s in SENTENCE_BREAK.split(prose)]
+    return [plain(s) for s in SENTENCE_BREAK.split(prose)]
 
 
 def _opening(tellings: Sequence[str]) -> str:
     """The two words the last ``ALIKE`` tellings all opened with, if they did."""
-    starts = [tuple(_plain(t)[:2]) for t in tellings[-ALIKE:]]
+    starts = [tuple(plain(t)[:2]) for t in tellings[-ALIKE:]]
     if len(starts) < ALIKE or len(set(starts)) > 1 or len(starts[0]) < 2:
         return ""
     return " ".join(starts[0])
 
 
+def speakers(telling: str) -> set[str]:
+    """Whoever the telling gives a spoken line, as plain words."""
+    return {" ".join(plain(m["speaker"])) for m in _LINE.finditer(telling)}
+
+
 def _crowd(telling: str, state: GameState, pcs: Collection[str]) -> bool:
-    speakers = {" ".join(_plain(m["speaker"])) for m in _LINE.finditer(telling)}
-    return len(speakers - _pc_names(state, pcs)) > SPEAKERS
+    return len(speakers(telling) - _pc_names(state, pcs)) > SPEAKERS

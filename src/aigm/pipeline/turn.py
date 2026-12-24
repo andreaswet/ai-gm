@@ -425,6 +425,7 @@ from aigm.pipeline.unread import (
     unread_brief,
     unread_parts,
 )
+from aigm.pipeline.voices import voices_brief, voices_deltas
 from aigm.pipeline.wants import want_deltas
 from aigm.ruleset import (
     JSON,
@@ -613,6 +614,8 @@ class TurnPrompts:
     """The places still shut to the party, added to the narrator's brief (D-127)."""
     unread: str = field(default_factory=lambda: load_fragment("unread", 1))
     """Parts of the message nobody acted on, for the narrator's brief (D-270)."""
+    voices: str = field(default_factory=lambda: load_fragment("voices", 1))
+    """Whose turn it is among the companions, and small moments, one line each (D-274)."""
     repay: str = field(default_factory=lambda: load_fragment("repay", 1))
     """Someone present may pay the player back for what they did (D-273)."""
     undone: str = field(default_factory=lambda: load_fragment("undone", 1))
@@ -2515,6 +2518,12 @@ class TurnPipeline:
             session = self.ruleset.session_of(acting, new_state.to_json())
         scene_text, bond_marks = bond_scene(new_state, new_state.pcs(self.player_id), session, dice)
         brief += scene_text
+        # Companions take turns speaking, with a small moment now and then (D-274).
+        still = quiet_now and not (ask_about or scene_text or owed)
+        voices, small_moment = voices_brief(
+            new_state, player_input, still, turn, dice, self.prompts.voices
+        )
+        brief += voices
         # What the player did, for the models: the presses told, when there are no words.
         did = player_input or "; ".join(e.player_input for e in untold)
         done_now = [*presses, *([resolution] if resolution else [])]
@@ -2926,6 +2935,8 @@ class TurnPipeline:
         )
         dropped += [DroppedDelta(row, reason) for row, reason in bad_focus]
         new_state = _apply_scene(self.ruleset, new_state, focused, turn, extracted, dropped)
+        spoke = voices_deltas(new_state, extractor_narration, turn if small_moment else None)
+        new_state = _apply_scene(self.ruleset, new_state, spoke, turn, extracted, dropped)
         # What the narration put in the party's way, kept where the turn ended (D-192).
         # Never for a character who can't act, nor when a handover was refused.
         met_now = claimed_deltas(intent_data, new_state, bool(bad_items) or blocked is not None)

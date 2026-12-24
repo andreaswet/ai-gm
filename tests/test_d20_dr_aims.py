@@ -118,8 +118,12 @@ def test_a_broken_foe_runs_and_is_gone_a_turn_later(rs, breaks):
     state, notes, told = _foes(rs, _broken(rs, breaks))
     assert "Thug loses heart and flees." in notes and _where(state, "foe") == "K2"
     assert {a["attacker"] for a in told.details["attacks"]} == {"other"}
-    rows = {row.id: row.detail for row in rs.panel("pc", state).rows}
-    assert rows["foe"].startswith("fleeing, ") and not state["entities"]["foe"].get("fled")
+    ill = copy.deepcopy(state)
+    ill["entities"]["foe"]["conditions"] = {"poisoned": None}
+    for shown in (state, ill):
+        rows = {row.id: row.detail for row in rs.panel("pc", shown).rows}
+        assert rows["foe"] == "fleeing, 24 feet away"
+    assert not state["entities"]["foe"].get("fled")
     state, notes, _ = _foes(rs, state)
     assert state["entities"]["foe"]["fled"] is True and "Thug gets away." in notes
     assert state["fight"]["foes"] == ["foe", "other"]

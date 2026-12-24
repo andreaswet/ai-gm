@@ -377,6 +377,15 @@ from aigm.pipeline.stalls import (
     want_lines,
 )
 from aigm.pipeline.stalls import counted as stall_counted
+from aigm.pipeline.stays import (
+    STAYS_SCHEMA,
+    TOLD,
+    called_deltas,
+    held_deltas,
+    journeyed,
+    order_deltas,
+    stays_open,
+)
 from aigm.pipeline.story import ROLE as SUMMARY
 from aigm.pipeline.story import (
     STORY_EVERY,
@@ -2243,6 +2252,9 @@ class TurnPipeline:
             moved_on = plan_upkeep(new_state, plans_of(new_state, self.hidden_plan), clock_units)
             new_state = _apply_scene(self.ruleset, new_state, moved_on, turn, laid, dropped)
         plans = plans_of(new_state, self.hidden_plan)
+        # Companions told to stay are where they were told to be, whatever moved the party (D-282).
+        kept = held_deltas(new_state)
+        new_state = _apply_scene(self.ruleset, new_state, kept, turn, laid, dropped)
         # Errands whose time has come, rolled by the ruleset (D-149).
         came_home, errand_text = errand_upkeep(
             new_state, self.ruleset, dice, self.ruleset.clock_units(), self.prompts.errand_twists
@@ -2707,6 +2719,8 @@ class TurnPipeline:
             offered.update(errand_schema)
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.errand}
+        if stays_open(new_state, start.scene.present):
+            offered[TOLD] = STAYS_SCHEMA
         if owed is not None:
             offered[REPAID] = REPAID_SCHEMA
         if roll_failed(resolution):  # was it told as a success all the same? (D-272)
@@ -2848,6 +2862,22 @@ class TurnPipeline:
             new_state = _apply_scene(self.ruleset, new_state, shown, turn, extracted, dropped)
             whole = keep_away(together_deltas(cast, new_state, report.left), new_state, dropped)
             new_state = _apply_scene(self.ruleset, new_state, whole, turn, extracted, dropped)
+        # Who was told to wait, go home or come along, held to it after every report (D-282).
+        heard = {*start.scene.present, *was_here}
+        orders, bad_orders = order_deltas(
+            output,
+            new_state,
+            heard,
+            start.scene.location,
+            player_input,
+            journeyed((*presses, resolution, *parts)),
+        )
+        dropped += [DroppedDelta(row, reason) for row, reason in bad_orders]
+        new_state = _apply_scene(self.ruleset, new_state, orders, turn, extracted, dropped)
+        called = called_deltas(self.ruleset, new_state, orders, output)
+        new_state = _apply_scene(self.ruleset, new_state, called, turn, extracted, dropped)
+        kept = held_deltas(new_state)
+        new_state = _apply_scene(self.ruleset, new_state, kept, turn, extracted, dropped)
         # The foes the setting keeps where the party now is, in the scene the first time
         # too (D-180), before code records where everyone present is (6c).
         fresh = [e for e in new_state.entities if e not in start.entities]
@@ -3663,6 +3693,7 @@ OPTIONAL_FIELDS: JSON = {
     BARRIERS: BARRIER_SCHEMA,
     UNDONE: UNDONE_SCHEMA,
     REPAID: REPAID_SCHEMA,
+    TOLD: STAYS_SCHEMA,
 }
 EXTRACTOR_TOOL: JSON = {
     **EXTRACTOR_OUTPUT,

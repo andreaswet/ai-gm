@@ -471,6 +471,35 @@
        },
        "type": "array"
       },
+      "companions_told": {
+       "description": "Companions the player told, this turn and in so many words, to wait here (wait), to go to their home (home) or to come along again (come). Not for an errand. Leave this out unless the message lists it under fields open this turn.",
+       "items": {
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "order": {
+          "enum": [
+           "wait",
+           "home",
+           "come"
+          ],
+          "type": "string"
+         },
+         "quote": {
+          "description": "The player's words, copied exactly.",
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "order",
+         "quote"
+        ],
+        "type": "object"
+       },
+       "type": "array"
+      },
       "crimes": {
        "description": "Crimes the player did this turn.",
        "items": {

@@ -273,6 +273,45 @@ def test_arriving_at_a_known_place_moves_the_party_there() -> None:
     assert "They reach Outskirt" in arrived.summary
 
 
+def test_a_companion_told_to_stay_is_no_traveller() -> None:
+    state = _at_the_pass()
+    state["entities"]["drigel"]["companion"] = True
+    assert journey.travellers(state, "p") == ["p", "drigel"]
+    state["entities"]["drigel"]["stays"] = "pass_"  # so needs no mount and carries nothing
+    assert journey.travellers(state, "p") == ["p"]
+
+
+def test_a_companion_called_along_counts_for_the_whole_journey() -> None:
+    state = _at_the_pass()
+    state["entities"]["drigel"].update(RS.new_character({"name": "Drigel"}))
+    state["entities"]["drigel"].update(companion=True, stays="pass_")
+    trip = {"to": "outskirt", "km": 10, "reason": "down the road", "mounted": True}
+    state["entities"]["p"]["items"] = {"Pony": 1}
+    alone = _go(state, Dice(1), **trip)
+    assert alone.details["travellers"] == ["p"]
+    with pytest.raises(IntentError, match="enough mounts"):
+        _go(state, Dice(1), called=["drigel"], **trip)
+    on_foot = _go(state, Dice(1), called=["drigel", "nobody"], **{**trip, "mounted": False})
+    assert on_foot.details["travellers"] == ["p", "drigel"]
+    assert _set(on_foot, "stays", "drigel") is None
+    assert _set(on_foot, "travelled", "drigel") == _set(on_foot, "travelled")
+    assert not [d for d in on_foot.deltas if d.path == "present"]
+
+
+def test_a_companion_told_to_wait_as_the_party_leaves_is_no_traveller() -> None:
+    state = _at_the_pass()
+    state["entities"]["drigel"].update(RS.new_character({"name": "Drigel"}), companion=True)
+    state["entities"]["p"]["items"] = {"Pony": 1}
+    trip = {"to": "outskirt", "km": 10, "reason": "down the road", "mounted": True}
+    with pytest.raises(IntentError, match="enough mounts"):
+        _go(state, Dice(1), **trip)
+    gone = _go(state, Dice(1), staying=["drigel", "p"], **trip)
+    assert gone.details["travellers"] == ["p"]
+    mine = [(d.path, d.value) for d in gone.deltas if d.target == "drigel"]
+    assert mine == [("stays", "pass_")]
+    assert [d.value for d in gone.deltas if d.path == "present"] == ["drigel"]
+
+
 def test_a_place_named_by_its_name_is_found_and_an_unknown_one_stays_a_name() -> None:
     state = _at_the_pass()
     found = _go(state, Dice(1), to="outskirt ", km=50, reason="near")

@@ -23,6 +23,7 @@ from collections.abc import Collection, Sequence
 from aigm.core import CAMPAIGN_TARGET, SCENE_TARGET, GameState
 from aigm.core.names import entity_title
 from aigm.dice import Dice
+from aigm.pipeline.companions import stays_at
 from aigm.pipeline.deaths import dead
 from aigm.pipeline.errands import ERRAND
 from aigm.pipeline.extraction import HOME, LAST_PLACE
@@ -122,6 +123,7 @@ def candidates(state: GameState, pcs: Collection[str], units: Sequence[ClockUnit
         and not dead(state, eid)
         and e.attrs.get("knows_player")
         and e.attrs.get(ERRAND) is None  # away on an errand, or held (D-149)
+        and stays_at(state, eid) is None  # told to stay where they are (D-282)
         and type(e.attrs.get(LAST_DAY)) is int
         and day - e.attrs[LAST_DAY] >= DAYS_APART
     ]

@@ -63,6 +63,7 @@ CODE_ONLY = (
     "remembers",
     "companion",
     "companionship",
+    "stays",
     "promises",
     "standing",
     "past_goals",

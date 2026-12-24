@@ -11,7 +11,7 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 
 from aigm.core import CAMPAIGN_TARGET, SCENE_TARGET, GameState, entity_title
-from aigm.core.state import LAST_PLACE
+from aigm.core.state import LAST_PLACE, WAS_HERO
 from aigm.pipeline.deaths import dead
 from aigm.pipeline.extraction import HOME
 from aigm.pipeline.intent import WAITING_FOE
@@ -67,6 +67,7 @@ def _fallen(
         if who.kind == "character"
         and dead(state, eid)
         and eid not in up.union(pcs)
+        and WAS_HERO not in who.attrs
         and curse.region in {p.id for p in state.place_chain(who.attrs.get(LAST_PLACE))}
         and (eid in curse.returns or (RISEN_FROM not in who.attrs and ruleset.can_rise(who.attrs)))
     }

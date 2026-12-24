@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from aigm.core import Entity, GameState, apply_delta
-from aigm.core.state import LAST_PLACE, Scene
+from aigm.core.state import LAST_PLACE, WAS_HERO, Scene
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.pipeline import Providers
 from aigm.pipeline.curses import CURSE, RISEN_FROM, Curse, curse_deltas, death_notes, sunsets
@@ -104,6 +104,14 @@ def test_a_body_waits_for_the_party_and_a_fight_is_fought_out() -> None:
     assert _on(state, DUSK)[1] == []
     state.fight = None
     assert _on(state, DUSK)[1] == ["The miller"]
+
+
+def test_a_fallen_hero_stays_down_after_another_took_over() -> None:
+    state = _state()
+    for eid in ("miller", "lord"):  # once played, whoever the pack says they are
+        state.entities[eid].attrs[WAS_HERO] = True
+        state = _killed(state, eid, 0)
+    assert (state.campaign or {}) == {} and _on(state, DAY)[1] == []
 
 
 @pytest.mark.parametrize("key", ["foe_kind", START_FOE, "fights_as"])

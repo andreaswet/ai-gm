@@ -11,7 +11,7 @@
 - **Killed twice is dead.** What rose once stays down, and so does what was undead already, such as a skeleton. The ruleset says which those are (`Rises`).
 - **Named people the pack lists come back as themselves,** whole, at the place the pack gives, every sunset.
 - **The curse ends for good** when one of the listed people is dead, one of the listed moves of the plan is over, one of the listed tasks is done, or someone listed is back at their place. Code already keeps all of these. The narrator tells it once. Whoever is up by then stays up until brought down.
-- **The hero is never raised by it.** What happens to a dead hero is the ruleset's to say.
+- **The hero is never raised by it.** What happens to a dead hero is the ruleset's to say. That holds after another character has taken up the tale, too.
 
 **Why:** the first adventure stands on a curse that everyone on the island knows. As a line in the notes it held only when the narrator remembered it (golden rule 7).
 

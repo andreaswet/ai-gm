@@ -683,6 +683,26 @@
        "description": "The narration's own words, at most 30, that show the failed action achieved. Leave this out unless the message lists it under fields open this turn.",
        "type": "string"
       },
+      "false_news": {
+       "description": "The news the narration has someone bring back, when code says it is wrong. Leave this out unless the message lists it under fields open this turn.",
+       "items": {
+        "properties": {
+         "quote": {
+          "description": "The narration's words giving the news.",
+          "type": "string"
+         },
+         "who": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "who",
+         "quote"
+        ],
+        "type": "object"
+       },
+       "type": "array"
+      },
       "focus": {
        "description": "Leave this out unless the message lists it under fields open this turn.",
        "properties": {

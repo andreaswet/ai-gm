@@ -161,6 +161,7 @@ HIDDEN = (
     "standing",
     "crimes",
     "believes",
+    "misled",
     "past_wants",
 )
 """Fields only the AI reads: hidden notes (D-032), the full people sheet (D-068), the raw

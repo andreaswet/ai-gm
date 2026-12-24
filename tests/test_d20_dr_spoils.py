@@ -75,6 +75,7 @@ def test_a_foe_leaves_the_weapons_it_fought_with(rs):
         names = [a.name for a in fight.foe_attacks(foe, rs.pack)]
         blade = next(n for n in names if n in ("Club", "Spear"))
         assert names == [blade, "Hand cannon", "Kick"]
+        foe["items"].pop("bandages", None)  # one in four carries some (D-283)
         assert foe["items"] == {blade: 1, "Hand cannon": 1, "Padded coat": 1}
         carried.add(blade)
     assert carried == {"Club", "Spear"}  # one or the other, by the dice
@@ -110,6 +111,7 @@ def test_natural_attacks_and_beasts_leave_nothing(rs):
     assert "items" not in beast and "coins" not in beast
     bones = _met(rs, kind="bone-walker")["entities"]["foe"]
     assert "items" not in bones and "coins" not in bones  # a person's shape, but penniless
+    assert all("items" not in _met(rs, n, "bone-walker")["entities"]["foe"] for n in range(12))
 
 
 def test_a_thing_is_taken_once_and_only_from_the_beaten(rs):

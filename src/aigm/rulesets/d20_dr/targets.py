@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from aigm.core.acts import HURT as HURT_NOW
 from aigm.ruleset import JSON, Action, Resolution
 from aigm.rulesets.d20_dr import sheet
+from aigm.rulesets.d20_dr.gear import FoeAttack
 from aigm.rulesets.d20_dr.ground import Ground
 from aigm.rulesets.d20_dr.sheet import Changes
 
@@ -15,6 +16,14 @@ MAGIC = frozenset({"cast_ritual", "cast_spell", "pray", "use_power", "use_relic"
 
 HURT, CAST, WOUNDED, BESIDE, ACTING = 4, 3, 2, 2, 1
 """What each reason weighs. Reasons add up, and a tie keeps the order asked in."""
+
+
+DULL = 2
+"""Tries in a row that did nothing before a foe turns to another attack (D-283)."""
+
+
+def badly_wounded(char: JSON) -> bool:
+    return 0 < (sheet.hp(char) or 0) * 3 <= (sheet.max_hp(char) or 0)
 
 
 def hurt(state: JSON, changes: Changes, done: Resolution) -> list[str]:
@@ -60,18 +69,32 @@ def struck_back(fight: JSON, changes: Changes) -> JSON:
     return {**fight, "hurt": {**(fight.get("hurt") or {}), **changes.struck_back}}
 
 
+def tried(fight: JSON, tries: Sequence[tuple[str, str, bool]]) -> JSON:
+    """The fight with how often in a row each foe's attack did nothing (D-283)."""
+    dull = {foe: dict(counts) for foe, counts in (fight.get("dull") or {}).items()}
+    for foe, attack, worked in tries:
+        counts = dull.setdefault(foe, {})
+        counts[attack] = 0 if worked else counts.get(attack, 0) + 1
+    return {**fight, "dull": dull} if tries else fight
+
+
+def worth_trying(fight: JSON, foe: str, attacks: Sequence[FoeAttack]) -> list[FoeAttack]:
+    """The attacks a foe hasn't given up on; all of them once each has got nowhere."""
+    counts = (fight.get("dull") or {}).get(foe) or {}
+    return [a for a in attacks if counts.get(a.name, 0) < DULL] or list(attacks)
+
+
 def ranked(
     changes: Changes, fight: JSON, ground: Ground | None, foe: str, actor: str, pcs: Sequence[str]
 ) -> list[tuple[str, str]]:
     """``pcs`` with the one the foe would rather strike first, each with its best reason."""
 
     def weigh(pc: str) -> tuple[int, str]:
-        hp, most = sheet.hp(changes[pc]) or 0, sheet.max_hp(changes[pc]) or 0
         beside = ground is not None and not ground.feet(foe, pc)
         reasons = [
             (HURT, "who hurt it last", (fight.get("hurt") or {}).get(foe) == pc),
             (CAST, "who just used magic", pc in fight.get("cast", ())),
-            (WOUNDED, "who is badly wounded", 0 < hp * 3 <= most),
+            (WOUNDED, "who is badly wounded", badly_wounded(changes[pc])),
             (BESIDE, "who is right beside it", beside),
             (ACTING, "", pc == actor),
         ]

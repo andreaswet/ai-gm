@@ -52,7 +52,7 @@ SNAPSHOT_CASES = [
         },
     ),
     ("narrator", 14, {**RENDER_CASES["narrator"], "people": "(none)", "sheets": "(none)"}),
-    ("extractor", 29, RENDER_CASES["extractor"]),
+    ("extractor", 30, RENDER_CASES["extractor"]),
     (
         "foe",
         3,
@@ -132,7 +132,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
     assert kept == {
         "intent.v14.md",
         "narrator.v14.md",
-        "extractor.v29.md",
+        "extractor.v30.md",
         "foe.v3.md",
         "foe_choice.v3.md",
         "sheet.v4.md",
@@ -204,6 +204,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "sailed.v4.md",
         "ruled.v1.md",
         "habit.v1.md",
+        "errand_twists.v1.md",
         "unread.v1.md",
         "repay.v1.md",
         "voices.v1.md",

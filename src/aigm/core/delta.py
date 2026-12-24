@@ -369,8 +369,6 @@ def _apply_scene(state: GameState, delta: StateDelta) -> None:
             raise DeltaError("the location must be an entity ID or None")
         if value is not None and value not in state.entities:
             raise DeltaError(f"no entity {value!r} for the location")
-        if scene.location is not None and value is not None and value != scene.location:
-            scene.came_from = scene.location  # the way back (D-192)
         scene.location = value
     elif (op, path) in (("add", "present"), ("remove", "present")) and not isinstance(value, str):
         raise DeltaError(f"{op} present needs an entity ID")

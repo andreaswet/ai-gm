@@ -32,6 +32,7 @@ from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cached_property, lru_cache
 from heapq import heappop, heappush
+from typing import NamedTuple
 
 from aigm.dice import Dice
 
@@ -78,6 +79,14 @@ class Ways:
     """What walking through opens for good, and what it counts as from then on."""
     climb: tuple[int, ...] = (1,)
     """Steps it takes to go up or down 1 level, 2 levels and so on. More can't be walked."""
+
+
+class Walk(NamedTuple):
+    """The way to a square someone can walk to."""
+
+    steps: int
+    way: tuple[Square, ...]
+    """The squares walked over, the start and the end included."""
 
 
 PLAIN = Ways()
@@ -671,6 +680,24 @@ def reach(
         if cost > limit:
             break
         found[square] = cost
+    return found
+
+
+def walks(
+    board: Board,
+    start: Square,
+    limit: int,
+    taken: Collection[Square] = (),
+    ways: Ways = PLAIN,
+) -> dict[Square, Walk]:
+    """:func:`reach` with the way to each square, the same one :func:`path` finds."""
+    found: dict[Square, Walk] = {}
+    came: dict[Square, Square] = {}
+    for square, cost in _spread(board, start, taken, ways, came):
+        if cost > limit:
+            break
+        way = (*found[came[square]].way, square) if square != start else (start,)
+        found[square] = Walk(cost, way)
     return found
 
 

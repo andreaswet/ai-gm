@@ -39,11 +39,13 @@ rising order. Acting or defending uses the card in ``cards`` (``use_card``); a m
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
+from aigm.core.acts import DEAD, DOWN, PRONE, Look
 from aigm.core.board import (
     Board,
     Square,
+    Walk,
     Ways,
     apart,
     beside,
@@ -54,6 +56,7 @@ from aigm.core.board import (
     reach,
     square_name,
     steps,
+    walks,
 )
 from aigm.core.sight import CLEAR, Sight, look
 from aigm.dice import Dice
@@ -393,14 +396,47 @@ def sight(fight: JSON | None, eid: str, target: str) -> Sight:
     return look(board, a, b, WAYS, set(standing(fight).values()))
 
 
-def reachable(fight: JSON, eid: str, meters: int) -> list[Square]:
-    """The squares ``eid`` can walk to and stop on with ``meters`` of movement."""
+def reachable(fight: JSON, eid: str, meters: int) -> dict[Square, Walk]:
+    """The squares ``eid`` can walk to and stop on with ``meters`` of movement, and the way."""
     board, spot = board_of(fight), at(fight, eid)
     if board is None or spot is None:
-        return []
+        return {}
     blocked, occupied = taken(fight, eid)
-    found = reach(board, spot, meters // square_meters(fight), blocked, WAYS)
-    return [sq for sq in found if sq != spot and sq not in occupied]
+    found = walks(board, spot, meters // square_meters(fight), blocked, WAYS)
+    return {sq: walk for sq, walk in found.items() if sq != spot and sq not in occupied}
+
+
+def seen(fight: JSON) -> JSON:
+    """A board fight without the foes still hiding, whom the party hasn't noticed (D-208)."""
+    late = fight.get("late", {})
+    places = {e: sq for e, sq in fight["board"]["at"].items() if e not in late}
+    return {**fight, "board": {**fight["board"], "at": places}}
+
+
+def lying(fight: JSON, eid: str, char: JSON) -> str | None:
+    """How someone lies on the ground, or ``None`` when they are on their feet."""
+    if char.get("dead"):
+        return DEAD
+    if char.get("asleep") or (char.get("hp") == 0 and char.get("rallied") is not True):
+        return DOWN
+    return PRONE if is_prone(fight, eid) else None
+
+
+def look_at(fight: JSON | None, char: Callable[[str], JSON]) -> Look | None:
+    """The fight as it stands, for writing down what happens in it (D-254)."""
+    board = board_of(fight)
+    if fight is None or board is None:
+        return None
+    places = standing(seen(fight))
+    chars = {eid: char(eid) for eid in places}
+    return Look(
+        board,
+        places,
+        fight.get("pcs", []),
+        [eid for eid in places if eid in fight.get("fighters", [])],
+        {eid: c["hp"] for eid, c in chars.items() if type(c.get("hp")) is int},
+        {eid: how for eid, c in chars.items() if (how := lying(fight, eid, c))},
+    )
 
 
 def tag_at(fight: JSON | None, eid: str | None) -> str | None:

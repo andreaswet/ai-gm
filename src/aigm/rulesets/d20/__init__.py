@@ -107,6 +107,7 @@ from itertools import accumulate
 from pathlib import Path
 from typing import Any
 
+from aigm.core import acts
 from aigm.core.board import Board, Square, Ways, parse_square
 from aigm.core.delta import CAMPAIGN_TARGET, CLOCK_TARGET, FIGHT_TARGET, SCENE_TARGET
 from aigm.core.names import entity_label, entity_name, entity_title
@@ -134,6 +135,7 @@ from aigm.ruleset import (
     Foe,
     FoeTurn,
     GearView,
+    HitChance,
     IntentError,
     Panel,
     PanelRow,
@@ -184,6 +186,7 @@ from aigm.rulesets.d20 import (
     treasure,
 )
 from aigm.rulesets.d20 import fight as fights
+from aigm.rulesets.d20.acted import with_acts
 from aigm.rulesets.d20.cards import roll_cards
 from aigm.rulesets.d20.pack import (
     RANGED_BANE,
@@ -434,6 +437,19 @@ def _penetrates(weapon: Weapon, kind: str | None) -> bool:
     return pen is not None and (not pen or kind in pen)
 
 
+def _makes(face: int, target: int, dragon: int) -> bool:
+    """Whether a d20 showing ``face`` succeeds against ``target``."""
+    return face <= dragon or (face != NATURAL_FAILURE and face <= target)
+
+
+def odds(target: int, net: int, dragon: int = NATURAL_SUCCESS) -> int:
+    """The chance in percent that :func:`roll_under` succeeds with ``net`` boons (banes
+    when below 0)."""
+    one = sum(_makes(face, target, dragon) for face in range(1, SIDES + 1)) / SIDES
+    dice = 1 + abs(net)
+    return round(100 * (1 - (1 - one) ** dice if net > 0 else one**dice))
+
+
 def roll_under(
     target: int,
     boons: list[str],
@@ -447,7 +463,7 @@ def roll_under(
     net = len(boons) - len(banes)
     results = dice.roll(1 + abs(net), SIDES, label=label)
     kept = min(results) if net >= 0 else max(results)
-    success = kept <= dragon or (kept != NATURAL_FAILURE and kept <= target)
+    success = _makes(kept, target, dragon)
     return D20Roll(target, results, kept, success, tuple(banes), dragon)
 
 
@@ -749,6 +765,14 @@ class _Changes:
     def _put(self, entity_id: str, path: str, value: object) -> None:
         self[entity_id][path] = value
         self.deltas.append(StateDelta("set", entity_id, path, value))
+
+
+class _Ones(Dice):
+    """Throwaway dice that all show 1."""
+
+    def roll(self, count: int, sides: int, label: str = "") -> tuple[int, ...]:
+        super().roll(count, sides, label)
+        return (1,) * count
 
 
 class D20:
@@ -1137,9 +1161,10 @@ class D20:
             now = _applied(state, result.deltas)["entities"].get(action.actor) or {}
             if gone := kit.tidy(now, action.actor):
                 result = replace(result, deltas=[*result.deltas, *gone])
-        return experience.on_roll(
+        done = experience.on_roll(
             self, action, state, _setback(result, state, self.pack.sneak_skill)
         )
+        return with_acts(action, state, done)
 
     def _injury_hurts(
         self, action: Action, state: JSON, result: Resolution, dice: Dice
@@ -1992,9 +2017,10 @@ class D20:
         if action.kind in ("end_session", "train"):
             return experience.choose(self, action, resolution, pick, state, dice)
         chosen = self._choose(action, resolution, pick, state, dice)
-        return experience.on_roll(
+        done = experience.on_roll(
             self, action, state, _setback(chosen, state, self.pack.sneak_skill)
         )
+        return with_acts(action, state, done)
 
     def _choose(
         self, action: Action, resolution: Resolution, pick: Pick, state: JSON, dice: Dice
@@ -2077,17 +2103,16 @@ class D20:
     ) -> Resolution | None:
         action = self._potion_cast(action, state)  # a spell potion is a cast
         if action.kind == "fear" and "fear_pending" in resolution.details:
-            return _setback(fear.continue_fear(self, resolution, state, dice), state)
+            done = _setback(fear.continue_fear(self, resolution, state, dice), state)
+            return with_acts(action, state, done)
         if action.kind == "npc_cast" and answers.ANSWER in resolution.details:
-            return _setback(
-                answers.choose(self, action, resolution, None, state, dice),
-                state,
-                self.pack.sneak_skill,
-            )
+            done = answers.choose(self, action, resolution, None, state, dice)
+            return with_acts(action, state, _setback(done, state, self.pack.sneak_skill))
         return None
 
     def resolve_compelled(self, action: Action, state: JSON, dice: Dice) -> Resolution | None:
-        return fear.compelled_turn(self, action, state, dice)
+        done = fear.compelled_turn(self, action, state, dice)
+        return None if done is None else with_acts(action, state, done)
 
     def _push_attack(
         self,
@@ -2706,6 +2731,12 @@ class D20:
         turned: list[str] = []  # who turned a brawl into a real fight (issue #226)
         if not before:
             log += _action_lines(resolution, actor_name)
+        # What the foes do on the board, act by act (D-254).
+        began = existing if fights.board_of(existing) is not None else fight
+        watch = acts.Watch(fights.WAYS, fights.look_at(began, changes.__getitem__))
+
+        def see() -> None:
+            watch.see(fights.look_at(fight, changes.__getitem__))
 
         def use_card(eid: str) -> None:
             """``eid`` has had a turn on its card: on to its next card, if it has one (D-062)."""
@@ -3082,6 +3113,7 @@ class D20:
                 target_name = changes.name(target)
                 low = fights.is_prone(fight, target)
                 roll = _rolled(rage_hit["chance"], rage_hit["roll"])
+            see()  # how the foe got here comes before its blow
             foe_mishap: JSON = {}
             if (
                 monster is None
@@ -3505,11 +3537,17 @@ class D20:
                 if healed := monsters.drain(changes, foe.id, damage):  # D-107
                     log.append(healed)
             attacks[-1]["hp_after"] = changes[target].get("hp")
+            how = "strike" if shot is None else "shot"
+            watch.attack(foe.id, target, attacks[-1]["hit"], damage, how)
+            if counter_damage:
+                watch.attack(target, foe.id, True, counter_damage)
+            see()
             if fight is not None and monster is not None and not extra_target:
                 fight, off = monsters.back_off(self, fight, changes[foe.id], foe.id, monster, start)
                 if off:
                     moves.append({"name": name, "meters": off})
                     log.append(f"{name} backs off, now {off} m away")
+        see()
         hidden = (fight or {}).get("late", {})  # foes still hiding stay unsaid (D-208)
         shown = [
             {
@@ -3630,6 +3668,8 @@ class D20:
                     if "board" in fight:  # how it ends, for the place to keep (D-249)
                         changes.deltas.append(StateDelta("set", FIGHT_TARGET, "", fight))
                 changes.deltas.append(StateDelta("set", FIGHT_TARGET, "", after))
+                # What the end of the round brings, such as a hidden foe springing out.
+                watch.see(fights.look_at(after or fight, changes.__getitem__))
         elif existing and not before:
             # Nobody fights this turn: a fight left over from earlier is over.
             details["outcome"] = "escaped" if escaped else "ended"
@@ -3661,6 +3701,8 @@ class D20:
             details["fear_reactions"] = [*base.details.get("fear_reactions", []), *fear_reactions]
         if gave_up:
             details["gave_up"] = [*base.details.get("gave_up", []), *gave_up]
+        if watch.acts:
+            details[acts.BEFORE if before else acts.AFTER] = watch.acts
         if before and defence_slip:
             details["defence_slip"] = defence_slip
         elif not before and (defence_slip or base.details.get("defence_slip")):
@@ -4577,7 +4619,12 @@ class D20:
                     else:
                         changes.set(d.target, d.path, d.value)
         self._hurt(changes, target, damage, self._party(fight, target, victim), True, harm)
-        blow: JSON = {"name": name, "hit": hit.success, "damage": damage}
+        blow: JSON = {
+            "attacker": attacker,
+            "name": name,
+            "hit": hit.success,
+            "damage": damage,
+        }
         if effects:
             blow["effects"] = effects
         return fight, blow
@@ -6475,6 +6522,7 @@ class D20:
         if turned:
             details["brawl_turned"] = [turned]
         details.update(chance=chance, dice=list(roll.dice), boons=boons, banes=banes)
+        details["odds"] = odds(chance, len(boons) - len(banes), roll.dragon)
         details["weapon"] = next((k for k, w in pack.weapons.items() if w is weapon), "")
         if ranged:
             details["ranged"] = apart  # meters to the target
@@ -6875,6 +6923,7 @@ class D20:
             hit = second.details["attack"]
             details["ability_attack"] = {
                 **hit,
+                "foe": also,
                 "foe_max": second.details["foe_max"],
                 "why": ability.name,
                 "mishap": second.details.get("mishap"),
@@ -7375,7 +7424,12 @@ class D20:
                 break
         extra = self._attack(replace(action, params=params), state, dice)
         hit = extra.details["attack"]
-        free = {**hit, "foe_max": extra.details["foe_max"], "mishap": extra.details.get("mishap")}
+        free = {
+            **hit,
+            "foe": pick.option,
+            "foe_max": extra.details["foe_max"],
+            "mishap": extra.details.get("mishap"),
+        }
         new: JSON = {
             "crit": False,
             "crit_pick": pick.choice,
@@ -8247,13 +8301,8 @@ class D20:
     def roll_preview(
         self, actor: str, button: str, option: str | None, state: JSON
     ) -> RollPreview | None:
-        """The skill roll a press makes, read from a trial run on throwaway dice, so it is
-        the very roll that the press then makes (D-165)."""
-        try:
-            action = self.press(actor, button, option, state)
-            details = self.resolve(action, state, Dice(0)).details
-        except Exception:  # a press that can't resolve now shows no roll, never an error
-            return None
+        """The skill roll a press makes (D-165)."""
+        details = self._trial(actor, button, option, state)
         skill, target = details.get("skill"), details.get("chance", details.get("target"))
         if not isinstance(skill, str) or type(target) is not int:
             return None
@@ -8265,6 +8314,27 @@ class D20:
         ]
         reasons = [f"Boon: {r}" for r in boons] + [f"Bane: {r}" for r in banes]
         return RollPreview((f"{skill} {target}", *counts), tuple(reasons))
+
+    def _trial(self, actor: str, button: str, option: str | None, state: JSON) -> JSON:
+        """The details of a press played on throwaway dice, so that what is shown before it
+        is the very roll it then makes. The dice all show 1, a success: any roll that comes
+        first, such as one to keep their feet, is passed. Empty when it can't be played."""
+        try:
+            return self.resolve(self.press(actor, button, option, state), state, _Ones(0)).details
+        except Exception:  # a press that can't resolve now shows no roll, never an error
+            return {}
+
+    def hit_chance(
+        self, actor: str, button: str, option: str | None, state: JSON
+    ) -> HitChance | None:
+        """The chance of the attack roll a press makes, from the same trial (D-254)."""
+        details = self._trial(actor, button, option, state)
+        foe, percent = details.get("foe"), details.get("odds")
+        if not isinstance(foe, str) or type(percent) is not int:
+            return None
+        reasons = [f"Boon: {r}" for r in details["boons"]]
+        reasons += [f"Bane: {r}" for r in details["banes"]]
+        return HitChance(foe, percent, (f"{details['skill']} {details['chance']}", *reasons))
 
     def press(self, actor: str, button: str, option: str | None, state: JSON) -> Action:
         if button.startswith("cast:"):
@@ -9042,7 +9112,9 @@ class D20:
         """What the names on a board do in a fight (D-245)."""
         return fights.WAYS
 
-    def fight_board(self, state: JSON) -> tuple[JSON, dict[str, Square]] | None:
+    def fight_board(
+        self, state: JSON, actor: str | None = None
+    ) -> tuple[JSON, dict[str, Square]] | None:
         """The board of the fight in progress and where everyone in it stands (D-120)."""
         fight = state.get("fight")
         if fights.board_of(fight) is None:
@@ -9050,13 +9122,18 @@ class D20:
         board = {k: v for k, v in fight["board"].items() if k != "at"}
         board["party"] = list(fight.get("pcs", []))
         # A foe still hiding is not shown (D-208), and the shaded squares don't give it away.
-        at = {e: sq for e, sq in fight["board"]["at"].items() if e not in fight.get("late", {})}
-        seen = {**fight, "board": {**fight["board"], "at": at}}
+        seen = fights.seen(fight)
+        standing = fights.standing(seen)
+        board["lying"] = {
+            e: (sq, how)
+            for e, sq in standing.items()
+            if (how := fights.lying(fight, e, state["entities"].get(e, {})))
+        }
         due = self.turn_of(state)
         if due is not None and self.pack.movement:  # what the page shades as reachable
             left = self._left(fight, due, state["entities"][due])
             board["reach"] = {due: fights.reachable(seen, due, left)}
-        return board, fights.standing(seen)
+        return board, standing
 
     def narration_brief(self, resolution: Resolution) -> str:
         details = resolution.details

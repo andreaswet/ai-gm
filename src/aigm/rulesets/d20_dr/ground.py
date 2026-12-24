@@ -20,6 +20,7 @@ from typing import Any
 from aigm.core.board import (
     Board,
     Square,
+    Walk,
     Ways,
     apart,
     beside,
@@ -27,6 +28,7 @@ from aigm.core.board import (
     open_doors,
     path,
     reach,
+    walks,
 )
 from aigm.core.sight import Sight, look
 from aigm.ruleset import JSON
@@ -160,6 +162,14 @@ class Ground:
         foes, occupied = self._others(eid)
         found = reach(self.board, self.at[eid], steps, foes, self.ways)
         return {sq: n for sq, n in found.items() if sq not in occupied}
+
+    def walks(self, eid: str, steps: int) -> dict[Square, Walk]:
+        """The squares ``eid`` can walk to and stop on within ``steps``, and the way there."""
+        if eid not in self.at:
+            return {}
+        foes, occupied = self._others(eid)
+        found = walks(self.board, self.at[eid], steps, foes, self.ways)
+        return {sq: w for sq, w in found.items() if sq != self.at[eid] and sq not in occupied}
 
     def _go(self, eid: str, square: Square, steps: int) -> None:
         self.board = open_doors(self.board, self.at[eid], square, self._others(eid)[0], self.ways)

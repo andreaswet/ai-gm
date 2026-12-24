@@ -72,7 +72,13 @@ def test_mishap_free_attack_hits_the_attacker_without_a_defence() -> None:
     state = _state(rules)
     # Wren rolls 20, draws the mishap; the orc rolls 5 against 20 and does 4, less Leather 1.
     result = _strike(rules, state, Scripted(20, 1, 5, 4))
-    assert result.details["mishap_blow"] == {"name": "Orc", "hit": True, "damage": 3, "max": 13}
+    assert result.details["mishap_blow"] == {
+        "attacker": "orc",
+        "name": "Orc",
+        "hit": True,
+        "damage": 3,
+        "max": 13,
+    }
     assert _after(state, result)["entities"]["pc"]["hp"] == 13 - 3
     brief = rules.narration_brief(result)
     assert "Orc gets a free attack that can't be parried or dodged: hit" in brief

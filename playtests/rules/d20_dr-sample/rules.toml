@@ -648,6 +648,7 @@ oars = 2
 crew_min = 1
 crew_max = 4
 cargo = 1
+price = 20
 
 [ships.cog]
 name = "Cog"
@@ -664,6 +665,7 @@ crew_min = 6
 crew_max = 20
 cargo = 8
 cannons = 10
+price = 400
 loot = "trader"
 
 [ships.warship]

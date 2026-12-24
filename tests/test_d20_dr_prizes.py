@@ -116,7 +116,7 @@ def test_casting_off_frees_both_ships_and_leaves_the_beaten_behind(rs):
     state["entities"]["bosun"] = down
     state["entities"]["clerk"] = {"kind": "character", "name": "Clerk"}  # a guest comes along
     state["scene"] = {"location": "raven", "present": ["ann", "bo", "mate", "bosun", "clerk"]}
-    after = _press(rs, state, "prize:cast_off")
+    after = _press(rs, state, "prize:cast_off", "adrift")
     assert _ship(rs, after, "gull")["boarded"] is None
     assert _ship(rs, after, "raven")["boarded"] is None
     assert after["scene"]["location"] == "gull"

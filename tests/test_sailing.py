@@ -128,6 +128,23 @@ def test_the_way_east_is_slower_than_the_way_back(pack: SettingPack, rules: D20D
     assert home.clock - there.clock < there.clock
 
 
+def test_a_prize_sets_the_pace_only_when_she_is_the_slower(pack: SettingPack, rules: D20DR) -> None:
+    """The way there heads east for a part, which slows each ship by itself (D-293)."""
+    rules = _calm(0, rules)
+
+    def takes(speed: int, prize: int | None = None) -> int:
+        state = _state(pack, rules, speed=speed)
+        if prize is not None:
+            block = {"type": "cog", "crew": 6, "speed": prize}
+            state.entities["raven"] = Entity(
+                "raven", "place", {"name": "The Raven", "scale": "area", "ship": block}
+            )
+            state.entities["gull"].attrs["ship"]["brings"] = "raven"
+        return _sail(rules, state, _course(pack, rules, state, "thorn_landing"))[0].clock
+
+    assert takes(5) < takes(3) == takes(5, 3) == takes(3, 5)
+
+
 def _whole(rules: D20DR, state: GameState, held: dict, seed: int, cuts: random.Random | None):
     """Sail to the end, going on after each event; with ``cuts``, stopping at random too."""
     met = []

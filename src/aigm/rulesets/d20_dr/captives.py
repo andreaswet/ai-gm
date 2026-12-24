@@ -76,8 +76,11 @@ def capture(
     return count
 
 
-def release(changes: Changes, ship: str, block: JSON, way: object, count: object) -> str:
-    """Take prisoners into the crew, set them free or hand them over; returns it in one line."""
+def release(
+    changes: Changes, ship: str, block: JSON, way: object, count: object, away: int = 0
+) -> str:
+    """Take prisoners into the crew, set them free or hand them over; returns it in one line.
+    ``away`` of the crew are aboard a prize, and their berths are kept."""
     if way not in WAYS:
         raise IntentError(f"way is one of {', '.join(WAYS)}")
     name, most, crew = changes.name(ship), held(block), block["crew"]
@@ -86,7 +89,7 @@ def release(changes: Changes, ship: str, block: JSON, way: object, count: object
     if way == JOIN:
         if not (most := block.get(WILLING, 0)):
             raise IntentError("none of the prisoners would sign on")
-        if not (berths := max(0, block["crew_max"] - crew)):
+        if not (berths := max(0, block["crew_max"] - crew - away)):
             raise IntentError(f"{name} has no room for more crew")
         most = min(most, berths)
     count = most if count is None else count

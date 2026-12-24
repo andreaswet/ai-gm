@@ -136,13 +136,17 @@ def sail_day(
     params: JSON,
     dice: Dice,
     route: JSON | None = None,
+    beside: JSON | None = None,
 ) -> bool:
-    """One day at sea; returns whether the ship arrived."""
+    """One day at sea; returns whether the ship arrived. With the ship whose block is
+    ``beside`` it keeps company, so the slower of the two sets the pace."""
     trip = plan(changes, ship, block, params, route)
     notes, name = changes.notes, changes.name(ship)
     yard.stamp(changes, ship)
     hull = changes[ship].get("ship") or {}
     speed, foul = speed_on(sea, hull, block, trip["heading"], changes.clock)
+    if beside is not None:
+        speed = min(speed, speed_on(sea, beside, beside, trip["heading"], changes.clock)[0])
     if foul:
         notes.append(f"A foul hull: speed {foul:+d} until careened.")
     trip["done"] = min(trip["hexes"], trip["done"] + speed)

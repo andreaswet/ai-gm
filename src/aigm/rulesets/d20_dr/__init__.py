@@ -55,6 +55,7 @@ from aigm.rulesets import mishaps, telling
 from aigm.rulesets.d20_dr import (
     captives,
     casting,
+    convoy,
     creation,
     effects,
     features,
@@ -512,7 +513,8 @@ class D20DR:
                     "party's own ship), casts off from it, or scuttles it; or it shifts "
                     "the ship's cargo to its own hold (what: one of the goods, or left out "
                     "for all that fits), searches her cabin and stores, or takes her "
-                    "surviving crew prisoner (crew).",
+                    "surviving crew prisoner (crew). bring: some of the party's crew sail the "
+                    "beaten ship along to sell her in port; as old, the party's own ship.",
                     "properties": {
                         "kind": {"const": "prize"},
                         "params": {
@@ -615,6 +617,11 @@ class D20DR:
                             },
                         },
                     },
+                },
+                {
+                    "description": "Sell the captured ship the party has brought to port, with "
+                    "the cargo aboard her, at the rules' fixed price. Code pays the party.",
+                    "properties": {"kind": {"const": "sell_prize"}, "params": {}},
                 },
                 {
                     "description": "Load (slots above 0) or unload (below 0) cargo slots on "
@@ -911,6 +918,7 @@ class D20DR:
             "pay_officials": self._pay_officials,
             "stow_cargo": self._stow_cargo,
             "sell_cargo": self._sell_cargo,
+            "sell_prize": self._sell_prize,
             "cannons": self._cannons,
             "crew_event": self._crew_event,
             "crew_specialist": self._crew_specialist,
@@ -1428,7 +1436,7 @@ class D20DR:
             summary, taken = prizes.plunder(changes, state, action.actor, what, self.pack)
             told = {"notes": changes.notes, "test_label": "", "slip": [["Taken", taken]]}
             return Resolution(True, summary, deltas=changes.deltas, details=told)
-        pcs, spirits = self._pcs(state, action.actor), self.pack.sea and self.pack.sea.spirits
+        pcs = self._pcs(state, action.actor)
         if way == "cabin":
             summary, found = prizes.search(changes, state, action.actor, pcs, self.pack, dice)
             slip = [["Found", ", ".join(found)]]
@@ -1440,14 +1448,15 @@ class D20DR:
             notes = {"notes": changes.notes, "captured": True, **slip}
             return Resolution(True, summary, deltas=changes.deltas, details=notes)
         summary = prizes.settle(
-            changes, state, action.actor, pcs, way, old, self.pack.ships, spirits
+            changes, state, action.actor, pcs, way, old, self.pack.ships, self.pack.sea
         )
         return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
 
     def _captives(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         here, block = self._own_ship(action, state, changes, ashore=True)
         way, count = action.params.get("way"), action.params.get("count")
-        summary = captives.release(changes, here, block, way, count)
+        away = convoy.away(convoy.brought(changes, block, self.pack.ships))
+        summary = captives.release(changes, here, block, way, count, away)
         told: JSON = {"notes": changes.notes}
         if way == captives.HAND_OVER and self.pack.sea is not None:
             handed = captives.held(block) - captives.held(changes[here]["ship"])
@@ -1519,7 +1528,11 @@ class D20DR:
         if (held := sailing.held_course(changes, here, block)) and not action.params.get("to"):
             return self._set_course(changes, here, block, held)
         sailing.leave_chart(changes, here)
-        voyage.sail_day(self.pack.sea, changes, here, block, action.params, dice, action.route)
+        prize = convoy.brought(changes, block, self.pack.ships)
+        voyage.sail_day(
+            *(self.pack.sea, changes, here, block, action.params, dice, action.route),
+            beside=prize[1] if prize else None,
+        )
         summary = f"{changes.name(here)} sails for a day"
         return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
 
@@ -1576,7 +1589,7 @@ class D20DR:
             course,
             sailing.ahead(course),
             (
-                *sailing.ship_facts(self.pack.sea, self.pack.ships, block),
+                *sailing.ship_facts(self.pack.sea, self.pack.ships, block, changes),
                 *notoriety.facts(self.pack.sea, changes),
             ),
             f"{name} can't sail mid-fight"
@@ -1644,7 +1657,8 @@ class D20DR:
         if why := nations.refuses(changes, here, "sells no stores to"):
             return Resolution(False, why)
         voyage.provision(changes, here, action.params)
-        cost = trade.stores_cost(self.pack.sea, block, action.params) if self.pack.sea else 0
+        crewed = convoy.everyone(changes, block, self.pack.ships)
+        cost = trade.stores_cost(self.pack.sea, crewed, action.params) if self.pack.sea else 0
         purse = self._purse(action, state, changes, here)
         had = purse.silver()
         purse.pay(cost, "that much")
@@ -1695,6 +1709,7 @@ class D20DR:
         purse = self._purse(action, state, changes, here)
         had = purse.silver()
         yard.mend(sea.repair, changes, here, block, action.params, purse)
+        convoy.mended(changes, here, self.pack.ships, block, had - purse.silver())
         now = ships.block(changes[here], self.pack.ships) or block
         got = {
             "hull": ("Hull", f"{now['hp']} of {now['max_hp']}"),
@@ -1750,6 +1765,23 @@ class D20DR:
         sold = trade.sell(sea, block, what, action.params.get("slots"), purse)
         told = {"notes": changes.notes, "pays_most": 0, "test_label": "", "slip": [["Sold", sold]]}
         summary = f"{changes.name(action.actor)} sells cargo"
+        return Resolution(True, summary, deltas=changes.deltas, details=told)
+
+    def _sell_prize(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+        here, block, sea = self._at_rest(action, state, changes)
+        if not yard.in_port(changes, here):
+            raise IntentError("a ship is sold in port")
+        prize = convoy.brought(changes, block, self.pack.ships)
+        why = nations.refuses(changes, here, "buys nothing from")
+        if why := why or (port.refuses(changes, here, prize[0]) if prize else ""):
+            return Resolution(False, why)
+        purse = self._purse(action, state, changes, here)
+        eid, silver, back, lost = convoy.sell(sea, changes, here, self.pack.ships, purse)
+        name = convoy.title(changes, eid)
+        crew = f"{back} back aboard" + (f", {lost} left" if lost else "")
+        slip = [["Sold", f"{name} · {silver:,} silver"], ["Crew", crew]]
+        told = {"notes": changes.notes, "pays_most": 0, "test_label": "", "slip": slip}
+        summary = f"{changes.name(action.actor)} sells {changes.name(eid)}"
         return Resolution(True, summary, deltas=changes.deltas, details=told)
 
     def _cannons(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
@@ -2014,7 +2046,8 @@ class D20DR:
         here, block, sea = self._at_rest(action, state, changes)
         pcs = [pc for pc in self._pcs(state, action.actor) if pc in changes]
         purse = self._purse(action, state, changes, here)
-        shared = yard.share_plunder(sea.spirits, block, pcs, action.params, purse)
+        crewed = convoy.everyone(changes, block, self.pack.ships)
+        shared = yard.share_plunder(sea.spirits, crewed, pcs, action.params, purse)
         told = {"notes": changes.notes, "test_label": "", "slip": [["Shared", shared]]}
         summary = f"{changes.name(here)}: the plunder is divided"
         return Resolution(True, summary, deltas=changes.deltas, details=told)
@@ -2111,6 +2144,7 @@ class D20DR:
             for foe in foes:
                 seafight.enemy_turn(sail, foe, here)
         going = seafight.end_round(sail)
+        convoy.rescue(changes, state, here, self._pcs(state, action.actor), self.pack.ships)
         for foe in sail.fight["foes"]:
             if foe in changes and not sail.able(foe) and not sail.spot(foe).get("gone"):
                 notoriety.beaten(sea, changes, foe, self._pcs(state, action.actor))

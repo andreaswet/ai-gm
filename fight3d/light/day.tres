@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="Mood" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://light/mood.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+sun = Color(1, 0.935, 0.83, 1)
+strength = 1.7
+from = 62.0
+height = 41.0
+clouds = 0.35
+softness = 0.8
+sky = Color(0.46, 0.62, 0.86, 1)
+ground = Color(0.5, 0.43, 0.36, 1)
+rich_shade = 1.12
+haze = Color(0.74, 0.83, 0.87, 1)
+thickness = 0.0022
+glow = Color(0.45, 0.33, 0.18, 1)
+warm_edge = 0.5
+below = Color(0.16, 0.2, 0.22, 1)
+exposure = 1.0
+contrast = 1.1
+richness = 0.98

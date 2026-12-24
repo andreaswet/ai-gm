@@ -13,6 +13,11 @@ is in `docs/decisions/D-259-the-3d-fight-page.md`).
 - **Scripts:** `main.gd` the talk, the mouse and fingers, and acting out; `ground.gd` the board and where its
   squares are; `shapes.gd` the look of each name on the map; `figure.gd` the stand-in fighters;
   `marks.gd` rings, ways and squares in reach; `camera.gd`; `builder.gd` puts shapes together.
+- **Light** is in `light/` (D-323): `light.gdshaderinc` works out all light on a surface, in both
+  renderers alike, and every shader includes it. `painted.gdshader` draws whatever stands on the
+  board, `sky.gdshader` the air behind it. `day.tres`, `dusk.tres` and `night.tres` hold the
+  numbers, and `light.gd` puts one of them in place. `before.gd` and `ground_before.gdshader` are
+  the look from before the overhaul, kept to compare with until it is done.
 - **Models** go in `models/<setting>/<name>.glb`, or `models/shared/<name>.glb`, with the name
   from the map or the kind it counts as. A missing one falls back as `shapes.gd` says. They are
   never committed.
@@ -33,3 +38,4 @@ Another version, or any other downloaded program, needs his yes first.
 
 `/fight3d/test` in the running app plays a made-up fight of 20 figures and shows the frames a
 second, for measuring a computer or a phone. "Packs and storage" links to it.
+Add `?light=dusk`, `?light=night` or `?light=before` to see it in another light.

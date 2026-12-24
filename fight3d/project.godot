@@ -5,7 +5,7 @@ config_version=5
 
 config/name="Fight"
 run/main_scene="res://main.tscn"
-config/features=PackedStringArray("4.6", "GL Compatibility")
+config/features=PackedStringArray("4.6", "Forward Plus")
 
 [display]
 
@@ -18,9 +18,44 @@ pointing/emulate_mouse_from_touch=false
 
 [rendering]
 
-renderer/rendering_method="gl_compatibility"
+renderer/rendering_method="forward_plus"
 renderer/rendering_method.mobile="gl_compatibility"
-lights_and_shadows/directional_shadow/size=2048
+renderer/rendering_method.web="gl_compatibility"
+lights_and_shadows/directional_shadow/size=4096
 lights_and_shadows/directional_shadow/size.mobile=2048
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality.mobile=1
 anti_aliasing/quality/msaa_3d=1
 environment/defaults/default_clear_color=Color(0.055, 0.035, 0.028, 1)
+
+[shader_globals]
+
+; The light of the hour, set by light/light.gd and read through light/light.gdshaderinc.
+light_sky={
+"type": "vec3",
+"value": Vector3(0.15, 0.3, 0.64)
+}
+light_ground={
+"type": "vec3",
+"value": Vector3(0.19, 0.13, 0.07)
+}
+light_haze={
+"type": "vec4",
+"value": Vector4(0.5, 0.65, 0.73, 0.0016)
+}
+light_glow={
+"type": "vec4",
+"value": Vector4(0.17, 0.09, 0.03, 0.5)
+}
+light_below={
+"type": "vec3",
+"value": Vector3(0.02, 0.03, 0.04)
+}
+light_sun={
+"type": "vec4",
+"value": Vector4(0.67, 0.66, 0.35, 0.35)
+}
+light_grade={
+"type": "vec4",
+"value": Vector4(1, 1.1, 1.08, 1.25)
+}

@@ -35,7 +35,7 @@ static func _model(places: Array[String]) -> Mesh:
 			var found: Mesh = (parts[0] as MeshInstance3D).mesh if parts else null
 			scene.free()
 			if found != null:
-				return found
+				return Builder.painted(found)
 	return null
 
 

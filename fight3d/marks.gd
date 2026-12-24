@@ -58,7 +58,7 @@ func path(ground: Ground, squares: Array) -> void:
 	_draw(points, Color(ACTING, 0.9))
 	var end := PackedVector3Array()
 	_tile(ground, Ground.parse(squares[-1]), end)
-	_draw(end, Color(ACTING, 0.35))
+	_draw(end, Color(ACTING, 0.5))
 
 
 func _ring(who: Figure, inner: float, outer: float, colour: Color, broken: bool) -> void:

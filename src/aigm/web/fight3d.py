@@ -127,9 +127,14 @@ def _with_dice(turns: list[TurnView | None]) -> list[TurnView]:
 # -- the test scene ----------------------------------------------------------------------------
 
 
-def test_scene(count: int = 20) -> JSON:
+LIGHTS = ("day", "dusk", "night", "before")
+"""The lights the view has (``fight3d/light/``). "before" is the look it had until D-323."""
+
+
+def test_scene(count: int = 20, light: str = "day") -> JSON:
     """A fight of ``count`` figures on a large board where everyone walks, strikes and some
-    fall, for measuring the view (D-236's gate). Nothing here is played by any rules."""
+    fall, for measuring the view (D-236's gate) and seeing it in each ``light``. Nothing here
+    is played by any rules."""
     wide, high = 28, 20
     rows = ["".join(_ground(x, y) for x in range(wide)) for y in range(high)]
     levels = ["".join(str(_level(x, y)) for x in range(wide)) for y in range(high)]
@@ -164,6 +169,7 @@ def test_scene(count: int = 20) -> JSON:
         )
     return {
         "turn": 0,
+        "light": light if light in LIGHTS else "day",
         "map": board,
         "figures": figures,
         "actor": "f0",

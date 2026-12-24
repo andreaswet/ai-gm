@@ -5,6 +5,7 @@ extends Node3D
 const Builder := preload("res://builder.gd")
 const Shapes := preload("res://shapes.gd")
 const PAINT := preload("res://ground.gdshader")
+const PAINT_BEFORE := preload("res://light/ground_before.gdshader")
 
 const SIDE := 1.5  ## A square's side in metres (D-236). A level is half of it (D-239).
 const LEVEL := SIDE / 2.0
@@ -257,7 +258,7 @@ func _land() -> MeshInstance3D:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var material := ShaderMaterial.new()
-	material.shader = PAINT
+	material.shader = PAINT_BEFORE if Builder.before else PAINT
 	mesh.surface_set_material(0, material)
 	var out := MeshInstance3D.new()
 	out.mesh = mesh

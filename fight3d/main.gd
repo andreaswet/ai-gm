@@ -3,10 +3,13 @@ extends Node3D
 ## happened, and tells the page what the mouse points at and what was clicked. It decides
 ## nothing and holds no words: the page around it is fight.html and fight3d.js.
 
+const Builder := preload("res://builder.gd")
 const Ground := preload("res://ground.gd")
 const Figure := preload("res://figure.gd")
 const Marks := preload("res://marks.gd")
 const PlanningCamera := preload("res://camera.gd")
+const Light := preload("res://light/light.gd")
+const Before := preload("res://light/before.gd")
 
 const STEP := 0.17  ## Seconds a square takes to walk, at most.
 const WALK := 1.0  ## Seconds the longest walk takes.
@@ -20,10 +23,12 @@ var figures := {}
 var ground := Ground.new()
 var marks := Marks.new()
 var camera := PlanningCamera.new()
+var light: Node3D
 
 var _host  # the page's half of the talk, JavaScript's window.fightHost
 var _calls := []  # kept here, or JavaScript's hold on them would be lost
 var _drawn := ""  # the map as it is drawn, as text
+var _lit := ""  # the light that is in place
 var _marked := {"targets": [], "square": ""}
 var _pointed := {}
 var _mouse := Vector2.ZERO
@@ -48,7 +53,6 @@ func _ready() -> void:
 	add_child(ground)
 	add_child(marks)
 	add_child(camera)
-	_light()
 	var clock := Timer.new()
 	clock.timeout.connect(_rate)
 	add_child(clock)
@@ -64,24 +68,18 @@ func _ready() -> void:
 		_host.ready()
 
 
-func _light() -> void:
-	var sun := DirectionalLight3D.new()
-	sun.light_color = Color("fff0d6")
-	sun.light_energy = 0.68
-	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 90.0
-	sun.shadow_normal_bias = 1.5
-	sun.rotation = Vector3(deg_to_rad(-52), deg_to_rad(38), 0)
-	add_child(sun)
-	var air := Environment.new()
-	air.background_mode = Environment.BG_CLEAR_COLOR
-	air.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	air.ambient_light_color = Color("b9c6d6")
-	air.ambient_light_energy = 0.4
-	var world := WorldEnvironment.new()
-	world.environment = air
-	add_child(world)
+## Puts the light of the fight's hour in place. "before" is the look the view had until its
+## overhaul began, kept to compare with.
+func _light(called: String) -> void:
+	if called == _lit:
+		return
+	_lit = called
+	if light:
+		light.queue_free()
+	Builder.before = called == "before"
+	light = Before.new() if Builder.before else Light.new()
+	add_child(light)
+	light.show_mood(called)
 
 
 # -- what the page asks for -------------------------------------------------------------------
@@ -136,6 +134,7 @@ func _settle(now: Dictionary) -> void:
 		_draw_marks()
 		return
 	fight = now
+	_light(str(now.get("light", "day")))
 	_build(now)
 	var here := {}
 	for seen: Dictionary in now.figures:
@@ -396,6 +395,7 @@ func _fly(who: Figure, target: Figure, seconds: float) -> void:
 	shape.size = Vector3(0.05, 0.05, 0.6)
 	var arrow := MeshInstance3D.new()
 	arrow.mesh = shape
+	arrow.material_override = Builder.paint()
 	add_child(arrow)
 	var from := who.position + Vector3.UP * 1.4
 	var to := target.position + Vector3.UP * (0.3 if target.lying else 1.2)
@@ -503,6 +503,8 @@ func _is_tap() -> bool:
 
 
 func _process(_delta: float) -> void:
+	if light:
+		light.follow(camera)
 	if fight.is_empty() or not (_moved or camera.moving()):
 		return
 	_moved = false

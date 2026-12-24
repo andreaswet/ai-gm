@@ -22,6 +22,7 @@ from aigm.ruleset import WALK_TO, Button, IntentError
 from aigm.session import fake_providers
 from aigm.web import create_app, fight3d
 
+PROJECT = Path(__file__).resolve().parents[1] / "fight3d"
 GRID = "P....\n.#...\n....F"
 BOTH = pytest.mark.parametrize("rs", [DRAGONS, BORG], ids=["d20", "d20_dr"])
 RULESETS = pytest.mark.parametrize("ruleset", ["d20", "d20_dr"])
@@ -340,3 +341,12 @@ def test_the_speed_test_has_twenty_figures_that_walk_on_open_ground(site: Site) 
     assert {"move", "attack", "fall"} == {act["do"] for act in fight["events"]}
     assert len(fight_of(site.page("/fight3d/test", figures=6))["figures"]) == 6
     assert len(fight_of(site.page("/fight3d/test", figures=900))["figures"]) == 20
+
+
+def test_the_speed_test_shows_every_light_the_view_has(site: Site) -> None:
+    for light in fight3d.LIGHTS:
+        assert fight_of(site.page("/fight3d/test", light=light))["light"] == light
+        if light != "before":
+            assert (PROJECT / "light" / f"{light}.tres").is_file()
+    assert fight_of(site.page("/fight3d/test"))["light"] == "day"
+    assert fight_of(site.page("/fight3d/test", light="green"))["light"] == "day"

@@ -2,6 +2,8 @@ extends RefCounted
 ## Puts plain Godot shapes together into one mesh with its colours in the corners, so that a
 ## tree or a whole figure is one draw.
 
+const PAINTED := preload("res://light/painted.gdshader")
+
 var _points := PackedVector3Array()
 var _normals := PackedVector3Array()
 var _colours := PackedColorArray()
@@ -9,16 +11,43 @@ var _bones := PackedInt32Array()
 var _weights := PackedFloat32Array()
 var _corners := PackedInt32Array()
 
-static var _paint: StandardMaterial3D
+static var before := false  ## Whether all is drawn as before the overhaul; see light/before.gd.
+static var _paint: Material
 
 
 ## The one material of everything built here: the colours are in the mesh.
-static func paint() -> StandardMaterial3D:
-	if _paint == null:
-		_paint = StandardMaterial3D.new()
-		_paint.vertex_color_use_as_albedo = true
-		_paint.roughness = 0.9
+static func paint() -> Material:
+	if _paint == null and before:
+		var old := StandardMaterial3D.new()
+		old.vertex_color_use_as_albedo = true
+		old.roughness = 0.9
+		_paint = old
+	elif _paint == null:
+		_paint = ShaderMaterial.new()
+		(_paint as ShaderMaterial).shader = PAINTED
 	return _paint
+
+
+## A finished model's mesh in the view's light: each material keeps its textures and numbers.
+static func painted(model: Mesh) -> Mesh:
+	for part in model.get_surface_count():
+		var old := model.surface_get_material(part) as BaseMaterial3D
+		if before or old == null:
+			continue
+		var paint_now := ShaderMaterial.new()
+		paint_now.shader = PAINTED
+		paint_now.set_shader_parameter("tint", old.albedo_color)
+		paint_now.set_shader_parameter("colour_map", old.albedo_texture)
+		paint_now.set_shader_parameter("corners", 1.0 if old.vertex_color_use_as_albedo else 0.0)
+		paint_now.set_shader_parameter("normal_map", old.normal_texture)
+		paint_now.set_shader_parameter("relief", old.normal_scale if old.normal_enabled else 0.0)
+		paint_now.set_shader_parameter("surface_map", old.roughness_texture)
+		paint_now.set_shader_parameter("roughness", old.roughness)
+		paint_now.set_shader_parameter("metal", old.metallic)
+		if old.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+			paint_now.set_shader_parameter("cut", 0.5)
+		model.surface_set_material(part, paint_now)
+	return model
 
 
 ## Adds a shape at a place, moving with a bone where the mesh has a skeleton.

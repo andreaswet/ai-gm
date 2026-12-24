@@ -162,6 +162,7 @@ HIDDEN = (
     "remembers",
     "knows_player",
     "companionship",
+    "stays",
     "creation",
     "promises",
     "standing",

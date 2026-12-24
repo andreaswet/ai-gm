@@ -1022,7 +1022,8 @@ def test_the_map_tab_asks_and_answers_over_the_web(
 
 
 def test_the_player_says_who_sails_along(game: CampaignSession, tmp_path: Path) -> None:
-    people = {"tom": {"name": "the wet sailor"}, "liv": {}, "rex": {"companion": True}}
+    people = {"tom": {"name": "the wet sailor"}, "liv": {}}
+    people["rex"] = {"companion": True, "stays": "gullhaven"}  # told to wait here (D-282)
     for eid, attrs in people.items():
         person = {"kind": "character", "name": eid.title(), **attrs}
         game._state = apply_delta(game._state, StateDelta("create", eid, "", person))
@@ -1035,13 +1036,19 @@ def test_the_player_says_who_sails_along(game: CampaignSession, tmp_path: Path) 
             "UPDATE campaign SET initial_state = ?", (json.dumps(start.to_json()),)
         )
     before, view = game._state.to_json(), game.sea_view()
-    assert view is not None and view.others == (("tom", "the wet sailor"), ("liv", "Liv"))
-    order = Order("thorn_landing", along=("liv",))
+    assert view is not None and view.others == (
+        ("tom", "the wet sailor"),
+        ("liv", "Liv"),
+        ("rex", "Rex"),
+    )
+    order = Order("thorn_landing", along=("liv", "rex"))
     assert "The wet sailor was left behind at Gullhaven." in game.voyage(order, 0).lines
     lines = game.stop_ship(order, 0, 5 * HOUR)
-    assert lines[1:] == ("The wet sailor was left behind at Gullhaven.", "Liv sailed along.")
+    left = "The wet sailor was left behind at Gullhaven."
+    assert lines[1:] == (left, "Liv sailed along.", "Rex sailed along.")
     state = game._state
     assert "tom" not in state.scene.present and {"liv", "rex"} <= set(state.scene.present)
+    assert state.entities["rex"].attrs["stays"] is None  # asked aboard after all
     assert state.entities["tom"].attrs["last_place"] == "gullhaven"
     assert game.sea_view().others == ()  # type: ignore[union-attr]
     game.stop_ship(Order(), 5 * HOUR, 6 * HOUR)  # nobody is asked about again

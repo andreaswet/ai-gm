@@ -20,6 +20,8 @@ from aigm.ruleset import JSON, Ruleset, StateDelta
 
 COMPANION = "companion"
 """``True`` while a character travels with the party (the flag the rulesets read)."""
+STAYS = "stays"
+"""The ID of the place a companion was told to stay at, kept by code (D-282)."""
 BOND = "companionship"
 """A companion's record, kept by code: ``agreed_by``, ``approves``, ``disapproves``,
 ``goal`` and their ``step`` on the ladder."""
@@ -60,6 +62,24 @@ def _travels(state: GameState, eid: str) -> bool:
     return entity is not None and entity.attrs.get(COMPANION) is True
 
 
+def stays_at(state: GameState, eid: str) -> str | None:
+    """The place a companion was told to stay at, while the order holds (D-282)."""
+    entity = state.entities.get(eid)
+    if entity is None or not _travels(state, eid) or dead(state, eid):
+        return None
+    place = entity.attrs.get(STAYS)
+    held = isinstance(place, str) and place in state.entities
+    return place if held and not entity.attrs.get("errand") else None
+
+
+def stay_line(state: GameState, eid: str) -> str | None:
+    """The brief's words for a companion who was told to stay somewhere."""
+    if (place := stays_at(state, eid)) is None:
+        return None
+    where = entity_title(state.entities[place].attrs) or place
+    return f"stays at {where} as the player told them, until told to come along"
+
+
 def travelling_companions(ruleset: Ruleset, state: GameState, report: object) -> list[str]:
     """Companions present who move with the party by code, not by the extractor's
     ``came_along`` (D-158, golden rule 7). Left out: the dead, anyone down (no health left),
@@ -79,7 +99,11 @@ def travelling_companions(ruleset: Ruleset, state: GameState, report: object) ->
     return [
         eid
         for eid in state.scene.present
-        if _travels(state, eid) and eid not in leaving and not dead(state, eid) and not down(eid)
+        if _travels(state, eid)
+        and stays_at(state, eid) is None  # told to wait, or go home (D-282)
+        and eid not in leaving
+        and not dead(state, eid)
+        and not down(eid)
     ]
 
 
@@ -92,6 +116,9 @@ def away_lines(state: GameState) -> list[str]:
         place = state.entities.get(entity.attrs.get("last_place") or "")
         where = f", last seen at {entity_title(place.attrs) or place.id}" if place else ""
         name = entity_title(entity.attrs) or eid
+        if (stays := stay_line(state, eid)) is not None:
+            lines.append(f"- {name} ({eid}) is a companion and {stays}.")
+            continue
         lines.append(f"- {name} ({eid}) is a companion but away from the party{where}.")
     return lines
 

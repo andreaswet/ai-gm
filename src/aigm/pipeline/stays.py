@@ -1,0 +1,91 @@
+"""Companions told to wait, go home or come along (D-282, #1009).
+
+The extractor reports an order with the player's own words; code keeps it on the companion
+and holds them to it: they are at the place they were told to be whenever the party is, and
+nowhere else, whatever a report says, until the player tells them to come along."""
+
+from __future__ import annotations
+
+from collections.abc import Collection
+
+from aigm.core import SCENE_TARGET, GameState
+from aigm.pipeline.companions import STAYS, _travels, stays_at
+from aigm.pipeline.extraction import HOME, LAST_PLACE
+from aigm.pipeline.jobs import _said
+from aigm.ruleset import JSON, StateDelta
+
+TOLD = "companions_told"
+ORDERS = ("wait", "home", "come")
+STAYS_SCHEMA: JSON = {
+    "type": "array",
+    "description": "Companions the player told, this turn and in so many words, to wait here "
+    "(wait), to go to their home (home) or to come along again (come). Not for an errand.",
+    "items": {
+        "type": "object",
+        "required": ["id", "order", "quote"],
+        "properties": {
+            "id": {"type": "string"},
+            "order": {"type": "string", "enum": list(ORDERS)},
+            "quote": {"type": "string", "description": "The player's words, copied exactly."},
+        },
+    },
+}
+
+
+def stays_open(state: GameState) -> bool:
+    """Whether a companion is here to be told."""
+    return any(_travels(state, eid) for eid in state.scene.present)
+
+
+def order_deltas(
+    report: object, state: GameState, here: Collection[str], place: str | None, said: str
+) -> tuple[list[StateDelta], list[tuple[object, str]]]:
+    """The orders given this turn to companions who were ``here``, at ``place``, before
+    anybody moved, and the refused ones with why."""
+    deltas: list[StateDelta] = []
+    bad: list[tuple[object, str]] = []
+    rows = report.get(TOLD) if isinstance(report, dict) else None
+    for row in rows if isinstance(rows, list) else []:
+        info = row if isinstance(row, dict) else {}
+        eid, order = info.get("id"), info.get("order")
+        if not isinstance(eid, str) or eid not in here or not _travels(state, eid):
+            bad.append((row, "only a companion present can be told to wait or come"))
+        elif order not in ORDERS:
+            bad.append((row, f"order must be one of {', '.join(ORDERS)}"))
+        elif not _said(info.get("quote"), said):
+            bad.append((row, "the quote must be the player's own words this turn"))
+        elif state.fight:
+            bad.append((row, "nobody is left behind in a fight"))
+        elif order == "come":
+            if stays_at(state, eid) is not None:
+                deltas.append(StateDelta("set", eid, STAYS, None))
+        else:
+            home = state.entities[eid].attrs.get(HOME)
+            goes = home if order == "home" and home in state.entities else place
+            if goes in state.entities:
+                deltas.append(StateDelta("set", eid, STAYS, goes))
+                deltas.append(StateDelta("set", eid, LAST_PLACE, goes))
+            else:
+                bad.append((row, "nobody can wait where there is no saved place"))
+    return deltas, bad
+
+
+def held_deltas(state: GameState, moved: bool) -> list[StateDelta]:
+    """Everyone with an order where it says: out of the scene when the party is elsewhere,
+    and back in it when the party has ``moved`` to where they stay. Never during a fight.
+    An order ends when the companion leaves for good, dies or goes on an errand."""
+    if state.fight:
+        return []
+    here = state.scene.location
+    deltas: list[StateDelta] = []
+    for eid, entity in sorted(state.entities.items()):
+        if entity.attrs.get(STAYS) is None:
+            continue
+        if (place := stays_at(state, eid)) is None:
+            deltas.append(StateDelta("set", eid, STAYS, None))
+            continue
+        if eid in state.scene.present and place != here:
+            deltas.append(StateDelta("remove", SCENE_TARGET, "present", eid))
+        elif eid not in state.scene.present and place == here and moved:
+            deltas.append(StateDelta("add", SCENE_TARGET, "present", eid))
+    return deltas

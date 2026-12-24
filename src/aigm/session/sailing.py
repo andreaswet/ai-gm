@@ -15,7 +15,7 @@ from aigm.core.clock import clock_label
 from aigm.core.terrain import Point, Terrain, distance
 from aigm.core.worldmap import Atlas, WorldMap
 from aigm.pipeline.charts import places_on, unheard, vague
-from aigm.pipeline.companions import travelling_companions
+from aigm.pipeline.companions import STAYS, stays_at, travelling_companions
 from aigm.pipeline.deaths import dead
 from aigm.pipeline.extraction import LAST_PLACE
 from aigm.pipeline.passages import berth, chase, course, helm_of, ship_spot
@@ -346,6 +346,8 @@ class Sea:
             name = name[:1].upper() + name[1:]
             if eid not in behind:
                 notes.append(f"{name} sailed along.")
+                if stays_at(self.state, eid) is not None:  # asked aboard after all (D-282)
+                    deltas.append(StateDelta("set", eid, STAYS, None))
                 continue
             deltas.append(StateDelta("remove", SCENE_TARGET, "present", eid))
             if port is not None:  # the ship was their last place, and it is gone (D-032)

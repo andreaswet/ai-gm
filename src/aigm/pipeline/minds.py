@@ -20,7 +20,7 @@ from aigm.core import Event, GameState
 from aigm.core.names import entity_name, entity_title
 from aigm.pipeline.appointments import APPOINTMENT_SCHEMAS
 from aigm.pipeline.beliefs import LIED_TO_SCHEMA, belief_lines
-from aigm.pipeline.companions import ID_ROWS, JOINS_SCHEMA, away_lines, companion_line
+from aigm.pipeline.companions import ID_ROWS, JOINS_SCHEMA, away_lines, companion_line, stay_line
 from aigm.pipeline.crimes import COMMON, CRIME_SCHEMAS, common_in, crime_lines
 from aigm.pipeline.deaths import DEATHS_SCHEMA
 from aigm.pipeline.deeds import memory_lines
@@ -233,6 +233,8 @@ def people_brief(
             lines.append(f"  - feels toward the player: {step(rel['score'])}")
         lines += [f"  - {line}" for line in memory_lines(state, eid)]
         if (line := companion_line(state, eid)) is not None:
+            lines.append(f"  - {line}")
+        if (line := stay_line(state, eid)) is not None:
             lines.append(f"  - {line}")
         sheet = attrs.get(SHEET)
         if sheets and isinstance(sheet, dict):

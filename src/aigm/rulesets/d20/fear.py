@@ -12,6 +12,7 @@ from aigm.dice import Dice
 from aigm.ruleset import JSON, Action, Choice, IntentError, Pick, Resolution, StateDelta
 from aigm.rulesets.d20 import abilities, lasting
 from aigm.rulesets.d20 import fight as fights
+from aigm.rulesets.d20.acted import MORE, blows
 
 if TYPE_CHECKING:
     from aigm.rulesets.d20 import D20, D20Roll, _Changes
@@ -647,8 +648,12 @@ def _rage(
     return Resolution(
         strike.success,
         f"{name} {'hits' if hit['hit'] else 'misses'} {hit['target']} in a rage{wound}",
-        [*changes.deltas, *deltas],
-        {"harm": harm, "slip": strike.details["slip"]},
+        [*deltas, *changes.deltas],  # it closes in before the blow lands
+        {
+            "harm": harm,
+            "slip": strike.details["slip"],
+            MORE: blows(Action("attack", eid), strike.details),
+        },
     )
 
 

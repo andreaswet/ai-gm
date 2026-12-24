@@ -19,6 +19,9 @@ from aigm.rulesets.d20 import maneuvers
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+MORE = "more_blows"
+"""Where a resolution made of several attacks keeps the others, as rows of a ``Blow``."""
+
 Blow = tuple[str, str, bool, int, str]
 """Who attacks whom, whether it hits, the damage and how."""
 
@@ -40,7 +43,7 @@ def _acts(action: Action, state: JSON, result: Resolution) -> list[JSON]:
     watch = acts.Watch(fights.WAYS, look)
     for blow in _free(action, result.details):  # struck at as they broke away, before the walk
         watch.attack(*blow)
-    waiting = list(_blows(action, result.details))
+    waiting = blows(action, result.details)
     # The deltas of the foes who went first come before the action's own.
     for delta in result.deltas[result.details.get("pre_deltas", 0) :]:
         state = _applied(state, [delta])
@@ -50,12 +53,12 @@ def _acts(action: Action, state: JSON, result: Resolution) -> list[JSON]:
                 while waiting:
                     watch.attack(*waiting.pop(0))
             watch.see(look)
-        elif delta.path == "hp" and (delta.target, True) in [b[1:3] for b in waiting]:
+        elif delta.path == "hp" and [delta.target, True] in [b[1:3] for b in waiting]:
             landed = False
             while not landed:
                 blow = waiting.pop(0)
                 watch.attack(*blow)
-                landed = blow[1:3] == (delta.target, True)
+                landed = blow[1:3] == [delta.target, True]
     for blow in waiting:
         watch.attack(*blow)
     watch.see(fights.look_at(state.get("fight"), state["entities"].__getitem__))
@@ -68,7 +71,12 @@ def _free(action: Action, details: JSON) -> Iterator[Blow]:
             yield row["attacker"], action.actor, row["hit"], row["damage"], "strike"
 
 
-def _blows(action: Action, details: JSON) -> Iterator[Blow]:
+def blows(action: Action, details: JSON) -> list[list]:
+    """Every attack an action's details tell of, in order."""
+    return [*map(list, _own(action, details)), *details.get(MORE, ())]
+
+
+def _own(action: Action, details: JSON) -> Iterator[Blow]:
     foe, attack = details.get("foe"), details.get("attack")
     how = "shot" if "ranged" in details else "strike"
     if isinstance(foe, str) and attack:
@@ -79,6 +87,3 @@ def _blows(action: Action, details: JSON) -> Iterator[Blow]:
             yield blow["attacker"], action.actor, blow["hit"], blow["damage"], "strike"
     elif (move := details.get("maneuver")) in maneuvers.MANEUVERS:
         yield details["maneuver_actor"], foe, bool(details.get(move)), 0, move
-    for key in ("ability_attack", "free_attack"):
-        if (more := details.get(key)) and "foe" in more:
-            yield action.actor, more["foe"], more["hit"], more["damage"], how

@@ -90,7 +90,9 @@ class Watch:
             elif not how and who in was.lying:
                 self.acts.append({"do": "rise", "who": who})
         self.acts.extend({"do": "leave", "who": who} for who in was.at if who not in now.at)
-        self._last, self._struck = now, {}
+        # A blow told already whose harm hasn't landed yet waits for it.
+        self._struck = {e: n for e, n in self._struck.items() if now.hp.get(e) == was.hp.get(e)}
+        self._last = now
 
     def only_moved(self, now: Look | None, who: str) -> bool:
         """Whether nothing but ``who`` walking has changed since the last look."""

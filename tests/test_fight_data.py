@@ -14,10 +14,18 @@ import pytest
 from fastapi.testclient import TestClient
 from test_d20 import _push
 from test_d20_board import RS as DRAGONS
+from test_d20_fear import RULES as FEARS
+from test_d20_fear import SEEDS
+from test_d20_fear import _attack as _frighten
+from test_d20_fear import _state as _fear_state
+from test_d20_foe_moves import _round as _foe_moves_round
+from test_d20_foe_moves import _state as _foe_moves_state
 from test_d20_legendary import RS as LEGENDS
 from test_d20_legendary import _state as _legendary_state
 from test_d20_legendary import _wield
 from test_d20_mishaps import _rules as _mishap_rules
+from test_d20_new_abilities import _state as _ability_state
+from test_d20_new_abilities import rules as many_abilities  # noqa: F401
 
 from aigm.core import Event, GameState
 from aigm.core.acts import AFTER, OWN, UPKEEP, acts_in
@@ -26,7 +34,7 @@ from aigm.dice import Dice, Roll
 from aigm.memory import MemoryStore
 from aigm.pipeline import TurnPrompts, replay
 from aigm.ruleset import Action, Foe, HitChances, Resolution
-from aigm.rulesets.d20 import _applied
+from aigm.rulesets.d20 import D20, _applied
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20_dr import with_rules_pack
 from aigm.session import CampaignSession, WaitingView, fake_providers
@@ -36,6 +44,7 @@ from aigm.web import create_app
 RULES = Path(__file__).resolve().parents[1] / "playtests" / "rules"
 BORG = with_rules_pack(RULES / "d20_dr-sample")
 FOES = (Foe("orc"),)
+RAGE = SEEDS[5]
 
 
 class Faces(Dice):
@@ -477,3 +486,48 @@ def test_a_blow_at_a_foe_who_runs_is_an_attack() -> None:
     after = DRAGONS.resolve_attacks(hold, Resolution(True, "", [], picks), state, Faces(20, 5))
     ((who, target, hit, _),) = _attacks(after.details)
     assert (who, target, hit) == ("pc", "orc", True)
+
+
+def _on_board(state: dict, *who: str) -> dict:
+    """A fight from another test's state, moved onto a small board."""
+    ground = parse_board("yard", "A yard", "P..F\n...F", environment="yard")
+    return {**state, "fight": fights.on_board(state["fight"], ground, 2, list(who))}
+
+
+def test_every_throw_of_several_is_an_attack(many_abilities: D20) -> None:  # noqa: F811
+    held = ["Javelin", "Javelin"]
+    state = _on_board(_ability_state(many_abilities, weapon="Javelin", at_hand=held), "pc", "orc")
+    params = {"target": "orc", "abilities": ["Knife storm"], "throws": 3}
+    result = many_abilities.resolve(Action("attack", "pc", params), state, Dice(4))
+    lost = 30 - _applied(state, result.deltas)["entities"]["orc"]["hp"]
+    throws = _attacks(result.details)
+    assert [t[:2] for t in throws] == [("pc", "orc")] * 3
+    assert sum(t[3] for t in throws) == lost > 0 and {t[2] for t in throws} == {True, False}
+    kinds = [a["do"] for a in acts_in(result.details)]
+    assert "hurt" not in kinds
+    assert json.loads(json.dumps(result.details)) == result.details  # as a saved turn has it
+
+
+def test_a_foes_topple_is_an_attack() -> None:
+    state = _on_board(_foe_moves_state(), "p", "ash", "rook", "jay")
+    for eid, square in {"p": (0, 0), "ash": (0, 1), "rook": (1, 0), "jay": (1, 1)}.items():
+        state["fight"] = fights._with_at(state["fight"], eid, square)
+    for seed in range(30):
+        after = _foe_moves_round(state, [{"foe": "rook", "target": "topple:p"}], Dice(seed))
+        told = acts_in(after.details)
+        tried = next(a for a in told if a["do"] == "attack" and a["who"] == "rook")
+        assert (tried["target"], tried["how"], tried["damage"]) == ("p", "topple", 0)
+        fell = {"do": "fall", "who": "p", "how": "prone"} in told
+        assert tried["hit"] is fell
+        if fell:
+            break
+    assert fell
+
+
+def test_a_blow_struck_in_a_rage_is_an_attack() -> None:
+    state, _, _ = _frighten(_fear_state(in_fight=True), RAGE)
+    now = _on_board(state.to_json(), "pc", "rook")
+    result = FEARS.resolve_compelled(Action("hold", "pc"), now, Dice(1))
+    blow = next(a for a in acts_in(result.details) if a["do"] == "attack")
+    assert (blow["who"], blow["target"], blow["hit"]) == ("pc", "rook", True)
+    assert "hurt" not in [a["do"] for a in acts_in(result.details)]

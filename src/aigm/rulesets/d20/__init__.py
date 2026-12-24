@@ -186,7 +186,7 @@ from aigm.rulesets.d20 import (
     treasure,
 )
 from aigm.rulesets.d20 import fight as fights
-from aigm.rulesets.d20.acted import with_acts
+from aigm.rulesets.d20.acted import MORE, blows, with_acts
 from aigm.rulesets.d20.cards import roll_cards
 from aigm.rulesets.d20.pack import (
     RANGED_BANE,
@@ -2788,6 +2788,8 @@ class D20:
                 fear_reactions.append(reaction.summary)
                 defence_slip.extend(reaction.details.get("slip", []))
                 harm.extend(reaction.details.get("harm", []))
+                for blow in reaction.details.get(MORE, ()):  # it lashed out in a rage
+                    watch.attack(*blow)
                 rage_hit = reaction.details.get("rage_hit")
                 if reaction.details.get("fear_turn") and rage_hit is None:
                     use_card(foe.id)
@@ -3032,6 +3034,9 @@ class D20:
                 if move is not None:
                     fight = self._foe_maneuver(changes, state, fight, foe.id, target, move, dice)
                     log.append(fight.pop("said"))
+                    if (won := fight.pop("won", None)) is not None:
+                        watch.attack(foe.id, target, won, 0, move)
+                    see()
                     continue
                 target_name = changes.name(target)
                 low = fights.is_prone(fight, target) and shot is None  # easier to hit in melee
@@ -5782,7 +5787,7 @@ class D20:
                 fight = delta.value
             else:
                 changes.set(delta.target, delta.path, delta.value)
-        return {**fight, "said": result.summary}
+        return {**fight, "said": result.summary, "won": bool(result.details.get(move))}
 
     def _friends(self, changes: _Changes, state: JSON, eid: str) -> list[str]:
         """Who fights on ``eid``'s side and could be struck by a stray shot."""
@@ -6933,11 +6938,11 @@ class D20:
             hit = second.details["attack"]
             details["ability_attack"] = {
                 **hit,
-                "foe": also,
                 "foe_max": second.details["foe_max"],
                 "why": ability.name,
                 "mishap": second.details.get("mishap"),
             }
+            details[MORE] = blows(plain, second.details)
             details["slip"] += second.details["slip"]
             details["harm"] = [*first.details.get("harm", []), *second.details.get("harm", [])]
             summary += f" {second.summary}"
@@ -6971,6 +6976,7 @@ class D20:
         deltas = [StateDelta("set", action.actor, "wp", wp)]
         targets = [action.params.get("target"), action.params.get("also")]
         summary, slip, harm = f"{name} uses {ability.name}.", [], []
+        thrown_at: list[list] = []
         success = False
         at_hand = gear.ready(char)
         for i in range(count):
@@ -7009,6 +7015,7 @@ class D20:
             summary += f" {one.summary}"
             slip += one.details.get("slip", [])
             harm += one.details.get("harm", [])
+            thrown_at += blows(action, one.details)
             success = success or one.success
         details = {
             "variant": ability.name,
@@ -7016,6 +7023,7 @@ class D20:
             "ability_user": name,
             "slip": [*slip, ["Ability", f"{ability.name} ({ability.wp} WP)"]],
             "harm": harm,
+            MORE: thrown_at,
         }
         return Resolution(success, summary, deltas, details)
 
@@ -7436,7 +7444,6 @@ class D20:
         hit = extra.details["attack"]
         free = {
             **hit,
-            "foe": pick.option,
             "foe_max": extra.details["foe_max"],
             "mishap": extra.details.get("mishap"),
         }
@@ -7444,6 +7451,7 @@ class D20:
             "crit": False,
             "crit_pick": pick.choice,
             "free_attack": free,
+            MORE: [*resolution.details.get(MORE, []), *blows(action, extra.details)],
             "slip": [*resolution.details["slip"], *extra.details["slip"]],
             "harm": [*resolution.details.get("harm", []), *extra.details.get("harm", [])],
         }

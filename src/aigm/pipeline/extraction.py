@@ -40,6 +40,7 @@ LAST_PLACE = "last_place"
 CODE_ONLY = (
     LAST_PLACE,
     "alert",  # a place's alert after noise (D-220)
+    "fight_maps",  # the maps a place was fought on (D-249)
     "at",  # a made place's spot on a world map, picked by code (D-217)
     IN_SIGHT_OF,  # what is met at sea (D-246, D-248)
     SIGHTED,

@@ -152,7 +152,7 @@ def parse_kind(kind_id: str, data: Mapping[str, Any]) -> Kind:
     def part(label: str, row: object, tags: dict[str, str], extra: str) -> Board:
         if not isinstance(row, dict) or not isinstance(row.get("grid"), str):
             raise fail(f"{label} must be a table with a grid")
-        fields = set(MAP_FIELDS) - {"starts", "counts_as"}
+        fields = set(MAP_FIELDS) - {"starts", "changes", "counts_as"}
         if unknown := row.keys() - fields - {"grid", extra}:
             raise fail(f"{label} has unknown fields {', '.join(sorted(unknown))}")
         more = {key: row[key] for key in fields if key in row}
@@ -296,6 +296,25 @@ def make_map(kind: Kind, ask: Ask, sides: tuple[int, int], ways: Ways, dice: Dic
         why.update(problems)
     log.warning("no %s map for %s: %s", kind.id, ask, sorted(why))
     return None
+
+
+def start_again(
+    board: Board, start: object, high: object, sides: tuple[int, int], ways: Ways, dice: Dice
+) -> Board:
+    """A map made earlier, with the sides on new start squares for another fight there. Who
+    stands higher gives way when the ground can't have it; the old squares are the last
+    resort."""
+    (seed,) = dice.roll(1, 1_000_000, "start squares")
+    own = Dice(seed)
+    begins = start if isinstance(start, str) and start in STARTS else MEETING
+    for level in sorted(HIGH, key=lambda name: name != high):
+        ask = Ask(begins, level)
+        for _ in range(TRIES // SPOTS):
+            for party, foes in _spots(board, ask, sides, ways, (), own):
+                placed = replace(board, first={"party": party, "foes": foes})
+                if not _check_sides(placed, ask, sides, ways):
+                    return placed
+    return board
 
 
 def _trimmed(board: Board, board_id: str) -> dict[str, Any]:

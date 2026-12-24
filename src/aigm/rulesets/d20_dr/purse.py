@@ -1,7 +1,8 @@
 """The party's silver, for its ship (D-292, #1004).
 
 A ship's block keeps ``unshared``: what the ship earned, less what was spent on it, since the
-plunder was last divided.
+plunder was last divided. It never goes below nothing: what the party then spends on the ship is
+its own silver, and no debt that the crew's next share pays.
 """
 
 from __future__ import annotations

@@ -183,6 +183,13 @@ def test_what_the_ship_costs_comes_off_what_is_shared(rs):
     assert _ship(mended)["unshared"] == 480 - 200
 
 
+def test_what_the_party_pays_of_its_own_is_no_debt_of_the_crews(rs):
+    bought, _ = _press(rs, _port(rs, silver=2000, **HOLD), "port:upgrade", "big_guns")
+    assert _silver(bought) == 0 and _ship(bought).get("unshared", 0) == 0
+    sold, _ = _press(rs, bought, "port:sell", "*")
+    assert _buttons(rs, sold)["port:share"].roll == "480 silver"
+
+
 def test_the_gm_has_a_limit_on_what_prisoners_bring(rs):
     done = _do(rs, _port(rs, captives=5), "captives", way="hand_over", count=3)
     assert done.details["pays_most"] == 30 and "at most 30 silver" in done.details["notes"][-1]

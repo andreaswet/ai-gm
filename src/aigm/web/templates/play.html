@@ -269,6 +269,7 @@
   </li>
   {# On a phone Undo sits here, not under the text box where it was cut off (#451). #}
   {% if (latest or (summary and summary.sailed)) and not waiting and not ended %}<li class="settings-undo">{{ undo_fold() }}</li>{% endif %}
+  <li class="section-note settings-tip">Start a line with ? to ask the GM.</li>
 {% endblock %}
 {% block page %}
   {% set rest_panel = panel and not turn_of and not in_fight and not panel.docked %}
@@ -583,14 +584,14 @@
           {% endfor %}
         </p>
         {% endif %}
-        {% macro press_form(button, value=none) %}
+        {% macro press_form(button, value=none, look="button secondary") %}
         <form class="fight-button" method="post" action="{{ url_for('press', name=name).path }}" data-turn>
           <input type="hidden" name="csrf" value="{{ session.csrf }}">
           <input type="hidden" name="after" value="{{ summary.turn if summary is defined else '' }}">
           <input type="hidden" name="button" value="{{ button.id }}">
           {% if panel_actor %}<input type="hidden" name="actor" value="{{ panel_actor }}">{% endif %}
           {% if value is not none %}<input type="hidden" name="option" value="{{ value }}">{% endif %}
-          <button class="button secondary" type="submit">{{ caller() }}</button>
+          <button class="{{ look }}" type="submit">{{ caller() }}</button>
         </form>
         {% endmacro %}
         {% if turn_of %}
@@ -628,7 +629,26 @@
           {% if button.confirm %}<p class="fight-confirm">{{ button.confirm }}</p>{% endif %}
           <div class="fight-targets" role="group" aria-label="{{ button.label }}: pick one">
           {% for value, label in button.options %}
-          {% call press_form(button, value) %}{{ label }}{% if button.option_rolls[loop.index0] %}<span class="fight-roll">{{ button.option_rolls[loop.index0] }}</span>{% endif %}{% endcall %}
+          {% set sum = button.option_rolls[loop.index0] %}
+          {% set brings = button.option_lists[loop.index0] %}
+          {% if brings %}
+          {# What it brings is listed in a pop-up before anything happens (D-290). #}
+          {% set pop = "brings-" ~ button.id|replace(":", "-") ~ "-" ~ loop.index %}
+          <button class="button secondary" type="button" data-opens="{{ pop }}" aria-haspopup="dialog">{{ label }}{% if sum %}<span class="fight-roll">{{ sum }}</span>{% endif %}</button>
+          <dialog class="brings" id="{{ pop }}" aria-labelledby="{{ pop }}-name">
+            <h2 id="{{ pop }}-name">{{ label }}</h2>
+            <dl>
+              {% for thing, amount in brings %}<div><dt>{{ thing }}</dt><dd>{{ amount }}</dd></div>{% endfor %}
+              {% if sum %}<div class="brings-total"><dt>Total</dt><dd>{{ sum }}</dd></div>{% endif %}
+            </dl>
+            <div class="brings-foot">
+              <form method="dialog"><button class="button secondary">Cancel</button></form>
+              {% call press_form(button, value, "button") %}Take{% endcall %}
+            </div>
+          </dialog>
+          {% else %}
+          {% call press_form(button, value) %}{{ label }}{% if sum %}<span class="fight-roll">{{ sum }}</span>{% endif %}{% endcall %}
+          {% endif %}
           {% endfor %}
           </div>
         </details>
@@ -673,6 +693,7 @@
         </section>
         {# One turn order section: who acts in which order, HP, and each one's position; whoever
            acts now is red with a pointer. On a wide screen it sits above the buttons (D-200). #}
+        {% if panel.rows or panel.log %}
         {% set rows_name = "Turn order" if turn_of else "At a glance" if panel.docked else "Who is here" %}
         <details class="fight-status" data-wide-open>
           <summary>{{ rows_name }}</summary>
@@ -698,6 +719,7 @@
           </details>
           {% endif %}
         </details>
+        {% endif %}
         </div>
       {% if rest_panel %}</dialog>{% else %}</details>{% endif %}
       {% endif %}
@@ -722,12 +744,10 @@
         </div>
         <label class="visually-hidden" for="action">What do you do?</label>
         <div class="say-box">
-          <textarea id="action" name="action" rows="2" maxlength="8000" placeholder="What do you do?" aria-describedby="ask-hint" required>{{ action }}</textarea>
+          <textarea id="action" name="action" rows="2" maxlength="8000" placeholder="What do you do?" required>{{ action }}</textarea>
           <button class="button" type="submit">Send turn</button>
         </div>
         <p class="composer-foot">
-          <span class="enter-hint">Enter to send, Shift+Enter for a new line.</span>
-          <span class="ask-hint" id="ask-hint">Start with ? to ask the GM.</span>
           <span id="thinking" class="thinking" role="status"></span>
         </p>
       </form>

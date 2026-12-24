@@ -2,12 +2,16 @@
 
 All of it is optional and comes from the rules pack:
 
-- ``[sea.goods.<name>]``: trade goods. ``price`` is the silver one cargo slot is worth and
-  ``text`` a few words for the GM. With any listed, a ship met at sea carries only these.
+- ``[sea.goods.<name>]``: trade goods. ``price`` is the silver one cargo slot is worth,
+  ``text`` a few words for the GM, and ``most`` the most slots of rare goods one ship carries.
+  With any listed, a ship met at sea carries only these.
 - ``[sea.loot.<kind>]``: a kind of ship to rob. ``full`` is the least and the most of her hold
-  that is full, in percent; ``text`` what such a ship tends to carry; ``silver`` the dice for
-  the chest in her cabin, times ``silver_times``; ``relic`` the chance of a relic in it, in
-  percent with at most one decimal.
+  that is full, in percent; ``text`` what such a ship tends to carry; ``goods`` the only trade
+  goods she may carry (left out, all of them); ``silver`` the dice for the chest in her cabin,
+  times ``silver_times``; ``relic`` the chance of a relic in it, in percent with at most one
+  decimal. ``stores`` is the dice for the days of food, of water and of rum she has to spare,
+  ``timber`` for the hull her timber mends, and ``join`` for how many of her crew would sail
+  with the party once it has captured them (D-290).
 - ``relic_rise``, in ``[sea]``: how much each cabin without a relic adds to the next chance.
 - ``loot = "<kind>"`` on a ship type, or on a meeting for all of its ships.
 
@@ -40,15 +44,14 @@ PAPERS = ("letter", "manifest", "chart")
 """The one document in every cabin. What it says is the GM's."""
 CABIN = "cabin"
 """The place the party went through, as the ship's block keeps it."""
-QUARTERS = 4
-RUINED = 6
-"""When a quarter of the hull is shot away, each full slot is ruined on a 1 of this die."""
 
 
 @dataclass(frozen=True)
 class Goods:
     price: int
     text: str = ""
+    most: int = 0
+    """The most slots of it one ship carries; 0 for any number."""
 
 
 @dataclass(frozen=True)
@@ -59,6 +62,11 @@ class Kind:
     silver_times: int = 1
     relic: int = 0
     """In tenths of a percent."""
+    stores: Roll | None = None
+    timber: Roll | None = None
+    join: Roll | None = None
+    goods: tuple[str, ...] = ()
+    """The trade goods it may carry; empty for all of them."""
 
 
 def _tenths(value: object, where: str) -> int:
@@ -75,8 +83,10 @@ def read(sea: Mapping[str, Any]) -> dict[str, Any]:
         price = row.get("price") if isinstance(row, dict) else None
         if type(price) is not int or price < 1:
             raise ValueError(f"sea.goods.{name}.price must be a whole number of 1 or more")
+        if type(most := row.get("most", 0)) is not int or most < 0:
+            raise ValueError(f"sea.goods.{name}.most must be a whole number of 1 or more")
         try:
-            goods[hold.named(name)] = Goods(price, str(row.get("text", "")))
+            goods[hold.named(name)] = Goods(price, str(row.get("text", "")), most)
         except IntentError as why:
             raise ValueError(f"sea.goods.{name}: {why}") from why
     for name, row in sea.get("loot", {}).items():
@@ -92,12 +102,19 @@ def read(sea: Mapping[str, Any]) -> dict[str, Any]:
         times = row.get("silver_times", 1)
         if type(times) is not int or times < 1:
             raise ValueError(f"{at}.silver_times must be 1 or more")
+        carries = row.get("goods", [])
+        if not isinstance(carries, list) or any(what not in goods for what in carries):
+            raise ValueError(f"{at}.goods lists names from sea.goods")
+        if goods and all(goods[what].most for what in carries or goods):
+            raise ValueError(f"{at} must be able to carry one of the goods without a most")
+        rolls = ("silver", "stores", "timber", "join")
         kinds[name] = Kind(
             (full[0], full[1]),
             str(row.get("text", "")),
-            roll_of(row["silver"], f"{at}.silver") if "silver" in row else None,
-            times,
-            _tenths(row.get("relic", 0), f"{at}.relic"),
+            silver_times=times,
+            relic=_tenths(row.get("relic", 0), f"{at}.relic"),
+            goods=tuple(carries),
+            **{key: roll_of(row[key], f"{at}.{key}") for key in rolls if key in row},
         )
     rise = _tenths(sea.get("relic_rise", 0), "sea.relic_rise")
     return {"goods": goods, "loot": kinds, "relic_rise": rise}
@@ -118,6 +135,20 @@ def lade(sea: Sea, types: Mapping[str, ShipType], block: JSON, dice: Dice, name:
     return entries({}, (slots * (low + n - 1) + 50) // 100)
 
 
+def carried(sea: Sea | None, kind: Kind | None) -> dict[str, Goods]:
+    """The trade goods a ship of this kind may carry; empty when the pack lists none."""
+    goods = sea.goods if sea is not None else {}
+    return {what: goods[what] for what in (kind.goods if kind else ()) or goods}
+
+
+def tends(kind: Kind | None) -> str:
+    """What such a ship tends to carry, for the GM."""
+    if kind is None:
+        return ""
+    only = f"She carries only: {', '.join(kind.goods)}." if kind.goods else ""
+    return " ".join(part for part in (kind.text, only) if part)
+
+
 def rides(block: JSON) -> str:
     """How deep she lies, which anyone who sees her can tell."""
     full = block.get("laden", 0) + block["cargo"]
@@ -125,29 +156,6 @@ def rides(block: JSON) -> str:
         return "rides high, with little or no cargo"
     heavy = full * 3 > block["cargo_max"] * 2
     return "lies low in the water, heavily laden" if heavy else "is about half laden"
-
-
-def ruin(changes: Changes, ship: str, block: JSON, was: int, dice: Dice) -> None:
-    """Each quarter of her hull shot away since it held ``was`` may ruin some of her cargo."""
-    top, slots = block["max_hp"], block.get("laden", 0) + block["cargo"]
-    gone = [QUARTERS * (top - hp) // top for hp in (was, block["hp"])]
-    name, lost = changes.name(ship), 0
-    for _ in range(gone[1] - gone[0]):
-        if left := slots - lost:
-            lost += sum(n == 1 for n in dice.roll(left, RUINED, label=f"{BACKGROUND}{name} cargo"))
-    if not lost:
-        return
-    held, laden = hold.goods(block), block.get("laden", 0)
-    for _ in range(lost):
-        rows = [what for what, count in held.items() for _ in range(count)]
-        (n,) = dice.roll(1, len(rows) + laden, label=f"{BACKGROUND}{name} cargo ruined")
-        if n > len(rows):
-            laden -= 1
-        else:
-            hold.take(held, rows[n - 1], 1)
-    changes.set(ship, "ship", {**changes[ship]["ship"], **entries(held, laden)})
-    # What it was, the player only learns aboard her.
-    changes.notes.append(f"Part of the cargo of {name} is ruined: {hold.slots(lost)}.")
 
 
 def entries(held: dict[str, int], laden: int) -> JSON:
@@ -233,3 +241,24 @@ def log_ok(value: object) -> bool:
         and isinstance(value["relics"], list)
         and all(isinstance(name, str) for name in value["relics"])
     )
+
+
+def stores(kind: Kind, changes: Changes, mine: str, block: JSON, other: str, dice: Dice) -> str:
+    """Her food, water and rum go to the party's ship, and her timber mends its hull as far as
+    that can be done at sea. Returns what was taken, or nothing."""
+    held, name, found = dict(changes[mine]["ship"]), changes.name(other), ""
+    if kind.stores is not None:
+        days = {s: max(0, roll(dice, kind.stores, f"{name} {s}")) for s in ("food", "water", "rum")}
+        held |= {store: held.get(store, 0) + count for store, count in days.items()}
+        food, water, rum = days.values()
+        found = f"{food} days of food, {water} of water, {rum} of rum"
+        changes.notes.append(f"From the stores of {name}: {found}.")
+    if kind.timber is not None and block["hp"] < (cap := block["max_hp"] // 2):
+        mended = min(cap - block["hp"], max(0, roll(dice, kind.timber, f"{name} timber")))
+        held["hp"] = block["hp"] + mended
+        changes.notes.append(
+            f"Her timber mends {mended} hull of {changes.name(mine)} (now {held['hp']} of "
+            f"{block['max_hp']}; at sea at most half)."
+        )
+    changes.set(mine, "ship", held)
+    return found

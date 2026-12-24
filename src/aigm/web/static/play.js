@@ -20,6 +20,7 @@ forms.forEach((form) => {
     forms.forEach((other) => {
       other.querySelector('button[type="submit"]').disabled = true;
     });
+    form.closest("dialog.brings")?.close();
     const thinking = form.querySelector(".thinking") ?? document.querySelector("#thinking");
     if (thinking) thinking.textContent = form.dataset.says ?? "Thinking…";
     form.querySelector(".notice")?.setAttribute("hidden", "");

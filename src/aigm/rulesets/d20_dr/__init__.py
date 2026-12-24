@@ -53,6 +53,7 @@ from aigm.ruleset import (
 )
 from aigm.rulesets import telling
 from aigm.rulesets.d20_dr import (
+    captives,
     casting,
     creation,
     effects,
@@ -60,6 +61,7 @@ from aigm.rulesets.d20_dr import (
     fight,
     growth,
     guns,
+    hold,
     loot,
     nations,
     notoriety,
@@ -489,7 +491,8 @@ class D20DR:
                     "boarding: the party takes command of it (old: what becomes of the "
                     "party's own ship), casts off from it, or scuttles it; or it shifts "
                     "the ship's cargo to its own hold (what: one of the goods, or left out "
-                    "for all that fits), or searches the captain's cabin.",
+                    "for all that fits), searches her cabin and stores, or takes her "
+                    "surviving crew prisoner (crew).",
                     "properties": {
                         "kind": {"const": "prize"},
                         "params": {
@@ -498,6 +501,21 @@ class D20DR:
                                 "way": {"enum": list(prizes.WAYS)},
                                 "old": {"enum": list(prizes.OLD)},
                                 "what": {"type": "string"},
+                            },
+                        },
+                    },
+                },
+                {
+                    "description": "What the party does with prisoners held aboard its ship: "
+                    "they join its crew, are set free, or are handed over to someone for the "
+                    "law, for a ransom or in exchange. count: how many, or left out for all.",
+                    "properties": {
+                        "kind": {"const": "captives"},
+                        "params": {
+                            "required": ["way"],
+                            "properties": {
+                                "way": {"enum": list(captives.WAYS)},
+                                "count": {"type": "integer"},
                             },
                         },
                     },
@@ -843,6 +861,7 @@ class D20DR:
             "gear": self._gear,
             "take_command": self._take_command,
             "prize": self._prize,
+            "captives": self._captives,
             "sail": self._sail,
             "crew_morale": self._crew_morale,
             "provision": self._provision,
@@ -1321,18 +1340,29 @@ class D20DR:
         way, old = action.params.get("way"), action.params.get("old", "adrift")
         if way == "cargo":
             what = action.params.get("what")
-            summary = prizes.plunder(changes, state, action.actor, what, self.pack)
-            notes = {"notes": changes.notes}
-            return Resolution(True, summary, deltas=changes.deltas, details=notes)
+            summary, taken = prizes.plunder(changes, state, action.actor, what, self.pack)
+            told = {"notes": changes.notes, "test_label": "", "slip": [["Taken", taken]]}
+            return Resolution(True, summary, deltas=changes.deltas, details=told)
         pcs, spirits = self._pcs(state, action.actor), self.pack.sea and self.pack.sea.spirits
         if way == "cabin":
             summary, found = prizes.search(changes, state, action.actor, pcs, self.pack, dice)
             slip = [["Found", ", ".join(found)]]
-            told = {"notes": changes.notes, "papers": True, "test_label": "Cabin", "slip": slip}
+            told = {"notes": changes.notes, "papers": True, "test_label": "", "slip": slip}
             return Resolution(True, summary, deltas=changes.deltas, details=told)
+        if way == "crew":
+            summary, count = prizes.capture(changes, state, action.actor, self.pack, dice)
+            slip = {"test_label": "", "slip": [["Captured", f"{count} crew"]]}
+            notes = {"notes": changes.notes, "captured": True, **slip}
+            return Resolution(True, summary, deltas=changes.deltas, details=notes)
         summary = prizes.settle(
             changes, state, action.actor, pcs, way, old, self.pack.ships, spirits
         )
+        return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
+
+    def _captives(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+        here, block = self._own_ship(action, state, changes)
+        way, count = action.params.get("way"), action.params.get("count")
+        summary = captives.release(changes, here, block, way, count)
         return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
 
     def ship_holds(self, state: JSON) -> tuple[ShipHold, ...]:
@@ -1340,7 +1370,11 @@ class D20DR:
 
     def trade_goods(self) -> Mapping[str, str]:
         goods = self.pack.sea.goods if self.pack.sea is not None else {}
-        return {name: row.text for name, row in goods.items()}
+        most = {name: f"at most {hold.slots(row.most)}" for name, row in goods.items() if row.most}
+        return {
+            name: "; ".join(part for part in (row.text, most.get(name, "")) if part)
+            for name, row in goods.items()
+        }
 
     def fill_holds(self, state: JSON, rows: Sequence[object]) -> tuple[list[StateDelta], list[str]]:
         changes = Changes(state)

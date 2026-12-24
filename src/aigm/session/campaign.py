@@ -2440,6 +2440,10 @@ class CampaignSession:
                 combat_test = test  # the ruleset names its main roll, which may not be first
             if combat_test is None and not (player_attack or foe_attacks):
                 combat_test = own[0].label  # the action's own roll, after the foes' (#565)
+        details = resolution.details if resolution else {}
+        if details.get("test_label") == "" and not details.get("refused"):
+            # Something was found or taken without a test, and maybe without a die (D-290).
+            combat_test, roll_success, slip = "", None, _slip(details.get("slip"))
         chain = self._locations.get(event.turn, ())
         before = self._locations.get(event.turn - 1)
         moved = bool(chain and before and chain[0].id != before[0].id)

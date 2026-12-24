@@ -15,7 +15,7 @@ from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
-from aigm.ruleset import Action, Foe, IntentError
+from aigm.ruleset import Action, Button, Foe, IntentError
 from aigm.rulesets.d20_dr import D20DR, ships, with_rules_pack
 
 
@@ -47,6 +47,10 @@ def _press(rs: D20DR, state: dict, button: str, option: str | None = None) -> di
     return after.to_json()
 
 
+def _button(rs: D20DR, state: dict, button: str) -> Button:
+    return next(b for b in rs.panel("ann", state).buttons if b.id == button)
+
+
 def _ship(rs: D20DR, state: dict, ship: str) -> dict:
     block = ships.block(state["entities"][ship], rs.pack.ships)
     assert block is not None
@@ -58,14 +62,14 @@ def test_the_panel_waits_beside_the_story_until_the_party_chooses(rs):
     assert shown is not None and shown.docked and shown.heading == "Prize"
     assert [(b.label, b.enabled) for b in shown.buttons] == [
         ("Take cargo", False),  # nobody has seen her hold yet
+        ("Capture crew", True),
         ("Take command", True),
         ("Cast off", True),
         ("Scuttle", True),
     ]
-    assert [(r.id, r.detail) for r in shown.rows] == [
-        ("raven", "taken, hull 40 of 40, crew 20"),
-        ("gull", "your ship, hull 40 of 40, crew 20"),
-    ]
+    assert not shown.rows
+    # A second line only where a number helps the choice.
+    assert [b.label for b in shown.buttons if b.roll] == ["Take cargo", "Capture crew"]
     for way in ("prize:command", "prize:scuttle"):  # hard to take back, so asked first
         assert next(b for b in shown.buttons if b.id == way).confirm
     assert rs.panel("ann", _at_sea(rs)) is None
@@ -150,7 +154,7 @@ def test_the_old_ship_can_be_sunk_and_a_wreck_cant_be_taken(rs):
     after = _press(rs, _state(rs), "prize:command", "scuttle")
     assert _ship(rs, after, "gull")["sunk"] is True
     wreck = _state(rs, theirs={"hp": 0})
-    assert "derelict" in rs.panel("ann", wreck).buttons[1].reason
+    assert "derelict" in _button(rs, wreck, "prize:command").reason
     with pytest.raises(IntentError, match="derelict"):
         rs.press("ann", "prize:command", "adrift", wreck)
 
@@ -262,10 +266,11 @@ def test_cargo_moves_to_the_partys_hold_as_far_as_it_fits(rs):
     state, _ = _fill(rs, _state(rs, held), ("sugar", 4), ("Rum", 2))
     button = next(b for b in rs.panel("ann", state).buttons if b.id == "prize:cargo")
     assert button.options == (
-        ("all", "As much as fits, dearest first"),
-        ("sugar", "Sugar: 3 of 4 slots"),
-        ("Rum", "Rum: 2 slots"),
+        ("all", "Fill your hold"),
+        ("sugar", "Sugar"),
+        ("Rum", "Rum"),
     )
+    assert button.option_rolls == ("3 slots", "3 of 4 slots", "2 slots")
     one = _press(rs, state, "prize:cargo", "Rum")
     assert _ship(rs, one, "gull")["hold"] == {"rum": 7}
     assert _ship(rs, one, "raven")["hold"] == {"sugar": 4}
@@ -301,13 +306,13 @@ def test_no_cargo_from_an_empty_or_untaken_ship(rs):
 def test_taking_command_brings_the_cargo_that_fits(rs):
     held = {"cargo": 6, "hold": {"rum": 6}}
     state, _ = _fill(rs, _state(rs, held), ("sugar", 5))
-    warned = rs.panel("ann", state).buttons[1].confirm
-    assert "room for 3 of your 6 slots of cargo; the rest stays on The Gull" in warned
+    warned = _button(rs, state, "prize:command").confirm
+    assert "room for 3 of your 6 cargo; the rest stays on The Gull" in warned
     after = _press(rs, state, "prize:command", "adrift")
     assert _ship(rs, after, "raven")["hold"] == {"sugar": 5, "rum": 3}
     assert _ship(rs, after, "gull")["hold"] == {"rum": 3}
     full, _ = _fill(rs, _state(rs, held), ("sugar", 8))
-    assert "no room for your cargo; it stays on" in rs.panel("ann", full).buttons[1].confirm
+    assert "no room for your cargo; it stays on" in _button(rs, full, "prize:command").confirm
 
 
 def test_a_turn_beside_a_captured_ship_fills_her_hold_once(rs):
@@ -333,3 +338,74 @@ def test_a_turn_beside_a_captured_ship_fills_her_hold_once(rs):
     ]
     offered = ["- cargo_found" in c.messages[-1]["content"] for c in notes.calls]
     assert asked == offered == [True, False]
+
+
+# --- her crew (D-290) -------------------------------------------------------------------
+
+
+def _hand(rs: D20DR, state: dict, **params: object) -> tuple[dict, str]:
+    result = rs.resolve(Action("captives", "ann", params), state, Dice(1))
+    after = GameState.from_json(copy.deepcopy(state))
+    for delta in result.deltas:
+        assert rs.validate_delta(delta, after.to_json()), delta
+        after = apply_delta(after, delta)
+    return after.to_json(), result.summary
+
+
+def _brief(rs: D20DR, state: dict, button: str) -> list[str]:
+    return rs.resolve(rs.press("ann", button, None, state), state, Dice(1)).details["notes"]
+
+
+def test_the_surviving_crew_is_captured_as_far_as_the_ship_can_hold_them(rs):
+    state = _state(rs, {"captives": 5}, {"crew": 18})
+    button = _button(rs, state, "prize:crew")
+    assert (button.enabled, button.roll) == (True, "Room for 15 of 18 aboard")
+    after = _press(rs, state, "prize:crew")
+    assert (_ship(rs, after, "gull")["captives"], _ship(rs, after, "raven")["crew"]) == (20, 3)
+    assert _ship(rs, after, "gull")["crew"] == 20 and not _ship(rs, after, "gull").get("hold")
+    assert _button(rs, after, "prize:crew").reason == "Your ship can hold no more prisoners"
+    assert "The Gull has no room for 3 more, who stay on their own ship." in _brief(
+        rs, state, "prize:crew"
+    )
+    ghost = rs.panel("ann", _state(rs, theirs={"crew": 0}))
+    assert "prize:crew" not in [b.id for b in ghost.buttons]
+    with pytest.raises(IntentError, match="not given up"):
+        rs.resolve(
+            Action("prize", "ann", {"way": "crew"}), _state(rs, theirs={"broken": False}), Dice(1)
+        )
+
+
+def test_prisoners_sign_on_go_free_or_are_handed_over(rs):
+    state = _state(rs, {"captives": 9, "willing": 4, "crew": 17})
+    after, said = _hand(rs, state, way="join")  # as far as there are berths
+    gull = _ship(rs, after, "gull")
+    assert (gull["crew"], gull["captives"], gull["willing"]) == (20, 6, 1)
+    assert said == "3 prisoners sign on with the crew of The Gull"
+    with pytest.raises(IntentError, match="no room for more crew"):
+        _hand(rs, after, way="join")
+    after, said = _hand(rs, after, way="free", count=1)
+    assert said == "1 prisoner is set free" and _ship(rs, after, "gull")["captives"] == 5
+    for count in (0, 6, "two"):
+        with pytest.raises(IntentError, match="from 1 to 5"):
+            _hand(rs, after, way="hand_over", count=count)
+    after, said = _hand(rs, after, way="hand_over")
+    gull = _ship(rs, after, "gull")
+    assert said == "5 prisoners are handed over" and (gull["captives"], gull["willing"]) == (0, 0)
+    with pytest.raises(IntentError, match="holds no prisoners"):
+        _hand(rs, after, way="free")
+
+
+def test_the_player_is_warned_of_prisoners_left_behind(rs):
+    state = _state(rs, {"captives": 20}, {"type": "skiff", "crew": 1})
+    room = rs.pack.ships["skiff"].crew_max
+    warned = _button(rs, state, "prize:command").confirm
+    assert f"She has room for only {room} of your 20 prisoners." in warned
+    after = _press(rs, state, "prize:command", "adrift")
+    assert _ship(rs, after, "raven")["captives"] == room
+
+
+def test_prisoners_come_along_when_the_party_takes_command(rs):
+    state = _state(rs, {"captives": 7, "willing": 2}, {"crew": 3})
+    after = _press(rs, state, "prize:command", "adrift")
+    assert (_ship(rs, after, "raven")["captives"], _ship(rs, after, "raven")["willing"]) == (7, 2)
+    assert not _ship(rs, after, "gull").get("captives") and _ship(rs, after, "gull")["crew"] == 3

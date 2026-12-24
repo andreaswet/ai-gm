@@ -19,4 +19,4 @@
 
 **Why:** a prize is only a choice when the party can guess what she carries, and when a careful fight pays better than a wild one. This rules out goods made up after the fight, a hold that is better or worse because of when it is opened, and relics handed out by the narrator.
 
-**Status:** accepted
+**Status:** accepted; what is left to loot, time and cargo ruined by hits amended by D-290

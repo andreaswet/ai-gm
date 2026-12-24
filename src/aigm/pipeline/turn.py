@@ -612,6 +612,8 @@ class TurnPrompts:
     """A ship in sight, and a captured one whose cargo is known (D-268)."""
     papers: str = field(default_factory=lambda: load_fragment("papers", 1))
     """What the narrator does with a captain's cabin just searched (D-268)."""
+    captured: str = field(default_factory=lambda: load_fragment("captured", 1))
+    """What the narrator does with a crew just taken prisoner (D-290)."""
     hold_report: str = field(default_factory=lambda: load_fragment("hold_report", 2))
     """How to report that cargo, for the extractor (D-264)."""
     clue: str = field(default_factory=lambda: load_fragment("clue", 1))
@@ -2387,6 +2389,8 @@ class TurnPipeline:
         brief += holds_brief(new_state, self.ruleset, *looks)
         if resolution is not None and resolution.details.get("papers") is True:  # D-268
             brief += f"\n{self.prompts.papers}"
+        if resolution is not None and resolution.details.get("captured") is True:  # D-290
+            brief += f"\n{self.prompts.captured}"
         if torn := map_lines(new_state):
             brief += f"\n{self.prompts.torn_maps}\n{torn}"
         if not self._under_way(new_state):  # part way along, the scene is where they set out

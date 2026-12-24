@@ -82,7 +82,7 @@ breaks between words unless one word is wider than the column.
 |---|---|
 | Buttons shown at once in one panel | 6. More go into groups or a "More actions (N)" fold. |
 | Inner scrolling | None for 8 items or fewer. |
-| One line of a list row | Name, one number, one state word. Details open on tap. A row of the Prize panel also has the crew (D-261). |
+| One line of a list row | Name, one number, one state word. Details open on tap. |
 | Choice explanation | One line per choice. |
 | Button sub-line | One line; reasons go in a fold (D-165). |
 | Cut-off content | Never. If something can overflow, it scrolls with a visible edge, or it folds. |
@@ -202,7 +202,7 @@ characters.
   (D-224).
 - A line that starts with "?" asks the GM a question instead of playing a turn. The
   answer shows under the latest turn as "You asked the GM", in the story column, until
-  the next turn; the composer's hint says so (D-223).
+  the next turn; the settings menu says so, not the composer (D-223, D-290).
 - Words of the player's that were not played stand faded with a dotted underline in their
   own line; a tap opens one line that says why. No list and no notice (D-270).
 - A typed line with more acts than one turn plays opens a small pop-up before anything is
@@ -220,10 +220,20 @@ characters.
   decision that is waiting (`docked`, such as a captured ship) lies beside the story
   as in a fight. A choice there that is hard to take back opens below its button, with
   one line on what it does and a "Yes, ..." button (D-255).
-- On a captured ship's panel, "Take cargo" opens one row per kind of goods with its slots and
-  its price, the dearest first, and a first row for all of them that fit (D-264, D-268).
-- "Search the cabin" comes first on that panel and works once for each ship. Until then, the
-  questions before taking command and scuttling say that her cabin has not been searched.
+- A captured ship's panel is as short as it can be (D-290). Its buttons are "Take cargo",
+  "Capture crew", "Search cabin", "Take command", "Cast off" and "Scuttle". Only the first two
+  have a second line, a number that helps the choice ("Room for 2 of 3 slots"). A button goes once its
+  thing is taken. "Take cargo" opens one row per kind of goods with its slots and what they are
+  worth, the dearest first (D-264, D-268). Above them is "Take everything", or "Take the most
+  valuable" when not all fits; it opens a pop-up that lists what the player gets and the total,
+  with "Cancel" and "Take". The questions before taking
+  command and scuttling say only what is lost. There is no "At a glance".
+- Text that only repeats what a button's name says, or that explains a key or a gesture anyone
+  knows, is left out. Andreas: "Too much superfluous text here." (2026-12-24)
+- A turn that finds or takes something without a test shows a strip with only that ("Captured 9
+  crew"), no "Test" and no "Result" (D-290).
+- The ship's own list has a line for prisoners aboard ("Prisoners: 9 of 10 · 3 would join"), after
+  her cannons and only when there are any (D-290).
 - On a phone, the Play page's top shows the party as portrait cards (portrait,
   HP bar, the ruleset's first other bar such as WP, name). The story then opens
   with one small line with the time and place, above the place's description,

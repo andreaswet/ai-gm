@@ -27,7 +27,7 @@ from aigm.core import hexes
 from aigm.core.hexes import Hex, HexBoard
 from aigm.dice import Dice
 from aigm.ruleset import JSON, IntentError
-from aigm.rulesets.d20_dr import fight, guns, loot, sheet, ships, voyage, waters, yard
+from aigm.rulesets.d20_dr import fight, guns, sheet, ships, voyage, waters, yard
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
 from aigm.rulesets.d20_dr.sea import Sea
 from aigm.rulesets.d20_dr.sheet import Changes
@@ -314,8 +314,6 @@ class Sail:
                     notes.append(f"{name}'s dead timbers hold: it stays at 1 HP.")
             self.set_block(sid, hp=left)
             notes.append(f"{source} deal {damage} to {name} ({left} HP left).")
-            if sid in self.fight["foes"]:
-                loot.ruin(self.changes, sid, self.block(sid), block["hp"], self.dice)
             if left == 0 and "monster" in self.traits(sid):
                 self.spot(sid)["sunk"] = True
                 self.set_block(sid, sunk=True)

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from aigm.core.delta import SCENE_TARGET
 from aigm.core.names import entity_title
-from aigm.core.state import IN_SIGHT_OF, SIGHTED
+from aigm.core.state import IN_SIGHT_OF, LAST_PLACE, SIGHTED
 from aigm.ruleset import JSON, Button, IntentError, Panel, PanelRow, StateDelta
 from aigm.rulesets.d20_dr import others, sailing, sheet, ships, yard
 from aigm.rulesets.d20_dr.sea import STORES, Spirits
@@ -202,6 +202,7 @@ def _go(changes: Changes, state: JSON, ship: str, left: str) -> None:
         if gave_up or not sheet.can_fight(char, changes.clock):
             if eid not in (state.get("party") or ()) and not char.get("companion"):
                 changes.deltas.append(StateDelta("remove", SCENE_TARGET, "present", eid))
+                changes.set(eid, LAST_PLACE, left)
 
 
 def _set(changes: Changes, ship: str, **values: object) -> None:

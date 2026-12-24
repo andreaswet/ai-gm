@@ -20,6 +20,8 @@ DEFAULT_KIND = "thing"
 ENTITY_KINDS = ("character", "place", "item", "faction", "job", "appointment")
 """Kinds a new entity may have. The pipeline admits a faction only when the player founds
 one (D-059)."""
+LAST_PLACE = "last_place"
+"""A character's last known place, kept by code only (D-032, golden rule 7)."""
 IN_SIGHT_OF = "in_sight_of"
 """On a place that isn't inside another: the ID of the place it can be seen from (D-246)."""
 SIGHTED = "sighted"

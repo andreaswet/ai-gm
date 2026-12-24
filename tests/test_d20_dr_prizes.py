@@ -98,6 +98,7 @@ def test_winning_the_fight_on_deck_takes_the_ship(rs):
 def test_casting_off_frees_both_ships_and_leaves_the_beaten_behind(rs):
     state = _state(rs)
     state["entities"]["mate"] = {"kind": "character", "name": "Mate", "surrendered": True}
+    state["entities"]["mate"]["last_place"] = "gull"
     down = {"kind": "character", "name": "Bosun", "hp": 0, "max_hp": 4}  # down, not dead
     state["entities"]["bosun"] = down
     state["entities"]["clerk"] = {"kind": "character", "name": "Clerk"}  # a guest comes along
@@ -105,11 +106,9 @@ def test_casting_off_frees_both_ships_and_leaves_the_beaten_behind(rs):
     after = _press(rs, state, "prize:cast_off")
     assert _ship(rs, after, "gull")["boarded"] is None
     assert _ship(rs, after, "raven")["boarded"] is None
-    assert after["scene"]["location"] == "gull" and after["scene"]["present"] == [
-        "ann",
-        "bo",
-        "clerk",
-    ]
+    assert after["scene"]["location"] == "gull"
+    assert after["scene"]["present"] == ["ann", "bo", "clerk"]
+    assert after["entities"]["mate"]["last_place"] == "raven"  # not still aboard the Gull
     assert rs.panel("ann", after) is None
 
 

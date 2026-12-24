@@ -1021,6 +1021,17 @@ class Departures(Protocol):
 
 
 @runtime_checkable
+class FightLeaving(Protocol):
+    """Optional: the end of a fight the party walked away from (D-304)."""
+
+    def fight_left(self, state: JSON) -> Resolution | None:
+        """What ends the fight once the party has moved to another place and none of the
+        foes still up came along; ``None`` while the fight goes on. ``state`` is after the
+        move."""
+        ...
+
+
+@runtime_checkable
 class FightTelling(Protocol):
     """Optional: when the GM tells a fight played by buttons (D-253). With it, a press in a
     fight is settled with no narration; without it, every press is told."""

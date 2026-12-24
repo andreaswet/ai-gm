@@ -244,6 +244,54 @@ def test_a_turn_out_cold_moves_nobody(rs, tmp_path):
     assert "does nothing of what was meant" in brief
 
 
+def _play(rs, tmp_path, state, line, intent, location):
+    """One typed turn from the dock that the narration ends at ``location``."""
+    usage = Usage(0, 0, 0.0)
+    report = {"deltas": [], "scene": {"location": location, "came_along": [], "shown": []}}
+    intent = {"foes": [], "surprise": [], **intent}
+    texts = (json.dumps(intent), "So it goes.", json.dumps(report))
+    providers = Providers(*(FakeProvider([Completion(text, usage)]) for text in texts))
+    with MemoryStore(tmp_path / "c.sqlite") as store:
+        pipeline = TurnPipeline(rs, providers, store, TurnPrompts.load(), "pc")
+        return pipeline.run(line, state, 1).state
+
+
+def _fight_on_the_dock(rs) -> GameState:
+    state = _state(rs, hp=40, max_hp=40)
+    state["entities"]["foe"] |= {"hp": 9, "max_hp": 9, "armor": 0, "damage": "d2", "morale": 12}
+    state |= {"party": ["pc"], "scene": {"present": ["pc", "foe"]}}
+    made = GameState.from_json({**state, "fight": {"first": "pcs", "round": 1, "foes": ["foe"]}})
+    for place in ("dock", "lane"):
+        made.add(Entity(place, "place", {"name": place, "scale": "location"}))
+    made.scene.location = "dock"
+    return made
+
+
+def test_naming_no_foe_keeps_the_fight_going(rs, tmp_path):
+    # D-304, #1030: the foe is still up and here, so it still fights.
+    state = _fight_on_the_dock(rs)
+    after = _play(rs, tmp_path, state, "I shout at it.", {"kind": "freeform"}, "dock")
+    assert after.fight["foes"] == ["foe"] and after.fight["round"] == 2
+    state.scene.present.remove("foe")  # one who left the scene drops out
+    assert _play(rs, tmp_path, state, "I look.", {"kind": "freeform"}, "dock").fight is None
+
+
+def test_a_fight_the_party_ran_from_is_over_the_same_turn(rs, tmp_path):
+    state = _fight_on_the_dock(rs)
+    away = _play(rs, tmp_path, state, "I run up the lane.", {"kind": "freeform"}, "lane")
+    assert (away.scene.location, away.fight) == ("lane", None)
+    rest = {"kind": "rest", "params": {"length": "short"}}
+    assert _play(rs, tmp_path, away, "I rest.", rest, "lane").clock > away.clock + 50
+
+
+def test_a_fight_goes_on_while_a_foe_is_here_or_ships_fight(rs):
+    state = _fight_on_the_dock(rs).to_json()
+    assert rs.fight_left(state) is None
+    state["scene"]["present"] = ["pc"]
+    assert rs.fight_left(state).deltas == [StateDelta("set", "@fight", "", None)]
+    assert rs.fight_left({**state, "fight": {"sea": True, "foes": ["raven"]}}) is None
+
+
 def test_items_are_matched_without_case(rs):
     state = _state(rs, hp=1, items={"Bandages": 1, "Ration": 2})
     treated = rs.resolve(Action("treat", "pc", {"target": "pc"}), state, Dice(2))

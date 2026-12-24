@@ -107,12 +107,15 @@ def _port(changes: Changes, ship: str) -> tuple[str, JSON] | None:
     return (nid, changes[nid]) if nid is not None else None
 
 
-def refuses(changes: Changes, ship: str, what: str) -> str:
-    """Why the port the ship lies in won't give it ``what``, or empty when it does."""
+def refuses(changes: Changes, ship: str, what: str = "") -> str:
+    """Why the port the ship lies in won't give it ``what``, or empty when it does. Without
+    ``what`` only the reason, for a button."""
     held = _port(changes, ship)
     if held is None or not shut(held[1]):
         return ""
     feels = standing.step(standing.group_score(held[1]))
+    if not what:
+        return f"{changes.name(held[0])} is {feels}"
     port = changes.name(changes[ship]["inside"])
     return f"{port} {what} {changes.name(ship)}: {changes.name(held[0])} is {feels} toward you"
 

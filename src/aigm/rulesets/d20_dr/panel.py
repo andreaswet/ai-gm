@@ -6,6 +6,7 @@ buttons whenever they may act. Every button maps to an action ``resolve`` alread
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -21,7 +22,7 @@ from aigm.ruleset import (
     Panel,
     PanelRow,
 )
-from aigm.rulesets.d20_dr import effects, fight, prizes, sheet
+from aigm.rulesets.d20_dr import effects, fight, port, prizes, sheet
 from aigm.rulesets.d20_dr.ground import UNIT, Ground
 from aigm.rulesets.d20_dr.sheet import Changes
 
@@ -239,10 +240,23 @@ def panel(rules: D20DR, actor: str, state: JSON) -> Panel | None:
     prize = prizes.panel(state, actor, rules.pack)
     if prize is not None:  # the wounded are still treated here, but no one rests
         return replace(prize, buttons=(*prize.buttons, treat)) if treat else prize
+    rest = tuple(Button(f"rest_{kind}", f"{kind.capitalize()} rest") for kind in ("short", "long"))
+    harbour = port.panel(state, actor, party, rules.pack)
+    if harbour is not None:
+        return replace(harbour, buttons=(*harbour.buttons, *_wounds(treat, rest)))
     if treat is None:
         return None
-    rest = tuple(Button(f"rest_{kind}", f"{kind.capitalize()} rest") for kind in ("short", "long"))
     return Panel("Wounds", rows, (treat, *rest))
+
+
+def _wounds(treat: Button | None, rest: Sequence[Button]) -> tuple[Button, ...]:
+    """Treating and resting as one button, where the ship's needs stand beside them."""
+    if treat is None:
+        return ()
+    options = [(f"treat:{eid}", f"Treat {name}") for eid, name in treat.options if treat.enabled]
+    options += [(one.id, one.label) for one in rest]
+    hurt = Button("wounds", "Wounds", options=tuple(options), roll=f"{len(treat.options)} hurt")
+    return (hurt,) if treat.enabled else (hurt, treat)
 
 
 def press(rules: D20DR, actor: str, button: str, option: str | None, state: JSON) -> Action:
@@ -256,6 +270,9 @@ def press(rules: D20DR, actor: str, button: str, option: str | None, state: JSON
         raise IntentError(pressed.reason)
     if pressed.options and option not in dict(pressed.options):
         raise IntentError(f"pick one of {', '.join(dict(pressed.options))}")
+    if button == "wounds":
+        button, _, target = str(option).partition(":")
+        option = target or None
     foes = tuple(Foe(eid) for eid in foes_up(rules, state)) if state.get("fight") else ()
     if button in ("attack", "attack_close"):
         params: JSON = {"target": option, "close": button == "attack_close"}
@@ -266,6 +283,8 @@ def press(rules: D20DR, actor: str, button: str, option: str | None, state: JSON
         return Action("move", actor, {"toward": option} if button == "move_in" else {}, foes)
     if button.startswith("rest_"):
         return Action("rest", actor, {"length": button.removeprefix("rest_")}, foes)
+    if button.startswith(port.BUTTON):
+        return port.press(actor, button, option)
     if button.startswith(prizes.BUTTON):
         way = button.removeprefix(prizes.BUTTON)
         key = {"command": "old", "cargo": "what"}.get(way)

@@ -89,10 +89,14 @@ def _in_port(rs: D20DR, score: int) -> dict:
     haven = {"kind": "place", "name": "Gullhaven", "scale": "location", "inside": "sea"}
     state["entities"]["gullhaven"] = haven
     state["entities"]["gull"]["inside"] = "gullhaven"
+    state["entities"]["ann"]["coins"] = {"silver": 9000}
+    held = state["entities"]["gull"]["ship"]
+    state["entities"]["gull"]["ship"] = {**held, "cargo": 1, "hold": {"Barley": 1}}
     return state
 
 
 WORKS = (
+    ("sell_cargo", {}),
     ("provision", {"food": 3}),
     ("repair_ship", {"by": "shipwright", "days": 1}),
     ("upgrade_ship", {"upgrade": "canvas"}),
@@ -107,15 +111,18 @@ def test_an_unfriendly_nation_shuts_its_ports_until_it_is_won_back(rs):
         assert rs.resolve(Action(kind, "ann", params), _in_port(rs, -39), Dice(1)).success
     crew = rs.resolve(Action("repair_ship", "ann", {"by": "crew"}), _in_port(rs, -90), Dice(1))
     assert crew.success
+    buttons = {b.id: b for b in rs.panel("ann", _in_port(rs, -90)).buttons}
+    assert not buttons["port:sell"].enabled and buttons["port:sell"].reason.endswith("is Hostile")
+    assert [value for value, _ in buttons["port:mend"].options] == ["hull:crew"]
 
 
 def test_a_friendly_nations_shipwrights_ask_less(rs):
     def cost(score: int) -> str:
-        done = rs.resolve(Action(*WORKS[2][:1], "ann", WORKS[2][1]), _in_port(rs, score), Dice(1))
+        done = rs.resolve(Action(*WORKS[-1][:1], "ann", WORKS[-1][1]), _in_port(rs, score), Dice(1))
         return done.details["notes"][-1]
 
-    assert cost(39).endswith("the cost is 4000 silver.")
-    assert cost(40).endswith("the cost is 3200 silver.")
+    assert cost(39).endswith("for 4000 silver, paid.")
+    assert cost(40).endswith("for 3200 silver, paid.")
 
 
 def _met(pack, rules, score: int, fame: int = 0):  # noqa: F811

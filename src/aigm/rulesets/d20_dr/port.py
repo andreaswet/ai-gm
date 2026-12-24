@@ -1,0 +1,250 @@
+"""The buttons while the party's ship lies in port (D-292, #1004).
+
+Every button is an action that can also be typed; this says what each would cost or bring, from
+the same functions that then do it, so the panel never promises something else.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import replace
+
+from aigm.ruleset import JSON, Action, Button, IntentError, Panel
+from aigm.rulesets.d20_dr import hold, nations, ships, trade, yard
+from aigm.rulesets.d20_dr.pack import RulesPack
+from aigm.rulesets.d20_dr.purse import UNSHARED, Purse, purse
+from aigm.rulesets.d20_dr.sea import STORES, Sea, Upgrade
+from aigm.rulesets.d20_dr.sheet import Changes
+
+BUTTON = "port:"
+ALL = "*"
+STAY = 365
+"""More days than any work on a hull takes: until it is whole or the silver is gone."""
+STORES_DAYS = (10, 30)
+
+
+def ship_here(state: JSON, actor: str) -> str | None:
+    """The actor's own ship, when they are aboard it or in the port it lies in."""
+    entities, ship = state["entities"], state["entities"][actor].get("own_ship")
+    if not isinstance(ship, str) or ship not in entities:
+        return None
+    spot, seen = (state.get("scene") or {}).get("location"), set()
+    while isinstance(spot, str) and spot in entities and spot not in seen:
+        if spot in (ship, entities[ship].get("inside")):
+            return ship
+        seen.add(spot)
+        spot = entities[spot].get("inside")
+    return None
+
+
+def panel(state: JSON, actor: str, pcs: Sequence[str], pack: RulesPack) -> Panel | None:
+    """What the party can do for its ship in port, or ``None`` anywhere else."""
+    ship, changes = ship_here(state, actor), Changes(state)
+    if ship is None or pack.sea is None or state.get("fight") or not yard.in_port(changes, ship):
+        return None
+    block = ships.block(changes[ship], pack.ships)
+    if block is None or block.get("sunk") or block.get("boarded"):
+        return None
+    money = purse(changes, ship, pcs, actor)
+    yard_sea = nations.prices(pack.sea, changes, ship)
+    shut = nations.refuses(changes, ship)
+    found = [
+        _sell(pack.sea, block, shut),
+        *_mend(yard_sea, block, money, shut, changes.clock),
+        _stores(pack.sea, block, money, shut),
+        _upgrade(yard_sea, state, block, money, shut),
+        _share(block, len(money.who), money),
+    ]
+    buttons = tuple(replace(b, id=BUTTON + b.id) for b in found if b is not None)
+    return Panel("Port", (), buttons, note=f"Silver: {money.silver():,}")
+
+
+def press(actor: str, button: str, option: str | None) -> Action:
+    what = button.removeprefix(BUTTON)
+    if what == "sell":
+        return Action("sell_cargo", actor, {} if option == ALL else {"what": option})
+    if what == "mend":
+        work, _, by = str(option).partition(":")
+        return Action("repair_ship", actor, {"work": work, "by": by, "days": STAY})
+    if what == "stores":
+        return Action("provision", actor, dict.fromkeys(STORES, int(option or 0)))
+    if what == "upgrade":
+        return Action("upgrade_ship", actor, {"upgrade": option})
+    return Action("share_plunder", actor, {"crew": option})
+
+
+def _silver(count: int) -> str:
+    return f"{count:,} silver"
+
+
+def _days(count: int) -> str:
+    return f"{count} day{'' if count == 1 else 's'}"
+
+
+def _capital(name: str) -> str:
+    return name[:1].upper() + name[1:]
+
+
+def _pick(
+    id: str,
+    label: str,
+    rows: Sequence[tuple[str, str, str]],
+    why: str,
+    roll: str = "",
+    lists: Sequence[tuple[tuple[str, str], ...]] = (),
+    go: str = "Take",
+) -> Button:
+    """A button with ``rows`` of (option, label, what it costs or brings) to pick from. One
+    row alone is done by the button itself, which then says what that costs."""
+    if len(rows) == 1 and not lists:
+        roll = rows[0][2]
+    return Button(
+        id,
+        label,
+        not why,
+        why,
+        tuple((value, name) for value, name, _ in rows),
+        roll=roll,
+        option_rolls=tuple(says for _, _, says in rows),
+        option_lists=tuple(lists),
+        go=go,
+    )
+
+
+def _sell(sea: Sea, block: JSON, shut: str) -> Button | None:
+    stock = trade.for_sale(sea, block)
+    if not stock:
+        return None
+    worth = {what: n * trade.price(sea, block, what) for what, n in stock.items()}
+    total = f"{hold.slots(sum(stock.values()))} · {_silver(sum(worth.values()))}"
+    rows = [(w, _capital(w), f"{hold.slots(n)} · {_silver(worth[w])}") for w, n in stock.items()]
+    lists: list[tuple[tuple[str, str], ...]] = [()] * len(rows)
+    if len(rows) > 1:
+        lists.insert(0, (*((name, says) for _, name, says in rows), ("Total", total)))
+        rows.insert(0, (ALL, "Sell everything", total))
+    return _pick("sell", "Sell cargo", rows, shut, total, lists, "Sell")
+
+
+def _mend(sea: Sea, block: JSON, money: Purse, shut: str, clock: int) -> list[Button]:
+    """One button for all the work on the hull that can be done, and the rest with its reason."""
+    repair, top = sea.repair, block["max_hp"]
+    if repair is None:
+        return []
+    rows: list[tuple[str, str, str]] = []
+    no: dict[str, str] = {}
+    broken = "The crew takes no orders" if block.get("broken") else ""
+
+    def offer(work: str, by: str, label: str, name: str, why: str, cost: int, says: str) -> None:
+        if why := why or _too_dear(cost, money):
+            no.setdefault(name, why)
+        else:
+            rows.append((f"{work}:{by}", label, says))
+
+    if block["hp"] < top:
+        for by, each, why in (
+            ("shipwright", repair.shipwright_cost, shut),
+            ("crew", repair.crew_cost, broken),
+        ):
+            if not getattr(repair, by):
+                continue
+            if money.silver() < each:
+                no.setdefault("Mend hull", why or f"Costs {_silver(each)} a hull point")
+                continue
+            work = yard.hull_work(repair, block, by, top, STAY * top, money.silver())
+            label = f"Hull, {by}" if work.hp == top else f"Hull to {work.hp}, {by}"
+            says = f"{_silver(work.cost)} · {_days(work.days)}"
+            offer("hull", by, label, "Mend hull", why, work.cost, says)
+    if repair.armor_days and block["armor"] < block["armor_max"]:
+        cost = top * repair.armor_cost
+        says = f"{_silver(cost)} · {_days(repair.armor_days)}"
+        offer("armor", "shipwright", "Armor", "Mend armor", shut, cost, says)
+    slower = yard.fouled(repair, block, clock)
+    if slower:
+        for by, rate, each, why in (
+            ("shipwright", repair.careen_shipwright, repair.careen_cost, shut),
+            ("crew", repair.careen_crew, 0, broken),
+        ):
+            if rate:
+                paid = f"{_silver(top * each)} · " if each else ""
+                says = f"{paid}{_days(-(-top // rate))}"
+                offer("careen", by, f"Clean, {by}", "Clean hull", why, top * each, says)
+    done = {value.partition(":")[0] for value, _, _ in rows}
+    keys = {"Mend hull": "hull", "Mend armor": "armor", "Clean hull": "careen"}
+    left = [Button(keys[name], name, False, why) for name, why in no.items()]
+    state = [f"Hull {block['hp']} of {top}"] * (block["hp"] < top)
+    state += [f"Speed \N{MINUS SIGN}{-slower}"] * bool(slower)
+    mend = [_pick("mend", "Mend ship", rows, "", " · ".join(state))] if rows else []
+    return [*mend, *(b for b in left if b.id not in done)]
+
+
+def _stores(sea: Sea, block: JSON, money: Purse, shut: str) -> Button | None:
+    if not sea.stores:
+        return None  # no fixed price: the GM says what they cost
+    rows, dearer = [], ""
+    for days in STORES_DAYS:
+        cost = trade.stores_cost(sea, block, dict.fromkeys(STORES, days))
+        if why := _too_dear(cost, money):
+            dearer = dearer or why
+        else:
+            rows.append((str(days), _days(days), _silver(cost)))
+    left = min(block.get(store) or 0 for store in STORES)
+    return _pick(
+        "stores", "Take on stores", rows, shut or ("" if rows else dearer), f"{_days(left)} left"
+    )
+
+
+def _upgrade(sea: Sea, state: JSON, block: JSON, money: Purse, shut: str) -> Button | None:
+    fits = [up for up in sea.upgrades.values() if _can_have(up, state, block, money)]
+    if not fits:
+        return None
+    fits.sort(key=lambda up: up.cost)
+    costs = {up.id: block["max_hp"] * up.cost for up in fits}
+    can = [up for up in fits if costs[up.id] <= money.silver()]
+    rows = [(up.id, _capital(up.name), _silver(costs[up.id])) for up in can]
+    lists = [(*_brings(up), ("Price", _silver(costs[up.id]))) for up in can]
+    least = f"{_capital(fits[0].name)} costs {_silver(costs[fits[0].id])}"
+    return _pick("upgrade", "Upgrade ship", rows, shut or ("" if can else least), "", lists, "Buy")
+
+
+def _can_have(up: Upgrade, state: JSON, block: JSON, money: Purse) -> bool:
+    """Whether the shipwright could do it at all, whatever it costs."""
+    changes = Changes(state)
+    rich = replace(money, changes=changes, paid=block["max_hp"] * up.cost)
+    try:
+        yard.upgrade({up.id: up}, changes, money.ship, block, {"upgrade": up.id}, rich)
+    except IntentError:
+        return False
+    return True
+
+
+def _brings(up: Upgrade) -> tuple[tuple[str, str], ...]:
+    guns = {gun: _capital(gun.replace("_", " ")) for gun, _ in (*up.damage, *up.attacks)}
+    rows = [("Speed", up.speed), ("Agility", up.agility), ("Armor", up.armor)]
+    rows += [(f"{guns[gun]} damage", more) for gun, more in up.damage]
+    rows += [(f"{guns[gun]} attacks", more) for gun, more in up.attacks]
+    out = [(what, f"{more:+d}") for what, more in rows if more]
+    return (*out, *((("Ram dice", f"×{up.ram_times}"),) if up.ram_times > 1 else ()))
+
+
+def _share(block: JSON, pcs: int, money: Purse) -> Button | None:
+    earned, crew = min(block.get(UNSHARED, 0), money.silver()), block["crew"]
+    rows, lists = [], []
+    for value, label in (("half", "Crew's half"), ("equal", "Equal shares")):
+        way = trade.split(earned, block, pcs, value == "half") if crew else None
+        if way is None or not way.hand:
+            continue
+        rows.append((value, label, f"You keep {_silver(way.party)}"))
+        lists.append(
+            (
+                (f"Crew ({crew})", _silver(way.crew)),
+                ("Each hand", _silver(way.hand)),
+                ("You keep", _silver(way.party)),
+            )
+        )
+    if not rows:
+        return None
+    return _pick("share", "Share silver", rows, "", _silver(earned), lists, "Share")
+
+
+def _too_dear(cost: int, money: Purse) -> str:
+    return "" if cost <= money.silver() else f"Costs {_silver(cost)}"

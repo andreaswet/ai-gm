@@ -228,6 +228,14 @@ characters.
   valuable" when not all fits; it opens a pop-up that lists what the player gets and the total,
   with "Cancel" and "Take". The questions before taking
   command and scuttling say only what is lost. There is no "At a glance".
+- While the party's ship lies in port the tool row has "Port" instead of "Wounds" (D-292). Its
+  drawer opens with one line, "Silver: 1,240", and a button for each thing the ship can use
+  now, six at most: "Sell cargo", "Mend ship" (hull, armor and cleaning), "Take on stores",
+  "Upgrade ship", "Share silver" and "Wounds". A button with nothing to do is not there; one that costs too much
+  is under "Not possible now" with its price. Every row to pick says what it costs or brings. A
+  pop-up lists the goods, an upgrade's effects or who gets what before it happens, its last row
+  is the sum, and its button says "Sell", "Buy" or "Share". After a press the turn shows a strip with what the
+  ship got and "Paid 2,000 silver".
 - Text that only repeats what a button's name says, or that explains a key or a gesture anyone
   knows, is left out. Andreas: "Too much superfluous text here." (2026-12-24)
 - A turn that finds or takes something without a test shows a strip with only that ("Captured 9

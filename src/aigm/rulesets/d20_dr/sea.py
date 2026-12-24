@@ -89,6 +89,7 @@ class Spirits:
     share: int = 0
     shore_leave: int = 0
     taken: int = 0
+    least: int = 1
 
 
 @dataclass(frozen=True)
@@ -120,6 +121,7 @@ class Specialist:
     morale: int = 0
     rerolls: int = 0
     winds: int = 0
+    cargo: int = 0
     dr: tuple[tuple[str, int], ...] = ()
 
     def dr_for(self, order: str) -> int:
@@ -185,11 +187,11 @@ def _specialists(sea: Mapping[str, Any], where: str) -> dict[str, Specialist]:
         at = f"{where}.specialists.{sid}"
         if not isinstance(row, dict):
             raise ValueError(f"{at} must be a table")
-        numbers = {k: row.get(k, 0) for k in ("orders", "morale", "rerolls", "winds")}
+        numbers = {k: row.get(k, 0) for k in ("orders", "morale", "rerolls", "winds", "cargo")}
         if any(type(v) is not int for v in numbers.values()):
-            raise ValueError(f"{at}: orders, morale, rerolls and winds are whole numbers")
-        if any(numbers[k] < 0 for k in ("orders", "rerolls", "winds")):
-            raise ValueError(f"{at}: orders, rerolls and winds are 0 or more")
+            raise ValueError(f"{at}: orders, morale, rerolls, winds and cargo are whole numbers")
+        if any(numbers[k] < 0 for k in ("orders", "rerolls", "winds", "cargo")):
+            raise ValueError(f"{at}: orders, rerolls, winds and cargo are 0 or more")
         dr = row.get("dr", {})
         if not isinstance(dr, dict) or any(
             k not in (*TESTS, "all") or type(v) is not int for k, v in dr.items()
@@ -331,6 +333,8 @@ class Sea:
     loot: Mapping[str, Kind] = field(default_factory=dict)
     relic_rise: int = 0
     """In tenths of a percent."""
+    stores: Mapping[str, int] = field(default_factory=dict)
+    ransom: int = 0
 
     def aboard(self, block: Mapping[str, Any]) -> list[Specialist]:
         """The specialists a ship block lists that the pack knows."""
@@ -391,6 +395,11 @@ def read(data: Mapping[str, Any]) -> Sea | None:
         raise ValueError(f"{where}.weather must be true or false")
     if (sea.get("wind") or sea.get("weather")) and not winds:
         raise ValueError(f"{where}: the wind rules need a [[sea.winds]] table")
+    stores, ransom = sea.get("stores", {}), sea.get("ransom", 0)
+    if not isinstance(stores, dict) or set(stores) - set(STORES):
+        raise ValueError(f"{where}.stores gives a price for {', '.join(STORES)}")
+    if any(type(n) is not int or n < 0 for n in (*stores.values(), ransom)):
+        raise ValueError(f"{where}: ransom and the stores' prices are whole numbers of 0 or more")
     types = data.get("ships", {})
     crew, prizes = _crew(sea, where, types), loot.read(sea)
     kinds = prizes["loot"]
@@ -409,6 +418,8 @@ def read(data: Mapping[str, Any]) -> Sea | None:
         environments=tuple((str(k), v) for k, v in envs.items()),
         sinking=tuple(sorted(rows, key=lambda r: r.up_to)),
         text=str(sea.get("text", "")),
+        stores=stores,
+        ransom=ransom,
     )
 
 

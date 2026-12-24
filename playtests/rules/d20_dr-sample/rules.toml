@@ -719,6 +719,8 @@ damaged = [[50, -2], [25, -5]]
 short_handed = -2
 morale = 4
 relic_rise = 0.5
+ransom = 10  # the most silver anyone pays for a prisoner handed over (D-292)
+stores = { food = 1, rum = 1 }  # silver a day for every ten of the crew (D-292)
 
 [sea.meetings.trader]
 text = "A slow trader, low in the water, that would rather not be hailed."
@@ -869,6 +871,7 @@ orders = 1
 name = "shrewd purser"
 text = "Cargo fetches more in port."
 morale = 3
+cargo = 50
 
 [sea.specialists.mate]
 name = "hard mate"

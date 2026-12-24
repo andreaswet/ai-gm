@@ -10,7 +10,8 @@ All of these are optional tables in a pack's ``[sea]``, read in ``sea``:
 - ``[sea.spirits]``: ``prize_days`` and ``prize`` (crew skill change for each span without
   a prize), ``share_days`` and ``share`` (the same without dividing the plunder),
   ``shore_leave`` and ``taken`` (points of that loss won back by shore leave or a prize).
-  Dividing the plunder wins it all back.
+  Dividing the plunder wins it all back when each of the crew gets a fair part, and at
+  least ``least`` silver (D-292).
 - ``[sea.upgrades.<id>]``: ``name``, ``text``, ``cost`` (silver per max HP) and what it
   changes: ``speed``, ``agility``, ``armor`` (tiers, the most too), ``damage`` and
   ``attacks`` (by weapon, such as ``{ broadsides = 2 }``), ``ram_times`` (ram dice times
@@ -18,7 +19,7 @@ All of these are optional tables in a pack's ``[sea]``, read in ``sea``:
 
 The clock times kept on a ship block are ``careened``, ``prize_at`` and ``shared_at``
 (rounds); ``spirits`` holds the points already won back. A ship starts counting on its
-first day at sea. What anything costs is noted; who pays is the GM's call.
+first day at sea. The party pays for all of it (``trade``, D-292).
 """
 
 from __future__ import annotations
@@ -28,9 +29,11 @@ from collections.abc import Mapping
 
 from aigm.ruleset import JSON, IntentError
 from aigm.rulesets.d20_dr import hold
+from aigm.rulesets.d20_dr.purse import UNSHARED, Purse, add_silver
 from aigm.rulesets.d20_dr.rolls import roll_of
-from aigm.rulesets.d20_dr.sea import Repair, Spirits, Upgrade
+from aigm.rulesets.d20_dr.sea import Repair, Sea, Spirits, Upgrade
 from aigm.rulesets.d20_dr.sheet import DAY, Changes
+from aigm.rulesets.d20_dr.trade import buy, fair, split
 
 WORKS = ("hull", "armor", "careen")
 BY = ("crew", "shipwright")
@@ -129,39 +132,38 @@ def crew_event(spirits: Spirits | None, changes: Changes, ship: str, event: obje
 
 
 def share_plunder(
-    spirits: Spirits | None,
-    changes: Changes,
-    ship: str,
-    block: JSON,
-    pcs: list[str],
-    params: JSON,
-) -> None:
-    """Divide plunder in equal shares among the crew and the PCs; the captain may take more."""
-    silver, most = params.get("silver"), params.get("captain_shares", 1)
-    if type(silver) is not int or silver < 0:
-        raise IntentError("give the plunder in silver (silver, 0 or more)")
+    spirits: Spirits | None, block: JSON, pcs: list[str], params: JSON, purse: Purse
+) -> str:
+    """Divide plunder among the crew and the PCs, who hold it; the captain may take more
+    shares, or the crew gets half. Without ``silver`` it is all the ship earned. Returns what
+    the crew got, in a few words."""
+    changes, ship = purse.changes, purse.ship
+    earned = min(block.get(UNSHARED, 0), purse.silver())
+    silver, most = params.get("silver", earned), params.get("captain_shares", 1)
+    if type(silver) is not int or silver < 1:
+        raise IntentError("there is no plunder to divide")
     if type(most) is not int or most < 1:
         raise IntentError("captain_shares is a whole number of 1 or more")
     captain = next((pc for pc in pcs if changes[pc].get("captain") is True), None)
-    shares = block["crew"] + len(pcs) + (most - 1 if captain else 0)
-    each = silver // shares if shares else 0
-    for pc in pcs:
-        coins = dict(changes[pc].get("coins") or {})
-        got = each * (most if pc == captain else 1)
-        coins["silver"] = int(coins.get("silver", 0)) + got
-        changes.set(pc, "coins", coins)
-    if spirits is not None:
+    way = split(silver, block, len(pcs), params.get("crew") == "half", most if captain else 1)
+    purse.pay(silver, "the plunder")
+    for n, pc in enumerate(purse.who):
+        parts = len(pcs) + (most - 1 if captain else 0)
+        got = way.party // parts * (most if pc == captain else 1)
+        got += way.party % parts if n == 0 else 0
+        add_silver(changes, pc, got)
+    lifts = way.hand >= fair(max(silver, earned), block, len(pcs), spirits.least if spirits else 1)
+    if spirits is not None and lifts:
         _set(changes, ship, prize_at=changes.clock, shared_at=changes.clock, spirits=0)
-    left = silver - each * shares
     changes.notes.append(
-        f"The plunder is divided in {shares} share(s) of {each} silver"
-        + (f"; the captain takes {most}" if captain and most > 1 else "")
-        + (f"; {left} silver is left over" if left else "")
-        + "."
+        f"The plunder, {silver} silver, is divided: {way.hand} silver to each of the "
+        f"{block['crew']} crew, {way.party} to the party. It is paid."
+        + ("" if lifts else " The crew expected more, and its spirits don't lift.")
     )
+    return f"{way.crew:,} silver to the crew"
 
 
-def stow(changes: Changes, ship: str, block: JSON, params: JSON) -> None:
+def stow(changes: Changes, ship: str, block: JSON, params: JSON, sea: Sea, purse: Purse) -> None:
     slots, asked = params.get("slots"), params.get("what")
     if type(slots) is not int or slots == 0:
         raise IntentError("give the cargo slots loaded (more than 0) or unloaded (less than 0)")
@@ -170,6 +172,7 @@ def stow(changes: Changes, ship: str, block: JSON, params: JSON) -> None:
         raise IntentError(f"the hold has {block['cargo']} of {block['cargo_max']} slots filled")
     if slots > 0:
         what = hold.named(asked or hold.UNNAMED)
+        buy(sea, block, what, slots, purse, in_port(changes, ship))
         hold.add(held, what, slots)
     else:
         what = hold.find(held, str(asked)) if asked else next(iter(held), None)
@@ -181,14 +184,41 @@ def stow(changes: Changes, ship: str, block: JSON, params: JSON) -> None:
     verb = "loaded" if slots > 0 else "unloaded"
     changes.notes.append(
         f"{abs(slots)} slot(s) of {what} {verb}; {now['cargo']} of {block['cargo_max']} slots "
-        "now full. What it is worth is the GM's call."
+        "now full."
     )
 
 
 # --- repairs, careening and upgrades ---
 
 
-def mend(repair: Repair | None, changes: Changes, ship: str, block: JSON, params: JSON) -> None:
+@dataclasses.dataclass(frozen=True)
+class HullWork:
+    """What days of work on the hull bring, for what the party can pay."""
+
+    hp: int
+    days: int
+    cost: int
+
+
+def hull_work(repair: Repair, block: JSON, by: str, cap: int, days: int, silver: int) -> HullWork:
+    """At most ``days`` of work up to ``cap`` HP, and no more than ``silver`` pays for."""
+    rate, each = (
+        (repair.crew, repair.crew_cost)
+        if by == "crew"
+        else (repair.shipwright, repair.shipwright_cost)
+    )
+    if not rate:
+        raise IntentError(f"no {by} repairs in this game")
+    most = min(cap - block["hp"], rate * days)
+    gain = min(most, silver // each) if each else most
+    if most > 0 and gain < 1:
+        raise IntentError(f"mending costs {each} silver a hull point; you have {silver}")
+    return HullWork(block["hp"] + gain, -(-gain // rate), gain * each)
+
+
+def mend(
+    repair: Repair | None, changes: Changes, ship: str, block: JSON, params: JSON, purse: Purse
+) -> None:
     """Repairs or careening; ``block`` is the ship's whole block. In port is checked here."""
     if repair is None:
         raise IntentError("this game has no ship repairs")
@@ -202,38 +232,33 @@ def mend(repair: Repair | None, changes: Changes, ship: str, block: JSON, params
         raise IntentError("the crew has broken and takes no orders")
     name, top = changes.name(ship), block["max_hp"]
     if work == "hull":
-        rate, cost = (
-            (repair.crew, repair.crew_cost)
-            if by == "crew"
-            else (repair.shipwright, repair.shipwright_cost)
-        )
         days = params.get("days", 1)
-        if not rate:
-            raise IntentError(f"no {by} repairs in this game")
         if type(days) is not int or days < 1:
             raise IntentError("days is a whole number of 1 or more")
         cap = top if port or by == "shipwright" else top // 2
         if block["hp"] >= cap:
             raise IntentError(f"{name} can't be mended further{'' if port else ' at sea'}")
-        days = min(days, -(-(cap - block["hp"]) // rate))
-        hp = min(cap, block["hp"] + rate * days)
-        _set(changes, ship, hp=hp)
-        changes.tick(DAY * days)
+        done = hull_work(repair, block, by, cap, days, purse.silver())
+        purse.pay(done.cost, "the work")
+        _set(changes, ship, hp=done.hp)
+        changes.tick(DAY * done.days)
         changes.notes.append(
-            f"{days} day(s) of repairs bring {name} to {hp} HP"
+            f"{done.days} day(s) of repairs bring {name} to {done.hp} HP"
             + ("" if port else f" (at most {cap} at sea)")
-            + f"; the cost is {(hp - block['hp']) * cost} silver."
+            + f" for {done.cost} silver, paid."
         )
     elif work == "armor":
         if by != "shipwright" or not repair.armor_days:
             raise IntentError("only a shipwright restores hull armor")
         if block["armor"] >= block["armor_max"]:
             raise IntentError(f"{name}'s hull armor is whole")
+        cost = top * repair.armor_cost
+        purse.pay(cost, "restoring the armor")
         _set(changes, ship, armor=block["armor_max"])
         changes.tick(DAY * repair.armor_days)
         changes.notes.append(
-            f"In {repair.armor_days} day(s) {name}'s hull armor is restored; "
-            f"the cost is {top * repair.armor_cost} silver."
+            f"In {repair.armor_days} day(s) {name}'s hull armor is restored for {cost} silver, "
+            "paid."
         )
     else:
         rate = repair.careen_crew if by == "crew" else repair.careen_shipwright
@@ -242,17 +267,23 @@ def mend(repair: Repair | None, changes: Changes, ship: str, block: JSON, params
         if not port:
             raise IntentError("a ship is careened in port or on a beach, not at sea")
         days = -(-top // rate)
+        cost = top * repair.careen_cost if by == "shipwright" else 0
+        purse.pay(cost, "careening")
         changes.tick(DAY * days)
         _set(changes, ship, careened=changes.clock)
-        cost = top * repair.careen_cost if by == "shipwright" else 0
         changes.notes.append(
-            f"{name} is careened in {days} day(s)" + (f" for {cost} silver." if cost else ".")
+            f"{name} is careened in {days} day(s)" + (f" for {cost} silver, paid." if cost else ".")
         )
 
 
 def upgrade(
-    upgrades: Mapping[str, Upgrade], changes: Changes, ship: str, block: JSON, params: JSON
-) -> None:
+    upgrades: Mapping[str, Upgrade],
+    changes: Changes,
+    ship: str,
+    block: JSON,
+    params: JSON,
+    purse: Purse,
+) -> Upgrade:
     """A shipwright's upgrade, once each, in port; ``block`` is the ship's whole block."""
     asked = str(params.get("upgrade", "")).strip().casefold()
     up = next((u for u in upgrades.values() if asked in (u.id.casefold(), u.name.casefold())), None)
@@ -282,8 +313,11 @@ def upgrade(
         values["speed"] = max(0, block["speed"] + up.speed)
     if up.agility:
         values["agility"] = max(-6, min(6, block["agility"] + up.agility))
+    cost = block["max_hp"] * up.cost
+    purse.pay(cost, up.name)
     _set(changes, ship, **values)
-    changes.notes.append(f"{name} gets {up.name}; the cost is {block['max_hp'] * up.cost} silver.")
+    changes.notes.append(f"{name} gets {up.name} for {cost} silver, paid.")
+    return up
 
 
 def extra_attacks(upgrades: Mapping[str, Upgrade], block: JSON, weapon: str) -> int:

@@ -68,6 +68,7 @@ from aigm.rulesets.d20_dr import (
     others,
     panel,
     pets,
+    port,
     prizes,
     sailing,
     seafight,
@@ -76,6 +77,7 @@ from aigm.rulesets.d20_dr import (
     sheet_view,
     ships,
     targets,
+    trade,
     voyage,
     waters,
     weather,
@@ -86,6 +88,8 @@ from aigm.rulesets.d20_dr.gear import FoeAttack, Weapon
 from aigm.rulesets.d20_dr.ground import UNIT, Ground, begin, next_round, ways
 from aigm.rulesets.d20_dr.magic import Effect
 from aigm.rulesets.d20_dr.pack import ABILITIES, RulesPack, load_rules_pack
+from aigm.rulesets.d20_dr.purse import Purse
+from aigm.rulesets.d20_dr.purse import purse as purse_of
 from aigm.rulesets.d20_dr.sea import HEADINGS, STORES, Sea
 from aigm.rulesets.d20_dr.sheet import Changes
 
@@ -377,6 +381,10 @@ class D20DR:
             + "; ".join(f"{a}: {self.pack.abilities[a].text}" for a in ABILITIES),
         }
         upgrades = self.pack.sea.upgrades if self.pack.sea is not None else {}
+        paid = {
+            "type": "integer",
+            "description": "Silver the party already handed over for it on an earlier turn.",
+        }
         upgrade = {
             **({"enum": list(upgrades)} if upgrades else {"type": "string"}),
             "description": "The upgrade's id: "
@@ -551,7 +559,10 @@ class D20DR:
                     "properties": {
                         "kind": {"const": "provision"},
                         "params": {
-                            "properties": {store: {"type": "integer"} for store in STORES},
+                            "properties": {
+                                **{store: {"type": "integer"} for store in STORES},
+                                "paid": paid,
+                            },
                         },
                     },
                 },
@@ -566,6 +577,7 @@ class D20DR:
                                 "work": {"enum": list(yard.WORKS)},
                                 "by": {"enum": list(yard.BY)},
                                 "days": {"type": "integer"},
+                                "paid": paid,
                             },
                         },
                     },
@@ -575,14 +587,29 @@ class D20DR:
                     "(once each).",
                     "properties": {
                         "kind": {"const": "upgrade_ship"},
-                        "params": {"properties": {"upgrade": upgrade}},
+                        "params": {"properties": {"upgrade": upgrade, "paid": paid}},
                     },
                 },
                 *self._bribe_schema(),
                 {
+                    "description": "Sell cargo in port at the rules' fixed price (what: one "
+                    "of the goods, or left out for all; slots: how many, or left out for all of "
+                    "it). Code pays the party.",
+                    "properties": {
+                        "kind": {"const": "sell_cargo"},
+                        "params": {
+                            "properties": {
+                                "what": {"type": "string"},
+                                "slots": {"type": "integer"},
+                            },
+                        },
+                    },
+                },
+                {
                     "description": "Load (slots above 0) or unload (below 0) cargo slots on "
-                    "the party's ship (what: the goods, never people); what it is worth is the "
-                    "GM's call.",
+                    "the party's ship without selling (what: the goods, never people). Trade "
+                    "goods loaded this way are bought in port at their price; goods carried for "
+                    "someone else are named as freight, such as 'freight for Olla'.",
                     "properties": {
                         "kind": {"const": "stow_cargo"},
                         "params": {
@@ -712,14 +739,16 @@ class D20DR:
                     },
                 },
                 {
-                    "description": "Divide plunder (in silver) in equal shares among the "
-                    "crew and the party; the captain may take more shares.",
+                    "description": "Divide the party's plunder (silver, or left out for all "
+                    "the ship earned) with the crew: equal shares, where the captain may take "
+                    "more, or half to the crew.",
                     "properties": {
                         "kind": {"const": "share_plunder"},
                         "params": {
                             "properties": {
                                 "silver": {"type": "integer"},
                                 "captain_shares": {"type": "integer"},
+                                "crew": {"enum": ["equal", "half"]},
                             },
                         },
                     },
@@ -870,6 +899,7 @@ class D20DR:
             "upgrade_ship": self._upgrade_ship,
             "pay_officials": self._pay_officials,
             "stow_cargo": self._stow_cargo,
+            "sell_cargo": self._sell_cargo,
             "cannons": self._cannons,
             "crew_event": self._crew_event,
             "crew_specialist": self._crew_specialist,
@@ -1363,10 +1393,15 @@ class D20DR:
         return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
 
     def _captives(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
-        here, block = self._own_ship(action, state, changes)
+        here, block = self._own_ship(action, state, changes, ashore=True)
         way, count = action.params.get("way"), action.params.get("count")
         summary = captives.release(changes, here, block, way, count)
-        return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
+        told: JSON = {"notes": changes.notes}
+        if way == captives.HAND_OVER and self.pack.sea is not None:
+            handed = captives.held(block) - captives.held(changes[here]["ship"])
+            told["pays_most"] = most = handed * self.pack.sea.ransom
+            changes.notes.append(f"Whoever takes them pays the party at most {most} silver in all.")
+        return Resolution(True, summary, deltas=changes.deltas, details=told)
 
     def ship_holds(self, state: JSON) -> tuple[ShipHold, ...]:
         return prizes.ship_holds(Changes(state), state, _heroes(state)[0], self.pack)
@@ -1393,10 +1428,15 @@ class D20DR:
                 changes.set(pc, "own_ship", ship)
                 changes.set(pc, "captain", pc == captain)
 
-    def _own_ship(self, action: Action, state: JSON, changes: Changes) -> tuple[str, JSON]:
-        """The party's ship the actor is aboard, outside any fight, or ``IntentError``."""
+    def _own_ship(
+        self, action: Action, state: JSON, changes: Changes, ashore: bool = False
+    ) -> tuple[str, JSON]:
+        """The party's ship the actor is aboard, outside any fight, or ``IntentError``. With
+        ``ashore`` it may also lie in the port the actor is in."""
         who = changes.name(action.actor)
         here = ships.ship_place(state, (state.get("scene") or {}).get("location"))
+        if here is None and ashore:
+            here = port.ship_here(state, action.actor)
         if here is None or changes[action.actor].get("own_ship") != here:
             raise IntentError(f"{who} is not aboard the party's ship")
         block = ships.block(changes[here], self.pack.ships) or {}
@@ -1544,7 +1584,7 @@ class D20DR:
         return Resolution(ok, summary, deltas=changes.deltas, details={"notes": changes.notes})
 
     def _provision(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
-        here, block = self._own_ship(action, state, changes)
+        here, block = self._own_ship(action, state, changes, ashore=True)
         in_port = yard.in_port(changes, here)
         if state.get("fight") or isinstance(block.get("voyage"), dict) or not in_port:
             # In port: moored at a location (a town, a cove), not out in a sea region.
@@ -1552,15 +1592,29 @@ class D20DR:
         if why := nations.refuses(changes, here, "sells no stores to"):
             return Resolution(False, why)
         voyage.provision(changes, here, action.params)
+        cost = trade.stores_cost(self.pack.sea, block, action.params) if self.pack.sea else 0
+        purse = self._purse(action, state, changes, here)
+        had = purse.silver()
+        purse.pay(cost, "that much")
+        if cost:
+            changes.notes.append(f"The stores cost {cost} silver, paid.")
+        held = changes[here]["ship"]
+        left = min(held.get(store) or 0 for store in STORES)
+        got = ("Stores", f"{left} day{'' if left == 1 else 's'}")
         summary = f"{changes.name(here)} takes on stores"
-        return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
+        return self._paid(summary, changes, purse, had, got)
+
+    def _purse(self, action: Action, state: JSON, changes: Changes, ship: str) -> Purse:
+        """What the party can pay with for its ship. ``paid`` in the params counts too."""
+        pcs = self._pcs(state, action.actor)
+        return purse_of(changes, ship, pcs, action.actor, action.params.get("paid"))
 
     def _at_rest(self, action: Action, state: JSON, changes: Changes) -> tuple[str, JSON, Sea]:
         """The party's ship, outside a fight and not lashed to another, or ``IntentError``."""
         sea = self.pack.sea
         if sea is None:
             raise IntentError("this game has no ships at sea")
-        here, block = self._own_ship(action, state, changes)
+        here, block = self._own_ship(action, state, changes, ashore=True)
         if state.get("fight"):
             raise IntentError(f"{changes.name(here)} is in a fight")
         if block.get("boarded"):
@@ -1571,14 +1625,31 @@ class D20DR:
         summary = f"{changes.name(here)}: {what}"
         return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
 
+    def _paid(
+        self, what: str, changes: Changes, purse: Purse, had: int, *got: tuple[str, str]
+    ) -> Resolution:
+        """What the ship got in port and what it cost, as the strip the player sees too."""
+        cost = had - purse.silver()
+        rows = [list(row) for row in got] + [["Paid", f"{cost:,} silver"]] * bool(cost)
+        told = {"notes": changes.notes, "test_label": "", "slip": rows}
+        return Resolution(True, what, deltas=changes.deltas, details=told)
+
     def _repair_ship(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         here, block, sea = self._at_rest(action, state, changes)
         if action.params.get("by") == "shipwright":
             if why := nations.refuses(changes, here, NO_SHIPWRIGHT):
                 return Resolution(False, why)
             sea = nations.prices(sea, changes, here)
-        yard.mend(sea.repair, changes, here, block, action.params)
-        return self._done(here, "repairs", changes)
+        purse = self._purse(action, state, changes, here)
+        had = purse.silver()
+        yard.mend(sea.repair, changes, here, block, action.params, purse)
+        now = ships.block(changes[here], self.pack.ships) or block
+        got = {
+            "hull": ("Hull", f"{now['hp']} of {now['max_hp']}"),
+            "armor": ("Armor", "Mended"),
+            "careen": ("Hull", "Cleaned"),
+        }[action.params.get("work", "hull")]
+        return self._paid(f"{changes.name(here)}: repairs", changes, purse, had, got)
 
     def _upgrade_ship(
         self, action: Action, state: JSON, changes: Changes, dice: Dice
@@ -1587,8 +1658,11 @@ class D20DR:
         if why := nations.refuses(changes, here, NO_SHIPWRIGHT):
             return Resolution(False, why)
         sea = nations.prices(sea, changes, here)
-        yard.upgrade(sea.upgrades, changes, here, block, action.params)
-        return self._done(here, "an upgrade", changes)
+        purse = self._purse(action, state, changes, here)
+        had = purse.silver()
+        up = yard.upgrade(sea.upgrades, changes, here, block, action.params, purse)
+        got = ("Bought", up.name[:1].upper() + up.name[1:])
+        return self._paid(f"{changes.name(here)}: an upgrade", changes, purse, had, got)
 
     def _pay_officials(
         self, action: Action, state: JSON, changes: Changes, dice: Dice
@@ -1610,8 +1684,21 @@ class D20DR:
         here, block = self._own_ship(action, state, changes)  # one lashed to a prize too
         if state.get("fight"):
             raise IntentError("no one shifts cargo mid-fight")
-        yard.stow(changes, here, block, action.params)
+        purse = self._purse(action, state, changes, here)
+        yard.stow(changes, here, block, action.params, self.pack.sea or Sea(), purse)
         return self._done(here, "cargo", changes)
+
+    def _sell_cargo(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+        here, block, sea = self._at_rest(action, state, changes)
+        if not yard.in_port(changes, here):
+            raise IntentError("cargo is sold in port")
+        if why := nations.refuses(changes, here, "buys nothing from"):
+            return Resolution(False, why)
+        purse, what = self._purse(action, state, changes, here), action.params.get("what")
+        sold = trade.sell(sea, block, what, action.params.get("slots"), purse)
+        told = {"notes": changes.notes, "pays_most": 0, "test_label": "", "slip": [["Sold", sold]]}
+        summary = f"{changes.name(action.actor)} sells cargo"
+        return Resolution(True, summary, deltas=changes.deltas, details=told)
 
     def _cannons(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         here, block, sea = self._at_rest(action, state, changes)
@@ -1874,8 +1961,11 @@ class D20DR:
     ) -> Resolution:
         here, block, sea = self._at_rest(action, state, changes)
         pcs = [pc for pc in self._pcs(state, action.actor) if pc in changes]
-        yard.share_plunder(sea.spirits, changes, here, block, pcs, action.params)
-        return self._done(here, "the plunder is divided", changes)
+        purse = self._purse(action, state, changes, here)
+        shared = yard.share_plunder(sea.spirits, block, pcs, action.params, purse)
+        told = {"notes": changes.notes, "test_label": "", "slip": [["Shared", shared]]}
+        summary = f"{changes.name(here)}: the plunder is divided"
+        return Resolution(True, summary, deltas=changes.deltas, details=told)
 
     def _ship_turn(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         sea = self.pack.sea

@@ -159,6 +159,8 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "false_leads.v1.md",
         "sparks.v2.md",
         "torn_maps.v1.md",
+        "hold.v1.md",
+        "hold_report.v1.md",
         "spark_examples.v1.md",
         "piece.v1.md",
         "shut.v1.md",

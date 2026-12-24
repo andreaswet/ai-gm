@@ -175,6 +175,8 @@ characters.
 - The People page starts with the setting's nations, if it has any: name, step and meter as for
   a person, and one line on what a low or high standing does (D-256). They have no portrait and
   no profile. Groups the story names are not listed. A ship's flag is part of its name.
+- The ship's hold stands after her stores ("Hold: 5 of 6 full · sugar 3, rum 2"), the most first.
+  A ship that carries no cargo has no such line (D-264).
 - A notorious party sees its number among the ship's stores, after them and before the weather
   ("Notoriety: 34 of 100 · draws hunters"). At 0 it is not shown (D-258).
 - Before the ship leaves, the course line says how far, how long and when it arrives. When people
@@ -209,6 +211,8 @@ characters.
   decision that is waiting (`docked`, such as a captured ship) lies beside the story
   as in a fight. A choice there that is hard to take back opens below its button, with
   one line on what it does and a "Yes, ..." button (D-255).
+- On a captured ship's panel, "Take cargo" opens one row per kind of goods with its slots, the
+  most first, and a first row for all of them that fit (D-264).
 - On a phone, the Play page's top shows the party as portrait cards (portrait,
   HP bar, the ruleset's first other bar such as WP, name). The story then opens
   with one small line with the time and place, above the place's description,

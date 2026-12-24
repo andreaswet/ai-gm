@@ -163,6 +163,7 @@ from aigm.pipeline.free_secrets import (
     secrets_schema,
 )
 from aigm.pipeline.groups import deed_deltas, goal_upkeep, stale_days
+from aigm.pipeline.holds import CARGO, CARGO_SCHEMA, cargo_deltas, hold_prompt
 from aigm.pipeline.intent import (
     FREEFORM,
     LEAVES,
@@ -591,6 +592,10 @@ class TurnPrompts:
     """A special find here still waiting for its name and history (D-134)."""
     named: str = field(default_factory=lambda: load_fragment("named", 1))
     """The extractor's part on naming special finds, added while one waits (D-134)."""
+    hold: str = field(default_factory=lambda: load_fragment("hold", 1))
+    """A captured ship whose cargo nobody has seen yet, for the narrator (D-264)."""
+    hold_report: str = field(default_factory=lambda: load_fragment("hold_report", 1))
+    """How to report that cargo, for the extractor (D-264)."""
     clue: str = field(default_factory=lambda: load_fragment("clue", 1))
     """A clue the party holds and where it leads, added to the narrator's brief (D-138)."""
     grimoire: str = field(default_factory=lambda: load_fragment("grimoire", 1))
@@ -2338,6 +2343,7 @@ class TurnPipeline:
         leads = list(dict.fromkeys([*lead_sites(new_state, self.rumors), *open_leads(new_state)]))
         brief += leads_brief(new_state, leads, self.prompts.leads)
         brief += false_brief(new_state, false_leads(new_state), self.prompts.false_leads)
+        brief += hold_prompt(new_state, self.ruleset, self.prompts.hold)
         if torn := map_lines(new_state):
             brief += f"\n{self.prompts.torn_maps}\n{torn}"
         if not self._under_way(new_state):  # part way along, the scene is where they set out
@@ -2496,6 +2502,11 @@ class TurnPipeline:
             offered["named_finds"] = NAMED_SCHEMA
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + naming}
+        # What a captured ship carries, until someone has said (D-264).
+        if cargo := hold_prompt(new_state, self.ruleset, self.prompts.hold_report):
+            offered[CARGO] = CARGO_SCHEMA
+            last = extractor_messages[-1]
+            extractor_messages[-1] = {**last, "content": last["content"] + cargo}
         if law_open(new_state, self.ruleset):  # the law is here, or a fine is owed (D-143)
             offered["law"] = LAW_SCHEMA
             last = extractor_messages[-1]
@@ -2869,6 +2880,10 @@ class TurnPipeline:
         named, bad_named = named_deltas(output, new_state, pcs, self.ruleset, seen)
         dropped += [DroppedDelta(row, reason) for row, reason in bad_named]
         new_state = _apply_scene(self.ruleset, new_state, named, turn, extracted, dropped)
+
+        laden, bad_cargo = cargo_deltas(output, new_state, self.ruleset)  # D-264
+        dropped += [DroppedDelta(row, reason) for row, reason in bad_cargo]
+        new_state = _apply_scene(self.ruleset, new_state, laden, turn, extracted, dropped)
 
         # What places say about the player, after this turn's crimes are saved (D-090).
         said, bad_said = talk_deltas(output, new_state)
@@ -3421,6 +3436,7 @@ _RUMOR_ROWS: JSON = {
 OPTIONAL_FIELDS: JSON = {
     "bond_acts": BOND_ACTS_SCHEMA,
     "named_finds": NAMED_SCHEMA,
+    CARGO: CARGO_SCHEMA,
     "law": LAW_SCHEMA,
     "plan_shown": _ID_LIST,
     "plan_heard": _ID_LIST,

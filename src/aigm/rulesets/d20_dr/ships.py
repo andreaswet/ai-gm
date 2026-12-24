@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from aigm.ruleset import JSON, StateDelta
+from aigm.rulesets.d20_dr import hold
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
 from aigm.rulesets.d20_dr.sea import HEADINGS
 
@@ -67,6 +68,7 @@ KEYS = frozenset(
         "lies",
         "voyage",
         "course",
+        "hold",
         "broken",
         "prize_at",
         "shared_at",
@@ -249,6 +251,8 @@ def _value_ok(key: str, value: object, types: Mapping[str, ShipType]) -> bool:
             and set(value) == {"starboard", "against"}
             and all(type(v) is bool for v in value.values())
         )
+    if key == "hold":
+        return hold.ok(value)
     if key == "voyage":
         return value is None or _voyage_ok(value)
     if key == "course":
@@ -337,7 +341,9 @@ def whole_ok(value: JSON, types: Mapping[str, ShipType]) -> bool:
         and whole["armor"] <= whole["armor_max"]
         and whole["crew"] <= whole["crew_max"]
         and whole["crew_min"] <= whole["crew_max"]
+        and whole["cargo_max"] == types[value["type"]].cargo  # the type's own, for every ship
         and whole["cargo"] <= whole["cargo_max"]
+        and whole["cargo"] == sum(hold.goods(whole).values())
         and all(m in ("broadsides", "small_arms") for m in whole["misfired"])
     )
 

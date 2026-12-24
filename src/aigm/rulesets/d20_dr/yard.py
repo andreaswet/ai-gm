@@ -27,6 +27,7 @@ import dataclasses
 from collections.abc import Mapping
 
 from aigm.ruleset import JSON, IntentError
+from aigm.rulesets.d20_dr import hold
 from aigm.rulesets.d20_dr.rolls import roll_of
 from aigm.rulesets.d20_dr.sea import Repair, Spirits, Upgrade
 from aigm.rulesets.d20_dr.sheet import DAY, Changes
@@ -161,18 +162,26 @@ def share_plunder(
 
 
 def stow(changes: Changes, ship: str, block: JSON, params: JSON) -> None:
-    slots = params.get("slots")
+    slots, asked = params.get("slots"), params.get("what")
     if type(slots) is not int or slots == 0:
         raise IntentError("give the cargo slots loaded (more than 0) or unloaded (less than 0)")
-    now = block["cargo"] + slots
-    if not 0 <= now <= block["cargo_max"]:
+    held = hold.goods(block)
+    if slots > hold.free(block):
         raise IntentError(f"the hold has {block['cargo']} of {block['cargo_max']} slots filled")
-    _set(changes, ship, cargo=now)
-    what = str(params.get("what") or "cargo")
+    if slots > 0:
+        what = hold.named(asked or hold.UNNAMED)
+        hold.add(held, what, slots)
+    else:
+        what = hold.find(held, str(asked)) if asked else next(iter(held), None)
+        if what is None or held[what] < -slots or (not asked and len(held) > 1):
+            raise IntentError(f"the hold has: {hold.words(held) or 'nothing'}; say which goods")
+        hold.take(held, what, -slots)
+    now = hold.filled(held)
+    _set(changes, ship, **now)
     verb = "loaded" if slots > 0 else "unloaded"
     changes.notes.append(
-        f"{abs(slots)} slot(s) of {what} {verb}; {now} of {block['cargo_max']} slots now full. "
-        "What it is worth is the GM's call."
+        f"{abs(slots)} slot(s) of {what} {verb}; {now['cargo']} of {block['cargo_max']} slots "
+        "now full. What it is worth is the GM's call."
     )
 
 

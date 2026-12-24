@@ -22,7 +22,7 @@ from aigm.core.state import IN_SIGHT_OF, SIGHTED
 from aigm.core.terrain import Point, Terrain, along, bearing, distance
 from aigm.dice import Dice, Roll
 from aigm.ruleset import JSON, IntentError, Passage, Resolution, Sight, StateDelta
-from aigm.rulesets.d20_dr import nations, notoriety, others, sheet, voyage, weather, yard
+from aigm.rulesets.d20_dr import hold, nations, notoriety, others, sheet, voyage, weather, yard
 from aigm.rulesets.d20_dr.others import Other, in_sight
 from aigm.rulesets.d20_dr.pets import free_id
 from aigm.rulesets.d20_dr.sea import Meeting, Sea
@@ -219,7 +219,8 @@ class Voyage:
         clock = self.run.clock
         sky = (("Weather", self._sky(clock).words(clock)),) if self.sea.weather else ()
         known = notoriety.facts(self.sea, self.changes)
-        return (*voyage.stores_left(self.held), *known, *sky)
+        cargo = hold.facts({**self.block, **self.held})
+        return (*voyage.stores_left(self.held), *cargo, *known, *sky)
 
     def _arrival(self) -> int:
         """When the ship gets there if only today's weather is known."""

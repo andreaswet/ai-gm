@@ -89,6 +89,11 @@ def test_set_changes_are_checked_against_the_whole_ship(rs):
     assert ok(StateDelta("set", "gull", "ship", ships.new_block(rs.pack.ships["cog"])), state)
     bad = {**ships.new_block(rs.pack.ships["cog"]), "cargo": 9}
     assert not ok(StateDelta("set", "gull", "ship", bad), state)
+    roomy = {**bad, "cargo_max": 9}  # the type sets the size of the hold (D-264)
+    assert not ok(StateDelta("set", "gull", "ship", roomy), state)
+    held = {"type": "cog", "cargo": 2, "hold": {"sugar": 2}}
+    assert ok(StateDelta("set", "gull", "ship", held), state)
+    assert not ok(StateDelta("set", "gull", "ship", {**held, "cargo": 1}), state)
 
 
 def test_taking_command_makes_it_the_party_ship(rs):

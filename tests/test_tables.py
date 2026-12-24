@@ -78,6 +78,21 @@ def test_an_encounter_is_from_the_regions_table_about_half_the_time() -> None:
     assert all(row is None and not met for source, row, met in sources if source == MADE_UP)
 
 
+def test_a_row_for_the_night_comes_up_only_then() -> None:
+    rows = {"mereward": Table((Row("Owls.", when="night"), Row("Larks.", when="day")), always=True)}
+    for dark, text in ((True, "Owls."), (False, "Larks.")):
+        assert {encounter(_state(), rows, Dice(n), {}, dark)[1] for n in range(9)} == {text}
+    assert {encounter(_state(), rows, Dice(n), {})[1] for n in range(9)} == {"Owls.", "Larks."}
+    only = {"mereward": Table((Row("Owls.", when="night"),), always=True)}
+    assert encounter(_state(), only, Dice(1), {}, False) == (MADE_UP, None, [])
+
+
+def test_the_pack_says_when_a_row_comes_up(tmp_path: Path) -> None:
+    timed = TABLES.replace("weight = 2", 'when = "night"')
+    (owls, other) = load_setting_pack(_pack(tmp_path, timed)).encounters["mereward"].rows
+    assert (owls.when, other.when) == ("night", "")
+
+
 def test_a_region_without_a_table_always_makes_one_up() -> None:
     dice = Dice(3)
     assert encounter(_state("lone"), MEETS, dice, {}) == (MADE_UP, None, [])
@@ -129,6 +144,8 @@ def test_the_pack_reads_encounter_and_omen_tables(tmp_path: Path) -> None:
     [
         ('region = "mereward"', 'region = "alderbank"', "region must name a region"),
         ("weight = 2", "weight = 0", "weight must be a whole number"),
+        ("weight = 2", 'when = "noon"', "when is one of day, night"),
+        ('"The river runs red."', '"The river runs red."\nwhen = "day"', "unknown fields when"),
         ('text = "The river runs red."', 'text = "' + "w " * 151 + '"', "at most 150 words"),
         ('text = "The river runs red."', 'tale = "x"', "unknown fields tale"),
     ],

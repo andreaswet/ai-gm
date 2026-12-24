@@ -45,7 +45,7 @@ from aigm.core import (
     initial,
 )
 from aigm.core.board import Board, Square
-from aigm.core.clock import clock_label, clock_part
+from aigm.core.clock import clock_label, clock_part, is_dark
 from aigm.core.delta import apply_deltas, apply_recorded_delta, apply_recorded_in_place
 from aigm.core.hexes import HexBoard
 from aigm.core.standing import group_score, nations, step
@@ -86,6 +86,7 @@ from aigm.pipeline.sites import made_rumors, piece_count, torn_map
 from aigm.pipeline.story import latest_story
 from aigm.pipeline.threats import threat_line
 from aigm.pipeline.unread import Overfull, marked, unread_in
+from aigm.pipeline.walks import on_foot, walk_deltas, walk_time
 from aigm.ruleset import (
     JSON,
     ONWARD,
@@ -254,6 +255,8 @@ class TurnView:
     """Who acted this turn, for the story's turn heading (#565)."""
     entered: EntityView | None = None
     """The place this turn moved the party to, with its description then (D-177)."""
+    walk: str = ""
+    """How long the walk there took, such as "2 hours on foot" (D-335)."""
     unread: tuple[str, ...] = ()
     """Parts of the player's message that were not acted on, in their own words (D-270)."""
 
@@ -428,6 +431,8 @@ class MapPoint:
     """Pieces held and in all of the map that leads here, when it is in pieces (D-257)."""
     held: tuple[str, ...] = ()
     """What each piece held is."""
+    walk: str = ""
+    """How long the walk there takes from where the party is, such as "2 hours on foot"."""
 
 
 @dataclass(frozen=True)
@@ -822,7 +827,11 @@ def _initialize_campaign(
                 if making is not None:  # kept for the finished sheet, which replaces this one
                     making.setdefault("gifts", {})[delta.path] = delta.value
         # Foes waiting where play begins are there before the first action (D-180).
-        for delta in place_foe_deltas(state, _waiting_foes(setting, len(members))):
+        for delta in place_foe_deltas(
+            state,
+            _waiting_foes(setting, len(members)),
+            dark=is_dark(state.clock, ruleset.clock_units()),
+        ):
             apply_recorded_in_place(state, delta)
     with _campaign_lock(path):
         # Reserve the path exclusively so creating can never overwrite a campaign.
@@ -1954,6 +1963,12 @@ class CampaignSession:
                 )
         return made
 
+    def _walked(self, event: Event, start: str, to: str) -> str:
+        """How long the party walked in ``event``, in words, when it did."""
+        ticks = walk_time(self.ruleset, self._state, start, to)
+        walked = ticks and walk_deltas(ticks)[0] in event.extracted
+        return on_foot(ticks, self.ruleset.clock_units()) if walked else ""
+
     def map_view(self, *, whole: bool = False) -> MapView | None:
         """The map of the site the party is at, or the setting's map when there is none or
         ``whole`` asks for it (D-030, D-130), with its plotted places and current marker."""
@@ -2009,6 +2024,14 @@ class CampaignSession:
                 beyond=beyond,
                 jobs=marks(points),
             )
+        units, here = self.ruleset.clock_units(), self._state.scene.location
+        points = {  # with the walk there, on a map to scale (D-335)
+            pid: replace(
+                point, walk=on_foot(walk_time(self.ruleset, self._state, here, pid), units)
+            )
+            for pid, point in points.items()
+        }
+        marker = points[marker.id] if marker is not None else None
         other = setting.name if setting.picture is not None else None
         name = entity_title(shown.attrs) or shown.id
         return MapView(
@@ -2561,6 +2584,7 @@ class CampaignSession:
             location=chain[0] if chain else None,
             place_chain=chain,
             entered=chain[0] if moved else None,
+            walk=self._walked(event, before[0].id, chain[0].id) if moved and before else "",
             attacks=(player_attack, *foe_attacks) if player_attack else foe_attacks,
             combat_test=combat_test,
             slip=slip,

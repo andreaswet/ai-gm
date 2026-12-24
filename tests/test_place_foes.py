@@ -16,10 +16,12 @@ from aigm.pipeline.intent import (
     PLACED_FOES,
     START_FOE,
     WAITING_FOE,
+    foe_signs,
     place_foe_deltas,
     start_foes_in,
 )
 from aigm.pipeline.turn import Providers, TurnPipeline, TurnPrompts, TurnResult
+from aigm.ruleset import FOE_WHEN
 from aigm.rulesets.simple_d6 import SimpleD6
 from aigm.session import CampaignSession
 from aigm.session.providers import fake_providers
@@ -287,3 +289,46 @@ def test_a_character_taken_as_a_waiting_foe_gets_its_purpose_and_breaking_point(
     grunt = state.entities["grunt"].attrs
     assert (grunt[FOE_PURPOSE], grunt[FOE_BREAKS]) == ("hold the altar", "half")
     assert grunt[FOE_AIM] == "hold"
+
+
+def test_a_foe_of_the_night_is_gone_by_day_and_back_the_next_night() -> None:
+    def there(state: GameState, dark: bool) -> GameState:
+        for delta in place_foe_deltas(state, waiting, dark=dark):
+            state = apply_delta(state, delta)
+        return state
+
+    ghost = {"name": "Ghost", START_FOE: "x", FOE_WHEN: "night"}
+    waiting = {
+        "altar": [
+            Entity("altar_foe_1", "character", ghost),
+            Entity("altar_foe_2", "character", {"name": "Guard", START_FOE: "y"}),
+        ]
+    }
+    state = there(_state("altar"), False)
+    assert state.scene.present == ["pc", "altar_foe_2"]  # the guard, but no ghost by day
+    outside = _state("hall")
+    outside.entities["altar"].attrs["inside"] = "hall"
+    ghosts = {"altar": waiting["altar"][:1]}
+    assert not foe_signs(outside, ghosts, "$places", False)
+    assert foe_signs(outside, ghosts, "$places", True)
+    state = there(state, True)
+    assert "altar_foe_1" in state.scene.present
+    assert there(state, True).scene.present == state.scene.present  # never twice
+    state = there(state, False)
+    assert "altar_foe_1" not in state.scene.present and "altar_foe_1" in state.entities
+    state.scene.present.append("altar_foe_1")  # a model says it is back too early
+    state = there(state, False)
+    assert "altar_foe_1" not in state.scene.present
+    state = there(state, True)
+    assert state.scene.present.count("altar_foe_1") == 1
+    state = there(state, False)
+    state.entities["altar_foe_1"].attrs["dead"] = True
+    assert "altar_foe_1" not in there(state, True).scene.present  # the dead stay away
+
+
+def test_a_places_foe_says_when_it_is_there(tmp_path: Path) -> None:
+    pack = load_setting_pack(_pack(tmp_path, FOES + 'when = "night"\n'))
+    (foe,) = pack.place_foes["east_landing"]
+    assert foe.when == "night"
+    (entity, *_) = foe_entities("x", [foe], 1)
+    assert entity.attrs[FOE_WHEN] == "night"

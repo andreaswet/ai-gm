@@ -11,8 +11,10 @@ from string import Template
 from typing import Any
 
 from aigm.core import CAMPAIGN_TARGET, SCENE_TARGET, Entity, GameState, entity_title
+from aigm.core.state import LAST_PLACE
 from aigm.pipeline.companions import COMPANION
 from aigm.pipeline.minds import MINDS_SCHEMA
+from aigm.pipeline.tables import fits
 from aigm.pipeline.unread import ALSO_WORDS
 from aigm.ruleset import (
     ALLY,
@@ -22,6 +24,7 @@ from aigm.ruleset import (
     FOE_BREAKS,
     FOE_DISTANCE_MAX,
     FOE_PURPOSE,
+    FOE_WHEN,
     JSON,
     START_DISTANCE,
     START_FOE,
@@ -414,11 +417,49 @@ WAITING_FOE = "waiting_foe"
 """A setting place's foe, by the place it waited at: no fight until the story starts one,
 not even on the first turn (D-180)."""
 PLACED_FOES = "placed_foes"
-"""The campaign record's list of places whose waiting foes are in play (D-180)."""
+"""The campaign record's list of places whose waiting foes are in play (D-180). Those there
+only by day or by night are listed apart, as ``<place>@night`` (D-335)."""
+WITHDRAWN = "withdrawn"
+"""A foe that code took out of the scene until its hours come round again (D-335)."""
+
+
+def _batch(place: str, foe: Entity) -> str:
+    when = foe.attrs.get(FOE_WHEN)
+    return f"{place}@{when}" if when else place
+
+
+def _hours_deltas(state: GameState, dark: bool | None) -> list[StateDelta]:
+    """The foes of the party's place that keep to the day or the night: gone when their
+    hours are over, back when they return (D-335). A fight is fought out first."""
+    if state.fight or dark is None:
+        return []
+    deltas: list[StateDelta] = []
+    for eid, entity in state.entities.items():
+        when, attrs = entity.attrs.get(FOE_WHEN), entity.attrs
+        if not when or attrs.get(WAITING_FOE) != state.scene.location or attrs.get("dead"):
+            continue
+        if attrs.get(COMPANION) is True or attrs.get(ALLY) is True:
+            continue
+        there, away = fits(when, dark), attrs.get(WITHDRAWN) is True
+        if there and away:
+            deltas.append(StateDelta("remove", eid, WITHDRAWN))
+            if eid not in state.scene.present:
+                deltas.append(StateDelta("add", SCENE_TARGET, "present", eid))
+        elif not there:  # also one that the story brought back too early
+            if not away:
+                deltas.append(StateDelta("set", eid, WITHDRAWN, True))
+            if LAST_PLACE in attrs:
+                deltas.append(StateDelta("remove", eid, LAST_PLACE))
+            if eid in state.scene.present:
+                deltas.append(StateDelta("remove", SCENE_TARGET, "present", eid))
+    return deltas
 
 
 def place_foe_deltas(
-    state: GameState, waiting: Mapping[str, Sequence[Entity]], fresh: Sequence[str] = ()
+    state: GameState,
+    waiting: Mapping[str, Sequence[Entity]],
+    fresh: Sequence[str] = (),
+    dark: bool | None = None,
 ) -> list[StateDelta]:
     """The foes a setting keeps at the party's place, put in the scene the first time the
     party is there (D-180): code places them, so the hero can always target them.
@@ -427,16 +468,22 @@ def place_foe_deltas(
     foes are never made again, even if they die or leave. ``fresh`` are the characters the
     extractor created this turn: one present whose ID, name or label holds a waiting foe's
     name or kind is taken as that foe, so the scene never holds the same foe twice.
+    ``dark`` is whether it is night: some foes are there only by day or by night (D-335).
     """
-    here = state.scene.location
-    foes = waiting.get(here or "")
+    here = state.scene.location or ""
     record = dict(state.campaign or {})
     placed = record.get(PLACED_FOES)
     placed = list(placed) if isinstance(placed, list) else []
-    if not foes or here in placed:
-        return []
+    foes = [
+        f
+        for f in waiting.get(here, ())
+        if _batch(here, f) not in placed and fits(f.attrs.get(FOE_WHEN, ""), dark)
+    ]
+    hours = _hours_deltas(state, dark)
+    if not foes:
+        return hours
     free = [e for e in fresh if e in state.scene.present and e in state.entities]
-    deltas: list[StateDelta] = []
+    deltas = hours
     taken = set(state.entities)
     for foe in foes:
         kind = str(foe.attrs.get(START_FOE, ""))
@@ -444,7 +491,8 @@ def place_foe_deltas(
             free.remove(same)
             deltas.append(StateDelta("set", same, START_FOE, kind))
             deltas.append(StateDelta("set", same, WAITING_FOE, here))
-            for key in (FOE_PURPOSE, FOE_BREAKS, FOE_AIM):  # what the setting gave it (D-198)
+            # What the setting gave it (D-198).
+            for key in (FOE_PURPOSE, FOE_BREAKS, FOE_AIM, FOE_WHEN):
                 if key in foe.attrs:
                     deltas.append(StateDelta("set", same, key, foe.attrs[key]))
             continue
@@ -458,11 +506,16 @@ def place_foe_deltas(
         attrs = {**foe.attrs, WAITING_FOE: here}
         deltas.append(StateDelta("create", eid, "", {"kind": foe.kind, **attrs}))
         deltas.append(StateDelta("add", SCENE_TARGET, "present", eid))
-    record[PLACED_FOES] = [*placed, here]
+    record[PLACED_FOES] = [*placed, *dict.fromkeys(_batch(here, f) for f in foes)]
     return [*deltas, StateDelta("set", CAMPAIGN_TARGET, "", record)]
 
 
-def foe_signs(state: GameState, waiting: Mapping[str, Sequence[Entity]], template: str) -> str:
+def foe_signs(
+    state: GameState,
+    waiting: Mapping[str, Sequence[Entity]],
+    template: str,
+    dark: bool | None = None,
+) -> str:
     """For the narrator: the places next to the party's, or inside it, where a setting's
     foes still wait unmet, so they can be seen or heard before the party walks in (D-196)."""
     here = state.entities.get(state.scene.location or "")
@@ -475,7 +528,11 @@ def foe_signs(state: GameState, waiting: Mapping[str, Sequence[Entity]], templat
     names = [
         entity_title(p.attrs) or p.id
         for p in near
-        if p.id != here.id and waiting.get(p.id) and p.id not in placed
+        if p.id != here.id
+        and any(
+            _batch(p.id, f) not in placed and fits(f.attrs.get(FOE_WHEN, ""), dark)
+            for f in waiting.get(p.id, ())
+        )
     ]
     if not names:
         return ""

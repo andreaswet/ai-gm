@@ -63,7 +63,7 @@
   </figure>
   {% if turn.entered and turn.entered.description %}
   <div class="arrival">
-    {% if arrival_title %}<p class="kicker">{{ turn.entered.title }}</p>{% endif %}
+    {% if arrival_title %}<p class="kicker">{{ turn.entered.title }}{% if turn.walk %} · <span class="game-time">{{ turn.walk }}</span>{% endif %}</p>{% endif %}
     <p class="place-description">{{ turn.entered.description }}</p>
   </div>
   {% endif %}

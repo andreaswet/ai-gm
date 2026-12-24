@@ -130,6 +130,7 @@
           <article class="map-place" id="map-place-{{ point.id }}" tabindex="-1"{% if point == campaign_map.marker %} data-current{% endif %}>
             <h2>{{ point.name }}</h2>
             {% if point.radius %}<p class="map-place-area">Somewhere in this area</p>{% endif %}
+            {% if point.walk %}<p class="map-place-area">{{ point.walk }}</p>{% endif %}
             {% if point.pieces %}
             <p class="map-place-area">{{ torn_map(point.pieces) }}</p>
             {% if point.held and point.pieces[0] < point.pieces[1] %}<ul class="map-pieces">{% for piece in point.held %}<li>{{ piece }}</li>{% endfor %}</ul>{% endif %}

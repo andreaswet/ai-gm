@@ -14,7 +14,7 @@ seed = 41
 
 [[turns]]
 say = "I push into the tavern in Gullhaven and look for Marra Quill, the tavern keeper."
-location = "gullhaven"
+within = "gullhaven"
 present = "Marra Quill"
 
 [[turns]]
@@ -33,7 +33,7 @@ vague = 1
 
 [[turns]]
 say = "I ask around the tavern whether anyone knows the exact spot on Thornkey where it lies."
-location = "gullhaven"
+within = "gullhaven"
 
 [[turns]]
 say = "I offer a round to whoever can tell me where exactly the treasure is buried."
@@ -49,7 +49,7 @@ way = true
 
 [[turns]]
 say = "I sail from Gullhaven to Thorn Landing on Thornkey."
-location = "thorn_landing"
+within = "thorn_landing"
 
 [[turns]]
 say = "I ask the customs officer on the quay how far it is back to Gullhaven by sea."
@@ -61,27 +61,27 @@ sites = 2
 
 [[turns]]
 say = "I sail back to Gullhaven."
-location = "gullhaven"
+within = "gullhaven"
 
 [[turns]]
 say = "I sit at the bar in the Gullhaven tavern and ask Marra for the latest rumours."
-location = "gullhaven"
+within = "gullhaven"
 
 [[turns]]
 say = "I listen to the sailors at the next table and ask what they have heard."
-location = "gullhaven"
+within = "gullhaven"
 
 [[turns]]
 say = "I walk along the jetties and ask the dock hands if anyone is hiring."
-location = "gullhaven"
+within = "gullhaven"
 
 [[turns]]
 say = "I visit the rope walk and ask the workers for news from other islands."
-location = "gullhaven"
+within = "gullhaven"
 
 [[turns]]
 say = "I go back to the tavern and ask a stranger by the fire what brings them to Gullhaven."
-location = "gullhaven"
+within = "gullhaven"
 
 [[turns]]
 say = "I ask Marra who in port would pay well for a job at sea."

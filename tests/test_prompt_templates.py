@@ -192,7 +192,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "way.v1.md",
         "path.v1.md",
         "move.v1.md",
-        "detail.v1.md",
+        "detail.v2.md",
         "obstacle.v1.md",
         "barred.v1.md",
         "task_trap.v1.md",

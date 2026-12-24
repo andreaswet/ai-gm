@@ -14,6 +14,7 @@ from aigm.pipeline.details import (
     GAP,
     SAME_PLACE_GAP,
     answer_deltas,
+    ask_brief,
     asks,
     facts_text,
     question_due,
@@ -61,7 +62,8 @@ QUESTION = 'Olla stirs the pot.\n\nOlla: "You never said where you grew up. Wher
 
 def test_a_calm_turn_asks_and_the_answer_is_kept(tmp_path: Path) -> None:
     state, brief, schema = _turn(tmp_path, _state(), CALM, QUESTION)
-    assert ASK in brief and "Richard, the player's character" in brief
+    asked = next(line for line in brief.splitlines() if ASK in line)
+    assert "about the player's character: their past" in asked and "Richard" not in asked
     assert "detail" not in schema
     assert state.campaign[ASKED] == {
         "turn": 6,
@@ -148,3 +150,11 @@ def test_prep_reads_the_details_the_player_added() -> None:
     assert facts_text(state) == "- mill (Mill): A drowned miller haunts the race."
     slots = prep_slots(state, None, ["pc"], 3, "")
     assert slots["player_facts"] == "- mill (Mill): A drowned miller haunts the race."
+
+
+def test_only_a_party_of_several_names_the_character_asked_about() -> None:
+    state = _state()
+    assert "Richard" not in ask_brief(state, ("pc", "character"), "$about")
+    state.party = ["pc", "olla"]
+    assert "the player's character Richard:" in ask_brief(state, ("pc", "character"), "$about")
+    assert "Mill, the place" in ask_brief(state, ("mill", "place"), "$about")

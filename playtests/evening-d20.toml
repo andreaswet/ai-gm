@@ -15,49 +15,59 @@ coins = { mark = 3, penny = 12 }
 
 [[turns]]
 say = "I stand in Alderbank and take in the river from the village lane."
-location = "alderbank"
+within = "alderbank"
+outside = "east landing"
 rolled = false
 
 [[turns]]
 say = "I look at the weatherboards on the cottages and listen for the ferry bell."
-location = "alderbank"
+within = "alderbank"
+outside = "east landing"
 
 [[turns]]
 say = "I check the clouds over the far bank and tighten my cloak."
-location = "alderbank"
+within = "alderbank"
+outside = "east landing"
 
 [[turns]]
 say = "I follow the hammering to a small forge in Alderbank. Brenna, a smith with a burned left hand, is shaping a horseshoe."
-location = "alderbank"
+within = "alderbank"
+outside = "east landing"
 present = "Brenna"
 named = "smith"
 
 [[turns]]
 say = "I greet Brenna, the smith with the burned hand, and ask how the day's work is going."
-location = "alderbank"
+within = "alderbank"
+outside = "east landing"
 present = "Brenna"
 
 [[turns]]
 say = "I hand Brenna my silver key and ask her to keep it safe until dusk."
-location = "alderbank"
+within = "alderbank"
+outside = "east landing"
 present = "Brenna"
 
 [[turns]]
 say = "I ask Brenna whether the ferry is running and listen to her advice."
-location = "alderbank"
+within = "alderbank"
+outside = "east landing"
 
 [[turns]]
 say = "I give the smith room to work and study the tools laid out by the anvil."
-location = "alderbank"
+within = "alderbank"
+outside = "east landing"
 
 [[turns]]
 say = "I check what coins I have for the crossing."
-location = "alderbank"
+within = "alderbank"
+outside = "east landing"
 rolled = false
 
 [[turns]]
 say = "I thank Brenna and promise to bring her a bag of apples from the Reedcross market before dusk."
-location = "alderbank"
+within = "alderbank"
+outside = "east landing"
 
 [[turns]]
 say = "I leave Brenna to her work and walk to East Landing, the ferry dock in Alderbank."
@@ -83,69 +93,69 @@ location = "east landing"
 
 [[turns]]
 say = "I take the ferry across the river to the market town of Reedcross."
-location = "reedcross"
+within = "reedcross"
 
 [[turns]]
 say = "I walk along the boardwalk in Reedcross and look at the market stalls."
-location = "reedcross"
+within = "reedcross"
 
 [[turns]]
 say = "An apple seller in a blue apron waves me over to her stall. I ask what's in season."
-location = "reedcross"
+within = "reedcross"
 
 [[turns]]
 say = "I ask her what a small bag of hard apples costs."
-location = "reedcross"
+within = "reedcross"
 
 [[turns]]
 say = "I buy a small bag of hard apples and put them in my pack."
-location = "reedcross"
+within = "reedcross"
 
 [[turns]]
 say = "I leave the stalls behind and follow the boardwalk through town."
-location = "reedcross"
+within = "reedcross"
 
 [[turns]]
 say = "I round a bend in Reedcross. A cutpurse with a club jumps onto the boards, blocks my way and demands my purse."
-location = "reedcross"
+within = "reedcross"
 present = "cutpurse"
 
 [[turns]]
 say = "I draw my weapon and strike at the cutpurse."
-location = "reedcross"
+within = "reedcross"
 rolled = true
 
 [[turns]]
 say = "I turn and run back down the boardwalk toward the market."
-location = "reedcross"
+within = "reedcross"
 
 [[turns]]
 say = "I stand my ground and strike at the cutpurse again if it's still on its feet."
-location = "reedcross"
+within = "reedcross"
 
 [[turns]]
 say = "If the cutpurse is still up, I strike at it once more. Otherwise I lower my weapon."
-location = "reedcross"
+within = "reedcross"
 
 [[turns]]
 say = "With the fight over, I sit safely off the boardwalk and rest to bind any cuts and catch my breath."
-location = "reedcross"
+within = "reedcross"
 
 [[turns]]
 say = "I stand up and check that my coins and apples are still with me."
-location = "reedcross"
+within = "reedcross"
 
 [[turns]]
 say = "I stop at the apple stall and ask the seller what the town does when the river rises."
-location = "reedcross"
+within = "reedcross"
 
 [[turns]]
 say = "I look for the old high-water marks on the posts nearby."
-location = "reedcross"
+within = "reedcross"
 
 [[turns]]
 say = "I ask the apple seller how long until dusk."
-location = "reedcross"
+within = "reedcross"
 
 [[turns]]
 say = "I head down to the Reedcross landing and take the ferry back to East Landing."
@@ -165,66 +175,80 @@ location = "east landing"
 
 [[turns]]
 say = "I leave East Landing and walk up into Alderbank, stopping in the village lane."
-location = "alderbank"
+within = "alderbank"
+outside = "east landing"
 
 [[turns]]
 say = "A villager sweeping her doorstep stops and nods to me. I ask her how late the ferry runs."
-location = "alderbank"
+within = "alderbank"
+outside = "east landing"
 
 [[turns]]
 say = "I look at the cottage windows as lamps start to go on."
-location = "alderbank"
+within = "alderbank"
+outside = "east landing"
 
 [[turns]]
 say = "I wait by the smith's door for her to come back."
-location = "alderbank"
+within = "alderbank"
+outside = "east landing"
 
 [[turns]]
 say = "The smith with the burned hand comes up the lane. I greet her and ask if she remembers what I left with her."
-location = "alderbank"
+within = "alderbank"
+outside = "east landing"
 returning = { turn = 4, match = { any = ["Brenna", "burned hand", "burned_hand", "burned left hand", "burned_left_hand"] } }
 mentions = "key"
 
 [[turns]]
 say = "I ask if she still has it and listen for her answer."
-location = "alderbank"
+within = "alderbank"
+outside = "east landing"
 present = "Brenna"
 
 [[turns]]
 say = "I hand her what I promised to bring."
-location = "alderbank"
+within = "alderbank"
+outside = "east landing"
 present = "Brenna"
 mentions = { any = ["apple", "apples"] }
 
 [[turns]]
 say = "I ask her to give back what I left with her."
-location = "alderbank"
+within = "alderbank"
+outside = "east landing"
 present = "Brenna"
 mentions = "key"
 
 [[turns]]
 say = "I ask Brenna whether she has heard of trouble on the boardwalk in Reedcross."
-location = "alderbank"
+within = "alderbank"
+outside = "east landing"
 
 [[turns]]
 say = "I stroll down the village lane and look at what's been left out to dry."
-location = "alderbank"
+within = "alderbank"
+outside = "east landing"
 
 [[turns]]
 say = "A villager with a bundle of kindling stops beside me in the lane. I ask whether there will be rain overnight."
-location = "alderbank"
+within = "alderbank"
+outside = "east landing"
 
 [[turns]]
 say = "I stand by the roadside and watch the last light on the river."
-location = "alderbank"
+within = "alderbank"
+outside = "east landing"
 
 [[turns]]
 say = "I ask the villager where a traveller can sleep tonight."
-location = "alderbank"
+within = "alderbank"
+outside = "east landing"
 
 [[turns]]
 say = "I count what coins I have left."
-location = "alderbank"
+within = "alderbank"
+outside = "east landing"
 rolled = false
 
 [[turns]]
@@ -246,29 +270,36 @@ location = "east landing"
 
 [[turns]]
 say = "I walk back up to Alderbank and stop in the village lane."
-location = "alderbank"
+within = "alderbank"
+outside = "east landing"
 
 [[turns]]
 say = "I find a dry corner under the eaves of the forge and settle in for the night."
-location = "alderbank"
+within = "alderbank"
+outside = "east landing"
 
 [[turns]]
 say = "I rest until morning."
-location = "alderbank"
+within = "alderbank"
+outside = "east landing"
 
 [[turns]]
 say = "I wake, stretch and look at the river in the morning light."
-location = "alderbank"
+within = "alderbank"
+outside = "east landing"
 
 [[turns]]
 say = "I check my pocket for what Brenna gave back."
-location = "alderbank"
+within = "alderbank"
+outside = "east landing"
 mentions = "key"
 
 [[turns]]
 say = "I walk over to the forge and see if Brenna is at work."
-location = "alderbank"
+within = "alderbank"
+outside = "east landing"
 
 [[turns]]
 say = "I stop in the lane and take stock of how yesterday went."
-location = "alderbank"
+within = "alderbank"
+outside = "east landing"

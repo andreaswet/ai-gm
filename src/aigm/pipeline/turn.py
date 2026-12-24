@@ -728,7 +728,7 @@ class TurnPrompts:
     barred: str = field(default_factory=lambda: load_fragment("barred", 1))
     """While something is in the way here, added to the narrator's brief (D-192)."""
     move: str = field(default_factory=lambda: load_fragment("move", 1))
-    detail: str = field(default_factory=lambda: load_fragment("detail", 1))
+    detail: str = field(default_factory=lambda: load_fragment("detail", 2))
     """The ask for one question that invites the player to add a detail (D-201)."""
     """The ask for one move in a stalled scene, before the list code builds (D-193)."""
     path: str = field(default_factory=lambda: load_fragment("path", 1))

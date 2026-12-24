@@ -136,7 +136,7 @@ def test_arrival_accepts_any_role_behind_the_bar(role: str) -> None:
     scene = SceneSnapshot(2, tavern, (npc,), (npc, tavern))
     for turn in scenario.turns[1:]:
         assert evaluate_checks(turn.checks, scene, rolled=False) == (
-            CheckResult("location", "tavern or inn", True),
+            CheckResult("within", "tavern or inn", True),
             CheckResult("present", "barkeep or innkeeper or bartender", role != "guest"),
         )
 
@@ -357,7 +357,7 @@ def test_smoke_cli_offline_writes_both_reports_when_checks_fail(tmp_path: Path) 
         "rejected": 0,
     }
     markdown = (out / "report.md").read_text(encoding="utf-8")
-    assert "FAIL · location: tavern or inn" in markdown
+    assert "FAIL · within: tavern or inn" in markdown
     assert "PASS · missing: cellar" in markdown
     assert "PASS · present: corwin" in markdown
     assert "4/8 checks passed over 3 turns" in markdown
@@ -470,7 +470,7 @@ def test_places_scenario_checks_hierarchy_and_counts_saved_facts(
     assert "cannot apply: no entity 'cellar' for the location" in markdown
     assert "**Rejected** · 3" in markdown
     assert "PASS · inside: tavern or inn → thornby" in markdown
-    assert "PASS · location: tavern or inn" in markdown
+    assert "PASS · within: tavern or inn" in markdown
     assert "PASS · missing: cellar" in markdown
     assert "PASS · outside: tavern or inn" in markdown
     assert "PASS · absent: innkeeper or barkeep" in markdown
@@ -532,15 +532,11 @@ def test_map_scenario_checks_setting_travel_and_region_count(
     assert run["turns"][0]["facts_saved"] == 0
 
 
-def test_location_matches_whole_words_in_the_current_place_and_its_ancestors() -> None:
+def test_location_is_the_place_itself_and_within_its_ancestors_too() -> None:
     green = EntityView("thornby_green", label="the village green")
     town = EntityView("settlement", name="Thornby")
-    checks = (
-        Check("location", "thornby"),
-        Check("location", "green"),
-        Check("location", "vill"),
-        Check("location", "thornby_green"),
-    )
+    words = ("thornby", "green", "vill", "thornby_green")
+    checks = tuple(Check("within", word) for word in words)
     unlinked = SceneSnapshot(1, green, (), (green, town), place_chain=(green,))
     linked = SceneSnapshot(1, green, (), (green, town), place_chain=(green, town))
 
@@ -556,6 +552,27 @@ def test_location_matches_whole_words_in_the_current_place_and_its_ancestors() -
         False,
         True,
     ]
+    strict = tuple(Check("location", word) for word in words)
+    assert [check.passed for check in evaluate_checks(strict, linked, rolled=False)] == [
+        False,  # the hero is on the green, inside Thornby
+        True,
+        False,
+        True,
+    ]
+    nowhere = SceneSnapshot(1, None, (), (green, town))
+    assert not any(c.passed for c in evaluate_checks(strict, nowhere, rolled=False))
+
+
+@pytest.mark.parametrize("name", ["evening", "evening-d20"])
+def test_an_evening_stuck_on_the_dock_fails_its_village_turns(name: str) -> None:
+    dock, village = EntityView("east_landing", name="East Landing"), EntityView("alderbank")
+    stuck = SceneSnapshot(36, dock, (), (dock, village), place_chain=(dock, village))
+    lane = [t for t in load_scenario(PLAYTESTS / f"{name}.toml").turns if "lane" in t.say]
+    assert lane
+    for turn in lane:
+        where = tuple(c for c in turn.checks if c.kind in ("location", "within", "outside"))
+        passed = [c.passed for c in evaluate_checks(where, stuck, rolled=False)]
+        assert all(passed) == any(c.value == "east landing" and c.kind == "location" for c in where)
 
 
 @pytest.mark.parametrize(
@@ -988,11 +1005,12 @@ def test_evening_reports_returning_identity_and_cost_growth(
     assert run["error"] is None and len(run["turns"]) == 60
     assert run["turns"][59]["cost_usd"] == pytest.approx(0.02)
     assert {check["kind"]: check["passed"] for check in run["turns"][3]["checks"]} == {
-        "location": True,
+        "within": True,
+        "outside": True,
         "present": True,
         "named": True,
     }
-    _, returning, mentions = run["turns"][39]["checks"]
+    *_, returning, mentions = run["turns"][39]["checks"]
     assert mentions == {"kind": "mentions", "text": "key", "passed": True}
     assert returning["kind"] == "returning" and returning["passed"] is not duplicate
     assert "from turn 4 · then brenna_smith" in returning["text"]
@@ -1162,3 +1180,32 @@ def test_a_refusal_and_a_result_with_no_dice_are_in_the_report() -> None:
     markdown = _turn_markdown(turn)
     assert "**Result** · Mira has already used their action this turn." in markdown
     assert "**Refused** · Not possible now. This action is only for time" in markdown
+
+
+def test_a_question_code_asked_for_is_no_failed_ending(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The narrator ends every turn with a question, and code asked for the fourth (D-201)."""
+    turns = 5
+    (tmp_path / "wait.toml").write_text(HEADER + '\n[[turns]]\nsay = "I wait."\n' * turns)
+    mill = {"kind": "place", "name": "Mill", "scale": "area", "description": "A water mill."}
+    made = [{"op": "create", "target": "mill", "value": mill}]
+    usage, scene = Usage(0, 0, 0.0), {"location": "mill", "came_along": []}
+    texts = [json.dumps({"deltas": d, "scene": scene}) for d in (made, *[[]] * (turns - 1))]
+    calm = json.dumps({"kind": "freeform", "quiet": True, "talking": False})
+    providers = Providers(
+        intent=FakeProvider([Completion(calm, usage)] * turns),
+        narrator=FakeProvider([Completion("The wheel turns.\n\nWho built it?", usage)] * turns),
+        extractor=FakeProvider([Completion(text, usage) for text in texts]),
+    )
+    monkeypatch.setattr("aigm.cli.playtest.live_providers", lambda _: providers)
+    config = tmp_path / "models.toml.cfg"
+    config.touch()
+    playtest(tmp_path / "wait.toml", runs=1, config=config, out=tmp_path, max_turns=turns)
+
+    (run,) = json.loads((tmp_path / "report.json").read_text())["runs"]
+    endings = [
+        next(c["passed"] for c in turn["style"]["checks"] if c["kind"] == "ending")
+        for turn in run["turns"]
+    ]
+    assert endings == [False, False, False, True, False]

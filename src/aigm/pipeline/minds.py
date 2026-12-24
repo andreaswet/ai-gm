@@ -49,7 +49,8 @@ KNOWN_BY = "known_by"
 
 MINDS_SCHEMA: JSON = {
     "type": "array",
-    "description": "One state of mind for each named non-player character present.",
+    "description": "One state of mind for each person listed under People here, by their ID. "
+    "Nobody else gets one, such as a villager or a foe without a name.",
     "items": {
         "type": "object",
         "required": ["id", "mind", "stance"],

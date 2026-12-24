@@ -11,6 +11,7 @@ from aigm.session import EntityView, SceneSnapshot
 
 CHECK_KINDS = (
     "location",
+    "within",
     "outside",
     "present",
     "absent",
@@ -241,6 +242,9 @@ def evaluate_checks(
 ) -> tuple[CheckResult, ...]:
     locations = scene.place_chain or ((scene.location,) if scene.location is not None else ())
     candidates = {
+        "location": (scene.location,) if scene.location is not None else (),
+        "within": locations,
+        "outside": locations,
         "present": scene.present,
         "absent": scene.present,
         "exists": scene.entities,
@@ -273,9 +277,12 @@ def evaluate_checks(
         phrases = _alternatives(value)
         if check.kind == "mentions":
             matched = any(whole_phrase_pattern(p).search(narration.casefold()) for p in phrases)
-        elif check.kind in ("location", "outside"):
+        elif check.kind in ("location", "within", "outside"):
             matched = any(
-                _matches_pattern(locations, re.compile(rf"(?<!\w){re.escape(p.casefold())}(?!\w)"))
+                _matches_pattern(
+                    candidates[check.kind],
+                    re.compile(rf"(?<!\w){re.escape(p.casefold())}(?!\w)"),
+                )
                 for p in phrases
             )
         elif check.kind == "down":

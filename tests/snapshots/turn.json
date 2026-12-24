@@ -1790,7 +1790,7 @@
        "type": "array"
       },
       "minds": {
-       "description": "One state of mind for each named non-player character present.",
+       "description": "One state of mind for each person listed under People here, by their ID. Nobody else gets one, such as a villager or a foe without a name.",
        "items": {
         "properties": {
          "id": {

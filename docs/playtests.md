@@ -118,11 +118,12 @@ strings and alternative groups. For `outside`, `absent` and `missing`, none of t
 alternatives may match. The `inside` check takes one child and parent pair. Either side
 can be a phrase or an alternative group. Text matching ignores case.
 Entity searches look for substrings in the ID, name or label, with whole words for
-`location`, `outside`, `named` and `missing`.
+`location`, `within`, `outside`, `named` and `missing`.
 
 | Check | What passes |
 | --- | --- |
-| `location` | The current place or one of its ancestors matches the whole phrase. Underscores within an ID keep it a single word. |
+| `location` | The current place itself matches the whole phrase; a place inside the expected one fails. Underscores within an ID keep it a single word. |
+| `within` | The current place or one of its ancestors matches the whole phrase. Add `outside` to name a part where the party shouldn't be: `within = "alderbank"` with `outside = "east landing"` fails on the village's dock. |
 | `outside` | Neither the current place nor any of its ancestors matches the whole phrase, using the same matching rules as `location`. For example, `outside = { any = ["tavern", "inn"] }` fails in an inn or its cellar. |
 | `present` | Each phrase matches someone in the scene. |
 | `absent` | Each phrase matches nobody in the scene. |
@@ -169,7 +170,7 @@ and across the report. The totals include the average and longest word counts.
 | --- | --- |
 | Length | At least 80% of the turns in a run (4 out of 5) have 80–200 words, including dialogue. Each turn reports its word count, and turns over 350 words are flagged separately. |
 | Point of view | The player's capitalised name appears only inside quotation marks, if at all. The check matches the full name on word boundaries. |
-| Ending | The last prose paragraph, if there is one, does not end with `?`. A dialogue question is allowed. |
+| Ending | The last prose paragraph, if there is one, does not end with `?`. A dialogue question is allowed, and so is the question code asked for (D-201). |
 | Repetition | No sentence of six or more words repeats one from an earlier turn in the same run. Comparison ignores case and punctuation and includes the words spoken in dialogue. |
 | Speaker | A dialogue paragraph has the form `Speaker (manner): "Words."`, with an optional manner and straight or curly double quotes. The speaker starts with a capital letter and is at most four words. The speaker can match part of an NPC's name or label in the committed scene on whole-word boundaries, ignoring case and a leading `the`. The player cannot be the speaker, including as "You". Other paragraphs count as prose. |
 

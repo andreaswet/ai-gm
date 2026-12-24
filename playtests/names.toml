@@ -8,7 +8,7 @@ seed = 5
 
 [[turns]]
 say = "I walk into the village smithy and nod to the smith working at the forge."
-location = "smithy"
+within = "smithy"
 present = ["smith"]
 
 [[turns]]

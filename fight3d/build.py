@@ -135,10 +135,14 @@ def main() -> None:
             text=True,
             timeout=600,
         )
-        # Godot ends well even when a script doesn't compile, so what it says is read too.
+        # Godot ends well even when a script doesn't compile, so what it says is read too. That a
+        # bare machine has no fonts (fontconfig) does no harm: the view draws no text.
         said = ran.stdout + ran.stderr
-        if ran.returncode or "ERROR" in said or not (made / "index.pck").is_file():
-            sys.exit(f"Godot could not build the view:\n{ran.stderr or said}")
+        faults = [s for s in said.splitlines() if "ERROR" in s and "fontconfig" not in s]
+        if ran.returncode or faults or not (made / "index.pck").is_file():
+            sys.exit(
+                "\n".join([f"Godot could not build the view ({ran.returncode}):", *faults, said])
+            )
         shutil.rmtree(out, ignore_errors=True)
         out.mkdir(parents=True)
         for name in ("index.js", "index.wasm", "index.pck"):

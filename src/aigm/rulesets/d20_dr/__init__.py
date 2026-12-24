@@ -2908,7 +2908,8 @@ class D20DR:
         here = [pc for pc in panel.party_here(state, me) if pc in changes]
         if fight_now or any(sheet.awake(changes[pc], now) for pc in here):
             return Resolution(False, f"{changes.name(me)} is out cold and does nothing")
-        out = {pc: changes[pc]["out_until"] for pc in here if sheet.is_out(changes[pc], now)}
+        living = [pc for pc in here if not sheet.is_dead(changes[pc])]
+        out = {pc: changes[pc]["out_until"] for pc in living if sheet.is_out(changes[pc], now)}
         first = min(out, key=lambda pc: out[pc])
         minutes = (out[first] - now) // sheet.MINUTE
         changes.tick(out[first] - now)

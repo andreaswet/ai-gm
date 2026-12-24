@@ -211,6 +211,10 @@ def test_a_hero_out_cold_does_nothing_in_a_fight_or_beside_a_friend(rs):
     result = rs.resolve_compelled(Action("freeform", "pc"), state, Dice(2))
     assert result.deltas == [StateDelta("add", "@clock", "", 50)]
     assert "Mate comes to" in result.summary
+    state["entities"]["mate"]["dead"] = True  # the dead never come to
+    result = rs.resolve_compelled(Action("freeform", "pc"), state, Dice(2))
+    assert result.deltas == [StateDelta("add", "@clock", "", 600)]
+    assert "Hero comes to" in result.summary
 
 
 def test_a_turn_out_cold_moves_nobody(rs, tmp_path):

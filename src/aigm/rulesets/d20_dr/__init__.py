@@ -2894,6 +2894,33 @@ class D20DR:
         """At the end of a round or at a big moment (D-253)."""
         return telling.round_over(before, now) or telling.big_moment(before, now)
 
+    def resolve_compelled(self, action: Action, state: JSON, dice: Dice) -> Resolution | None:
+        """What a hero who is out cold does instead of what the player wrote (D-302): nothing
+        while a fight goes on or someone else in the party is awake, else lie there until the
+        first of them comes to."""
+        changes = Changes(state)
+        me, now = action.actor, changes.clock
+        if me not in changes or sheet.is_dead(changes[me]) or not sheet.is_out(changes[me], now):
+            return None
+        fight_now = bool(state.get("fight"))
+        if action.kind == "rest" or (fight_now and action.kind != "freeform"):
+            return None  # a rest passes the time anyway, and `resolve` refuses the others
+        here = [pc for pc in panel.party_here(state, me) if pc in changes]
+        if fight_now or any(sheet.awake(changes[pc], now) for pc in here):
+            return Resolution(False, f"{changes.name(me)} is out cold and does nothing")
+        out = {pc: changes[pc]["out_until"] for pc in here if sheet.is_out(changes[pc], now)}
+        first = min(out, key=lambda pc: out[pc])
+        minutes = (out[first] - now) // sheet.MINUTE
+        changes.tick(out[first] - now)
+        while_ = f"{minutes} minutes" if minutes > 1 else "a minute" if minutes else "a few moments"
+        return Resolution(
+            True,
+            f"{changes.name(me)} is out cold and does nothing of what was meant. After {while_} "
+            f"{changes.name(first)} comes to, right where they lay, and can act from the next "
+            "turn on",
+            deltas=changes.deltas,
+        )
+
     def cannot_act(self, action: Action, state: JSON) -> str | None:
         return self._cannot_act(action.actor, Changes(state))
 

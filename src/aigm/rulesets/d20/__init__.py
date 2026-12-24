@@ -3634,8 +3634,13 @@ class D20:
                 if result == "won":
                     experience.won(self, changes, fight)
                 if round_over or result is not None:  # the fight's last round counts
-                    elapsed = self._elapse(state, changes, ROUND, dice, action.actor)
-                    if changes.clock // SHIFT == (changes.clock + ROUND) // SHIFT:
+                    # Nobody in the party is up after a brawl: they lie there a while (D-302).
+                    out = [p for p in pcs if changes[p].get(fights.KNOCKED_OUT)]
+                    if result == "lost" and out:
+                        details["came_to"] = [changes.name(p) for p in out]
+                    passed = STRETCH if "came_to" in details else ROUND
+                    elapsed = self._elapse(state, changes, passed, dice, action.actor)
+                    if changes.clock // SHIFT == (changes.clock + passed) // SHIFT:
                         elapsed.pop("time_of_day")
                     details.update(elapsed)
                 if round_over and not result:  # a flock deals cards for those left (D-109)
@@ -9115,6 +9120,11 @@ class D20:
             "is knocked out": "is knocked out, not dead",
         }
         lines += [f"{h['name']} {what[h['what']]}." for h in details.get("harm", [])]
+        if who := details.get("came_to"):
+            lines.append(
+                f"{' and '.join(who)} lay senseless for about a quarter of an hour and only now "
+                "came to, sore and weak, where they fell."
+            )
         if (tend := details.get("tend")) is not None:
             if tend["rally"]:
                 kept = " They can act again but keep making death rolls." if tend["ok"] else ""

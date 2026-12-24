@@ -37,8 +37,24 @@ void fragment() {
 	vec3 s = texture(surface_map, UV).rgb;
 	c.rgb = mix(c.rgb, vec3(dot(c.rgb, vec3(0.299, 0.587, 0.114))), fade);
 	ALBEDO = mix(c.rgb, flash.rgb, flash.a);
-	NORMAL_MAP = texture(normal_map, UV).xyz;
-	NORMAL_MAP_DEPTH = normal_depth;
+	// Godot's Compatibility renderer loses the tangents of every mesh that moves with a skeleton, and with
+	// them all fine surface detail. So the directions across the surface are worked out here instead.
+	vec3 px = dFdx(VERTEX);
+	vec3 py = dFdy(VERTEX);
+	vec2 ux = dFdx(UV);
+	vec2 uy = dFdy(UV);
+	float turn = sign(ux.x * uy.y - ux.y * uy.x);
+	vec3 along = (px * uy.y - py * ux.y) * turn;
+	vec3 across = (py * ux.x - px * uy.x) * turn;
+	vec3 up = NORMAL;
+	along -= up * dot(up, along);
+	across -= up * dot(up, across);
+	along /= max(length(along), 1e-20);  // a surface without a texture has no direction, and keeps its plain normal
+	across /= max(length(across), 1e-20);
+	vec3 fine = texture(normal_map, UV).xyz * 2.0 - 1.0;
+	fine.y = -fine.y;
+	fine.xy *= normal_depth;
+	NORMAL = normalize(along * fine.x + across * fine.y + up * sqrt(max(1.0 - dot(fine.xy, fine.xy), 0.0)));
 	ROUGHNESS = s.g;
 	v_open = s.r;
 	v_metal = s.b;

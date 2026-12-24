@@ -2,6 +2,10 @@
 
 Versions follow `major.minor.patch`: major when old recipes stop working, minor for a new method, look or limit (Andreas approves these first), patch for bug fixes. One pull request per version. To go back, revert that pull request; the approved models of every version stay in the project files under `3d-characters/benchmark/`.
 
+## 1.0.3 · 2026-12-24
+
+- Fixed: fine folds, quilting and fur showed on still figures but faded to blotches on every figure with a skeleton. Godot 4.6.3's Compatibility renderer loses the tangents of meshes that move, so the normal map pointed the wrong way. `toon.gdshader` now works the directions out from the surface. It needs no new models: the approved ones look clearer at once.
+
 ## 1.0.2 · 2026-12-24
 
 - New standing rule from Andreas: "Every model should be compared and contrasted by you with previously made models." `lineup.py` makes the sheet for it, in colour and in plain grey, and `references/quality.md` says how to read it.

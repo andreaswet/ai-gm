@@ -342,6 +342,18 @@ if (recap) {
 }
 
 const latest = document.querySelector("#latest-turn");
+// Business settled in the Port drawer comes back to it, with what it did read out first; the
+// story behind stands at that turn (D-294).
+if (window.location.hash === "#rest") {
+  history.replaceState(null, "", window.location.pathname + window.location.search);
+  const drawer = document.querySelector("#rest");
+  const done = drawer?.querySelector("#done");
+  if (done) {
+    drawer.showModal();
+    done.focus();
+    drawer.addEventListener("close", () => latest?.focus(), { once: true });
+  }
+}
 if (recapShown && (!window.location.hash || window.location.hash === "#latest-turn")) {
   recap.scrollIntoView({ block: "start" });
 } else if (window.location.hash === "#fight-board" && document.querySelector("#fight-board")) {

@@ -337,7 +337,16 @@ from aigm.pipeline.render import (
     fact_of,
 )
 from aigm.pipeline.returns import QUIET_SCHEMA, parted_deltas, return_deltas
-from aigm.pipeline.rounds import actor_of, is_telling, round_brief, told_and_untold, was_told
+from aigm.pipeline.rounds import (
+    actor_of,
+    business_brief,
+    is_business,
+    is_telling,
+    round_brief,
+    settles,
+    told_and_untold,
+    was_told,
+)
 from aigm.pipeline.sent_away import keep_away, sent_away_deltas
 from aigm.pipeline.sites import (
     LEARNED,
@@ -452,7 +461,6 @@ from aigm.ruleset import (
     Departures,
     FailureCosts,
     FightBoards,
-    FightTelling,
     Foe,
     FoeTurn,
     GMActionChoices,
@@ -638,6 +646,7 @@ class TurnPrompts:
     habit: str = field(default_factory=lambda: load_fragment("habit", 1))
     """The narrator's worst habit in the last tellings, one a turn (D-269)."""
     round: str = field(default_factory=lambda: load_fragment("round", 1))
+    business: str = field(default_factory=lambda: load_fragment("business", 1))
     """The fight presses told with this turn, for the narrator's brief (D-253)."""
     find: str = field(default_factory=lambda: load_fragment("find", 1))
     """A special find here still waiting for its name and history (D-134)."""
@@ -2092,10 +2101,11 @@ class TurnPipeline:
             rows = _also_rows(also, parts)
             resolution = replace(resolution, details={**resolution.details, "also": rows})
 
-        # A press in a fight is settled here, with no model call. The rest of the turn is
-        # played once, over all of them, when the GM tells them (D-253).
+        # A press in a fight, or one for plain business, is settled here, with no model call.
+        # The rest of the turn is played once, over all of them, when the GM tells them
+        # (D-253, D-294).
         pressed = not telling and not any(call.role == "intent" for call in calls)
-        if pressed and state.fight and isinstance(self.ruleset, FightTelling):
+        if pressed and settles(self.ruleset, state, resolution):
             event = Event(
                 turn=turn,
                 seed=seed,
@@ -2115,7 +2125,9 @@ class TurnPipeline:
                 action_rolls=action_rolls,
                 refusal=refusal,
             )
-        untold = told_and_untold(self.memory, RECENT_TURNS)[1]
+        waited = told_and_untold(self.memory, RECENT_TURNS)[1]
+        business = [e for e in waited if is_business(e.resolution)]
+        untold = [e for e in waited if e not in business]
         presses = [e.resolution for e in untold if e.resolution is not None]
         # What this turn's telling covers began here: the turn itself, or the first press
         # that is still to be told.
@@ -2234,6 +2246,8 @@ class TurnPipeline:
             who = [*filter(None, map(actor_of, untold)), *([] if telling else [acting])]
             if len(set(who)) > 1 and not parts:
                 brief += _acting_pcs(new_state, list(dict.fromkeys(who)))
+        if business:
+            brief = f"{business_brief(business, self.prompts.business)}\n\n{brief}"
         brief += "".join(
             "\n" + Template(self.prompts.trap).safe_substitute(what=line) for line in caught
         )

@@ -1551,7 +1551,14 @@ def create_app(
                 and not session.telling_due()
                 and _walked(before, session.board_view())
             )
-        show = "fight-board" if only_walked else "latest-turn"
+            settled = (
+                isinstance(result, TurnView)
+                and result.result != ""
+                and not session.telling_due()
+                and session.turn_of() is None
+            )
+        # Business settled in a drawer comes back to it, so the next is one press away (D-294).
+        show = "fight-board" if only_walked else "rest" if settled else "latest-turn"
         return after_turn(request, name, result, show, fought)
 
     @app.post("/campaigns/{name}/tell")

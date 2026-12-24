@@ -19,7 +19,7 @@ from aigm.core.board import Square, Ways, parse_square, square_name
 from aigm.core.decks import Lashed
 from aigm.core.state import IN_SIGHT_OF, SIGHTED
 from aigm.core.terrain import Terrain
-from aigm.dice import Dice
+from aigm.dice import BACKGROUND, Dice
 from aigm.ruleset import (
     DANGER_WORDS,
     ITEM_WEAR,
@@ -181,6 +181,8 @@ REST_KINDS = ("short", "long")
 
 
 SENTENCES = {"minor": (10, 1), "serious": (50, 7), "grave": (200, 30)}
+HEALING_ODDS = 4
+"""One person in this many met in a fight carries something to treat wounds with (D-283)."""
 ERRAND_ABILITIES = {"ask": "presence", "buy": "presence", "scout": "agility", "deliver": "agility"}
 """The ability a person sent off on an errand rolls, by kind (D-149)."""
 ERRAND_DR = 12
@@ -1006,7 +1008,10 @@ class D20DR:
             values = fight.foe_values(kind, max(1, sheet.roll(dice, kind.hp, f"{name} HP")))
             for key, value in values.items():
                 changes.set(foe.id, key, value)
-            spoils.equip(self.pack, changes, foe.id, kind, kind.creature == "humanoid", dice)
+            person = kind.creature == "humanoid"
+            spoils.equip(self.pack, changes, foe.id, kind, person, dice)
+            if person and not kind.penniless:
+                self._packs_healing(changes, foe.id, dice)
             if kind.text:
                 changes.notes.append(f"{name} is a {kind.kind}: {kind.text}")
             return
@@ -1019,7 +1024,10 @@ class D20DR:
         changes.set(foe.id, "armor", danger.armor)
         changes.set(foe.id, "damage", str(danger.damage))
         changes.set(foe.id, "danger", word)
-        spoils.equip(self.pack, changes, foe.id, None, foe.creature in (None, "humanoid"), dice)
+        person = foe.creature in (None, "humanoid")
+        spoils.equip(self.pack, changes, foe.id, None, person, dice)
+        if person:
+            self._packs_healing(changes, foe.id, dice)
 
     def loot_refusal(self, holder: str, state: JSON) -> str | None:
         return spoils.refusal(holder, state)
@@ -1032,6 +1040,27 @@ class D20DR:
 
     def name_keepsake(self, holder: object, item: object, state: JSON) -> list[StateDelta]:
         return spoils.name_keepsake(self.pack, state, holder, item)
+
+    def _packs_healing(self, changes: Changes, foe: str, dice: Dice) -> None:
+        """Now and then a person met in a fight carries something to treat wounds with, unless
+        they had one already (D-283). What they don't use can be looted."""
+        items = self.pack.treatment.items
+        if not items or sheet.carried_key(changes[foe], items):
+            return
+        (roll,) = dice.roll(1, HEALING_ODDS, f"{BACKGROUND}{changes.name(foe)} carries healing")
+        if roll == 1:
+            changes.set(foe, "items", {**(changes[foe].get("items") or {}), items[0]: 1})
+
+    def _foe_treats(self, changes: Changes, foe: str, dice: Dice) -> bool:
+        """A badly wounded foe treats itself in place of attacking, and the item is gone."""
+        treatment, name = self.pack.treatment, changes.name(foe)
+        kit = sheet.carried_key(changes[foe], treatment.items)
+        if kit is None or not targets.badly_wounded(changes[foe]):
+            return False
+        sheet.use_item(changes, foe, kit)
+        gained = sheet.heal(changes, foe, sheet.roll(dice, treatment.heal, f"{name} treatment"))
+        changes.notes.append(f"{name} uses {kit} instead of attacking and heals {gained}.")
+        return True
 
     def _pcs(self, state: JSON, actor: str) -> list[str]:
         return list(state.get("party") or []) or [actor]
@@ -2348,6 +2377,7 @@ class D20DR:
                 if pending:
                     return changes, attacks, pending
                 fight_now = targets.struck_back(fight_now, changes)
+                fight_now = targets.tried(fight_now, changes.tries)
                 if ground is not None:
                     fight_now = {**fight_now, "foes_done": True}
         if ground is not None:
@@ -2378,7 +2408,7 @@ class D20DR:
                 )
         elif (
             phase == "before"
-            and (ground is not None or changes.struck_back)
+            and (ground is not None or changes.struck_back or changes.tries)
             and fight_now != state.get("fight")
         ):
             changes.deltas.append(StateDelta("set", "@fight", "", fight_now))
@@ -2485,6 +2515,10 @@ class D20DR:
         rows: list[JSON] = []
         for foe in foes:
             options = fight.foe_attacks(changes[foe.id], self.pack)
+            up = self._standing(changes, foe.id)
+            if up and not self._skipping(changes[foe.id], changes.clock):
+                if self._foe_treats(changes, foe.id, dice):
+                    continue
             for _ in range(fight.per_round(changes[foe.id])):
                 if not self._standing(changes, foe.id) or self._skipping(
                     changes[foe.id], changes.clock
@@ -2504,6 +2538,7 @@ class D20DR:
                     if said not in changes.notes:
                         changes.notes.append(said)
                 self._see(changes, ground)
+                able = targets.worth_trying(fight_now, foe.id, able)
                 attack = able[0]
                 if len(able) > 1:
                     (pick,) = dice.roll(1, len(able), label=f"{changes.name(foe.id)} attack")
@@ -2526,6 +2561,7 @@ class D20DR:
                     if not any(o.area for o in options):
                         break  # no one left this foe can reach
                     continue
+                worked = False
                 for defender in struck:
                     if not sheet.awake(changes[defender], changes.clock):
                         continue
@@ -2551,10 +2587,14 @@ class D20DR:
                         near = ground is None or not ground.feet(foe.id, defender)
                         how = "strike" if near and not attack.gun else "shot"
                         changes.watch.attack(foe.id, defender, row["hit"], row["damage"], how)
+                    worked = worked or bool(row["damage"] or row.get("effect"))
                     if strike.crit:
                         self._strike_back(changes, defender, foe.id, dice, ground)
                         fight_now = targets.struck_back(fight_now, changes)
                     self._see(changes, ground)
+                if len(options) > 1:
+                    changes.tries.append((foe.id, attack.name, worked))
+                    fight_now = targets.tried(fight_now, changes.tries[-1:])
         return rows, []
 
     def _usual_order(

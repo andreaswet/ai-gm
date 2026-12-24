@@ -126,6 +126,7 @@ from aigm.session.fight_data import fight_data
 from aigm.session.inventory import HeroGear, InventoryView, sentence_with
 from aigm.session.legs import as_leg
 from aigm.session.loot import FindView, LootView, carried_finds, loot_view
+from aigm.session.past import PAST, bring_in, checked
 from aigm.session.sailing import AT_SEA, CourseView, Order, Sea, SeaView, VoyageView, passage_text
 from aigm.session.settings import (
     CARD,
@@ -396,6 +397,8 @@ class CreationView:
     number: int
     """Which of the party's characters this is, from 1."""
     of: int
+    past: tuple[JSON, ...] = ()
+    """The people from their past so far: ``kind``, ``name`` and ``line`` (D-276)."""
 
     @property
     def open(self) -> int:
@@ -1090,10 +1093,22 @@ class CampaignSession:
             record = successor or self._record(pc)
             assert isinstance(self.ruleset, CharacterCreation)
             steps = tuple(self.ruleset.creation_steps(record["draft"]))
+            past = () if successor else tuple(record.get(PAST, ()))
+            if not successor:  # an optional last page, whatever the ruleset (D-276)
+                named = tuple(person["name"] for person in past)
+                steps += (CreationStep(PAST, "Your past", picked=named),)
             pcs = [pc] if successor else self._state.party or [self._player_id]
             return CreationView(
-                pc, record["draft"].get("name") or HERO, steps, pcs.index(pc) + 1, len(pcs)
+                pc, record["draft"].get("name") or HERO, steps, pcs.index(pc) + 1, len(pcs), past
             )
+
+    def set_past(self, pc: str, rows: Sequence[tuple[str, str, str]]) -> None:
+        """Keep the people from ``pc``'s past, each ``(kind, name, line)`` (D-276). Raises
+        :class:`CreationError` for a row that can't be used."""
+        with self._open() as store:
+            record = self._record(pc)
+            self._state.entities[pc].attrs[CREATION] = {**record, PAST: checked(rows)}
+            store.replace_initial_state(self._state)
 
     def _successor_record(self, store: MemoryStore, pc: str) -> JSON | None:
         record = store.successor_draft() if self._ended() else None
@@ -1196,6 +1211,7 @@ class CampaignSession:
                 record["draft"] = self.ruleset.roll_rest(record["draft"], dice)
             elif action == "start_over":
                 old = record["draft"]
+                record.pop(PAST, None)
                 named = any(s.id == "name" for s in self.ruleset.creation_steps({}))
                 name = old.get("name") or (None if named else entity.attrs["name"])
                 record["draft"] = {
@@ -1209,6 +1225,7 @@ class CampaignSession:
                 given = carried(entity.attrs).get(goal.item, 0) if goal is not None else 0
                 gifts = record.get("gifts", {})  # and what the start gave, such as a ship
                 entity.attrs = {**self.ruleset.finish(record["draft"]), **gifts}
+                bring_in(self._state, pc, record.get(PAST, ()), self.ruleset.clock_units())
                 if goal is not None and given:
                     items = entity.attrs.setdefault(ITEMS, {})
                     items[goal.item] = items.get(goal.item, 0) + min(given, goal.given)

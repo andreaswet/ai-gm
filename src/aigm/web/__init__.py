@@ -6,7 +6,7 @@ import os
 import re
 import secrets
 import sqlite3
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime
@@ -38,6 +38,9 @@ from aigm.session import (
     INTENT_ERROR_MESSAGE,
     MAX_PARTY,
     OPENING_SCENE,
+    PAST,
+    PAST_KINDS,
+    PAST_MOST,
     PORTRAIT_LIMIT,
     RULES_ERROR_MESSAGE,
     SETTING_UPLOAD_LIMIT,
@@ -744,11 +747,13 @@ def create_app(
         pc: str,
         error: str = "",
         at: str = "",
+        typed: Sequence[tuple[str, str, str]] = (),
     ) -> Response:
         try:
             view = session.creation(pc)
         except KeyError as exc:
             raise HTTPException(404, "No character is being made here.") from exc
+        saved = [(p["kind"], p["name"], p["line"]) for p in view.past]
         pages = [s for s in view.steps if not s.summary]
         ids = [s.id for s in pages]
         step_id = at or request.query_params.get("step")  # a refused pick stays on its page
@@ -804,6 +809,10 @@ def create_app(
             picked_names=picked_names,
             pictures=pictures,
             stats=stats,
+            past_page=PAST,
+            past_kinds={kind: words for kind, (words, _) in PAST_KINDS.items()},
+            past_most=PAST_MOST,
+            past_rows=typed or [*saved, ("", "", "")][:PAST_MOST],
             error=error,
             status_code=400 if error else 200,
         )
@@ -822,22 +831,33 @@ def create_app(
         step: Field = "",
         choice: Field = "",
         show: Field = "",
+        past_kind: Annotated[list[str], Form()] = [],  # noqa: B006 - FastAPI copies form defaults
+        past_name: Annotated[list[str], Form()] = [],  # noqa: B006
+        past_line: Annotated[list[str], Form()] = [],  # noqa: B006
         csrf: Field = "",
     ) -> Response:
         verify_form(request, csrf)
         with open_campaign(existing_campaign_path(name)) as session:
             try:
-                session.create_step(pc, action, step, choice)
+                if past_kind:  # Finish on their page keeps what was typed (D-276)
+                    rows = zip(past_kind, past_name, past_line, strict=False)
+                    session.set_past(pc, list(rows))
+                if action != "past":
+                    session.create_step(pc, action, step, choice)
             except KeyError as exc:
                 raise HTTPException(404, "No character is being made here.") from exc
             except CreationError as exc:
-                return creator_page(request, name, session, pc, error=str(exc), at=step)
+                typed = list(zip(past_kind, past_name, past_line, strict=False))
+                at = PAST if typed else step
+                return creator_page(request, name, session, pc, str(exc), at, typed)
             if action == "finish":
                 location = request.url_for("play", name=name).path
             else:
                 location = request.url_for("creator", name=name, pc=pc).path
                 if action == "roll_rest":
                     location += "?pick=#detail"  # show what was rolled (D-174)
+                if action == "past":
+                    location += f"?step={PAST}"
                 if action == "choose":
                     location += f"?step={quote(step)}" + _after_pick(
                         session.creation(pc), step, choice, bool(show)

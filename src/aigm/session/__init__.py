@@ -59,6 +59,9 @@ from aigm.session.campaign import (
     load_ruleset,
     rules_choices,
 )
+from aigm.session.past import KINDS as PAST_KINDS
+from aigm.session.past import MOST as PAST_MOST
+from aigm.session.past import PAST
 from aigm.session.portraits import (
     PORTRAIT_LIMIT,
     PortraitError,
@@ -112,6 +115,9 @@ __all__ = [
     "Order",
     "Overfull",
     "PORTRAIT_LIMIT",
+    "PAST",
+    "PAST_KINDS",
+    "PAST_MOST",
     "PortraitError",
     "ProvidersFactory",
     "RoleCost",

@@ -66,6 +66,30 @@
             <input type="search" class="option-search" placeholder="Search" aria-label="Search {{ step.title }}" data-filter>
           {% endif %}
         </header>
+        {# One more empty row than is filled, so the page stays short (D-276). #}
+        {% if step.id == past_page %}
+        <p class="section-note">Up to {{ past_most }} people who know you, if you like.</p>
+        <form method="post" action="{{ here }}" class="free-text past-people" id="past-form">
+          <input type="hidden" name="csrf" value="{{ session.csrf }}">
+          <input type="hidden" name="step" value="{{ step.id }}">
+          {% for n in range(past_rows|length) %}
+            {% set row = past_rows[n] %}
+            <fieldset>
+              <legend class="visually-hidden">Person {{ n + 1 }}</legend>
+              <label class="field-label" for="past-kind-{{ n }}">Who</label>
+              <select id="past-kind-{{ n }}" name="past_kind">
+                <option value="">Nobody</option>
+                {% for kind, words in past_kinds.items() %}<option value="{{ kind }}"{% if kind == row[0] %} selected{% endif %}>{{ words }}</option>{% endfor %}
+              </select>
+              <label class="field-label" for="past-name-{{ n }}">Name</label>
+              <input id="past-name-{{ n }}" name="past_name" maxlength="40" value="{{ row[1] }}" autocomplete="off">
+              <label class="field-label" for="past-line-{{ n }}">About</label>
+              <input id="past-line-{{ n }}" name="past_line" maxlength="120" placeholder="A line about them" value="{{ row[2] }}" autocomplete="off">
+            </fieldset>
+          {% endfor %}
+          <button class="button secondary" name="action" value="past">Save</button>
+        </form>
+        {% endif %}
         {% if step.facts %}{{ tiles(step.facts) }}{% endif %}
         {% set families = step.options|map(attribute='family')|unique|list %}
         {% set headed = [] %}
@@ -254,7 +278,7 @@
         {% if at + 1 < ids|length %}<a class="button secondary next" href="{{ here }}?step={{ ids[at + 1] }}">Next<span class="next-title">: {{ nav[at + 1].panel or nav[at + 1].title }}</span></a>{% endif %}
         <form method="post" action="{{ here }}">
           <input type="hidden" name="csrf" value="{{ session.csrf }}">
-          <button class="button" name="action" value="finish" {% if view.open %}disabled{% endif %}>Finish<span class="next-title"> character</span></button>
+          <button class="button" name="action" value="finish"{% if panel[0].id == past_page %} form="past-form"{% endif %} {% if view.open %}disabled{% endif %}>Finish<span class="next-title"> character</span></button>
         </form>
       </nav>
     </footer>

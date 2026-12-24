@@ -11,7 +11,8 @@ While the party is at a place with an open task, the intent model may name it as
 Code then asks the ruleset (:class:`~aigm.ruleset.Tasks`) for its own action for that roll,
 so the roll is an ordinary resolution with the turn's dice. After it, code counts the try,
 charges its cost and closes the task once; the narrator is told the count and only
-describes it.
+describes it. With the task's ``key`` at hand it is done at once. What a task ``opens``, such
+as a chest's contents, lies at its place from then on, and nobody can take it before (D-338).
 
 A task may ``block`` the way on (D-179): while it is open, a party that began the turn at its
 place (or inside it) can't move on to a new place or to another place beside it; it can go
@@ -26,6 +27,7 @@ from string import Template
 
 from aigm.core import GameState, apply_delta, entity_title
 from aigm.dice import Dice
+from aigm.pipeline.companions import COMPANION
 from aigm.pipeline.items import ITEMS, _key, carried
 from aigm.ruleset import JSON, Action, ClockUnit, Ruleset, StateDelta, Tasks, Traps
 
@@ -47,6 +49,8 @@ KEYS = (
     "failed",
     "blocks",
     "trap",
+    "key",
+    "opens",
 )
 """What a pack may write for a task; code adds progress, fails and status."""
 
@@ -58,6 +62,8 @@ class Try:
     place: str
     task: JSON
     actor: str
+    keyed: bool = False
+    """They have the task's ``key``, so it is done without a roll, time or cost (D-338)."""
 
 
 def open_tasks(state: GameState) -> list[tuple[str, JSON]]:
@@ -91,6 +97,8 @@ def task_lines(state: GameState) -> str:
         line += f"{t['successes']} successes"
         if t.get("failures"):
             line += f", {t.get('fails', 0)} of {t['failures']} failures allowed"
+        if t.get("key"):
+            line += f"; with the {t['key']} it is done without a roll"
         if t.get("blocks"):
             line += "; it blocks the way on until it is done"
         lines.append(line)
@@ -175,15 +183,17 @@ def _cost(
 
 def task_try(
     data: object, state: GameState, actor: str, ruleset: Ruleset, units: Sequence[ClockUnit]
-) -> tuple[Try, Action] | str | None:
-    """The try the intent named and the ruleset's action that rolls it; why it is refused;
-    or ``None`` when no task was named."""
+) -> tuple[Try, Action | None] | str | None:
+    """The try the intent named and the ruleset's action that rolls it, none when they have
+    the key; why it is refused; or ``None`` when no task was named."""
     tid = data.get("task") if isinstance(data, dict) else None
     if tid is None:
         return None
     found = next(((p, t) for p, t in open_tasks(state) if t.get("id") == tid), None)
     if found is None:
         return f"there is no open task {tid!r} here"
+    if _has_key(state, found[1], actor):
+        return Try(found[0], found[1], actor, keyed=True), None
     if not isinstance(ruleset, Tasks):
         return "these rules have no task rolls"
     action = ruleset.task_action(actor, found[1]["roll"])
@@ -194,6 +204,21 @@ def task_try(
     if isinstance(cost := _cost(state, found[1], actor, ruleset), str):
         return cost
     return Try(found[0], found[1], actor), action
+
+
+def _has_key(state: GameState, t: JSON, actor: str) -> bool:
+    """Whether ``actor``, or another of the party or its companions here, carries what opens
+    the task at once. A guard who stands here with the key is no help."""
+    key = t.get("key")
+    if not isinstance(key, str):
+        return False
+    bags = [
+        carried(who.attrs)
+        for eid in {actor, *state.scene.present}
+        if (who := state.entities.get(eid)) is not None
+        and (eid in (actor, *state.party) or who.attrs.get(COMPANION) is True)
+    ]
+    return any(bag.get(_key(bag, key), 0) > 0 for bag in bags)
 
 
 def pays_its_own(data: object, state: GameState) -> bool:
@@ -217,7 +242,14 @@ def task_deltas(
 ) -> tuple[list[StateDelta], str]:
     """Count a try, charge its cost and close the task once; with the brief's line. The try
     was affordable when it began (``task_try``); what the roll or a blow spent since is not
-    a reason to skip the cost, so what is left is taken. Time runs through the ruleset."""
+    a reason to skip the cost, so what is left is taken. Time runs through the ruleset.
+    What the task ``opens`` then lies at its place (D-338)."""
+    if tried.keyed:
+        rows = [dict(t) for t in state.entities[tried.place].attrs.get(TASKS) or []]
+        t = next(r for r in rows if r.get("id") == tried.task["id"])
+        line = f"{t['name']}: they have the {t['key']}, so it is done at once: {t['done']}"
+        deltas, found = _done(state, tried.place, rows, t)
+        return deltas, f"\nA task (code settled it; describe only this): {line}{found}"
     cost = _cost(state, tried.task, tried.actor, ruleset, most=True)
     deltas = [] if isinstance(cost, str) else cost
     time = _time(tried.task, units)
@@ -234,16 +266,34 @@ def task_deltas(
     line = f"{t['name']}: {'a success' if success else 'a failure'}, "
     line += f"{t.get('progress', 0)} of {t['successes']} successes"
     if t.get("progress", 0) >= t["successes"]:
-        t["status"] = "done"
-        line += f". The task is done: {t['done']}"
+        laid, found = _done(state, tried.place, rows, t)
+        deltas += laid
+        line += f". The task is done: {t['done']}{found}"
     elif t.get("failures") and t.get("fails", 0) >= t["failures"]:
         t["status"] = "failed"
         line += f". The task has failed: {t.get('failed') or 'it can no longer be done'}"
-    deltas.append(StateDelta("set", tried.place, TASKS, rows))
+    if t.get("status") != "done":
+        deltas.append(StateDelta("set", tried.place, TASKS, rows))
     return deltas, (
         f"\nA try at a task (code counted it; describe only this): {line}. The try cost "
         f"{_spent(tried.task)}." + "".join(f" {n}." for n in notes)
     )
+
+
+def _done(state: GameState, place: str, rows: list[JSON], t: JSON) -> tuple[list[StateDelta], str]:
+    """The task ``t`` among ``rows`` done, and what it opens laid at its place, once; with
+    the words for the narrator."""
+    t["status"] = "done"
+    opens = t.pop("opens", None) or {}
+    deltas = [StateDelta("set", place, TASKS, rows)]
+    if not opens:
+        return deltas, ""
+    items = carried(state.entities[place].attrs)
+    for name, count in opens.items():
+        key = _key(items, name)
+        items[key] = items.get(key, 0) + count
+    deltas.append(StateDelta("set", place, ITEMS, items))
+    return deltas, " It opens on: " + ", ".join(f"{n} {name}" for name, n in opens.items())
 
 
 def task_trap(

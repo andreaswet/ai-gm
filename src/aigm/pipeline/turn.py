@@ -2375,9 +2375,10 @@ class TurnPipeline:
         task_text = ""
         tried = task_try(intent_out, state, acting, self.ruleset, units)
         rolled = resolution is not None and resolution.details.get(TASK_ROLLED) is True
-        if isinstance(tried, tuple) and rolled and resolution is not None:
+        keyed = isinstance(tried, tuple) and tried[0].keyed  # needs no roll (D-338)
+        if isinstance(tried, tuple) and (keyed or (rolled and resolution is not None)):
             # Only a roll that happened; its result after any push (D-145).
-            success = resolution.success
+            success = keyed or resolution.success
             counted, task_text = task_deltas(
                 tried[0], success, new_state, self.ruleset, units, dice
             )

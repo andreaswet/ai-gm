@@ -24,6 +24,7 @@ from aigm.core.state import IN_SIGHT_OF, KIND_KEY, SIGHTED
 from aigm.llm import Message
 from aigm.memory import EntityRecord, EventRecord, RetrievedMemory
 from aigm.pipeline.story import capped
+from aigm.pipeline.tasks import TASKS
 from aigm.ruleset import JSON
 
 
@@ -376,6 +377,8 @@ def _entity_line(record: EntityRecord, *, describe: bool = False) -> str:
     hidden = (*marked, "sheet", "crimes", "fight_maps")
     attrs = {k: v for k, v in entity.attrs.items() if k not in hidden}
     if entity.kind == "place":
+        if tasks := attrs.get(TASKS):  # what lies behind a lock is told once it is open (D-338)
+            attrs[TASKS] = [{k: v for k, v in task.items() if k != "opens"} for task in tasks]
         if not describe:  # the scene chain already describes the party's own place
             attrs.pop("description", None)
         if entity.scale is not None:

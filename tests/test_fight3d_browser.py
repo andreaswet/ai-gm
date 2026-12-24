@@ -19,6 +19,10 @@ real = pytest.mark.skipif(BUILT is None, reason="the 3D view isn't built: python
 READY = "document.querySelector('#fight3d').dataset.state === 'ready'"
 IDLE = "!document.querySelector('#fight3d').matches('.busy, .acting')"
 
+FRAMES = """async () => {
+  for (let n = 0; n < 3; n += 1) await new Promise((next) => requestAnimationFrame(next));
+}"""
+
 
 @pytest.fixture(scope="module")
 def fights(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
@@ -251,7 +255,7 @@ def _find(page: object, square: str, who: str = "") -> tuple[float, float]:
 
     def look(x: float, y: float) -> dict[str, str]:
         page.mouse.move(x, y)
-        page.wait_for_timeout(100)  # a frame or two, so the view has looked
+        page.evaluate(FRAMES)  # so the view has looked, however slowly it draws
         return page.evaluate("window.pointedAt") or {}
 
     stands = {figure["id"]: figure["at"] for figure in _fight(page)["figures"]}

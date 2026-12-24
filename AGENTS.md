@@ -51,6 +51,7 @@ The human is not a programmer. Don't ask them to approve technical fixes.
 ## Major 3D assets (D-324)
 - Study real references before building a major asset for the pirate game, and compare the result with them. The library, its study sheets and the list of concept art requests are in `reference-library/` in the project files.
 - Record each picture's source and licence when you add it. Never wait for a concept picture.
+- Never call your own 3D asset finished. An independent reviewer decides that (D-326).
 
 ## Commands
 ```bash

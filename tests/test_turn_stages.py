@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+import copy
+
 import pytest
 
 from aigm import registry
 from aigm.core import Entity, GameState, Scene
 from aigm.core.delta import SCENE_TARGET
+from aigm.dice import Dice
 from aigm.llm import FakeProvider
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.pipeline.intent import FREEFORM
 from aigm.pipeline.turn import DroppedDelta, TurnError, _ruled_arrivals
-from aigm.ruleset import Action, Resolution, StateDelta
+from aigm.ruleset import Action, Foe, Resolution, StateDelta
 
 RS = registry.load("simple_d6")
 
@@ -100,3 +103,19 @@ def test_record_changes_drops_a_stale_goal_day_and_leaves_a_quiet_turn_alone(pip
     new = pipeline._record_changes(before, after, (None,), (), 4, extracted, dropped)
     assert "goal_day" not in new.entities["guild"].attrs
     assert extracted == [StateDelta("remove", "guild", "goal_day", None)]
+
+
+def test_the_defence_preview_sees_what_the_others_did(pipeline, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    seen: list[object] = []
+
+    def choices(action, resolution, state, dice, phase):  # type: ignore[no-untyped-def]
+        seen.append([(row["actor"], row["hurt"]) for row in resolution.details["also"]])
+        return []
+
+    monkeypatch.setattr(pipeline, "ruleset", copy.copy(RS))
+    monkeypatch.setattr(pipeline.ruleset, "defence_choices", choices, raising=False)
+    lead, foes = Action(FREEFORM, "pc"), (Foe("mo"),)
+    also = [(Action(FREEFORM, "mo"), Resolution(True, "", details={"hurt": ["rat"]}))]
+    done = Resolution(True, "")
+    pipeline._defence("", _state(), 1, lead, done, foes, Dice(1), [], [], also=also)
+    assert seen == [[("mo", ["rat"])]]

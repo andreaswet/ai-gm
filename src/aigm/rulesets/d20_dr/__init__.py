@@ -2188,7 +2188,7 @@ class D20DR:
             if going or fight_now.get("foes_done"):
                 foes_act = False
             if phase == "after" and not going:
-                fight_now = targets.remember(fight_now, action, base, [f.id for f in foes])
+                fight_now = targets.remember(fight_now, action, base, [f.id for f in foes], here)
             if phase == "after" and not going:
                 self._morale(changes, _roster(fight_now, foes, changes), dice)
             if foes_act:

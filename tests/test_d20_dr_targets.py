@@ -159,4 +159,15 @@ def test_an_attack_beside_the_leads_is_remembered(rs, board, lead_hits):
     struck, told = _struck(rs, _two(rs, board), blow, Resolution(lead_hits, "", details=details))
     assert struck == ["Mate"]
     fight = [d for d in told.deltas if d.target == "@fight"][-1].value
-    assert (fight["hurt"], fight["cast"]) == ({"foe": "mate"}, "mate")
+    assert (fight["hurt"], fight["cast"]) == ({"foe": "mate"}, ["mate"])
+
+
+@both
+def test_a_companions_prayer_or_blow_does_not_hide_the_heros(rs, board):
+    row = {"actor": "pal", "kind": "pray", "success": True, "summary": "", "hurt": ["foe"]}
+    done = Resolution(True, "", details={"hurt": ["foe"], "also": [row]})
+    state = _two(rs, board, hp=10)  # badly wounded, so Mate is the one it would turn to
+    struck, told = _struck(rs, state, Action("pray", "pc", {}, FOES), done)
+    fight = [d for d in told.deltas if d.target == "@fight"][-1].value
+    assert struck == ["Hero"]
+    assert (fight["hurt"], fight["cast"]) == ({"foe": "pc"}, ["pc"])

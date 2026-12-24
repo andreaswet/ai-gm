@@ -10,7 +10,7 @@
 - On a board a foe takes the first on that list it can get to this round, so it never holds out for someone out of reach.
 - Somebody at 0 HP gets nothing for being wounded, and somebody knocked out is left alone.
 - When a foe picks someone other than it would have before, the narrator is told why in a few words.
-- Who hurt whom is kept on the fight, so it is gone when the fight is.
+- Who hurt whom is kept on the fight, so it is gone when the fight is. What everyone who acted did counts, in order. A companion isn't one a foe picks, so its blows and magic don't count here.
 
 **How we read it** (easy to change): the weights and the third. Being hurt comes first so that a hero can draw a foe away from a wounded friend by hitting it.
 

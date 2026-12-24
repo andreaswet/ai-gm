@@ -30,17 +30,24 @@ def hurt(state: JSON, changes: Changes, done: Resolution) -> list[str]:
     return found
 
 
-def remember(fight: JSON, action: Action, base: Resolution, foes: Sequence[str]) -> JSON:
+def remember(
+    fight: JSON, action: Action, base: Resolution, foes: Sequence[str], pcs: Sequence[str]
+) -> JSON:
     """The fight with whom the action and the others' after it hurt, and who used magic
-    just now."""
+    just now. Only ``pcs`` count: a foe never picks a companion, so what one did
+    can't make it forget who else hurt it."""
     out = {k: v for k, v in fight.items() if k != "cast"}
     lead = {"actor": action.actor, "kind": action.kind, "success": base.success}
     lead[HURT_NOW] = base.details.get(HURT_NOW, ())
-    now = {}
+    casts, now = [], {}
     for done in (lead, *base.details.get("also", ())):  # in the order they acted
+        if done["actor"] not in pcs:
+            continue
         if done["kind"] in MAGIC and done["success"]:
-            out["cast"] = done["actor"]
+            casts.append(done["actor"])
         now |= {eid: done["actor"] for eid in done.get(HURT_NOW, ()) if eid in foes}
+    if casts:
+        out["cast"] = casts
     if now:
         out["hurt"] = {**(fight.get("hurt") or {}), **now}
     return out
@@ -63,7 +70,7 @@ def ranked(
         beside = ground is not None and not ground.feet(foe, pc)
         reasons = [
             (HURT, "who hurt it last", (fight.get("hurt") or {}).get(foe) == pc),
-            (CAST, "who just used magic", fight.get("cast") == pc),
+            (CAST, "who just used magic", pc in fight.get("cast", ())),
             (WOUNDED, "who is badly wounded", 0 < hp * 3 <= most),
             (BESIDE, "who is right beside it", beside),
             (ACTING, "", pc == actor),

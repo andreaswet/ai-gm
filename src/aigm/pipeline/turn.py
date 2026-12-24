@@ -1504,6 +1504,9 @@ class TurnPipeline:
             return None, resolution
         after = state.copy()
         after.turn = state.turn + 1
+        if also:  # the foes weigh what the others did, as they will in the turn itself
+            rows = _also_rows(also, [extra for _, extra in also])
+            resolution = replace(resolution, details={**resolution.details, "also": rows})
         try:
             ahead = copy.deepcopy(dice)  # the dry run plays the same rolls the turn will
             if phase == "after":  # the foes who go first (D-041) face the state as it stands

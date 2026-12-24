@@ -3064,12 +3064,12 @@ html:has(> body.web-play) { background: var(--leather-2); }
 #tell .thinking { font-style: italic; }
 
 /* A sea fight (D-295): each ship's name and hull on their own lines, above the buttons while
-   there are at most three ships, so the actions stay in view. */
+   there are only two ships, so the actions stay in view. */
 .web-play .fight-order .fight-bar { grid-area: 3 / 2 / 4 / 4; flex: 1 0 100%; box-sizing: border-box; padding-inline-start: 1.25rem; font-size: .8125rem; }
 .web-play .fight-order .fight-bar meter { block-size: .5rem; }
 .web-play .fight-panel:has(.fight-bar) .fight-actions > :has(.fight-target) { grid-column: 1 / -1; }
 @media (min-width: 80rem) {
-  .web-play .fight-panel.docked .fight-body > .fight-status:has(.fight-order .fight-bar):not(:has(li:nth-child(4))) { order: -1; flex-grow: 0; margin: 0; }
+  .web-play .fight-panel.docked .fight-body > .fight-status:has(.fight-order .fight-bar):not(:has(li:nth-child(3))) { order: -1; flex-grow: 0; margin: 0; }
   .web-play .fight-panel.docked .fight-body:has(.fight-bar) > .fight-controls { flex-grow: 1; }
   .web-play .fight-order:has(.fight-bar) li { padding-block: var(--space-1); }
   .web-play .fight-panel:has(.fight-bar) .fight-group-other .fight-actions > :has(.fight-roll):not(:has(.fight-target)) { grid-column: auto; }

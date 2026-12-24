@@ -229,6 +229,7 @@
      }
     ],
     "hits": 1,
+    "own_dice": true,
     "rolled": [
      3,
      6,

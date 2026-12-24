@@ -402,7 +402,7 @@ from aigm.pipeline.treasure import (
     used_up,
 )
 from aigm.pipeline.undone import (
-    FAILED_ROLL,
+    OWN_DICE,
     UNDONE,
     UNDONE_SCHEMA,
     roll_failed,
@@ -1193,8 +1193,8 @@ class TurnPipeline:
                     # An obstacle this action gets past bars no move it makes (D-192).
                     # Only dice the action really rolled count as its roll.
                     diced = len(dice.log) > kept and not resolution.details.get("refused")
-                    if diced and not resolution.success:
-                        details = {**resolution.details, FAILED_ROLL: True}
+                    if diced:
+                        details = {**resolution.details, OWN_DICE: True}
                         resolution = replace(resolution, details=details)
                     if diced and isinstance(data, dict) and OBSTACLE in data:
                         details = {**resolution.details, OBSTACLE_ROLLED: True}

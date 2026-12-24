@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -10,7 +11,7 @@ import pytest
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers
-from aigm.pipeline.undone import FAILED_ROLL, UNDONE, roll_failed, undone_line
+from aigm.pipeline.undone import OWN_DICE, UNDONE, roll_failed, undone_line
 from aigm.ruleset import Resolution
 from aigm.rulesets.simple_d6 import SimpleD6
 from aigm.session import CampaignSession
@@ -26,9 +27,31 @@ def test_only_words_from_the_narration_are_kept() -> None:
         assert undone_line(answer, TOLD, "$quote") == []
 
 
+def test_a_success_rerolled_into_a_failure_counts(tmp_path: Path) -> None:
+    usage = Usage(0, 0, 0.0)
+    roll = {"kind": "test", "params": {"attribute": "reflex", "odds": "normal"}}
+    providers = Providers(
+        *(
+            FakeProvider([Completion(t, usage)] * 20)
+            for t in (json.dumps(roll), TOLD, '{"deltas":[]}')
+        )
+    )
+    factory = lambda _: providers  # noqa: E731
+    for seed in range(20):  # the flag is there however the first roll fell
+        path = tmp_path / f"{seed}.db"
+        session = CampaignSession.create(path, "simple_d6", "Wren", seed, providers_factory=factory)
+        session.play_turn("I pick the lock.")
+        with MemoryStore(path) as store:
+            (event,) = store.recent_events(1)
+        if event.resolution.success:
+            break
+    assert event.resolution.success and event.resolution.details[OWN_DICE] is True
+    assert roll_failed(replace(event.resolution, success=False))
+
+
 def test_a_success_a_refusal_and_no_roll_are_not_failed_rolls() -> None:
-    assert roll_failed(Resolution(False, "", details={FAILED_ROLL: True}))
-    assert not roll_failed(Resolution(True, "", details={FAILED_ROLL: True}))  # pushed to a success
+    assert roll_failed(Resolution(False, "", details={OWN_DICE: True}))
+    assert not roll_failed(Resolution(True, "", details={OWN_DICE: True}))  # pushed to a success
     assert not roll_failed(Resolution(False, "not loaded")) and not roll_failed(None)
 
 

@@ -12,8 +12,9 @@ from aigm.pipeline.appointments import QUOTE_LIMIT, _quoted
 from aigm.ruleset import JSON, Resolution
 
 UNDONE = "failed_shown_done"
-FAILED_ROLL = "failed_roll"
-"""Marks a resolution whose own dice fell and failed, unlike a refusal that rolled nothing."""
+OWN_DICE = "own_dice"
+"""Marks a resolution whose own dice fell, unlike a refusal that rolled nothing. Success is
+read when the turn is told, since a push or a reroll can change it either way."""
 UNDONE_SCHEMA: JSON = {
     "type": "string",
     "description": f"The narration's own words, at most {QUOTE_LIMIT}, that show the failed "
@@ -25,7 +26,7 @@ def roll_failed(resolution: Resolution | None) -> bool:
     """Whether the player's own roll failed, after any push or reroll."""
     if resolution is None or resolution.success:
         return False
-    return resolution.details.get(FAILED_ROLL) is True
+    return resolution.details.get(OWN_DICE) is True
 
 
 def undone_line(output: object, narration: str, template: str) -> list[str]:

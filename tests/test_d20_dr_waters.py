@@ -93,6 +93,18 @@ def test_a_small_board_has_the_ships_closer_together(sea: Sea, width: int, heigh
         assert len(at) == 2 and all(h and board.is_open(h) for h in at)
 
 
+def test_a_ship_is_turned_only_when_it_would_soon_sail_off_the_board(sea: Sea) -> None:
+    board = waters.cut_board(sea, OPEN_SEA, Dice(0))
+    for heading in range(0, 360, 60):
+        lie = Lie(heading, {"raven": (90, heading)})
+        _, spots = waters.place(sea, board, "gull", ["raven"], lie, Dice(0))
+        for spot in spots.values():
+            at = hexes.parse_hex(spot["at"])
+            assert at and waters._room(board, at, spot["facing"]) == waters.ROOM
+            true = heading // 60
+            assert spot["facing"] == true or waters._room(board, at, true) < waters.ROOM
+
+
 def test_an_unknown_bearing_is_rolled_and_a_second_foe_lies_near(sea: Sea) -> None:
     dice = Dice(5)
     board = waters.cut_board(sea, OPEN_SEA, dice)

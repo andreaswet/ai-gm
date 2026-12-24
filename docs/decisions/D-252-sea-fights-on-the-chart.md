@@ -7,7 +7,7 @@
 **Decision:**
 - **The board is cut from the chart round the party's ship.** Land there is land on the board, on the same side, with a ragged edge. Reef water gets reefs. Open sea stays open. No ship can enter a hex of land or reef.
 - **The chart's cells are drawn closer together.** One cell is 1.5 km and a whole board about 200 m, so a board true to scale would never show a shore. The board shows the coast up to three quarters of a cell away. The same code needs no change when a region gets a finer chart.
-- **The ships lie as they did on the map.** North is up. The enemy starts on the side it was seen from, and both ships keep their headings, turned only when there would be no room ahead. Where the chart doesn't say where the enemy is, a die does.
+- **The ships lie as they did on the map.** North is up. The enemy starts on the side it was seen from, and both ships keep their headings. A ship with fewer than four open hexes ahead is turned as little as gives it the most room, because otherwise it would sail off the edge of the board, and out of the fight, on its first move. Where the chart doesn't say where the enemy is, a die does.
 - **Code places them, not the GM.** The environment the GM names counts only without a chart, as before.
 - **A ship with no hex to go to may turn where it lies**, so a corner of the shore can't trap it.
 - **The chart round the ship is kept with the action** in the event log, so a replay gets the same shore.

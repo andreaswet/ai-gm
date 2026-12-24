@@ -66,7 +66,8 @@ def place(
     sea: Sea, board: HexBoard, party: str, foes: Sequence[str], lie: Lie, dice: Dice
 ) -> tuple[HexBoard, dict[str, JSON]]:
     """Each ship's hex and facing: the first enemy where it is seen from the party's ship, and
-    both on their headings with room ahead. Land that leaves no place for that gives way."""
+    both on their headings, as far as those leave ``ROOM`` ahead. Land that leaves no place
+    for that gives way."""
     seen = lie.foes.get(foes[0])
     where = seen[0] if seen else dice.roll(1, 360, label="where the enemy lies")[0]
     ours = _facing(where + 30 if lie.heading is None else lie.heading)
@@ -166,7 +167,8 @@ def _room(board: HexBoard, at: Hex, facing: int) -> int:
 
 
 def _with_room(board: HexBoard, at: Hex, facing: int) -> int:
-    """The facing nearest to ``facing`` with the most room ahead."""
+    """``facing`` when it has ``ROOM`` ahead, else the nearest one with the most: a ship must
+    not leave the board, and so the fight, on its first move (D-252)."""
     turns = (0, 1, -1, 2, -2, 3)
     best = max(turns, key=lambda t: _room(board, at, hexes.turn(facing, t)))
     return hexes.turn(facing, best)

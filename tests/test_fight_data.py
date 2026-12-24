@@ -14,9 +14,12 @@ import pytest
 from fastapi.testclient import TestClient
 from test_d20 import _push
 from test_d20_board import RS as DRAGONS
+from test_d20_legendary import RS as LEGENDS
+from test_d20_legendary import _state as _legendary_state
+from test_d20_legendary import _wield
 
 from aigm.core import Event, GameState
-from aigm.core.acts import acts_in
+from aigm.core.acts import AFTER, OWN, UPKEEP, acts_in
 from aigm.core.board import parse_board, parse_square
 from aigm.dice import Dice, Roll
 from aigm.memory import MemoryStore
@@ -394,3 +397,30 @@ def test_the_acts_lead_from_where_each_stood_to_where_they_stand(rs) -> None:
                     at = parse_square(path[-1])
                 if state["fight"] is not None:
                     assert tuple(at) == tuple(state["fight"]["board"]["at"][eid])
+
+
+def test_what_every_turn_brings_is_told_between_the_hero_and_the_foes() -> None:
+    state = _state(DRAGONS, "P...F", "A1", "B1")
+    wren = state["entities"]["pc"]
+    wren["hp"] = 1
+    wren["poisoned"] = {"kind": "lethal", "name": "Adder venom"}
+    details = DRAGONS.upkeep(state, Faces(9)).details
+    assert details[UPKEEP] == [
+        {"do": "hurt", "who": "pc", "damage": 1},
+        {"do": "fall", "who": "pc", "how": "down"},
+    ]
+    merged = {AFTER: [{"do": "c"}], UPKEEP: [{"do": "b"}], OWN: [{"do": "a"}]}
+    assert [a["do"] for a in acts_in(merged)] == ["a", "b", "c"]
+
+    state = _state(BORG, "P...F", "A1", "B1")
+    state["entities"]["pc"].update(hp=0, bleeding={"dies_at": 0})
+    details = BORG.upkeep(state, Dice(1)).details
+    assert details[UPKEEP] == [{"do": "fall", "who": "pc", "how": "dead"}]
+
+
+def test_the_chance_of_a_poisoned_blade_does_not_roll_for_ever() -> None:
+    state = _legendary_state(weapon=None, items={"Sting": 1})
+    state["entities"]["bones"]["hp"] = 20
+    _wield(state, "Sting")
+    chance = LEGENDS.hit_chance("pc", "attack", "bones", state)
+    assert chance is not None and 0 < chance.percent <= 100

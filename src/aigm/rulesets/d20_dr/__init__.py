@@ -2548,6 +2548,9 @@ class D20DR:
         dead carrier back, or the pack's after-death class does; summoned creatures leave
         at dawn; a pet in someone's bag joins the scene."""
         changes = Changes(state)
+        lead = next(iter(_heroes(state)), None)
+        if lead is not None:
+            self._watch(state, changes, lead)
         sheet.bleed_out(changes)
         present = (state.get("scene") or {}).get("present") or []
         casting.dismiss(changes, _party(state), list(present))
@@ -2560,7 +2563,12 @@ class D20DR:
             fight.end_fight_conditions(self.pack, changes, changes.ids())
         if not changes.deltas:
             return None
-        return Resolution(True, " ".join(changes.notes), changes.deltas, {"notes": changes.notes})
+        details: JSON = {"notes": changes.notes}
+        if changes.watch is not None:
+            self._see(changes, self.ground(changes, state["fight"], panel.party_here(state, lead)))
+            if changes.watch.acts:
+                details[acts.UPKEEP] = changes.watch.acts
+        return Resolution(True, " ".join(changes.notes), changes.deltas, details)
 
     def campaign_over(self, state: JSON, pcs: list[str]) -> bool:
         entities = state["entities"]

@@ -26,9 +26,9 @@ from aigm.core.board import Board, Square, Ways, path, square_name
 
 JSON = dict[str, object]
 
-BEFORE, OWN, AFTER = "acts_before", "acts", "acts_after"
+BEFORE, OWN, UPKEEP, AFTER = "acts_before", "acts", "acts_upkeep", "acts_after"
 """Where a resolution's details keep them: the foes who went first, the actor's own action,
-and the rest of the round."""
+what every turn brings (a poison, a death roll), and the rest of the round."""
 
 PRONE, DOWN, DEAD = "prone", "down", "dead"
 
@@ -125,5 +125,5 @@ def acts_in(details: Mapping[str, object]) -> list[JSON]:
     others = details.get("also")
     rows = [details.get(BEFORE), details.get(OWN)]
     rows += [row.get(OWN) for row in others or () if isinstance(row, dict)]  # type: ignore[attr-defined]
-    rows.append(details.get(AFTER))
+    rows += [details.get(UPKEEP), details.get(AFTER)]
     return [act for row in rows if isinstance(row, list) for act in row]

@@ -768,11 +768,12 @@ class _Changes:
 
 
 class _Ones(Dice):
-    """Throwaway dice that all show 1."""
+    """Throwaway dice that show 1, but not for ever: an opposed roll is made again while it
+    ties, so after a while they fall as they like."""
 
     def roll(self, count: int, sides: int, label: str = "") -> tuple[int, ...]:
-        super().roll(count, sides, label)
-        return (1,) * count
+        fell = super().roll(count, sides, label)
+        return (1,) * count if len(self.log) <= 20 else fell
 
 
 class D20:
@@ -4985,6 +4986,7 @@ class D20:
         if fight and fight.get("upkept") == fight["round"]:
             return None  # a round split by a Wait runs its death rolls once (D-042)
         changes, rows, harm = _Changes(state), [], []
+        watch = acts.Watch(fights.WAYS, fights.look_at(fight, changes.__getitem__))
         experience.track(self, state, changes)
         poisoned = hazards.upkeep(self, state, changes, dice, harm)
         poisoned += perils.upkeep(self, state, changes, dice, harm)
@@ -5031,6 +5033,9 @@ class D20:
         if poisoned:  # its own key: the action's harm lines stay as they are
             fell = [line.rstrip(".") for line in self._death_lines({"harm": harm})]
             details["hazard_lines"] = [*poisoned, *fell]
+        watch.see(fights.look_at(fight, changes.__getitem__))
+        if watch.acts:
+            details[acts.UPKEEP] = watch.acts
         return Resolution(True, "", changes.deltas, details)
 
     def campaign_over(self, state: JSON, pcs: list[str]) -> bool:

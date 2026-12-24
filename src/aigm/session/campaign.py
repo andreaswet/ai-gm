@@ -1845,7 +1845,15 @@ class CampaignSession:
         elif self._waiting_turn() is not None:
             refusal = "A roll waits in the story"
         pcs = self._state.pcs(self._player_id)
-        return Sea.of(self.ruleset, self._state, atlas, pcs, legs[-1] if legs else None, refusal)
+        return Sea.of(
+            self.ruleset,
+            self._state,
+            atlas,
+            pcs,
+            legs[-1] if legs else None,
+            refusal,
+            self._campaign_seed,
+        )
 
     def _ready_sea(self, clock: int) -> Sea:
         """The ship ready for an order given at ``clock``. Raises :class:`IntentError` when it
@@ -1872,14 +1880,14 @@ class CampaignSession:
         """The voyage an order leads to, up to its first event. Nothing is saved until the
         browser has played it and :meth:`stop_ship` is told when it stopped."""
         with self._open():
-            return self._ready_sea(clock).voyage(order, self._campaign_seed)
+            return self._ready_sea(clock).voyage(order)
 
     def stop_ship(self, order: Order, clock: int, until: int) -> tuple[str, ...]:
         """Sail an order from ``clock`` to ``until`` and save it with the latest turn. No
         model is called. Returns what happened, in plain sentences."""
         with self._open() as store:
             sea = self._ready_sea(clock)
-            passage, _ = sea.passage(order, self._campaign_seed, until)
+            passage, _ = sea.passage(order, until)
             state, leg, touched = sea.sailed(passage)
             latest = self._latest or Event(0, self._campaign_seed)  # before the first turn
             event = replace(latest, legs=[*latest.legs, leg])

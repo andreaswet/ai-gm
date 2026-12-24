@@ -24,9 +24,6 @@ WANTED = 6
 RANSOM = 20
 """Silver for each of the 1d6 days the foes keep them."""
 
-MENDED = "_mended"
-"""The last day at whose dawn someone hurt was looked at (D-343)."""
-
 _AIMS = {
     ROBBED: r"rob|steal|loot|plunder|toll|coins?|silver|gold|money|treasure|cargo|purses?|maps?",
     PRISONER: r"captur\w*|prisoners?|captives?|arrest|kidnap|seize|enslave|alive|bring \w+ back",
@@ -197,14 +194,14 @@ def mend(
         char = changes[eid]
         if char.get("kind") != "character" or eid in gone or eid in heroes:
             continue
-        now, most, last = sheet.hp(char), sheet.max_hp(char), char.get(MENDED)
+        now, most, last = sheet.hp(char), sheet.max_hp(char), char.get(sheet.MENDED)
         hurt = now is not None and most is not None and now < most
         if not hurt or sheet.is_dead(char) or undead(char) or char.get("bleeding"):
             if last is not None:
-                changes.set(eid, MENDED, None)
+                changes.set(eid, sheet.MENDED, None)
             continue
         if last != today:
-            changes.set(eid, MENDED, today)
+            changes.set(eid, sheet.MENDED, today)
         if type(last) is not int or features.no_rest_heal(pack.features, char):
             continue
         label = f"{BACKGROUND}{changes.name(eid)} heals"

@@ -9,7 +9,7 @@ from test_d20_dr_ground import SAMPLE, _state
 
 from aigm.dice import Dice
 from aigm.ruleset import ITEM_NAMES, ITEM_WEAR, Action, Foe, Resolution
-from aigm.rulesets.d20_dr import D20DR, defeat, with_rules_pack
+from aigm.rulesets.d20_dr import D20DR, defeat, sheet, with_rules_pack
 from aigm.rulesets.d20_dr.sheet import DAY, Changes, is_out
 
 FOES = (Foe("foe"),)
@@ -252,3 +252,25 @@ def test_no_one_mends_in_a_fight(rs) -> None:
     }
     done = rs.upkeep(state, Dice(1))
     assert done is None or not any(d.path == "hp" for d in done.deltas)
+
+
+def test_the_night_right_after_a_fight_counts(rs) -> None:
+    """The wound notes its day, so a first action that sleeps past dawn already heals."""
+    state = {
+        "entities": {"foe": {"kind": "character", "name": "Thug", "hp": 4, "max_hp": 6}},
+        "clock": DAY - 600,
+    }
+    hurt = Changes(state)
+    sheet.take_damage(hurt, "foe", 4, Dice(1), rs.pack, pc=False)
+    foe = hurt["foe"]
+    assert (foe["hp"], foe["_mended"]) == (0, 0)
+    after = {**state, "entities": {"foe": foe}, "clock": DAY + 600, "party": ["pc"]}
+    done = rs.upkeep(after, Dice(1))
+    assert next(d.value for d in done.deltas if d.path == "hp") > 0
+
+
+def test_a_new_wound_starts_its_own_count(rs) -> None:
+    foe = {"kind": "character", "name": "Thug", "hp": 6, "max_hp": 6, "_mended": 0}
+    hurt = Changes({"entities": {"foe": foe}, "clock": 9 * DAY})
+    sheet.take_damage(hurt, "foe", 2, Dice(1), rs.pack, pc=False)
+    assert hurt["foe"]["_mended"] == 9

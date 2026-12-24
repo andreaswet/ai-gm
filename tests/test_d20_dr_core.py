@@ -412,6 +412,8 @@ def test_three_rests_in_a_day_are_one_day_without_food(rs):
     state["entities"]["pc"]["items"] = {"ration": 1}  # found the same day: eaten at once
     assert "and heals" in _nights(rs, state, (62,))[0]
     assert state["entities"]["pc"]["unfed_days"] == 0
+    # That meal lasts from when it was eaten, not from the hungry rest before it.
+    assert "nothing to eat" not in _nights(rs, state, (70, 78))[1]
 
 
 def test_the_sick_pay_once_a_day(rs):

@@ -151,7 +151,7 @@ CODE_ONLY = (
     "scars",
     "unfed_days",
     "_meal",
-    defeat.MENDED,
+    sheet.MENDED,
     "treatment_uses",
     "danger",
     "fled",
@@ -2437,7 +2437,7 @@ class D20DR:
         last = char.get("_meal")
         again = type(last) is int and changes.clock - last <= MEAL_LASTS
         fed = stores or food is not None or (again and not unfed)
-        if not again:
+        if not again or (fed and unfed):  # the hungry who find food eat now
             changes.set(pc, "_meal", changes.clock)
         if fed:
             if not stores and food is not None and (unfed or not again):
@@ -3442,7 +3442,7 @@ class D20DR:
             return type(value) is int and low <= value <= high
         if delta.path in ("hp", "luck", "unfed_days", "_meal", "out_until", "treatment_uses"):
             return type(value) is int and value >= 0
-        if delta.path == defeat.MENDED:
+        if delta.path == sheet.MENDED:
             return value is None or type(value) is int
         if delta.path in ("max_hp", "luck_die"):
             return type(value) is int and value >= 1

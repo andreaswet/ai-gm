@@ -148,6 +148,7 @@ from aigm.pipeline.extraction import (
     _proposals,
     _scene_report,
     check_extracted,
+    dead_here,
     extractor_entities,
     faction_upkeep,
     founded,
@@ -742,6 +743,8 @@ class TurnPrompts:
     """Waiting foes in a place next to the party's, to be seen or heard first (D-196)."""
     risen: str = field(default_factory=lambda: load_fragment("risen", 1))
     """The dead of a cursed region getting up before the party (D-336)."""
+    dead_here: str = field(default_factory=lambda: load_fragment("dead_here", 1))
+    """The dead whose home is where the party is (D-343)."""
     curse_lifted: str = field(default_factory=lambda: load_fragment("curse_lifted", 1))
     rooms: str = field(default_factory=lambda: load_fragment("rooms", 1))
     """The ways out of the room the party is in (D-339)."""
@@ -2541,6 +2544,8 @@ class TurnPipeline:
         brief += law_brief(new_state, self.ruleset, self.ruleset.clock_units(), coins)
         law_at = new_state.scene.location  # where the law met the player (D-143)
         brief += usually_here_brief(new_state, new_state.pcs(self.player_id))
+        if late := dead_here(new_state, new_state.pcs(self.player_id)):
+            brief += "\n" + Template(self.prompts.dead_here).safe_substitute(names=", ".join(late))
         job_text = jobs_brief(
             new_state, new_state.pcs(self.player_id), self.prompts.jobs, self.job_examples
         )

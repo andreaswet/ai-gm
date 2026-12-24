@@ -607,6 +607,20 @@ def usually_here_brief(state: GameState, pcs: Collection[str]) -> str:
     )
 
 
+def dead_here(state: GameState, pcs: Collection[str]) -> list[str]:
+    """The dead whose home is where the player is or what it lies in: its description may
+    still have them at work there (D-343)."""
+    chain = {p.id for p in state.place_chain(state.scene.location)}
+    return [
+        entity_title(entity.attrs) or eid
+        for eid, entity in sorted(state.entities.items())
+        if entity.kind == "character"
+        and entity.attrs.get("dead") is True
+        and entity.attrs.get(HOME) in chain
+        and eid not in pcs
+    ]
+
+
 def extractor_entities(
     state: GameState, found: Collection[str], leads: Collection[str] = ()
 ) -> JSON:

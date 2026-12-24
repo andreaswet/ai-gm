@@ -154,6 +154,10 @@ def bleed_out(changes: Changes, who: Iterable[str] | None = None) -> None:
             changes.notes.append(f"{changes.name(eid)} bleeds to death.")
 
 
+MENDED = "_mended"
+"""On anyone hurt but a hero: the day of the wound, then of the last dawn they healed at (D-343)."""
+
+
 def take_damage(
     changes: Changes,
     eid: str,
@@ -194,6 +198,8 @@ def take_damage(
         kill(changes, eid)
         changes.notes.append(f"{name} is dead.")
         return
+    if not pc and (char.get(MENDED) is None or current == max_hp(char)):
+        changes.set(eid, MENDED, changes.clock // DAY)
     changes.set(eid, "hp", left)
     if left == 0 and pc:
         broken(changes, eid, dice, pack)

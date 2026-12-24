@@ -132,6 +132,8 @@ MAGIC_TESTS = (
     "use_power",
 )  # their Spirit tests take luck
 """What may be done in a sea fight: the ship's turn, and a morale test the GM calls."""
+MEAL_LASTS = 16 * sheet.HOUR
+"""How long after a long rest another one is still the same day's (D-343)."""
 CODE_ONLY = (
     *ABILITIES,
     *casting.SHEET_KEYS,
@@ -148,6 +150,8 @@ CODE_ONLY = (
     "injuries",
     "scars",
     "unfed_days",
+    "_meal",
+    sheet.MENDED,
     "treatment_uses",
     "danger",
     "fled",
@@ -247,6 +251,7 @@ class D20DR:
                 "scars": {"type": "array", "items": {"type": "string"}},
                 "conditions": {"type": "array", "items": {"type": "string"}},
                 "unfed_days": {"type": "integer", "minimum": 0},
+                "_meal": {"type": "integer", "minimum": 0},
                 "items": {
                     "type": "object",
                     "additionalProperties": {"type": "integer", "minimum": 1},
@@ -2409,7 +2414,7 @@ class D20DR:
         else:
             changes.tick(rest.long_hours * sheet.HOUR)
             for pc in resters:
-                lines.append(self._night(changes, pc, dice))
+                lines.append(self._night(changes, pc, dice, ships.feeds(state, here)))
         return Resolution(
             True,
             f"A {length} rest: " + "; ".join(lines),
@@ -2417,8 +2422,10 @@ class D20DR:
             details={"rest": length, "notes": changes.notes},
         )
 
-    def _night(self, changes: Changes, pc: str, dice: Dice) -> str:
-        """A long rest for one character: food, sickness, healing and luck."""
+    def _night(self, changes: Changes, pc: str, dice: Dice, stores: bool = False) -> str:
+        """A long rest for one character: food, sickness, healing and luck. A ship's ``stores``
+        feed them before their own bag does. One meal lasts :data:`MEAL_LASTS`, and the hungry
+        and the sick pay once in that time, however often they rest (D-343)."""
         rest = self.pack.rest
         char = changes[pc]
         name = changes.name(pc)
@@ -2427,30 +2434,38 @@ class D20DR:
         unfed = unfed if type(unfed) is int else 0
         sickly = {*rest.sick, *(c.name for c in self.pack.gear.conditions.values() if c.sick)}
         sick = [c for c in effects.active(char, changes.clock) if c in sickly]
-        if food is not None:
-            sheet.use_item(changes, pc, food)
+        last = char.get("_meal")
+        again = type(last) is int and changes.clock - last <= MEAL_LASTS
+        fed = stores or food is not None or (again and not unfed)
+        if not again or (fed and unfed):  # the hungry who find food eat now
+            changes.set(pc, "_meal", changes.clock)
+        if fed:
+            if not stores and food is not None and (unfed or not again):
+                sheet.use_item(changes, pc, food)
             if unfed:
                 changes.set(pc, "unfed_days", 0)
-            unfed = 0
-        else:
+        elif not again:
             unfed += 1
             changes.set(pc, "unfed_days", unfed)
-        if sick:
+        ate = "rests" if again else "eats"
+        if sick and again:
+            line = f"{name} is still {', '.join(sick)} and heals nothing"
+        elif sick:
             loss = sheet.roll(dice, rest.sick_loss, f"{name} sickness")
             sheet.take_damage(changes, pc, loss, dice, self.pack, pc=True, spec=rest.sick_loss)
             line = f"{name} is {', '.join(sick)} and loses {loss} HP"
-        elif food is None:
+        elif not fed:
             line = f"{name} has nothing to eat and heals nothing"
-            if unfed > rest.starving_after:
+            if unfed > rest.starving_after and not again:
                 loss = sheet.roll(dice, rest.starving_loss, f"{name} starving")
                 spec = rest.starving_loss
                 sheet.take_damage(changes, pc, loss, dice, self.pack, pc=True, spec=spec)
                 line = f"{name} is starving and loses {loss} HP"
         elif features.no_rest_heal(self.pack.features, char):
-            line = f"{name} eats but can't heal by resting"
+            line = f"{name} {ate} but can't heal by resting"
         else:
             gained = sheet.heal(changes, pc, sheet.roll(dice, rest.long_heal, f"{name} rest"))
-            line = f"{name} eats and heals {gained}"
+            line = f"{name} {ate} and heals {gained}"
         if changes[pc].get("luck") == 0 and not sheet.is_dead(changes[pc]):
             die = changes[pc].get("luck_die")
             if type(die) is int and die > 0:
@@ -3373,6 +3388,7 @@ class D20DR:
         if not state.get("fight"):  # however the fight ended, its conditions end with it
             fight.end_fight_conditions(self.pack, changes, changes.ids())
             hands.leave(changes, self.pack)
+            defeat.mend(changes, self.pack, _heroes(state), present, dice)
         if not changes.deltas:
             return None
         details: JSON = {"notes": changes.notes}
@@ -3383,11 +3399,14 @@ class D20DR:
         return Resolution(True, " ".join(changes.notes), changes.deltas, details)
 
     def catch_up(self, state: JSON, dice: Dice) -> Resolution | None:
-        """Summoned creatures leave at dawn, and luck rolled daily is rolled anew (D-341)."""
+        """Summoned creatures leave at dawn, luck rolled daily is rolled anew (D-341), and the
+        hurt who are no heroes heal (D-343)."""
         changes = Changes(state)
         present = (state.get("scene") or {}).get("present") or []
         casting.dismiss(changes, _party(state), list(present))
         casting.dawn(self.pack, changes, _heroes(state), dice, harmless=True)
+        if not state.get("fight"):
+            defeat.mend(changes, self.pack, _heroes(state), present, dice)
         if not changes.deltas:
             return None
         return Resolution(True, "", changes.deltas, {"notes": changes.notes})
@@ -3424,8 +3443,10 @@ class D20DR:
         low, high = self.pack.ability_range
         if delta.path in ABILITIES:
             return type(value) is int and low <= value <= high
-        if delta.path in ("hp", "luck", "unfed_days", "out_until", "treatment_uses"):
+        if delta.path in ("hp", "luck", "unfed_days", "_meal", "out_until", "treatment_uses"):
             return type(value) is int and value >= 0
+        if delta.path == sheet.MENDED:
+            return value is None or type(value) is int
         if delta.path in ("max_hp", "luck_die"):
             return type(value) is int and value >= 1
         if delta.path in ("dr_to_hit", "dr_to_defend"):

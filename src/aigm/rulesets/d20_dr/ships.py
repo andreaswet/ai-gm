@@ -246,6 +246,12 @@ def ship_place(state: JSON, place_id: object) -> str | None:
     return None
 
 
+def feeds(state: JSON, ship: str | None) -> bool:
+    """Whether those who rest aboard ``ship`` eat and drink from its stores."""
+    block = state["entities"][ship]["ship"] if ship is not None else {}
+    return all(type(n := block.get(store)) is int and n > 0 for store in ("food", "water"))
+
+
 def _value_ok(key: str, value: object, types: Mapping[str, ShipType]) -> bool:
     if key == "type":
         return isinstance(value, str) and value in types

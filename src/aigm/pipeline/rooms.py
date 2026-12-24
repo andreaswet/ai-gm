@@ -110,9 +110,10 @@ def wall_refusal(before: GameState, now: GameState, sites: Sites, to: str) -> st
 
 
 def new_room(state: GameState, sites: Sites, to: str) -> bool:
-    """Whether ``to`` is a site's room the party has never stood in."""
-    return to not in trail(state) and any(
-        to != site and to in rooms(ways) for site, ways in sites.items()
+    """Whether ``to`` is, or is in, a site's room the party has never stood in."""
+    return any(
+        (room := _room(state, site, ways, to)) != site and room not in trail(state)
+        for site, ways in sites.items()
     )
 
 

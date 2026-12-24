@@ -188,6 +188,10 @@ def test_a_room_is_new_once() -> None:
     state = _state("gate")
     assert new_room(state, SITES, "hall") and not new_room(state, SITES, "gate")
     assert not new_room(state, SITES, "keep") and not new_room(state, SITES, "town")
+    for room in ("gate", "hall"):
+        dais = {"name": "Dais", "scale": "area", "inside": room}
+        state.add(Entity(f"{room}_dais", "place", dais))
+    assert new_room(state, SITES, "hall_dais") and not new_room(state, SITES, "gate_dais")
 
 
 def test_the_plan_shows_nothing_the_party_has_not_found() -> None:

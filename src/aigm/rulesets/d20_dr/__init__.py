@@ -326,6 +326,7 @@ class D20DR:
         changes = Changes(state)
         ability, dr = str(trap["skill"]), self._words[self._normal]
         strike = fight.test(self.pack, changes, victim, ability, dr, dice, [])
+        # As in every test outside a fight, the total decides, also on a natural 1 or 20.
         good = strike.d20 + strike.modifier >= strike.dr
         name = self.pack.abilities[ability].name
         who, done = changes.name(victim), "passes" if good else "fails"

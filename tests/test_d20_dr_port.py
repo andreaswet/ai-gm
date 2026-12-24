@@ -145,23 +145,66 @@ def test_an_upgrade_shows_what_it_does_and_only_what_you_can_pay_for(rs):
 def test_what_the_ship_earned_is_shared_and_lifts_the_crew(rs):
     state = _port(rs, prize_at=0, shared_at=0, **HOLD)
     state["clock"] = 60 * DAY
-    assert "port:share" not in _buttons(rs, state)
+    assert [way for way, _ in _buttons(rs, state)["port:crew"].options] == ["hire", "leave"]
     sold, _ = _press(rs, state, "port:sell", "*")
-    share = _buttons(rs, sold)["port:share"]
-    assert share.roll == "480 silver"
-    assert share.option_lists[0] == (
+    share = _buttons(rs, sold)["port:crew"]
+    assert share.roll == "9 of 20 · low spirits" and share.go == "Share"
+    assert share.options[2:] == (("half", "Share, crew's half"), ("equal", "Share equally"))
+    assert share.option_rolls[2] == "You keep 246 silver"
+    assert share.option_lists[:2] == ((), ())
+    assert share.option_lists[2] == (
         ("Crew (9)", "234 silver"),
         ("Each hand", "26 silver"),
         ("You keep", "246 silver"),
     )
-    half, told = _press(rs, sold, "port:share", "half")
+    half, told = _press(rs, sold, "port:crew", "half")
     assert _silver(half) == 1480 - 234 and told["slip"] == [["Shared", "234 silver to the crew"]]
     assert _ship(half)["shared_at"] == 60 * DAY and _ship(half)["unshared"] == 0
-    assert "port:share" not in _buttons(rs, half)
+    assert _buttons(rs, half)["port:crew"].options == (("hire", "Hire hands"),)
     sold["entities"]["ann"]["captain"] = True
     mean = _do(rs, sold, "share_plunder", captain_shares=40)  # a greedy captain
     assert _ship(_apply(sold, mean))["shared_at"] == 0
     assert "spirits don't lift" in mean.details["notes"][-1]
+
+
+def test_new_hands_are_hired_as_far_as_room_and_silver_go(rs):
+    state = _port(rs, silver=70)
+    hire = _buttons(rs, state)["port:crew"]
+    assert hire.options == (("hire", "Hire hands"),) and hire.roll == "+3 crew · 60 silver"
+    after, told = _press(rs, state, "port:crew", "hire")
+    assert (_ship(after)["crew"], _silver(after)) == (12, 10)
+    assert told["slip"] == [["Hired", "3 hands"], ["Paid", "60 silver"]] and told["settled"]
+    poor = _buttons(rs, after)["port:hire"]
+    assert not poor.enabled and poor.reason == "Costs 20 silver a hand"
+    assert "port:crew" not in _buttons(rs, after)
+    assert not {"port:crew", "port:hire"} & set(_buttons(rs, _port(rs, crew=20)))
+    for count, why in ((12, "from 1 to 11"), (0, "from 1 to 11"), (5, "costs 100 silver")):
+        with pytest.raises(IntentError, match=why):
+            _do(rs, state, "hire_crew", count=count)
+    with pytest.raises(IntentError, match="no room"):
+        _do(rs, _port(rs, crew=20), "hire_crew")
+
+
+def test_prisoners_who_would_join_are_taken_on_in_port(rs):
+    state = _port(rs, silver=0, captives=6, willing=4, crew=18)
+    crew = _buttons(rs, state)["port:crew"]
+    assert crew.options == (("join", "Let prisoners join"),) and crew.roll == "+2 crew"
+    after, told = _press(rs, state, "port:crew", "join")
+    ship = _ship(after)
+    assert (ship["crew"], ship["captives"], ship["willing"]) == (20, 4, 2)
+    assert told["slip"] == [["Joined", "2 prisoners"]] and told["settled"]
+    assert _buttons(rs, after)["port:join"].reason == "No room for more crew"
+
+
+def test_shore_leave_takes_days_and_lifts_low_spirits(rs):
+    state = _port(rs, silver=0, crew=20, prize_at=0, shared_at=9 * DAY)
+    state["clock"] = 14 * DAY  # two weeks without a prize
+    leave = _buttons(rs, state)["port:crew"]
+    assert leave.options == (("leave", "Shore leave"),) and leave.roll == "3 days"
+    after, told = _press(rs, state, "port:crew", "leave")
+    assert after["clock"] == 17 * DAY and _ship(after)["spirits"] == 2
+    assert told["slip"] == [["Shore leave", "3 days"]] and not told.get("settled")
+    assert "port:crew" not in _buttons(rs, after)
 
 
 def test_a_party_member_out_of_the_scene_still_pays_and_gets_a_share(rs):
@@ -169,9 +212,9 @@ def test_a_party_member_out_of_the_scene_still_pays_and_gets_a_share(rs):
     state["entities"]["bo"] = {**state["entities"]["ann"], "coins": {"silver": 200}}
     state["party"], state["scene"]["present"] = ["ann", "bo"], ["ann"]
     assert rs.panel("ann", state).note == "Silver: 1,200"
-    share = _buttons(rs, state)["port:share"]
+    share = _buttons(rs, state)["port:crew"]
     shown = dict(share.option_lists[[value for value, _ in share.options].index("equal")])
-    after, told = _press(rs, state, "port:share", "equal")
+    after, told = _press(rs, state, "port:crew", "equal")
     assert told["slip"] == [["Shared", f"{shown['Crew (9)']} to the crew"]]
     kept = _silver(after) + after["entities"]["bo"]["coins"]["silver"] - (1200 - 480)
     assert shown["You keep"] == f"{kept} silver"
@@ -187,7 +230,8 @@ def test_what_the_party_pays_of_its_own_is_no_debt_of_the_crews(rs):
     bought, _ = _press(rs, _port(rs, silver=2000, **HOLD), "port:upgrade", "big_guns")
     assert _silver(bought) == 0 and _ship(bought).get("unshared", 0) == 0
     sold, _ = _press(rs, bought, "port:sell", "*")
-    assert _buttons(rs, sold)["port:share"].roll == "480 silver"
+    lists = _buttons(rs, sold)["port:crew"].option_lists
+    assert dict(lists[-2])["You keep"] == "246 silver"
 
 
 def test_the_gm_has_a_limit_on_what_prisoners_bring(rs):
@@ -197,7 +241,7 @@ def test_the_gm_has_a_limit_on_what_prisoners_bring(rs):
 
 def test_silver_the_story_paid_is_shared_when_the_player_says_how_much(rs):
     state = _port(rs, silver=60, unshared=0)
-    assert "port:share" not in _buttons(rs, state)
+    assert _buttons(rs, state)["port:crew"].options == (("hire", "Hire hands"),)
     shared = _do(rs, state, "share_plunder", crew="half", silver=36)  # a ransom, say
     assert _silver(_apply(state, shared)) == 60 - 18
 

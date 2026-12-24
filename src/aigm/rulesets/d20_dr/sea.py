@@ -335,6 +335,8 @@ class Sea:
     """In tenths of a percent."""
     stores: Mapping[str, int] = field(default_factory=dict)
     ransom: int = 0
+    hire: int = 20
+    """Silver for each new hand of the crew (D-297); 0 when nobody can be hired."""
 
     def aboard(self, block: Mapping[str, Any]) -> list[Specialist]:
         """The specialists a ship block lists that the pack knows."""
@@ -396,10 +398,12 @@ def read(data: Mapping[str, Any]) -> Sea | None:
     if (sea.get("wind") or sea.get("weather")) and not winds:
         raise ValueError(f"{where}: the wind rules need a [[sea.winds]] table")
     stores, ransom = sea.get("stores", {}), sea.get("ransom", 0)
+    hire = sea.get("hire", Sea.hire)
     if not isinstance(stores, dict) or set(stores) - set(STORES):
         raise ValueError(f"{where}.stores gives a price for {', '.join(STORES)}")
-    if any(type(n) is not int or n < 0 for n in (*stores.values(), ransom)):
-        raise ValueError(f"{where}: ransom and the stores' prices are whole numbers of 0 or more")
+    if any(type(n) is not int or n < 0 for n in (*stores.values(), ransom, hire)):
+        what = "ransom, hire and the stores' prices"
+        raise ValueError(f"{where}: {what} are whole numbers of 0 or more")
     types = data.get("ships", {})
     crew, prizes = _crew(sea, where, types), loot.read(sea)
     kinds = prizes["loot"]
@@ -420,6 +424,7 @@ def read(data: Mapping[str, Any]) -> Sea | None:
         text=str(sea.get("text", "")),
         stores=stores,
         ransom=ransom,
+        hire=hire,
     )
 
 

@@ -68,8 +68,9 @@ def split(crew: int, block: JSON, theirs: JSON) -> int:
 
 
 def hands(theirs: JSON) -> int:
-    """How many of the party's crew it takes to sail her."""
-    return max(1, theirs["crew_min"])
+    """How many of the party's crew it takes to sail her in: half of what her type needs at
+    least, as she doesn't fight and only has to follow (D-297)."""
+    return max(1, (theirs["crew_min"] + 1) // 2)
 
 
 def why_not(types: Mapping[str, ShipType], crew: int, theirs: JSON) -> str:

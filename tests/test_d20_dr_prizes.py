@@ -224,11 +224,11 @@ def test_the_gm_picks_the_goods_once_and_code_counts_them(rs):
     state = _state(rs)
     (waits,) = rs.ship_holds(state)
     assert (waits.ship, waits.waits, waits.exact) == ("raven", 8, False)
-    after, refused = _fill(rs, state, ("sugar", 5), ("rum", 4), ("Rum", 2), ("tar", 0))
-    assert _ship(rs, after, "raven")["hold"] == {"sugar": 5, "Rum": 2}
+    after, refused = _fill(rs, state, ("sugar", 5), ("tar", 0), ("rum", 4), ("Rum", 2))
+    assert _ship(rs, after, "raven")["hold"] == {"sugar": 5, "rum": 3}  # cut to what fits
     assert refused == [
-        "4 slots of rum don't fit: 3 are left",
         "tar fills a whole number of slots, 1 or more",
+        "The Raven has no slot left for Rum",
     ]
     assert not _waits(rs, after)
     assert _fill(rs, after, ("gold", 1))[1] == ["no ship waits for its cargo"]
@@ -374,6 +374,20 @@ def test_the_surviving_crew_is_captured_as_far_as_the_ship_can_hold_them(rs):
         rs.resolve(
             Action("prize", "ann", {"way": "crew"}), _state(rs, theirs={"broken": False}), Dice(1)
         )
+
+
+def test_prisoners_who_would_join_have_a_button_beside_a_captured_ship(rs):
+    state = _state(rs, {"captives": 9, "willing": 4, "crew": 17}, {"crew": 5})
+    assert "prize:join" not in {b.id for b in rs.panel("ann", state).buttons}  # after the capture
+    state = _press(rs, state, "prize:crew")
+    state["entities"]["gull"]["ship"]["willing"] = 4
+    join = _button(rs, state, "prize:join")
+    assert (join.label, join.roll) == ("Let prisoners join", "Room for 3 of 4")
+    done = rs.resolve(rs.press("ann", "prize:join", None, state), state, Dice(1))
+    assert done.details["slip"] == [["Joined", "3 prisoners"]] and done.details["to_tell"]
+    after = _press(rs, state, "prize:join")
+    assert _ship(rs, after, "gull")["crew"] == 20
+    assert _button(rs, after, "prize:join").reason == "No room for more crew"
 
 
 def test_prisoners_sign_on_go_free_or_are_handed_over(rs):

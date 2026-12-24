@@ -12,8 +12,8 @@
 - A prisoner is a person in the story. The party can free, ransom, recruit or hand them over.
 - A prisoner has no market price, is not in a list of goods, and takes no cargo slot. D-260's check on goods that are people still holds.
 
-**Why:** a book table for a ship's cargo can turn up prisoners, and D-260 could be read as leaving them out. A prisoner to rescue or ransom is a good story, and a trade in people is still ruled out.
+**Why:** D-260 could be read as leaving prisoners out of a captured ship. A prisoner to rescue or ransom is a good story, and a trade in people is still ruled out.
 
-**Not in this:** whether a captured ship's hold is filled from the book's table (D-125 left it out). Andreas has not answered that yet, and #896 stays open for it.
+**Not in this:** what else a captured ship carries. Andreas chose on 2026-12-24 that the GM picks its goods and code keeps count of them, so the book's cargo table stays out (D-125). That is built with #896.
 
 **Status:** accepted

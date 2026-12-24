@@ -1,0 +1,2 @@
+Sparks (D-225). Nobody wrote this place's people, rumors or quests: you make them up as the story calls for them. When someone here tells a rumor, offers work, or a new person steps in, build it from these random pieces of the world, which code picked so ideas don't repeat. Use what fits, bend it, join two, or leave a piece out. Now and then a rumor of hidden treasure may come with a map torn into two to four pieces, scattered among different people and places. Never mention the list.
+$pieces

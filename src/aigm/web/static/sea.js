@@ -566,9 +566,11 @@ box.addEventListener(
     if (dragged) return event.preventDefault();
     const id = dot && dot.hash.replace("#map-place-", "");
     if (id) read(id);
-    if (busy || !now.open || (dot && !sea.ports.includes(id))) return;
+    // A circle is water to sail on too: a click in it plots there; a key press only reads (D-257).
+    const area = dot && dot.matches(".map-area") && event.detail;
+    if (busy || !now.open || (dot && !area && !sea.ports.includes(id))) return;
     const { to = "", via = [] } = order || {};
-    if (dot) return void plot({ to: id, via });
+    if (dot && !area) return void plot({ to: id, via });
     const shape = layer.getBoundingClientRect();
     const spot = [
       (100 * (event.clientX - shape.left)) / shape.width,

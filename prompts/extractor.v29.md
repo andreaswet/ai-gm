@@ -340,11 +340,20 @@ Its ID is its name in lower case with underscores, so a job's `place` can name
 it. Say which `lead` it is: `vague` when the teller gave only an area ("buried
 somewhere on Thornkey"), `exact` when they named the very place ("held at the old
 watchtower on the north point"). Put what the teller said, in at most 40 words,
-in `told`. Leave `quest_sites` out when nobody told of a new place.
+in `told`. When a treasure map torn or cut into pieces leads there, give `pieces`,
+how many the map has in all, two to four. Leave `quest_sites` out when nobody told of a new place.
 
 `spots_learned` is an optional field, open only when the message lists it. When
 the narration tells the party the exact spot of a place they knew only the area
 of, give its `site` ID and a `quote` of the narration's words that tell it.
+
+`map_pieces` is an optional field, open only when the message lists it. When a
+player character gets hold of a piece of a treasure map this turn, give the
+`site` ID it leads to, which `piece` it is in at most eight words ("the torn
+north corner"), and a `quote` of the narration's words that give it to them. A
+place in this turn's `quest_sites` counts too. Hearing of a piece, seeing one or
+looking at one already held is not getting one. A piece makes the area smaller;
+don't report it in `spots_learned` as well.
 
 ## Things in the way
 
@@ -423,16 +432,16 @@ engine validates proposals before applying them. Return JSON only.
 ---
 
 ## Current scene
-Mira stands at the toll gate.
+$scene
 
 ## Game clock
-Now: Day 1, shift 2. Units: shift (the smallest); 1 day = 4 shift.
+$clock
 
 ## Existing entities
-{"rowan": {"kind": "npc", "name": "Rowan"}}
+$entities
 
 ## Player input
-I offer Rowan ${amount} in silver.
+$player_input
 
 ## Narration
-Rowan closes the gate. A copper bell hangs beside it.
+$narration

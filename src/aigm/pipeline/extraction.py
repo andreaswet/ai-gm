@@ -45,6 +45,7 @@ CODE_ONLY = (
     "lead",  # a made place's lead and what was told of it (D-217)
     "lead_area",
     "lead_near",
+    "lead_map",
     "lead_found",
     "lead_told",
     FOE_PURPOSE,

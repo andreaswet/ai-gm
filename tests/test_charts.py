@@ -113,7 +113,9 @@ def test_a_ship_out_at_sea_has_no_spot_on_the_map(pack: SettingPack) -> None:
 
 
 @pytest.mark.parametrize("under_way", [False, True])
-def test_no_brief_while_the_party_is_part_way_along(pack: SettingPack, under_way: bool) -> None:
+def test_no_brief_while_the_party_is_part_way_along(
+    pack: SettingPack, under_way: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
     usage = Usage(0, 0, 0.0)
     narrator = FakeProvider([Completion("The gulls cry.", usage)])
     providers = Providers(
@@ -126,7 +128,7 @@ def test_no_brief_while_the_party_is_part_way_along(pack: SettingPack, under_way
     state.scene = Scene("gullhaven", ["pc"])
     state.party = ["pc"]
     rules = registry.load("simple_d6")
-    rules.under_way = lambda state: under_way  # type: ignore[attr-defined]
+    monkeypatch.setattr(rules, "under_way", lambda state: under_way, raising=False)
     with MemoryStore(":memory:") as memory:
         pipeline = TurnPipeline(rules, providers, memory, TurnPrompts.load(), "pc")
         pipeline.atlas = pack.atlas
@@ -136,7 +138,9 @@ def test_no_brief_while_the_party_is_part_way_along(pack: SettingPack, under_way
 
 
 @pytest.mark.parametrize("under_way", [False, True])
-def test_no_new_route_while_the_party_is_part_way_along(pack: SettingPack, under_way: bool) -> None:
+def test_no_new_route_while_the_party_is_part_way_along(
+    pack: SettingPack, under_way: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
     usage = Usage(0, 0, 0.0)
     intent = {"kind": "travel", "actor": "pc", "params": {"to": "thorn_landing"}}
     providers = Providers(
@@ -149,7 +153,7 @@ def test_no_new_route_while_the_party_is_part_way_along(pack: SettingPack, under
     state.scene = Scene("gullhaven", ["pc"])
     state.party = ["pc"]
     rules = registry.load("simple_d6")
-    rules.under_way = lambda state: under_way  # type: ignore[attr-defined]
+    monkeypatch.setattr(rules, "under_way", lambda state: under_way, raising=False)
     seen: list[Action] = []
     resolve = rules.resolve
     rules.resolve = lambda action, *rest: seen.append(action) or resolve(action, *rest)  # type: ignore[method-assign]

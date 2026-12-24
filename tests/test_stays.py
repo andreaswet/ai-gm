@@ -9,9 +9,9 @@ from aigm.core import SCENE_TARGET, Entity, GameState, Scene
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
-from aigm.pipeline.companions import STAYS, stays_at
+from aigm.pipeline.companions import stays_at
 from aigm.pipeline.stays import TOLD, order_deltas
-from aigm.ruleset import Resolution, StateDelta
+from aigm.ruleset import STAYS, Resolution, StateDelta
 
 RS = registry.load("simple_d6")
 BOND = {"agreed_by": "pc", "approves": "a", "disapproves": "b", "goal": "c", "step": 0}

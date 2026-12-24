@@ -15,12 +15,13 @@ from aigm.core.clock import clock_label
 from aigm.core.terrain import Point, Terrain, distance
 from aigm.core.worldmap import Atlas, WorldMap
 from aigm.pipeline.charts import places_on, unheard, vague
-from aigm.pipeline.companions import STAYS, stays_at, travelling_companions
+from aigm.pipeline.companions import stays_at, travelling_companions
 from aigm.pipeline.deaths import dead
 from aigm.pipeline.extraction import LAST_PLACE
 from aigm.pipeline.passages import berth, chase, course, helm_of, ship_spot
 from aigm.ruleset import (
     JSON,
+    STAYS,
     Helm,
     IntentError,
     Passage,

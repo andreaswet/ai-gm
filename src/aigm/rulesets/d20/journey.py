@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 
 from aigm.core.delta import SCENE_TARGET
 from aigm.core.names import entity_title
-from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta, StoryOnly
+from aigm.ruleset import JSON, STAYS, Action, IntentError, Resolution, StateDelta, StoryOnly
 from aigm.rulesets.d20 import treasure
 
 if TYPE_CHECKING:
@@ -344,7 +344,7 @@ def _arrive(changes: _Changes, state: JSON, place: str, party: list[str]) -> Non
 def travellers(state: JSON, actor: str) -> list[str]:
     chars, here = state["entities"], state.get("scene", {}).get("present", [])
     party = [*(state.get("party") or [actor])]
-    party += [e for e in here if chars[e].get("companion") is True]
+    party += [e for e in here if chars[e].get("companion") is True and not chars[e].get(STAYS)]
     return [
         e
         for e in dict.fromkeys([actor, *party])

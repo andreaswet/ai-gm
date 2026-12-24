@@ -273,6 +273,14 @@ def test_arriving_at_a_known_place_moves_the_party_there() -> None:
     assert "They reach Outskirt" in arrived.summary
 
 
+def test_a_companion_told_to_stay_is_no_traveller() -> None:
+    state = _at_the_pass()
+    state["entities"]["drigel"]["companion"] = True
+    assert journey.travellers(state, "p") == ["p", "drigel"]
+    state["entities"]["drigel"]["stays"] = "pass_"  # so needs no mount and carries nothing
+    assert journey.travellers(state, "p") == ["p"]
+
+
 def test_a_place_named_by_its_name_is_found_and_an_unknown_one_stays_a_name() -> None:
     state = _at_the_pass()
     found = _go(state, Dice(1), to="outskirt ", km=50, reason="near")

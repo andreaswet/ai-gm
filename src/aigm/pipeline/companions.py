@@ -16,12 +16,10 @@ from aigm.core import SCENE_TARGET, GameState
 from aigm.core.names import entity_title
 from aigm.core.standing import COLD, cold
 from aigm.pipeline.deaths import dead
-from aigm.ruleset import JSON, Ruleset, StateDelta
+from aigm.ruleset import JSON, STAYS, Ruleset, StateDelta
 
 COMPANION = "companion"
 """``True`` while a character travels with the party (the flag the rulesets read)."""
-STAYS = "stays"
-"""The ID of the place a companion was told to stay at, kept by code (D-282)."""
 BOND = "companionship"
 """A companion's record, kept by code: ``agreed_by``, ``approves``, ``disapproves``,
 ``goal`` and their ``step`` on the ladder."""

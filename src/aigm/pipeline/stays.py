@@ -10,10 +10,10 @@ from collections.abc import Collection
 from dataclasses import replace
 
 from aigm.core import SCENE_TARGET, GameState
-from aigm.pipeline.companions import STAYS, _travels, stays_at, travelling_companions
+from aigm.pipeline.companions import _travels, stays_at, travelling_companions
 from aigm.pipeline.extraction import HOME, LAST_PLACE
 from aigm.pipeline.jobs import _said
-from aigm.ruleset import JSON, Ruleset, StateDelta
+from aigm.ruleset import JSON, STAYS, Ruleset, StateDelta
 
 TOLD = "companions_told"
 ORDERS = ("wait", "home", "come")

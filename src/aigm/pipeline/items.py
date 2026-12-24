@@ -350,6 +350,18 @@ def item_deltas(
         ):
             bad.append((row, "the same transfer is already reported as gained"))
             continue
+        # With a limit on what is paid (D-292), coins handed to the party are a gain, whichever
+        # way they are reported.
+        if (
+            pays_most is not None
+            and change == "given"
+            and ids(eid, to_id)
+            and eid not in pcs
+            and to_id in pcs
+            and coin(what(name), units)
+        ):
+            data = {**data, "id": to_id, "change": "gained", "from": eid}
+            eid, change = to_id, "gained"
         count, to, source = data.get("count", 1), data.get("to"), data.get("from")
         name = " ".join(name.split()) if isinstance(name, str) else ""
         # The story's name for goods means the item code keeps them as (#923). A gain means it

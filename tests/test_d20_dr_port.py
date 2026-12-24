@@ -206,11 +206,16 @@ def test_no_one_adds_more_coins_to_a_deal_than_the_rules_allow(rs):
     def got(most: int | None, *rows: dict) -> int:
         report = {"items": list(rows)}
         deltas, _ = item_deltas(report, game, ["ann"], rs.coin_units(), earned=paid, pays_most=most)
-        purse = next((d.value for d in deltas if d.path == "coins"), {"silver": 1000})
+        mine = (d.value for d in deltas if (d.target, d.path) == ("ann", "coins"))
+        purse = next(mine, {"silver": 1000})
         return purse["silver"] - 1000
 
     assert got(None, row) == 200 and got(0, row) == 0
     assert got(30, row, row) == 30  # one limit for the whole turn
+    game.entities["olla"].attrs["coins"] = {"silver": 900}
+    hands = {"id": "olla", "item": "silver", "count": 500, "change": "given", "to": "ann"}
+    assert got(None, hands) == 500  # as before, without a limit
+    assert got(0, hands) == 0 and got(30, hands) == 30 and got(30, row, hands) == 30
 
 
 def test_the_port_is_there_ashore_too_but_not_at_sea(rs):

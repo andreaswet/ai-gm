@@ -142,6 +142,12 @@ def done_moves(state: GameState) -> set[str]:
     return set(_record(state)["done"])
 
 
+def settled_moves(state: GameState) -> set[str]:
+    """Moves that are over: done, and not still about to play out before the party."""
+    record = _record(state)
+    return {*record["done"]} - ({*record["live"]} - {*record["shown"]})
+
+
 def live_plans(state: GameState, pack: Plan | None) -> list[Plan]:
     """The plans not yet ended."""
     gone = ended(state)

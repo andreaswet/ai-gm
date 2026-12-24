@@ -20,7 +20,7 @@ from aigm.core import CAMPAIGN_TARGET, GameState, entity_title
 from aigm.pipeline.barriers import BARRIERS
 from aigm.pipeline.extraction import LAST_PLACE, PAST_GOALS
 from aigm.pipeline.groups import groups
-from aigm.pipeline.plan import Plan, done_moves, ended, finished
+from aigm.pipeline.plan import Plan, ended, finished, settled_moves
 from aigm.pipeline.tasks import TASKS
 from aigm.ruleset import StateDelta
 
@@ -108,9 +108,9 @@ def change_deltas(
     before: GameState, after: GameState, plans: Sequence[Plan], day: int
 ) -> list[StateDelta]:
     """The turn's new lines, each dated ``day``: deaths and clearings at their place, plan
-    moves under their place and plan, and plans that ended under the plan."""
+    moves that are over under their place and plan, and plans that ended under the plan."""
     rows = _deaths(before, after) + _cleared(before, after)
-    new_moves = done_moves(after) - done_moves(before)
+    new_moves = settled_moves(after) - settled_moves(before)
     for plan in plans:
         for move in plan.moves:
             if move.id in new_moves:

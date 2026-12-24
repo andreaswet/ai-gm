@@ -96,8 +96,9 @@ def test_the_extractor_picks_what_is_barred_from_the_places_nearby() -> None:
     state.add(Entity("shed", "place", {"name": "Shed", "scale": "area", "inside": "road"}))
     state.add(Entity("coast", "place", {"name": "Coast", "scale": "region"}))
     item = barrier_schema(state)["items"]
-    # Inside the party's place, beside it, then the regions; never where the party is.
-    assert item["properties"]["bars"] == {"enum": ["shed", "town", "coast", NEW]}
+    # Inside the party's place, beside it, the regions, then inside those, such as a door in
+    # the town the party walks into this turn; never where the party is.
+    assert item["properties"]["bars"] == {"enum": ["shed", "town", "coast", "inn", NEW]}
     assert "bars" in item["required"]
     state = _kept(state, {**GUARD, "bars": "coast"})
     assert barrier_refusal(state, state, "coast") is not None

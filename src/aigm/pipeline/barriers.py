@@ -55,11 +55,13 @@ BARRIER_SCHEMA: JSON = {
 
 def nearby(state: GameState) -> list[str]:
     """The saved places an obstacle here may shut the way to, nearest first: those inside
-    the party's place, those beside it, and so on out to the regions."""
+    the party's place, those beside it, and so on out to the regions, then those inside one
+    of these, for an obstacle met where the party arrives this turn."""
     chain = [p.id for p in state.place_chain(state.scene.location)]
     places = [e for e in state.entities.values() if e.kind == "place" and e.id not in chain]
     found = [e.id for around in (*chain, None) for e in places if e.attrs.get("inside") == around]
-    return found[:NEARBY_MAX]
+    found += [e.id for around in found for e in places if e.attrs.get("inside") == around]
+    return list(dict.fromkeys(found))[:NEARBY_MAX]
 
 
 def barrier_schema(state: GameState) -> JSON:

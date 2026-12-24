@@ -28,5 +28,8 @@ the packed files to `src/aigm/web/fight3d/`, which git ignores. Without them the
 before and shows the flat board only. CI builds it for the browser tests, and the Dockerfile
 builds it for the app on Fly.
 
+Andreas has said yes to fetching and running this version in every thread (24 December 2026).
+Another version, or any other downloaded program, needs his yes first.
+
 `/fight3d/test` in the running app plays a made-up fight of 20 figures and shows the frames a
 second, for measuring a computer.

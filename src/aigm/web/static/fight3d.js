@@ -418,9 +418,10 @@ function rate({ frames, draws, triangles }) {
   if (document.hidden) return;
   seconds += 1;
   if (seconds > 3) slowest = Math.min(slowest, frames); // the first seconds still load
-  const low = Number.isFinite(slowest) ? ` · slowest ${slowest}` : "";
-  const more = "test" in page.dataset ? ` · ${draws} draws · ${triangles.toLocaleString("en")} triangles` : "";
-  get("#f3-rate").textContent = `${frames} frames a second${low}${more}`;
+  const lines = [`${frames} frames a second`];
+  if (Number.isFinite(slowest)) lines.push(`slowest ${slowest}`);
+  if ("test" in page.dataset) lines.push(`${draws} draws`, `${triangles.toLocaleString("en")} triangles`);
+  get("#f3-rate").textContent = lines.join("\n"); // one under the other, clear of the bar
   Object.assign(page.dataset, { frames, draws, triangles });
 }
 

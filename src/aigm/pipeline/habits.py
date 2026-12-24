@@ -12,12 +12,13 @@ from __future__ import annotations
 import re
 from collections.abc import Collection, Sequence
 from string import Template
+from typing import Protocol
 
 from aigm.core import SCENE_TARGET, Event, GameState
 from aigm.core.names import entity_title
 
 WINDOW = 8
-"""Most earlier turns read back for the scene's tellings."""
+"""Most earlier tellings read back."""
 PHRASES_NAMED = 3
 """Most used-up phrases named at once."""
 PHRASE_WORDS = range(8, 3, -1)
@@ -49,6 +50,26 @@ _LINE = re.compile(
 """A spoken line in the narrator's format: ``Speaker (manner): "Words."``"""
 
 
+class _Events(Protocol):
+    def recent_events(self, limit: int, offset: int = 0) -> list[Event]: ...
+
+
+def _told(event: Event) -> bool:
+    return bool(event.narration) and any(call.role == "narrator" for call in event.llm_calls)
+
+
+def latest_events(memory: _Events) -> list[Event]:
+    """The saved turns back to the ``WINDOW``th telling, newest first. A fight's presses are
+    turns with no words of their own (D-253), so they don't count toward it."""
+    events: list[Event] = []
+    while sum(map(_told, events)) < WINDOW:
+        page = memory.recent_events(2 * WINDOW, len(events))
+        if not page:
+            break
+        events += page
+    return events
+
+
 def scene_tellings(events: Sequence[Event]) -> list[str]:
     """What the narrator told since the party came to this place, oldest first, from the
     latest ``events``, newest first. The turn they arrived on counts."""
@@ -56,7 +77,7 @@ def scene_tellings(events: Sequence[Event]) -> list[str]:
     for event in events:
         if event.sailed:  # the party moved on after this turn
             break
-        if any(call.role == "narrator" for call in event.llm_calls) and event.narration:
+        if _told(event):
             tellings.append(event.narration)
         ruled = event.resolution.deltas if event.resolution else []
         if any(
@@ -73,7 +94,7 @@ def habit_brief(
     turns, newest first; ``moved`` is whether this turn has already left their scene;
     ``template`` holds one correction a line, after the habit's name."""
     last = next((e for e in events if e.narration), None)
-    if last is None or not any(call.role == "narrator" for call in last.llm_calls):
+    if last is None or not _told(last):
         return ""
     scene = [] if moved else scene_tellings(events)
     habit: tuple[str, dict[str, object]] | None = None

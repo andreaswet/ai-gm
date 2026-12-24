@@ -11,7 +11,7 @@ from aigm.core import SCENE_TARGET, Entity, Event, GameState, LLMCall, Scene
 from aigm.llm import Completion, FakeProvider, Usage, load_fragment
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
-from aigm.pipeline.habits import habit_brief, scene_tellings, used_phrases
+from aigm.pipeline.habits import habit_brief, latest_events, scene_tellings, used_phrases
 from aigm.ruleset import StateDelta
 
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
@@ -101,6 +101,18 @@ def test_only_the_worst_habit_is_corrected() -> None:
 def test_the_scene_begins_with_the_turn_the_party_arrived_on() -> None:
     arrived = _event(2, "two", extracted=[MOVE])
     assert scene_tellings([_event(3, "three"), arrived, _event(1, "one")]) == ["two", "three"]
+
+
+def test_a_fights_presses_do_not_push_the_tellings_out() -> None:
+    presses = [Event(n, n, "Attack") for n in range(3, 40)]
+    saved = [_event(1, BACK[0]), _event(2, BACK[1]), *presses][::-1]
+
+    class Saved:
+        def recent_events(self, limit: int, offset: int = 0) -> list[Event]:
+            return saved[offset : offset + limit]
+
+    events = latest_events(Saved())
+    assert "small of her back" in habit_brief(events, _state(), ["pc"], False, FIXES)
 
 
 def test_the_opening_and_other_words_by_code_are_not_judged() -> None:

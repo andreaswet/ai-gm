@@ -163,7 +163,7 @@ from aigm.pipeline.free_secrets import (
     secrets_schema,
 )
 from aigm.pipeline.groups import deed_deltas, goal_upkeep, stale_days
-from aigm.pipeline.habits import WINDOW, habit_brief
+from aigm.pipeline.habits import habit_brief, latest_events
 from aigm.pipeline.holds import CARGO, CARGO_SCHEMA, cargo_deltas, hold_prompt
 from aigm.pipeline.intent import (
     FREEFORM,
@@ -2434,7 +2434,7 @@ class TurnPipeline:
             [r for why in stopped if (r := _readable(why, new_state))], self.prompts.ruled
         )
         brief += habit_brief(
-            self.memory.recent_events(WINDOW),
+            latest_events(self.memory),
             new_state,
             new_state.pcs(self.player_id),
             new_state.scene.location != state.scene.location,

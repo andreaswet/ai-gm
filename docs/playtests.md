@@ -52,7 +52,7 @@ Read the return narration to see whether she remembers the silver key the player
 handed her on turn 6. The identity check reads saved state.
 
 Look for errors or an early stop, then check the cost on turn 60 against the
-Milestone 1 target of under $0.02. Compare the average for turns 1–10 with the
+target of about $0.03 (D-267). Compare the average for turns 1–10 with the
 average for turns 51–60 to see how cost changes as the campaign grows. Both reports
 show each model role's percentage of the run's total cost and the final number
 of saved entities, including the player and setting places. A cost window is

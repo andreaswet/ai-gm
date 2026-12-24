@@ -66,16 +66,10 @@ def coldest(changes: Changes) -> str | None:
 
 
 def friend_against(changes: Changes, ship: str) -> str | None:
-    """A Friendly nation that is a rival of the one whose flag ``ship`` flies."""
-    foe = changes[ship].get(FLAG)
-    return next(
-        (
-            nid
-            for nid, nation in _all(changes).items()
-            if standing.friendly(nation) and foe in nation.get(standing.RIVALS, ())
-        ),
-        None,
-    )
+    """A Friendly nation that is glad to see the ship beaten: a rival its own nation lists."""
+    held = _all(changes)
+    rivals = held.get(changes[ship].get(FLAG, ""), {}).get(standing.RIVALS, ())
+    return next((nid for nid in rivals if nid in held and standing.friendly(held[nid])), None)
 
 
 def beaten(numbers: Nations, changes: Changes, ship: str) -> bool:

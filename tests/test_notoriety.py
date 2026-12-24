@@ -46,7 +46,7 @@ def test_a_ship_without_a_flag_adds_nothing(rs):
 
 def test_a_friendly_nation_stands_behind_the_party_against_its_rivals(rs):
     state = _world(_at_sea(rs, theirs={"hp": 1}))
-    state["entities"]["south"] |= {"standing": {"score": 40}, "rivals": ["north"]}
+    state["entities"]["south"]["standing"] = {"score": 40}
     after, notes = _wreck(rs, state)
     assert "notoriety" not in after["entities"]["ann"]
     assert "The South stands behind you" in notes

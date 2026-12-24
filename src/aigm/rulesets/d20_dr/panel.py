@@ -215,7 +215,7 @@ def panel(rules: D20DR, actor: str, state: JSON) -> Panel | None:
         if ground is None or eid not in up:
             return word
         if aims.running(fight_now or {}, eid):
-            word = word.replace("standing", "running away", 1)
+            word = word.replace("standing", "fleeing", 1)
         word = word.removeprefix("standing, ")  # a condition says enough, and rows are short
         if eid != actor:
             away = ground.feet(actor, eid)

@@ -119,7 +119,7 @@ def test_a_broken_foe_runs_and_is_gone_a_turn_later(rs, breaks):
     assert "Thug loses heart and flees." in notes and _where(state, "foe") == "K2"
     assert {a["attacker"] for a in told.details["attacks"]} == {"other"}
     rows = {row.id: row.detail for row in rs.panel("pc", state).rows}
-    assert rows["foe"].startswith("running away, ") and not state["entities"]["foe"].get("fled")
+    assert rows["foe"].startswith("fleeing, ") and not state["entities"]["foe"].get("fled")
     state, notes, _ = _foes(rs, state)
     assert state["entities"]["foe"]["fled"] is True and "Thug gets away." in notes
     assert state["fight"]["foes"] == ["foe", "other"]

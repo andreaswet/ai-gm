@@ -120,6 +120,13 @@ def refuses(changes: Changes, ship: str, what: str = "") -> str:
     return f"{port} {what} {changes.name(ship)}: {changes.name(held[0])} is {feels} toward you"
 
 
+def owns(changes: Changes, ship: str, prize: str) -> str:
+    """The name of the nation that holds the port ``ship`` lies in when ``prize`` flies its
+    flag, or empty."""
+    held = _port(changes, ship)
+    return changes.name(held[0]) if held and changes[prize].get(FLAG) == held[0] else ""
+
+
 def prices(sea: Sea, changes: Changes, ship: str) -> Sea:
     """The sea's rules with what a shipwright asks for work on the ship where it lies."""
     held = _port(changes, ship)

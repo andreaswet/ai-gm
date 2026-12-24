@@ -289,6 +289,8 @@ def press(rules: D20DR, actor: str, button: str, option: str | None, state: JSON
         return port.press(actor, button, option)
     if button.startswith(prizes.BUTTON):
         way = button.removeprefix(prizes.BUTTON)
+        if way == "cast_off" and option == "bring":
+            way = option
         key = {"command": "old", "cargo": "what"}.get(way)
         return Action("prize", actor, {"way": way, **({key: option} if key else {})})
     if button == "treat":

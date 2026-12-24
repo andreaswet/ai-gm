@@ -14,12 +14,11 @@ from aigm.core import SCENE_TARGET, GameState, Leg, entity_title
 from aigm.core.clock import clock_label
 from aigm.core.terrain import Point, Terrain, distance
 from aigm.core.worldmap import Atlas, WorldMap
-from aigm.pipeline.charts import places_on, vague
+from aigm.pipeline.charts import places_on, unheard, vague
 from aigm.pipeline.companions import travelling_companions
 from aigm.pipeline.deaths import dead
 from aigm.pipeline.extraction import LAST_PLACE
 from aigm.pipeline.passages import berth, chase, course, helm_of, ship_spot
-from aigm.pipeline.sites import unheard
 from aigm.ruleset import (
     JSON,
     Helm,

@@ -63,7 +63,7 @@ from aigm.pipeline import (
     turn_seed,
 )
 from aigm.pipeline.bonds import LINE_WORDS, bonds_of, set_bond
-from aigm.pipeline.charts import AREA, AT, locate, vague
+from aigm.pipeline.charts import AREA, AT, locate, unheard, vague
 from aigm.pipeline.companions import BOND, COMPANION
 from aigm.pipeline.deaths import dead
 from aigm.pipeline.deeds import memories
@@ -80,7 +80,7 @@ from aigm.pipeline.rounds import (
     told_and_untold,
     untold,
 )
-from aigm.pipeline.sites import made_rumors, piece_count, torn_map, unheard
+from aigm.pipeline.sites import made_rumors, piece_count, torn_map
 from aigm.pipeline.story import latest_story
 from aigm.pipeline.threats import threat_line
 from aigm.pipeline.unread import Overfull, marked, unread_in

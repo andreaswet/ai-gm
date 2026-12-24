@@ -24,7 +24,18 @@ from aigm.core.hexes import Hex, distance, neighbours
 from aigm.core.worldmap import Atlas, WorldMap
 from aigm.dice import BACKGROUND, Dice
 from aigm.pipeline.appointments import _quoted
-from aigm.pipeline.charts import AREA, AT, EXACT, LEAD, NEAR_NAME, VAGUE, here_on_map, locate, vague
+from aigm.pipeline.charts import (
+    AREA,
+    AT,
+    EXACT,
+    LEAD,
+    NEAR_NAME,
+    UNHEARD,
+    VAGUE,
+    here_on_map,
+    locate,
+    vague,
+)
 from aigm.ruleset import JSON, StateDelta
 
 SITES = "quest_sites"
@@ -43,8 +54,6 @@ FOUND = "lead_found"
 """Set once the party reaches a made site."""
 TOLD = "lead_told"
 """The rumor or job as the teller put it."""
-UNHEARD = "unheard"
-"""Set by code on a place the prep step made, until the party hears of it (D-303)."""
 TORN = "lead_map"
 """A vague lead's map in pieces (D-257): ``{"of": how many, "held": [what each piece the
 party holds is]}``."""
@@ -347,12 +356,6 @@ def _own_land(state: GameState, atlas: Atlas, region: str) -> tuple[WorldMap, se
         edge = {h for h in edge if not world.is_water(h)}
         land |= edge
     return world, {h for h in land if _region(state, atlas, world, h) == region}
-
-
-def unheard(state: GameState, place_id: str) -> bool:
-    """Whether the party has yet to hear of a place the prep step made (D-303)."""
-    entity = state.entities.get(place_id)
-    return entity is not None and entity.attrs.get(UNHEARD) is True
 
 
 def told_deltas(state: GameState, narration: str) -> list[StateDelta]:

@@ -25,6 +25,7 @@ from aigm.pipeline.charts import (
     locate,
     map_brief,
     route_to,
+    unheard,
     with_route,
 )
 from aigm.pipeline.sites import (
@@ -44,7 +45,6 @@ from aigm.pipeline.sites import (
     prep_spots,
     site_deltas,
     told_deltas,
-    unheard,
     vague_sites,
 )
 from aigm.ruleset import Action, StateDelta
@@ -226,6 +226,12 @@ def test_setting_out_for_a_vague_lead_puts_in_at_the_nearest_known_place(
     action = with_route(Action("travel", "pc", {"to": "Pirate Hoard"}), state, pack.atlas)
     assert action.params["to"] == "thorn_landing"  # not the hoard: its spot is unknown
     assert action.route is not None and action.route["to"] == "thorn_landing"
+    # A place prep made nearer the middle isn't where they put in, until they hear of it (D-303).
+    spot = {"map": "isles", "hex": made.value[AREA]["hex"]}
+    secret = {"name": "Hollow", "scale": "location", "at": spot, "unheard": True}
+    hidden = apply_delta(state, StateDelta("create", "hollow", "", {"kind": "place", **secret}))
+    action = with_route(Action("travel", "pc", {"to": "Pirate Hoard"}), hidden, pack.atlas)
+    assert action.params["to"] == "thorn_landing"
     there = replace(state, scene=Scene(location="thorn_landing"))
     for kind in ("travel", "sail"):  # a search in the story, for any ruleset's trip
         assert with_route(Action(kind, "pc", {"to": "Pirate Hoard"}), there, pack.atlas) is None

@@ -84,7 +84,8 @@ breaks between words unless one word is wider than the column.
 | Inner scrolling | None for 8 items or fewer. |
 | One line of a list row | Name, one number, one state word. Details open on tap. |
 | Choice explanation | One line per choice. |
-| Button sub-line | One line; reasons go in a fold (D-165). |
+| Button sub-line | One line. Reasons show where the button opens its targets, or in a fold for buttons pressed directly (D-287). |
+| A job in the Jobs list | One line: goal, state and steps done; a pinned one adds its next step (D-287). |
 | Cut-off content | Never. If something can overflow, it scrolls with a visible edge, or it folds. |
 
 On the Inventory page a tile's name keeps three lines and may then end in "…": the full name

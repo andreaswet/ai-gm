@@ -28,13 +28,16 @@
   </div>
 {% endmacro %}
 
+{% macro raw_dice(turn) %}
+<ul>
+  {% for roll in turn.rolls %}<li>{{ roll.label }} · {{ roll.results|length }}d{{ roll.sides }}: {{ roll.results|join(", ") or "none" }}</li>{% endfor %}
+</ul>
+{% endmacro %}
+
 {% macro dice_panel(turns) %}
 <dialog class="drawer dice-drawer" id="dice-panel" aria-labelledby="dice-heading">
   <header class="sheet-heading">
-    <div>
-      <p class="kicker">Every roll, newest first</p>
-      <h2 id="dice-heading">Dice</h2>
-    </div>
+    <h2 id="dice-heading">Dice</h2>
     <form method="dialog"><button class="button secondary">Close</button></form>
   </header>
   {% set rolled = turns|selectattr("rolls")|list %}
@@ -49,18 +52,18 @@
         <span class="roll-badge{% if card.good %} good{% elif card.good is false %} bad{% endif %}">{{ card.outcome }}</span>
       </summary>
       {{ roll_card(card) }}
-      <p class="roll-steps"><button class="button secondary" type="button" data-step="-1">Newer roll</button><button class="button secondary" type="button" data-step="1">Older roll</button></p>
     </details>
     {% endfor %}
-    <details class="raw-dice">
-      <summary>All dice this turn ({{ turn.rolls|length }})</summary>
-      <ul>
-        {% for roll in turn.rolls %}<li>{{ roll.label }} · {{ roll.results|length }}d{{ roll.sides }}: {{ roll.results|join(", ") or "none" }}</li>{% endfor %}
-      </ul>
-    </details>
+    {% if not turn.cards %}{{ raw_dice(turn) }}{% endif %}
   </section>
   {% else %}
   <p class="muted">No dice rolled yet.</p>
   {% endfor %}
+  {% if rolled %}
+  <details class="raw-dice">
+    <summary>All dice ({{ rolled|sum(attribute="rolls", start=())|length }})</summary>
+    {% for turn in rolled|reverse %}<h3 class="kicker">Turn {{ turn.turn }}</h3>{{ raw_dice(turn) }}{% endfor %}
+  </details>
+  {% endif %}
 </dialog>
 {% endmacro %}

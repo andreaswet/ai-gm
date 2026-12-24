@@ -8,7 +8,7 @@
 - **A pack can list side stories** (`[[side_stories]]`), written just like endings: what brings each to its end, and what it changes in people, places and standing.
 - **Code sees the end, once.** It does not matter whether the main adventure is still on, over, or never ran. A side story never ends the main adventure.
 - **It changes people even when the party is there,** unlike the main adventure's endings: the text says what became of them. Who dies is dead at once. Who goes somewhere lives there from now on, and leaves the party in the story's own time.
-- **It cannot end this way without them.** Once someone who dies or goes somewhere in it is dead, the story never comes to this end.
+- **It can need people alive** (`needs`), as a plan's move can. Once one of them is dead, the story never comes to this end. The main adventure's endings may use it too.
 - **The narrator is told on that turn.** Two that end together are told one after the other, so each gets its moment.
 - **No list of open side stories is shown to the player.** They hear of them from people and rumors, as before.
 

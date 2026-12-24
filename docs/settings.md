@@ -188,8 +188,9 @@ ends = { dead = ["widow_marsh"], moves = ["toll_taken"] }
   above), and `text`, how it ended, in at most 60 words. It may change the world: who `dies`,
   who `goes` where, `places` with a new description, and `standing`, the points a group or a
   person who knows the party thinks better or worse of it. Whoever is with the party at that
-  moment is left to the story. List the endings that need more before those that need less: a
-  plan whose `foe` dies, or whose final move passes, is over even when no ending fits.
+  moment is left to the story. `needs` names who must be alive for it. List the endings that
+  need more before those that need less: a plan whose `foe` dies, or whose final move passes,
+  is over even when no ending fits.
 
 ```toml
 [[endings]]
@@ -204,8 +205,7 @@ standing = { reed_council = 25 }
 - **Side stories** are optional (D-344): `[[side_stories]]` blocks, written just like endings.
   Each comes to its end once, whether or not the adventure is over, and the narrator is told on
   that turn. They need no `[plan]`. When two end together, the second is told a turn later. Who
-  `dies` or `goes` somewhere does so even beside the party, and once one of them is dead the
-  story can't come to this end any more.
+  `dies` or `goes` somewhere does so even beside the party.
 
 ```toml
 [[side_stories]]

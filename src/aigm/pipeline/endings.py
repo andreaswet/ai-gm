@@ -31,6 +31,11 @@ class Ending:
     """Places that are not what they were, each with its new description."""
     standing: Mapping[str, int] = field(default_factory=dict)
     """Points each group, or person who knows the party, thinks better or worse of it."""
+    needs: tuple[str, ...] = ()
+    """Who must be alive for it to end this way."""
+
+    def due(self, state: GameState) -> bool:
+        return self.on.met(state) and not any(dead(state, who) for who in self.needs)
 
 
 def ending_deltas(
@@ -44,7 +49,7 @@ def ending_deltas(
     over = ended(state).get(PACK)
     if over is not None and finished(state).get(PACK) != state.turn:
         return []
-    end = next((e for e in endings if e.on.met(state)), None)
+    end = next((e for e in endings if e.due(state)), None)
     if end is None or any(over == e.text for e in endings):
         return []
     return [end_plan(state, PACK, plan.moves, end.text), *_changed(state, end)]
@@ -52,20 +57,16 @@ def ending_deltas(
 
 def side_story_deltas(state: GameState, stories: Sequence[Ending]) -> list[StateDelta]:
     """The first side story that has come to its end and was not over yet, with all it changes.
-    It is apart from the pack's adventure, which goes on or may be over already (D-344). None
-    ends this way once someone it needs, who ``dies`` or ``goes`` in it, is dead."""
+    It is apart from the pack's adventure, which goes on or may be over already (D-344)."""
     over = _over(state)
-    for end in stories:
-        needs = (*end.dies, *(who for who, _ in end.goes))
-        if end.id not in over and end.on.met(state) and not any(dead(state, w) for w in needs):
-            break
-    else:
+    end = next((s for s in stories if s.id not in over and s.due(state)), None)
+    if end is None:
         return []
     record = {**(state.campaign or {}), SIDE: {**over, end.id: state.turn}}
     deltas = [StateDelta("set", CAMPAIGN_TARGET, "", record), *_changed(state, end)]
     # The party is usually there to see it, so nobody is spared for being with them. Who goes
     # somewhere lives there from now on, and leaves the party in the story's own time.
-    here = [who for who in state.scene.present if who in state.entities]
+    here = [who for who in state.scene.present if not dead(state, who)]
     deltas += [StateDelta("set", who, HOME, there) for who, there in end.goes if who in here]
     for who in end.dies:
         if who in here:

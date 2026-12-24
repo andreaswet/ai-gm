@@ -917,7 +917,7 @@ def _endings(
     out: list[Ending] = []
     for index, row in enumerate(rows, 1):
         label = f"{name} {row.get('id') or index}"
-        if unknown := row.keys() - {"id", "on", "text", "dies", "goes", "places", "standing"}:
+        if unknown := row.keys() - ENDING_KEYS:
             errors.append(f"{label}: unknown fields {', '.join(sorted(unknown))}")
         eid = _text(row.get("id"), f"{label} id", errors)
         if eid in {e.id for e in out}:
@@ -929,8 +929,10 @@ def _endings(
         dies = _ids(row.get("dies", []), f"{label} dies", errors)
         goes, places = row.get("goes", {}), row.get("places", {})
         felt = row.get("standing", {})
-        if any(kinds.get(who) != "character" for who in dies):
-            errors.append(f"{label} dies must name people in the pack")
+        needs = _ids(row.get("needs", []), f"{label} needs", errors)
+        for key, people in (("dies", dies), ("needs", needs)):
+            if any(kinds.get(who) != "character" for who in people):
+                errors.append(f"{label} {key} must name people in the pack")
         if not _placed(goes, state):
             errors.append(f"{label} goes must give people in the pack a place each")
         if not isinstance(places, dict) or any(
@@ -958,6 +960,7 @@ def _endings(
                     tuple(goes.items()),
                     places,
                     felt,
+                    needs,
                 )
             )
     return tuple(out)
@@ -1262,6 +1265,7 @@ def _goal(table: object, state: GameState, errors: list[str]) -> Goal | None:
 
 
 ENDING_LIMIT = 60
+ENDING_KEYS = {"id", "on", "text", "needs", "dies", "goes", "places", "standing"}
 """Words in how an adventure ended (D-337)."""
 MOVE_KEYS = {"id", "day", "place", "what", "trace", "final", "needs", "after", "dies", "goes"}
 PLAN_LIMITS = {"who": 60, "what": 40, "trace": 40, "text": 40}

@@ -81,7 +81,9 @@ def test_who_goes_home_with_the_party_lives_there_and_stays_in_the_scene() -> No
 
 
 def test_who_dies_in_it_does_so_before_the_party_and_only_once() -> None:
-    rest = Ending("rest", When(at={"maid": "mill"}), "He is at rest.", dies=("reeve",))
+    rest = Ending(
+        "rest", When(at={"maid": "mill"}), "He is at rest.", dies=("reeve",), needs=("reeve",)
+    )
     state = _state()
     state.entities["maid"].attrs[LAST_PLACE] = "mill"
     deltas = side_story_deltas(state, [rest])
@@ -149,6 +151,7 @@ def test_a_campaign_that_began_without_the_story_tells_it_and_replays_the_same(
     [
         ('osk_ferryman = "reedcross" }', 'nobody = "reedcross" }', "side story ferry_runs on at"),
         ("on = {", "when = {", "unknown fields when"),
+        ("standing = {", 'needs = ["reedcross"]\nstanding = {', "needs must name people"),
         ("The ferryman is", "The ferryman is" + " so" * 60, "at most 60 words"),
     ],
 )

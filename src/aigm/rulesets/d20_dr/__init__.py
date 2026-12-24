@@ -56,6 +56,7 @@ from aigm.rulesets.d20_dr import (
     captives,
     casting,
     creation,
+    defeat,
     effects,
     features,
     fight,
@@ -172,6 +173,7 @@ CODE_ONLY = (
     loot.CABINS,
     spoils.KEEPSAKE,
     fight.WEARS,
+    defeat.CAPTIVE,
 )
 """Sheet entries a model may not create; the rules set them (issue #315)."""
 NOT_FIGHTERS = ("place", "item")
@@ -2389,13 +2391,18 @@ class D20DR:
                 fight_now = prizes.losses(
                     changes, state, action.actor, self.pack, fight_now, fought
                 )
-            if not standing:
+            beaten = standing and not going and defeat.lost(changes, state, here, self.pack)
+            if not standing or beaten:
                 if ground is not None:  # how the board ends, for the place to keep (D-249)
                     changes.deltas.append(StateDelta("set", "@fight", "", fight_now))
                 changes.deltas.append(StateDelta("set", "@fight", "", None))
                 changes.notes.append("The fight is over.")
-                prizes.won(changes, state, action.actor, self.pack)
-                if ground is not None:
+                if beaten:
+                    left = [f.id for f in standing]
+                    defeat.settle(changes, state, action.actor, self.pack, here, left, dice)
+                else:
+                    prizes.won(changes, state, action.actor, self.pack)
+                if ground is not None and not beaten:
                     prizes.end_aboard(changes, state, action.actor, self.pack, ground)
                 fight.end_fight_conditions(self.pack, changes, changes.ids())
             elif not going:
@@ -2925,6 +2932,7 @@ class D20DR:
         if lead is not None:
             self._watch(state, changes, lead)
         sheet.bleed_out(changes)
+        defeat.freed(changes, state, _heroes(state))
         present = (state.get("scene") or {}).get("present") or []
         casting.dismiss(changes, _party(state), list(present))
         pets.let_out(self.pack.creation.pets, changes, _heroes(state))

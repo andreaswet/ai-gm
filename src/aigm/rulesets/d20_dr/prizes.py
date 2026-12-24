@@ -144,6 +144,18 @@ def end_aboard(changes: Changes, state: JSON, actor: str, pack: RulesPack, groun
     changes.notes.append(f"The party is aboard {changes.name(ship)}.")
 
 
+def adrift(changes: Changes, state: JSON, actor: str, pack: RulesPack) -> None:
+    """A beaten party is left on its own ship, and the other casts off (D-278)."""
+    pair = lashed(changes, state, actor, pack.ships)
+    if pair is None or pair.taken:
+        return
+    for ship in (pair.mine, pair.other):
+        _set(changes, ship, boarded=None)
+    if (state.get("scene") or {}).get("location") != pair.mine:
+        changes.deltas.append(StateDelta("set", SCENE_TARGET, "location", pair.mine))
+    changes.notes.append(f"{changes.name(pair.other)} casts off.")
+
+
 def won(changes: Changes, state: JSON, actor: str, pack: RulesPack) -> None:
     """A fight on deck ends with no enemy standing: the ship lashed to the party's is taken."""
     pair = lashed(changes, state, actor, pack.ships)

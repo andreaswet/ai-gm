@@ -48,6 +48,11 @@
       {% for setting in settings %}{% for start in setting.starts %}<option value="{{ start.id }}">{% if start.solo %}One hero only · {% endif %}{{ setting.name }} · {{ start.title }} ({{ start.pace }})</option>{% endfor %}{% endfor %}
     </select>
     <p class="section-note" id="start-help">A ready-made situation from the setting, relaxed or straight into action.</p>
+    <label class="field-label" for="plot">Plot</label>
+    <select id="plot" name="plot" aria-describedby="plot-help">
+      {% for id, (label, _) in paces.items() %}<option value="{{ id }}">{{ label }}</option>{% endfor %}
+    </select>
+    <p class="section-note" id="plot-help">How hard the hidden plot pushes. You can change it while you play.</p>
     <label class="check-label"><input type="checkbox" name="build" checked> Make the characters step by step</label>
     <p class="section-note">When the rules have character creation. Otherwise everyone starts from a ready-made sheet.</p>
     <button class="button" type="submit">Create campaign</button>

@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from string import Template
 
 from aigm.core import CAMPAIGN_TARGET, GameState, display_name, entity_title
+from aigm.pipeline.pace import FULL, OFF, held_days, pace
 from aigm.ruleset import JSON, ClockUnit, StateDelta
 
 PLAN = "plan"
@@ -196,6 +197,11 @@ def today(state: GameState, units: tuple[ClockUnit, ...]) -> int:
     return state.clock // units[-1].size + 1
 
 
+def plan_day(state: GameState, units: tuple[ClockUnit, ...]) -> int:
+    """The day the plans are at, behind the clock's while the plot was held back (D-277)."""
+    return today(state, units) - held_days(state)
+
+
 def plan_upkeep(
     state: GameState, plans: Sequence[Plan], units: tuple[ClockUnit, ...]
 ) -> list[StateDelta]:
@@ -205,7 +211,7 @@ def plan_upkeep(
     final day passed without the party (D-195)."""
     if not plans or not units:
         return []
-    record, here, now = _record(state), _chain(state), today(state, units)
+    record, here, now = _record(state), _chain(state), plan_day(state, units)
     by_id = {m.id: m for plan in plans for m in plan.moves}
     for plan in plans:  # a dead foe ends the plan before any more of it happens
         foe = state.entities.get(plan.foe) if plan.foe else None
@@ -294,6 +300,8 @@ def _plan_lines(
     record, here = _record(state), _chain(state)
     done = [m for m in plan.moves if m.id in record["done"]]
     live = [m for m in done if m.id in record["live"] and m.id not in record["shown"]]
+    if pace(state) == OFF:  # what already happened stays; nothing new plays out (D-277)
+        done, live = [m for m in done if m not in live], []
     lines = []
     for move in live:
         line = f"- Happening now ({move.id}): {move.what}"
@@ -379,10 +387,11 @@ def hasten_deltas(
 ) -> list[StateDelta]:
     """A failed roll (D-187's ``setback``: 1, or 2 at its worst) brings each live written
     adventure plan's moves still to come that many days closer, never before today, so the
-    other side gains on a party that stumbles (#769). A pack's plan keeps its dates."""
-    if setback not in (1, 2) or not units:
+    other side gains on a party that stumbles (#769). A pack's plan keeps its dates. Only
+    while the plot pushes at full (D-277)."""
+    if setback not in (1, 2) or not units or pace(state) != FULL:
         return []
-    record, now = _record(state), today(state, units)
+    record, now = _record(state), plan_day(state, units)
     gone = record["ended"]
     written = [p.to_json() for p in written_plans(state)]
     for row in written:

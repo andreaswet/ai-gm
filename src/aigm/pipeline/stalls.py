@@ -13,6 +13,7 @@ import re
 from collections.abc import Collection, Sequence
 
 from aigm.core import CAMPAIGN_TARGET, GameState, entity_title
+from aigm.pipeline.pace import FULL, GENTLE, pace
 from aigm.ruleset import JSON, StateDelta
 
 TALKING = "talking"
@@ -28,6 +29,8 @@ _QUOTED = re.compile(r'"[^"]*\w[^"]*"|“[^”]*\w[^”]*”')
 STALL = "stall"
 STALL_AT = 3
 """Stalled turns in a row before the narrator is asked for a move; to be tuned in play."""
+_AT = {FULL: STALL_AT, GENTLE: 2 * STALL_AT}
+"""By how hard the plot pushes; with it off, no move is asked for (D-277)."""
 WANTS_SHOWN = 2
 
 PRICE = "- An opportunity with a price: something the player would want, and what it costs."
@@ -35,7 +38,7 @@ PRICE = "- An opportunity with a price: something the player would want, and wha
 
 def stalls(state: GameState) -> int:
     value = (state.campaign or {}).get(STALL)
-    return value if type(value) is int and 0 <= value < STALL_AT else 0
+    return value if type(value) is int and value > 0 else 0
 
 
 def talking(data: object, player_input: str, state: GameState, pcs: Collection[str]) -> bool:
@@ -57,8 +60,11 @@ def talking(data: object, player_input: str, state: GameState, pcs: Collection[s
 def counted(before: GameState, calm: bool) -> tuple[int, bool]:
     """The count after this turn, and whether a move is due now. ``calm`` is a turn that
     is not quiet and had no roll and no fight; a move is checked after the narration."""
-    count = stalls(before) + 1 if calm else 0
-    return (0, True) if count >= STALL_AT else (count, False)
+    due = _AT.get(pace(before))
+    if due is None or not calm:
+        return 0, False
+    count = stalls(before) + 1
+    return (0, True) if count >= due else (count, False)
 
 
 def stall_deltas(before: GameState, after: GameState, count: int) -> list[StateDelta]:

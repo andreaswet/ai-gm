@@ -23,6 +23,7 @@ from aigm.pipeline.changes import changes_text
 from aigm.pipeline.details import facts_text
 from aigm.pipeline.extraction import goal_history
 from aigm.pipeline.groups import GOAL_DAY, groups, groups_text, new_group
+from aigm.pipeline.pace import OFF, pace
 from aigm.pipeline.plan import (
     ADVENTURE,
     CAMPAIGN,
@@ -244,10 +245,10 @@ SCHEMA: JSON = {
 
 
 def prep_due(state: GameState, pack: Plan | None, turn: int) -> bool:
-    """Whether the prep step runs this turn: no fight, no pack plan still running, no live
-    adventure threat, no adventure ending this turn, and no failed run in the last
-    ``RETRY_TURNS`` turns."""
-    if state.fight:
+    """Whether the prep step runs this turn: the plot isn't off (D-277), no fight, no pack
+    plan still running, no live adventure threat, no adventure ending this turn, and no
+    failed run in the last ``RETRY_TURNS`` turns."""
+    if state.fight or pace(state) == OFF:
         return False
     live = live_plans(state, pack)
     if pack is not None and pack in live:

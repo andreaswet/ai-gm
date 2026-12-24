@@ -267,6 +267,7 @@
       <button class="button secondary" aria-pressed="{{ 'true' if testing else 'false' }}">Testing mode: {{ "on" if testing else "off" }}</button>
     </form>
   </li>
+  {% if summary and not waiting and not ended %}<li><button class="button secondary" id="open-plot" type="button" aria-controls="plot" aria-haspopup="dialog">Plot: {{ paces[plot][0] }}</button></li>{% endif %}
   {# On a phone Undo sits here, not under the text box where it was cut off (#451). #}
   {% if (latest or (summary and summary.sailed)) and not waiting and not ended %}<li class="settings-undo">{{ undo_fold() }}</li>{% endif %}
   <li class="section-note settings-tip">Start a line with ? to ask the GM.</li>
@@ -804,6 +805,25 @@
       </dialog>
       {% endif %}
       {{ abilities_drawer(summary, name) }}
+      {% if not waiting and not ended %}
+      <dialog class="drawer" id="plot" aria-labelledby="plot-heading">
+        <header class="sheet-heading">
+          <h2 id="plot-heading">Plot</h2>
+          <form method="dialog"><button class="button secondary">Close</button></form>
+        </header>
+        <form method="post" action="{{ url_for('change_plot', name=name).path }}">
+          <input type="hidden" name="csrf" value="{{ session.csrf }}">
+          <fieldset class="plot-paces">
+            <legend class="field-label">How hard the hidden plot pushes</legend>
+            {% for id, (label, line) in paces.items() %}
+            <label><input type="radio" name="plot" value="{{ id }}" aria-describedby="plot-{{ id }}"{% if id == plot %} checked{% endif %}> {{ label }}</label>
+            <p class="section-note" id="plot-{{ id }}">{{ line }}</p>
+            {% endfor %}
+          </fieldset>
+          <button class="button">Save</button>
+        </form>
+      </dialog>
+      {% endif %}
       {% if summary.jobs or summary.rumors %}
       <dialog class="drawer" id="jobs" aria-labelledby="jobs-heading">
         <header class="sheet-heading">

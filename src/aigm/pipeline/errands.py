@@ -11,20 +11,24 @@ rolls with the turn's dice: done, part done (a lead), failed, or held (caught so
 alive). The person comes back to the party, or word comes when they are held. A held person
 stays away until the extractor reports, with a quote from the narration, that the party
 freed them by talk, coin, stealth or force, where they are held. The narrator only tells it.
+
+One that didn't go well may turn out worse (D-275): they come back with news that is wrong, hurt,
+or with somebody on their trail.
 """
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Collection, Sequence
 
 from aigm.core import SCENE_TARGET, GameState
 from aigm.core.names import entity_title
-from aigm.dice import Dice
+from aigm.dice import BACKGROUND, Dice
 from aigm.pipeline.appointments import _quoted
 from aigm.pipeline.companions import LADDER, bond
 from aigm.pipeline.deaths import dead
 from aigm.pipeline.orders import REFUSES
-from aigm.ruleset import JSON, ClockUnit, Errands, Ruleset, StateDelta
+from aigm.ruleset import JSON, ClockUnit, Errands, Ruleset, StateDelta, Tasks
 
 ERRAND = "errand"
 """A person's errand while they are away, kept by code."""
@@ -39,6 +43,16 @@ OUTCOMES = {
     "part": "part done: they bring back a lead, not the whole thing",
     "failed": "it failed; trouble may follow them",
 }
+
+TWISTS = {"part": ("false", None, None), "failed": ("hurt", "followed", None)}
+"""What an outcome may turn into, each as likely, with ``None`` for no more than it was."""
+NEWS = ("ask", "scout")
+"""The kinds of errand that bring news, which can be wrong."""
+HURT_DIE = 6
+"""HP somebody hurt on an errand loses, never the last one."""
+MISLED = "misled"
+"""Wrong news somebody brought back and believes: ``what`` and ``until``, kept by code."""
+MISLED_DAYS = 7
 
 _TEXT = {"type": "string"}
 ERRAND_SCHEMA: JSON = {
@@ -216,6 +230,51 @@ def errand_deltas(
     return deltas, bad
 
 
+def _twist(
+    state: GameState,
+    ruleset: Ruleset,
+    dice: Dice,
+    units: Sequence[ClockUnit],
+    eid: str,
+    record: JSON,
+    outcome: str,
+    made: set[str],
+) -> tuple[list[StateDelta], str]:
+    """What an errand that didn't go well turned into: the changes and the narrator's words,
+    or nothing (D-275). The die is a hidden one, so it gives no wrong news away."""
+    twists = TWISTS.get(outcome)
+    if twists is None or (outcome == "part" and record["kind"] not in NEWS):
+        return [], ""
+    (roll,) = dice.roll(1, len(twists), f"{BACKGROUND}how the errand turned out")
+    twist, who = twists[roll - 1], _name(state, eid)
+    if twist == "false":
+        until = state.clock + MISLED_DAYS * units[-1].size
+        news = {"what": f"{record['what']} ({record['where']})", "until": until}
+        return [StateDelta("set", eid, MISLED, news)], (
+            "they bring back news they believe, and it is wrong. Tell it as they do, with one "
+            "small thing in the scene that doesn't fit. Never tell the player it is wrong"
+        )
+    if twist == "hurt" and isinstance(ruleset, Tasks):
+        (lost,) = dice.roll(1, HURT_DIE, f"{BACKGROUND}hurt on the errand")
+        wound = ruleset.task_points(eid, {"hp": lost}, state.to_json(), most=True)
+        if wound:
+            return wound, "it failed, and they come back hurt; show the wound and who gave it"
+    if twist == "followed":
+        numbers = itertools.count(1)
+        ids = (f"follower_{n}" for n in numbers)
+        new = next(i for i in ids if i not in state.entities and i not in made)
+        made.add(new)
+        label = f"stranger on {who}'s trail"
+        return [
+            StateDelta("create", new, "", {"kind": "character", "label": label}),
+            StateDelta("add", SCENE_TARGET, "present", new),
+        ], (
+            f"it failed, and somebody followed them here: the {label} ({new}) is in the scene "
+            "now. Show them, and what they seem to want"
+        )
+    return [], ""
+
+
 def errand_upkeep(
     state: GameState, ruleset: Ruleset, dice: Dice, units: Sequence[ClockUnit]
 ) -> tuple[list[StateDelta], str]:
@@ -224,6 +283,7 @@ def errand_upkeep(
         return [], ""
     deltas: list[StateDelta] = []
     lines: list[str] = []
+    made: set[str] = set()  # IDs of the people who followed someone back this turn
     for eid in away(state):
         record = _errand(state, eid)
         assert record is not None
@@ -244,7 +304,9 @@ def errand_upkeep(
         deltas.append(StateDelta("set", eid, ERRAND, None))
         if eid not in state.scene.present:
             deltas.append(StateDelta("add", SCENE_TARGET, "present", eid))
-        result = OUTCOMES.get(outcome, OUTCOMES["failed"])
+        worse, result = _twist(state, ruleset, dice, units, eid, record, outcome, made)
+        deltas += worse
+        result = result or OUTCOMES.get(outcome, OUTCOMES["failed"])
         lines.append(f"{_name(state, eid)} is back from the errand {task}: {result} ({rolled}).")
     return deltas, "".join(f"\n{line}" for line in lines)
 
@@ -263,6 +325,13 @@ def errands_brief(state: GameState, units: Sequence[ClockUnit]) -> str:
             lines.append(
                 f"{_name(state, eid)} is away: {record['what']} ({record['where']}), back in "
                 f"about {left} day{'s' if left > 1 else ''}; not in the scene."
+            )
+    for eid in state.scene.present:
+        news = state.entities[eid].attrs.get(MISLED) if eid in state.entities else None
+        if isinstance(news, dict) and news.get("until", 0) > state.clock:
+            lines.append(
+                f"The news {_name(state, eid)} brought back is wrong, and they don't know it: "
+                f"{news['what']}. Acting on it shows that; until then, only hint."
             )
     return "".join(f"\n{line}" for line in lines)
 

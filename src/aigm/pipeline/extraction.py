@@ -79,6 +79,7 @@ CODE_ONLY = (
     "order_round",
     "last_day",
     "errand",
+    "misled",
     "player_facts",
     "nation_flag",
     "nation_knows",

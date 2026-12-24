@@ -21,12 +21,13 @@ from aigm.core.state import IN_SIGHT_OF, SIGHTED
 from aigm.core.terrain import Point, Terrain, along, distance
 from aigm.dice import Dice, Roll
 from aigm.ruleset import JSON, IntentError, Passage, Resolution, Sight, StateDelta
-from aigm.rulesets.d20_dr import others, sheet, voyage, yard
+from aigm.rulesets.d20_dr import others, sheet, voyage, weather, yard
 from aigm.rulesets.d20_dr.others import Other, in_sight
 from aigm.rulesets.d20_dr.pets import free_id
 from aigm.rulesets.d20_dr.sea import Sea
 from aigm.rulesets.d20_dr.sheet import DAY, HOUR, Changes
 from aigm.rulesets.d20_dr.ships import ShipType
+from aigm.rulesets.d20_dr.weather import Weather
 
 COURSE = "course"
 AT = "at"
@@ -80,14 +81,21 @@ class _Run:
             leg = next(i for i, end in enumerate(ends) if self.done < end)
             heading = others.compass(self.way[leg], self.way[leg + 1])
             pace = self.pace(heading, self.clock // HOUR * HOUR)
+            if not pace:
+                self.waits(stop)
+                break
             ticks = min(-((self.done - ends[leg]) // pace), stop - self.clock)
             self.marks.append((self.clock, *self.point))
             self.done += ticks * pace
             self.gone += ticks * pace
             self.clock += ticks
-        if self.chases and self.clock < stop:  # it waits there for the ship it closes in on
-            self.marks.append((self.clock, *self.point))
-            self.clock = stop
+        if self.chases and self.clock < stop:  # for the ship it closes in on
+            self.waits(stop)
+
+    def waits(self, until: int) -> None:
+        """Lie still until then."""
+        self.marks.append((self.clock, *self.point))
+        self.clock = until
 
 
 def _met(sea: Sea, seed: int, ship: str, day: int) -> tuple[Dice, int | None]:
@@ -151,8 +159,11 @@ class Voyage:
     ship: str
     block: JSON
     course: JSON
+    seed: int
 
     def __post_init__(self) -> None:
+        self.known: int | None = None  # the last day whose weather a forecast may use
+        self.skies: dict[int, Weather] = {}
         self.held = dict(self.changes[self.ship].get("ship") or {})
         self.fleet = in_sight(self.changes, self.ship, self.types)
         self.quarry = next((o for o in self.fleet if o.id == self.course.get("chase")), None)
@@ -163,11 +174,38 @@ class Voyage:
         def pace(heading: str, now: int) -> int:
             block = {**self.block, **self.held}
             speed = voyage.speed_on(self.sea, self.held, block, heading, now)[0]
-            return round(max(1, speed) * stretch)
+            speed = max(1, speed)
+            if self.types[self.block["type"]].wind != "none":
+                speed = self._sky(now).hexes(speed)
+            return round(speed * stretch)
 
         way: list[Point] = [(x, y) for x, y in self.course["way"]]
         done, chases = self.course["done"], self.quarry is not None
         self.run = _Run(way, self.changes.clock, done, pace, chases)
+
+    def _sky(self, clock: int) -> Weather:
+        """The weather at ``clock``; fair on days that nobody can know of yet."""
+        day = clock // DAY
+        if self.known is not None and day > self.known:
+            return weather.FAIR
+        if day not in self.skies:
+            self.skies[day] = weather.of_day(self.sea, self.seed, day)
+        return self.skies[day]
+
+    def _facts(self) -> tuple[tuple[str, str], ...]:
+        """What the player sees of the ship now, as :attr:`aigm.ruleset.Helm.facts`, and the
+        weather."""
+        clock = self.run.clock
+        sky = (("Weather", self._sky(clock).words(clock)),) if self.sea.weather else ()
+        return (*voyage.stores_left(self.held), *sky)
+
+    def _arrival(self) -> int:
+        """When the ship gets there if only today's weather is known."""
+        run, self.known = replace(self.run, marks=[]), self.run.clock // DAY
+        while not run.arrived:
+            run.hour(None)
+        self.known = None
+        return run.clock
 
     def _steer(self) -> None:
         """Every ship that is due chooses its way until the next full hour."""
@@ -176,11 +214,14 @@ class Voyage:
         for other in self.fleet:
             if other.due <= run.clock:
                 ahead = here if run.chases else run.ahead((run.clock // HOUR + 1) * HOUR)
-                other.steer(self.sea, self.chart, run.clock, here, ahead)
+                other.steer(self.sea, self.chart, self._sky(run.clock), run.clock, here, ahead)
                 fresh = fresh or other is self.quarry
             other.mark(run.clock)
         if self.quarry is not None and fresh:
             run.steer(others.by_water(self.chart, here, self.quarry.way[-1]))
+
+    def _sight(self) -> float:
+        return others.SIGHT * self._sky(self.run.clock).clear
 
     def _far(self, other: Other) -> float:
         return other.far(self.run.clock, self.run.point)
@@ -188,7 +229,7 @@ class Voyage:
     def forecast(self) -> tuple[tuple[int, int, int], ...]:
         """See :meth:`aigm.ruleset.Sails.forecast`."""
         run, quarry = self.run, self.quarry
-        self.fleet = [quarry] if quarry else []
+        self.fleet, self.known = [quarry] if quarry else [], run.clock // DAY
         last = run.clock + CHASE
         while not run.arrived:
             self._steer()
@@ -197,14 +238,15 @@ class Voyage:
                 far = self._far(quarry)
                 if far <= others.REACH:
                     break
-                if far > others.SIGHT or run.clock > last:
+                if far > self._sight() or run.clock > last:
                     raise IntentError(f"{self.changes.name(self.ship)} can't catch {quarry.name}")
         return (*run.marks, (run.clock, *run.point))
 
-    def sail(self, seed: int, until: int | None = None, aboard: Sequence[str] = ()) -> Passage:
+    def sail(self, until: int | None = None, aboard: Sequence[str] = ()) -> Passage:
         """Sail to the first event or to ``until``; see :meth:`aigm.ruleset.Sails.sail`. When
         someone ``aboard`` bleeds to death, that is an event too."""
         sea, changes, ship, run, held = self.sea, self.changes, self.ship, self.run, self.held
+        seed = self.seed
         start, name, notes = changes.clock, changes.name(ship), changes.notes
         yard.stamp(changes, ship)
         others.forget(changes, ship, "inside")  # out of every land's region
@@ -215,7 +257,7 @@ class Voyage:
                 others.forget(changes, eid, IN_SIGHT_OF)  # what was beside it falls behind
         gone: list[tuple[str, tuple[tuple[int, int, int], ...]]] = []
         rolls: list[Roll] = []
-        facts = []
+        facts, arrivals = [], []
         stop, met = "ordered", ""
         dying = [due for eid in aboard if (due := sheet.dies_at(changes[eid])) and due > start]
         last = min(t for t in (until, *dying) if t is not None) if dying else until
@@ -237,7 +279,7 @@ class Voyage:
                     ends = (name, other.name) if chased else (other.name, name)
                     notes.append(f"{ends[0]} comes up with {ends[1]}.")
                     others.forget(changes, other.id, SIGHTED)
-                elif self._far(other) > others.SIGHT:
+                elif self._far(other) > self._sight():
                     if other is self.quarry and stop == "ordered":
                         stop = "event"
                     notes.append(f"{other.name} is lost from sight.")
@@ -252,12 +294,28 @@ class Voyage:
                 if out := voyage.use_stores(held):
                     stop = "event" if stop == "ordered" else stop
                     notes += [f"The {store} has run out." for store in out]
-                facts.append((now, voyage.stores_left(held)))
+            sky = self._sky(now)
+            if now == sky.breaks and not run.arrived:
+                notes += self._storm(sky)
+                stop = "event" if stop == "ordered" else stop
+            elif now % DAY == 0 and sky.breaks and stop == "ordered":
+                stop = "warned"
+                notes.append("Dark clouds gather: a storm will break within the day.")
+            if now % DAY == 0 or now == sky.breaks:
+                facts.append((now, self._facts()))
+                if self.quarry is None:
+                    arrivals.append((now, self._arrival()))
             if at == now:
                 stop = "met"
                 met = self._meet(dice)
             if at == now or (at is None and now % DAY == 0):
                 rolls += dice.log  # shown once the day's die is settled, so it gives nothing away
+
+        for day in range(start // DAY, (run.clock - 1) // DAY + 1) if sea.weather else ():
+            sky = self._sky(day * DAY)
+            # The hour of a storm still to come stays hidden from a ship at sea.
+            hidden = not run.arrived and sky.breaks is not None and sky.breaks > run.clock
+            rolls += sky.dice.log[:-1] if hidden else sky.dice.log
 
         track = (*run.marks, (run.clock, *run.point))
         seen = [*gone, *((o.id, o.track(run.clock)) for o in self.fleet if o.marks)]
@@ -267,8 +325,37 @@ class Voyage:
         changes.tick(run.clock - start)
         sheet.bleed_out(changes, aboard)
         details = {"notes": notes, "stop": stop, **({"met": met} if met else {})}
-        resolution = Resolution(True, summary, deltas=changes.deltas, details=details)
-        return Passage(resolution, tuple(rolls), run.clock, stop, track, tuple(facts), tuple(seen))
+        if stop == "warned":
+            details["advice"] = (
+                "Choose a port to shelter in, or sail on: a storm can damage the hull."
+            )
+        if sea.weather:
+            details["weather"] = self._sky(run.clock).words(run.clock)
+        return Passage(
+            Resolution(True, summary, deltas=changes.deltas, details=details),
+            tuple(rolls),
+            run.clock,
+            stop,
+            track,
+            tuple(facts),
+            tuple(seen),
+            tuple(arrivals),
+        )
+
+    def _storm(self, sky: Weather) -> list[str]:
+        """A storm breaks over the ship: the crew is tested, and a failure costs the hull the
+        pack's damage. It never sinks a ship by itself (D-251)."""
+        name, block = self.changes.name(self.ship), {**self.block, **self.held}
+        skill, _ = voyage.skill_now(self.sea, block, self.run.clock)
+        (d20,) = sky.dice.roll(1, 20, label="crew in the storm")
+        notes = [f"A storm breaks over {name}."]
+        if d20 == 20 or (d20 != 1 and d20 + skill >= self.sea.dr):
+            return [*notes, "The crew rides it out."]
+        harm = next((r.damage for r in self.sea.winds if r.effect == "storm"), None)
+        hurt = sheet.roll(sky.dice, harm, "storm") if harm else 0
+        hurt = min(hurt, max(0, block["hp"] - 1))
+        self.held["hp"] = block["hp"] - hurt
+        return [*notes, f"The hull takes {hurt} damage: {self.held['hp']} HP left."]
 
     def _end(self, stop: str) -> str:
         """Keep where every ship is now, and say how far the party's has come."""
@@ -324,6 +411,7 @@ class Voyage:
                 (bearing,) = dice.roll(1, 360, label="where")
                 (heading,) = dice.roll(1, 360, label="their heading")
                 unit = self.course["unit"][1]
+                miles = max(2, round(miles * self._sky(self.run.clock).clear))
                 spot = others.place(self.chart, self.run.point, miles, unit, bearing)
             made = []
             for kind, number in row.ships:

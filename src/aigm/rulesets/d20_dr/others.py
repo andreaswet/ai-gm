@@ -20,6 +20,7 @@ from aigm.rulesets.d20_dr import ships
 from aigm.rulesets.d20_dr.sea import HEADINGS, Sea
 from aigm.rulesets.d20_dr.sheet import DAY, HOUR, Changes
 from aigm.rulesets.d20_dr.ships import ShipType
+from aigm.rulesets.d20_dr.weather import Weather
 
 SIGHT, REACH = 15, 1
 """How far off a ship is lost from sight, and from where it has come up, in the map's unit."""
@@ -42,6 +43,8 @@ class Other:
     unit: tuple[str, float]
     speed: int
     """Hexes a day."""
+    sails: bool = True
+    """Whether it needs the wind."""
     marks: list[tuple[int, int, int]] = field(default_factory=list)
     """(clock, x, y) at each turn of its way, for the player to see it move."""
 
@@ -54,8 +57,8 @@ class Other:
         way = [(x, y) for x, y in held["way"]]
         unit = (held["unit"][0], held["unit"][1])
         speed = 0 if block.get("sunk") or block.get("broken") else block["speed"]
-        name = changes.name(eid)
-        return cls(eid, name, held["mind"], held["heading"], way, held["since"], unit, speed)
+        ship = (eid, changes.name(eid), held["mind"], held["heading"], way, held["since"])
+        return cls(*ship, unit, speed, types[block["type"]].wind != "none")
 
     def to_json(self, clock: int, here: Point) -> JSON:
         return {
@@ -87,7 +90,9 @@ class Other:
         far = max(1.0, self.far(clock, here))
         return f"{miles(far, self.unit[0])} {compass(here, self.spot(clock))}"
 
-    def steer(self, sea: Sea, chart: Terrain, clock: int, here: Point, ahead: Point) -> None:
+    def steer(
+        self, sea: Sea, chart: Terrain, sky: Weather, clock: int, here: Point, ahead: Point
+    ) -> None:
         """Choose the way until the next full hour. The party's ship is at ``here``, and will
         be at ``ahead`` by then."""
         start, self.since = self.spot(clock), clock
@@ -96,6 +101,7 @@ class Other:
         def run(heading: str) -> int:
             slow = sea.slow if heading in sea.slow_headings else 0
             hexes = max(1, self.speed - slow) if self.speed else 0
+            hexes = sky.hexes(hexes) if hexes and self.sails else hexes
             return round(hexes * sea.hex * self.unit[1] * (self.due - clock) / DAY)
 
         if self.mind == "hunts":

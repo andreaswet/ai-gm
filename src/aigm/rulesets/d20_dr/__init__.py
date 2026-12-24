@@ -63,6 +63,7 @@ from aigm.rulesets.d20_dr import (
     sheet_view,
     ships,
     voyage,
+    weather,
     yard,
 )
 from aigm.rulesets.d20_dr.gear import FoeAttack, Weapon
@@ -1326,15 +1327,20 @@ class D20DR:
     ) -> Passage:
         sea, changes, ship, block = self._under_sail(state)
         aboard = [eid for eid in state["scene"]["present"] if eid in changes]
-        voyage = sailing.Voyage(sea, chart, self.pack.ships, changes, ship, block, course)
-        return voyage.sail(seed, until, aboard)
+        voyage = sailing.Voyage(sea, chart, self.pack.ships, changes, ship, block, course, seed)
+        return voyage.sail(until, aboard)
 
     def forecast(
-        self, state: JSON, course: JSON, chart: Terrain
+        self, state: JSON, course: JSON, chart: Terrain, seed: int
     ) -> tuple[tuple[int, int, int], ...]:
         sea, changes, ship, block = self._under_sail(state)
-        voyage = sailing.Voyage(sea, chart, self.pack.ships, changes, ship, block, course)
+        voyage = sailing.Voyage(sea, chart, self.pack.ships, changes, ship, block, course, seed)
         return voyage.forecast()
+
+    def weather(self, state: JSON, seed: int) -> str:
+        sea, clock = self.pack.sea, int(state.get("clock", 0))
+        on = sea is not None and sea.weather
+        return weather.of_day(sea, seed, clock // sheet.DAY).words(clock) if on else ""
 
     def _crew_morale(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         here, block = self._own_ship(action, state, changes)

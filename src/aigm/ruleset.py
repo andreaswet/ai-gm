@@ -896,7 +896,9 @@ class Passage:
     """When it stopped."""
     stop: str
     """Why: ``arrived``, ``met`` (someone or something is met), ``event`` (anything else the
-    player should know at once) or ``ordered`` (the time asked for)."""
+    player should know at once), ``warned`` (the player may want to change course, and nothing
+    has happened yet; the resolution's ``advice`` says what can be done) or ``ordered`` (the
+    time asked for)."""
     track: tuple[tuple[int, int, int], ...]
     """Where it was: (clock, x, y) at the start, at each turn of the way and change of pace,
     and at the end. Between two of them it goes at an even pace."""
@@ -905,6 +907,8 @@ class Passage:
     others: tuple[tuple[str, tuple[tuple[int, int, int], ...]], ...] = ()
     """The place ID of each other ship in sight on the way, and its own ``track``, which ends
     early when the ship is lost from sight."""
+    arrivals: tuple[tuple[int, int], ...] = ()
+    """(clock, when the ship would get there) each time the weather changed that."""
 
 
 @runtime_checkable
@@ -942,10 +946,15 @@ class Sails(Protocol):
         ...
 
     def forecast(
-        self, state: JSON, course: JSON, chart: Terrain
+        self, state: JSON, course: JSON, chart: Terrain, seed: int
     ) -> tuple[tuple[int, int, int], ...]:
-        """The :attr:`Passage.track` of ``course`` to its end, if nothing stops the ship.
-        Raises :class:`IntentError` when it would never come up with the ship it chases."""
+        """The :attr:`Passage.track` of ``course`` to its end, if nothing stops the ship and
+        with no more of the weather than anyone aboard can know. Raises :class:`IntentError`
+        when it would never come up with the ship it chases."""
+        ...
+
+    def weather(self, state: JSON, seed: int) -> str:
+        """Today's weather at sea for the player, or "" when the rules have none."""
         ...
 
     def give_ship(self, state: JSON, ship: str) -> list[StateDelta]:

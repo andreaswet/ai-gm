@@ -129,7 +129,15 @@ site = "old_mill"
   holds it back); one elsewhere leaves its trace there and becomes news someone
   may tell. The final move happens where the party is. The narrator sees only
   these released parts and the clues where the party is; the player never sees
-  the plan.
+  the plan. A plan you add to a pack later runs only in campaigns that have not had an
+  adventure of the AI's own.
+- A plan may **change people** (D-332). `foe` in `[plan]` is the ID of the pack person
+  behind it: when they die, the plan is over. A move may list `dies = ["<person>"]` and
+  `goes = { <person> = "<place>" }`; code makes it so when the move happens without the
+  party. When the party is there, the story decides, and while one of these people is with
+  the party elsewhere the move waits. `needs = ["<person>"]` names who else must be alive
+  for it, and `after = "<move>"` the earlier move it follows from, on the same day or before. A move that needs the
+  dead never happens, nor does what follows from it; a final move stopped so ends the plan.
 
 ```toml
 [plan]
@@ -153,6 +161,19 @@ final = true
 [[plan.clues]]
 place = "old_mill"
 text = "A purse with the widow's mark lies in the goblins' loft."
+```
+
+- **Secrets** are optional: `[[secrets]]` blocks with an `id` (not `s1`, `s2` and so on) and
+  a `text` of at most 40 words, a fact that can be found in many ways (D-195). The narrator
+  gets one when it shares words with the scene, often from the first turn on, and code keeps
+  which are found. So write hints here. The answer to a mystery belongs only in the notes of
+  the place or person it is about, not in the background or a town's notes, which the
+  narrator reads all the time and may give away.
+
+```toml
+[[secrets]]
+id = "goblins_paid"
+text = "The goblins at the ford carry new coins. Somebody pays them."
 ```
 
 - **Goal** is optional: a `[goal]` table for a campaign goal made of hidden
@@ -370,6 +391,8 @@ job_examples = ["clear a lair", "hunt a beast", "lay a ghost to rest"]
   present (person IDs from the pack, may be empty) and a `pace`: `relaxed`
   (look around first) or `action` (straight into it). The new-campaign form
   lists them; the player can still write their own start.
+- A start's **`opening`** is one thing that happens as play begins and gives the player
+  something to react to (D-195). The loader warns about a start without one.
 - A start may also list **foes** present when play begins (D-129): a `kind`
   from the rules pack's foe sheets, a `count` (1 to 12, or `"party"` for one
   per player character) and an optional `name`. Several of one kind are

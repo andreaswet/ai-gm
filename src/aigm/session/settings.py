@@ -1103,15 +1103,17 @@ def _goal(table: object, state: GameState, errors: list[str]) -> Goal | None:
     return Goal(" ".join(item.split()), pieces, tuple(sites), given) if item is not None else None
 
 
+MOVE_KEYS = {"id", "day", "place", "what", "trace", "final", "needs", "after", "dies", "goes"}
 PLAN_LIMITS = {"who": 60, "what": 40, "trace": 40, "text": 40}
 """Words in each text of a hidden plan (D-144)."""
 
 
 def _plan(table: object, state: GameState, errors: list[str]) -> Plan | None:
-    """Optional ``[plan]``: ``who`` wants what and why, ``[[plan.moves]]`` (id, day, place,
-    what, trace, and ``final`` on the last) and ``[[plan.clues]]`` (place, text)."""
-    if not isinstance(table, dict) or set(table) - {"who", "moves", "clues"}:
-        errors.append("plan needs who, moves and optional clues")
+    """Optional ``[plan]``: ``who`` wants what and why, the ``foe`` behind it if a pack
+    person is, ``[[plan.moves]]`` (id, day, place, what, trace, ``final`` on the last, and
+    who ``needs``, ``dies`` and ``goes`` name, D-332) and ``[[plan.clues]]`` (place, text)."""
+    if not isinstance(table, dict) or set(table) - {"who", "foe", "moves", "clues"}:
+        errors.append("plan needs who, moves and optional foe and clues")
         return None
     start = len(errors)
 
@@ -1128,7 +1130,17 @@ def _plan(table: object, state: GameState, errors: list[str]) -> Plan | None:
             errors.append(f"{label}: place must be a place ID in the pack")
         return str(pid)
 
+    def people(value: object, label: str) -> tuple[str, ...]:
+        """Pack person IDs; no value is nobody."""
+        ids = value if isinstance(value, list) else [value] if value is not None else []
+        folk = {e.id for e in state.entities.values() if e.kind == "character"}
+        found = tuple(e for e in ids if isinstance(e, str) and e in folk)
+        if len(found) != len(ids):
+            errors.append(f"{label} must name people in the pack")
+        return found
+
     who = text(table, "who", "plan")
+    foe = next(iter(people(table.get("foe"), "plan foe")), None)
     moves: list[Move] = []
     rows = table.get("moves")
     if not isinstance(rows, list) or not rows or not all(isinstance(r, dict) for r in rows):
@@ -1137,14 +1149,23 @@ def _plan(table: object, state: GameState, errors: list[str]) -> Plan | None:
     for index, row in enumerate(rows, 1):
         label = f"plan move {row.get('id') or index}"
         mid, day, final = row.get("id"), row.get("day"), row.get("final", False)
-        if set(row) - {"id", "day", "place", "what", "trace", "final"}:
-            errors.append(f"{label}: a move has only id, day, place, what, trace and final")
+        if unknown := set(row) - MOVE_KEYS:
+            errors.append(f"{label}: unknown fields {', '.join(sorted(unknown))}")
         if not isinstance(mid, str) or not _PLACE_ID.fullmatch(mid) or mid in {m.id for m in moves}:
             errors.append(f"{label}: needs a unique lowercase id")
         if type(day) is not int or day < 1:
             errors.append(f"{label}: day must be a whole number from 1")
         if not isinstance(final, bool):
             errors.append(f"{label}: final must be true or false")
+        after = row.get("after")
+        days = {m.id: m.day for m in moves}
+        first = days.get(after) if isinstance(after, str) else None
+        if after is not None and (first is None or type(day) is int and day < first):
+            errors.append(f"{label}: after must name a move listed before it, on no later day")
+        goes = row.get("goes", {})
+        if not isinstance(goes, dict):
+            errors.append(f"{label}: goes must be a table of people and places")
+            goes = {}
         moves.append(
             Move(
                 str(mid),
@@ -1153,6 +1174,14 @@ def _plan(table: object, state: GameState, errors: list[str]) -> Plan | None:
                 text(row, "what", label),
                 text(row, "trace", label),
                 final is True,
+                people(row.get("needs"), f"{label} needs"),
+                after if isinstance(after, str) else None,
+                people(row.get("dies"), f"{label} dies"),
+                tuple(
+                    (eid, place({"place": pid}, f"{label} goes"))
+                    for eid, pid in goes.items()
+                    if people(eid, f"{label} goes")
+                ),
             )
         )
     finals = [m for m in moves if m.final]
@@ -1167,7 +1196,7 @@ def _plan(table: object, state: GameState, errors: list[str]) -> Plan | None:
         clues.append(
             Clue(place(row, f"plan clue {index}"), text(row, "text", f"plan clue {index}"))
         )
-    return Plan(who, tuple(moves), tuple(clues)) if len(errors) == start else None
+    return Plan(who, tuple(moves), tuple(clues), foe=foe) if len(errors) == start else None
 
 
 def _rumors(rows: object, state: GameState, errors: list[str]) -> tuple[Rumor, ...]:

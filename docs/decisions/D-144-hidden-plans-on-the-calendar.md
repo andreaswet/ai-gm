@@ -15,4 +15,4 @@
 
 **Why:** Andreas chose this on 2026-12-16 after seeing a similar feature in another AI game master. A long campaign feels alive when the other side acts while the party is away. Keeping the moves in the pack and the dates in code stops the AI from forgetting or contradicting them (golden rule 7), the reason D-127 gave against an AI-kept plot. This rules out AI-written plans, branching scripts and moves counted in turns.
 
-**Status:** accepted
+**Status:** accepted; moves that change people in D-332

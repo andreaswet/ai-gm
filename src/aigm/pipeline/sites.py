@@ -359,7 +359,7 @@ def _own_land(state: GameState, atlas: Atlas, region: str) -> tuple[WorldMap, se
 
 
 def told_deltas(state: GameState, narration: str) -> list[StateDelta]:
-    """Prep's sites the narration names, or the party is at, go on the player's map."""
+    """Unheard places the narration names, or the party is at, go on the player's map."""
     chain = {p.id for p in state.place_chain(state.scene.location)}
     text = narration.casefold()
     return [

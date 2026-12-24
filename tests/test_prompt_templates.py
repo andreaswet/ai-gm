@@ -144,6 +144,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "business.v1.md",
         "ending.v1.md",
         "secrets.v1.md",
+        "side_story.v1.md",
         "secrets_report.v2.md",
         "anthropic-respond.v1.md",
         "jobs.v1.md",

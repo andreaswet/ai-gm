@@ -10,6 +10,7 @@ from aigm.core.clock import clock_label
 from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.pipeline import Providers
+from aigm.pipeline.sites import told_deltas
 from aigm.pipeline.walks import walk_miles, walk_time
 from aigm.rulesets.d20 import CLOCK_UNITS
 from aigm.rulesets.d20_dr import with_rules_pack
@@ -153,6 +154,37 @@ def test_the_map_tab_says_how_long_the_walk_is(tmp_path: Path) -> None:
         "east_landing": "",
         "reedcross": "4 hours on foot",
     }
+
+
+def test_a_hidden_place_goes_on_the_map_once_it_is_named(tmp_path: Path) -> None:
+    data = _data(tmp_path)
+    toml = data / "settings" / "brackenreach" / "setting.toml"
+    toml.write_text(
+        toml.read_text().replace('id = "reedcross"', 'id = "reedcross"\nhidden = true', 1)
+    )
+    game = _game(tmp_path, data)
+    view = game.map_view()
+    assert view is not None and "reedcross" not in {p.id for p in view.points}
+    named = told_deltas(game._state, "She points down the bank, toward Reedcross.")
+    assert [d.target for d in named] == ["reedcross"]
+    assert told_deltas(game._state, "She points down the bank.") == []
+
+
+def test_a_campaign_can_start_at_a_hidden_place(tmp_path: Path) -> None:
+    data = _data(tmp_path)
+    toml = data / "settings" / "brackenreach" / "setting.toml"
+    toml.write_text(
+        toml.read_text().replace('id = "alderbank"', 'id = "alderbank"\nhidden = true', 1)
+    )
+    view = _game(tmp_path, data).map_view()
+    assert view is not None and view.marker is not None
+    assert view.marker.id == "alderbank"
+
+
+def test_hidden_is_yes_or_no(tmp_path: Path) -> None:
+    data = _data(tmp_path, 'hidden = "yes"\n')
+    with pytest.raises(SettingPackError, match="hidden must be true or false"):
+        load_setting_pack(data / "settings" / "brackenreach")
 
 
 @pytest.mark.parametrize("size", ["[20]", "[20, 0]", '"far"', "20"])

@@ -27,6 +27,7 @@ from aigm.core.worldmap import (
     parse_terrain,
     parse_world_map,
 )
+from aigm.pipeline.charts import UNHEARD
 from aigm.pipeline.curses import Curse
 from aigm.pipeline.endings import Ending
 from aigm.pipeline.extraction import FACTION, FACTION_LIMIT, GOAL_LIMIT, PLACE_LIMIT
@@ -268,6 +269,8 @@ class SettingPack:
     """What makes the dead of a region rise, until it is lifted (D-336)."""
     endings: tuple[Ending, ...] = ()
     """The ways its adventure can end, the first that comes about being the one (D-337)."""
+    side_stories: tuple[Ending, ...] = ()
+    """Smaller stories beside the adventure, each with what brings it to its end (D-344)."""
 
     @property
     def has_map_tab(self) -> bool:
@@ -593,7 +596,10 @@ def load_setting_pack(folder: Path) -> SettingPack:
     omens = _rows(data.get("omens", []), "omens", errors)
     plan = _plan(data["plan"], state, errors) if "plan" in data else None
     curse = _curse(data["curse"], plan, state, errors) if "curse" in data else None
-    endings = _endings(data.get("endings", []), plan, state, errors)
+    endings = _endings(data.get("endings", []), "ending", plan, state, errors)
+    if endings and plan is None:
+        errors.append("endings need a [plan] to end")
+    stories = _endings(data.get("side_stories", []), "side story", plan, state, errors)
     adventure_kinds = _adventure_kinds(data.get("adventure_kinds", {}), errors)
     secrets = _secrets(data.get("secrets", []), errors)
     sparks = _sparks(data.get("sparks"), tables, errors)
@@ -657,6 +663,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
         climate=climate,
         curse=curse,
         endings=endings,
+        side_stories=stories,
     )
 
 
@@ -898,25 +905,24 @@ def _curse(table: object, plan: Plan | None, state: GameState, errors: list[str]
 
 
 def _endings(
-    rows: object, plan: Plan | None, state: GameState, errors: list[str]
+    rows: object, name: str, plan: Plan | None, state: GameState, errors: list[str]
 ) -> tuple[Ending, ...]:
-    """Optional ``[[endings]]`` of the pack's ``[plan]``: ``id``, ``text``, what it comes
-    ``on``, and what it changes: who ``dies`` or ``goes`` where, ``places`` with their new
-    descriptions, and the ``standing`` of groups and people (D-337)."""
+    """Optional ``[[endings]]`` of the pack's ``[plan]`` or its ``[[side_stories]]``, each a
+    ``name``: ``id``, ``text``, what it comes ``on``, and what it changes: who ``dies`` or
+    ``goes`` where, ``places`` with their new descriptions, and the ``standing`` of groups
+    and people (D-337, D-344)."""
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
-        errors.append("endings must be a list of ending tables")
+        errors.append(f"each {name} must be a table in a list")
         return ()
-    if rows and plan is None:
-        errors.append("endings need a [plan] to end")
     kinds = {eid: e.kind for eid, e in state.entities.items()}
     out: list[Ending] = []
     for index, row in enumerate(rows, 1):
-        label = f"ending {row.get('id') or index}"
-        if unknown := row.keys() - {"id", "on", "text", "dies", "goes", "places", "standing"}:
+        label = f"{name} {row.get('id') or index}"
+        if unknown := row.keys() - ENDING_KEYS:
             errors.append(f"{label}: unknown fields {', '.join(sorted(unknown))}")
         eid = _text(row.get("id"), f"{label} id", errors)
         if eid in {e.id for e in out}:
-            errors.append(f"{label}: ending IDs must be unique")
+            errors.append(f"{label}: {name} IDs must be unique")
         text = _limited(row, "text", f"{label} text", ENDING_LIMIT, errors)
         if "text" not in row:
             errors.append(f"{label} text must be non-empty text")
@@ -924,8 +930,10 @@ def _endings(
         dies = _ids(row.get("dies", []), f"{label} dies", errors)
         goes, places = row.get("goes", {}), row.get("places", {})
         felt = row.get("standing", {})
-        if any(kinds.get(who) != "character" for who in dies):
-            errors.append(f"{label} dies must name people in the pack")
+        needs = _ids(row.get("needs", []), f"{label} needs", errors)
+        for key, people in (("dies", dies), ("needs", needs)):
+            if any(kinds.get(who) != "character" for who in people):
+                errors.append(f"{label} {key} must name people in the pack")
         if not _placed(goes, state):
             errors.append(f"{label} goes must give people in the pack a place each")
         if not isinstance(places, dict) or any(
@@ -953,6 +961,7 @@ def _endings(
                     tuple(goes.items()),
                     places,
                     felt,
+                    needs,
                 )
             )
     return tuple(out)
@@ -1257,6 +1266,7 @@ def _goal(table: object, state: GameState, errors: list[str]) -> Goal | None:
 
 
 ENDING_LIMIT = 60
+ENDING_KEYS = {"id", "on", "text", "needs", "dies", "goes", "places", "standing"}
 """Words in how an adventure ended (D-337)."""
 MOVE_KEYS = {"id", "day", "place", "what", "trace", "final", "needs", "after", "dies", "goes"}
 PLAN_LIMITS = {"who": 60, "what": 40, "trace": 40, "text": 40}
@@ -1771,6 +1781,11 @@ def _place(index: int, row: dict[str, object], errors: list[str]) -> Entity | No
         if not isinstance(row[BY_BOAT], bool):
             errors.append(f"{label}: {BY_BOAT} must be true or false")
         attrs[BY_BOAT] = row[BY_BOAT]
+    if "hidden" in row:  # off the player's map until they hear of it (D-345)
+        if not isinstance(row["hidden"], bool):
+            errors.append(f"{label}: hidden must be true or false")
+        elif row["hidden"]:
+            attrs[UNHEARD] = True
     if "kin" in row:  # who lives here, weighting the ruleset's kin for new people (D-068)
         kin = row["kin"]
         if (

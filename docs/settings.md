@@ -188,8 +188,9 @@ ends = { dead = ["widow_marsh"], moves = ["toll_taken"] }
   above), and `text`, how it ended, in at most 60 words. It may change the world: who `dies`,
   who `goes` where, `places` with a new description, and `standing`, the points a group or a
   person who knows the party thinks better or worse of it. Whoever is with the party at that
-  moment is left to the story. List the endings that need more before those that need less: a
-  plan whose `foe` dies, or whose final move passes, is over even when no ending fits.
+  moment is left to the story. `needs` names who must be alive for it. List the endings that
+  need more before those that need less: a plan whose `foe` dies, or whose final move passes,
+  is over even when no ending fits.
 
 ```toml
 [[endings]]
@@ -199,6 +200,19 @@ text = "The widow is dead and nobody takes toll on the causeway any more."
 goes = { lost_heir = "old_mill" }
 places = { causeway = "A plank road through the reeds, open to anyone." }
 standing = { reed_council = 25 }
+```
+
+- **Side stories** are optional (D-344): `[[side_stories]]` blocks, written just like endings.
+  Each comes to its end once, whether or not the adventure is over, and the narrator is told on
+  that turn. They need no `[plan]`. Who `dies` or `goes` somewhere does so even beside the
+  party.
+
+```toml
+[[side_stories]]
+id = "heir_home"
+on = { at = { lost_heir = "old_mill" } }
+text = "The heir is home, and the mill wheel turns again."
+standing = { reed_council = 5 }
 ```
 
 - **Secrets** are optional: `[[secrets]]` blocks with an `id` (not `s1`, `s2` and so on) and
@@ -518,7 +532,9 @@ second one (a campaign uses one setting, D-141).
    on that map. If the map is to scale, add how many miles it shows across and
    down, such as `size_miles = [16, 11]`: walks between its places then take time,
    and may meet someone from the region's encounter table (D-335). Give a place
-   nobody can walk to, such as a reef, `by_boat = true`.
+   nobody can walk to, such as a reef, `by_boat = true`. Give a place the player
+   should find or hear of first `hidden = true`: it stays off their map until the
+   GM names it or they get there (D-345).
 3. Add its towns, sites and people with `inside` (or `home`) pointing at the new
    region.
 4. Say how to get there in the hidden `notes` of the border regions next to it,

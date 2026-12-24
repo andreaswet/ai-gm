@@ -123,7 +123,7 @@ from aigm.pipeline.details import (
     question_due,
     subject,
 )
-from aigm.pipeline.endings import Ending, ending_deltas
+from aigm.pipeline.endings import Ending, ending_deltas, side_story_brief, side_story_deltas
 from aigm.pipeline.errands import (
     ERRAND_SCHEMA,
     FALSE_NEWS,
@@ -638,6 +638,7 @@ class TurnPrompts:
     secrets_report: str = field(default_factory=lambda: "\n\n" + load_fragment("secrets_report", 2))
     """How to report a secret the narration revealed, for the extractor (#768)."""
     ending: str = field(default_factory=lambda: load_fragment("ending", 1))
+    side_story: str = field(default_factory=lambda: load_fragment("side_story", 1))
     """An adventure that ended this turn and what changed, in the narrator's brief (#767)."""
     changed: str = field(default_factory=lambda: load_fragment("changed", 1))
     """What changed at a place since the party last heard, in the narrator's brief (#764)."""
@@ -980,6 +981,8 @@ class TurnPipeline:
     """The setting's sites with rooms, and the ways between those (D-339)."""
     endings: tuple[Ending, ...] = ()
     """The ways the setting's own adventure can end (D-337)."""
+    side_stories: tuple[Ending, ...] = ()
+    """The setting's smaller stories, each with what ends it (D-344)."""
     secrets: Sequence[Secret] = ()
     """The setting's free secrets, not tied to a place (D-195)."""
     adventure_kinds: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
@@ -2441,6 +2444,8 @@ class TurnPipeline:
         # Which way the adventure went (D-337), after the plans and the tasks too.
         ended_so = self._ending(new_state)
         new_state = _apply_scene(self.ruleset, new_state, ended_so, turn, laid, dropped)
+        aside = side_story_deltas(new_state, self.side_stories)
+        new_state = _apply_scene(self.ruleset, new_state, aside, turn, laid, dropped)
         plans = plans_of(new_state, self.hidden_plan)
         # The dead of a cursed land get up at sunset, or the curse ends (D-336). After the
         # plans and the tasks, either of which may have ended it this turn.
@@ -2607,6 +2612,7 @@ class TurnPipeline:
             now = change_deltas(start, new_state, plans, clock_day(new_state, clock_units))
             preview = _apply_scene(self.ruleset, new_state, now, turn, [], [])
             brief += ending_brief(preview, plans, self.prompts.ending)
+        brief += side_story_brief(new_state, self.side_stories, self.prompts.side_story)
         stalled = move_due and new_state.scene.location == state.scene.location
         secret_offer = offered_secrets(new_state, self.secrets, player_input, stalled)
         brief += secrets_brief(secret_offer, self.prompts.secrets)  # free secrets (#768)

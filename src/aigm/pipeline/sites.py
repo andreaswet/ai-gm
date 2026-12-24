@@ -313,7 +313,9 @@ def prep_spots(
             world, land = found
             free = land - _taken(state, atlas, world) - placed.get(world.id, set())
             if (kind := value.get("type")) in TYPES:
-                shore = {n for h in land for n in neighbours(h) if world.inside(n)} - land
+                # Only the water beside it: more land there is past its edge or another's.
+                ring = {n for h in land for n in neighbours(h) if world.inside(n)}
+                shore = {n for n in ring if world.is_water(n)}
                 free |= shore - _taken(state, atlas, world) - placed.get(world.id, set())
                 free = {h for h in free if fits(world, h, kind)}
             if free:

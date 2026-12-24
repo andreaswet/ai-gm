@@ -11,6 +11,7 @@ from aigm.core import CAMPAIGN_TARGET, Entity, GameState
 from aigm.core.delta import apply_delta
 from aigm.core.hexes import distance
 from aigm.core.state import Scene
+from aigm.core.worldmap import Atlas, parse_world_map
 from aigm.dice import BACKGROUND, Dice
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.llm.prompts import load_fragment
@@ -462,6 +463,27 @@ def test_a_site_prep_makes_stands_on_its_own_regions_land(pack: SettingPack) -> 
     # A place inside a town has no spot of its own, nor has one on land with no room.
     state = _prepped(_state(pack), pack, {"name": "Cellar", "scale": "area", "inside": "gullhaven"})
     assert "at" not in state.entities["cellar"].attrs
+
+
+def test_a_typed_site_keeps_to_its_regions_ground() -> None:
+    # One row of land with a region near each end: B's half is not for A's hut.
+    lands = {"~": {"type": "sea", "water": True}, "g": {"type": "grass"}}
+    data = {"name": "Row", "hex_size": 1, "unit": "miles", "lands": lands}
+    rows = ["~" * 12, "~" + "g" * 10 + "~", "~" * 12]
+    errors: list[str] = []
+    places = {"a": [1, 1], "b": [7, 1]}
+    world = parse_world_map("row", {**data, "rows": rows, "places": places}, errors)
+    assert world is not None, errors
+    regions = {r: Entity(r, "place", {"name": r, "scale": "region"}) for r in "ab"}
+    row = {"kind": "place", "name": "Hut", "scale": "location", "inside": "a", "type": "hut"}
+    for seed in range(12):
+        (made,) = prep_spots(
+            [StateDelta("create", "hut", "", row)],
+            GameState(entities=dict(regions)),
+            Atlas({"row": world}),
+            Dice(seed),
+        )
+        assert made.value["at"]["hex"][0] <= 4
 
 
 def test_a_site_prep_makes_stays_off_the_players_map_until_told(pack: SettingPack) -> None:

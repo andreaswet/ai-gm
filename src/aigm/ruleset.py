@@ -1102,6 +1102,19 @@ class Walks(Protocol):
 
 
 @runtime_checkable
+class Rises(Protocol):
+    """Optional: the dead of a cursed region get up again (D-336)."""
+
+    def can_rise(self, character: JSON) -> bool:
+        """Whether this dead character is one to rise: what was undead already isn't."""
+        ...
+
+    def stand_up(self, character: JSON) -> JSON:
+        """The attributes to set so that a dead character is back, whole again."""
+        ...
+
+
+@runtime_checkable
 class Travels(Protocol):
     """Optional: whether the party is part way along a journey (D-217). The scene's place
     is then where they set out from, not where they are, so the game gives no spot on the

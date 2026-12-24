@@ -179,6 +179,8 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "tell.v1.md",
         "threat_sign.v1.md",
         "foes_near.v1.md",
+        "risen.v1.md",
+        "curse_lifted.v1.md",
         "cost.v1.md",
         "foe_purpose.v1.md",
         "foe_purpose_end.v1.md",

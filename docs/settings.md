@@ -138,8 +138,8 @@ site = "old_mill"
   `goes = { <person> = "<place>" }`; code makes it so when the move happens without the
   party. When the party is there, the story decides, and while one of these people is with
   the party elsewhere the move waits. `needs = ["<person>"]` names who else must be alive
-  for it, and `after = "<move>"` the earlier move it follows from, on the same day or before. A move that needs the
-  dead never happens, nor does what follows from it; a final move stopped so ends the plan.
+  for it, and `after = "<move>"` the earlier move it follows from, on the same day or before.
+  A move that needs the dead never happens, nor does what follows from it; a final move stopped so ends the plan.
 
 ```toml
 [plan]
@@ -163,6 +163,23 @@ final = true
 [[plan.clues]]
 place = "old_mill"
 text = "A purse with the widow's mark lies in the goblins' loft."
+```
+
+- **Curse** is optional (D-336): in its `region`, whoever dies gets up at the next sunset,
+  once the party is there to see it, as the foe sheet `rises_as` from the rules pack. The
+  person stays dead; a risen one who falls stays down. People under `returns` come back as
+  themselves at the place given, every sunset. `ends` lists what lifts the curse for good,
+  any one of them: `dead` people, `moves` of the plan, `tasks` done, or people `at` a
+  place, as in `at = { lost_heir = "old_mill" }`; `lifted` says what the
+  party then sees. It needs a ruleset that raises the dead, such as d20_dr.
+
+```toml
+[curse]
+region = "mereward"
+rises_as = "zombie"
+lifted = "The marsh lights go out, one by one, and don't come back."
+returns = { drowned_abbot = "old_mill" }
+ends = { dead = ["widow_marsh"], moves = ["toll_taken"] }
 ```
 
 - **Secrets** are optional: `[[secrets]]` blocks with an `id` (not `s1`, `s2` and so on) and

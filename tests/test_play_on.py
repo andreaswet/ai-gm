@@ -12,6 +12,7 @@ import pytest
 
 from aigm import registry
 from aigm.core import PARTY_TARGET, DeltaError, Entity, GameState, Scene, apply_delta
+from aigm.core.state import WAS_HERO
 from aigm.dice import Dice
 from aigm.ruleset import StateDelta
 from aigm.rulesets.d20 import D20, _Changes
@@ -80,6 +81,8 @@ def test_a_living_companion_can_take_up_the_tale(tmp_path: Path) -> None:
     reopened = _open(path, data)  # replayed from the recorded turn
     mara = reopened.scene_snapshot().player
     assert mara.id == "mara" and not reopened.ended
+    fallen = {e.id for e in reopened._state.entities.values() if WAS_HERO in e.attrs}
+    assert fallen == {"player"}  # so nothing in the story raises them (D-336)
     assert reopened.history()[-1].narration == "Mara takes up the tale."
     reopened.undo_turn()
     assert reopened.ended and reopened.successors() == (("mara", "Mara"),)
@@ -102,6 +105,7 @@ def test_a_new_character_is_made_and_joins_in_one_turn(tmp_path: Path) -> None:
     assert session.creating() is None and not session.ended
     assert session.summary().player_name == "Moss"
     reopened = _open(path, data)
+    assert reopened._state.entities["player"].attrs[WAS_HERO] is True
     assert reopened.scene_snapshot().player.id == "pc2" and "pc2" in [
         e.id for e in reopened.scene_snapshot().present
     ]

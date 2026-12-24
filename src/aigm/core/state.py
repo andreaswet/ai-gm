@@ -22,6 +22,8 @@ ENTITY_KINDS = ("character", "place", "item", "faction", "job", "appointment")
 one (D-059)."""
 LAST_PLACE = "last_place"
 """A character's last known place, kept by code only (D-032, golden rule 7)."""
+WAS_HERO = "was_hero"
+"""On a fallen character the player no longer plays, since another took up the tale (D-055)."""
 IN_SIGHT_OF = "in_sight_of"
 """On a place that isn't inside another: the ID of the place it can be seen from (D-246)."""
 SIGHTED = "sighted"

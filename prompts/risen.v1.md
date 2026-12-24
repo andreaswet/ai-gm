@@ -1,0 +1,1 @@
+The sun has set, and by the curse on this land the dead get up again: $names. They died here and now stand, dead but moving, with nothing left of who they were unless the scene says so. They are in the scene. Show them rising before anything else; whether it comes to a fight is the player's to choose. Code settles what they do in a fight.

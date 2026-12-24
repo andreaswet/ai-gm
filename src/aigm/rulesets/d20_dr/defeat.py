@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from aigm import goods
 from aigm.core.delta import SCENE_TARGET
 from aigm.dice import BACKGROUND, Dice
-from aigm.ruleset import ALLY, FOE_PURPOSE, JSON, StateDelta
+from aigm.ruleset import ALLY, FIGHTS_AS, FOE_PURPOSE, JSON, START_FOE, StateDelta
 from aigm.rulesets.d20_dr import prizes, sheet
 from aigm.rulesets.d20_dr.ground import Ground
 from aigm.rulesets.d20_dr.pack import RulesPack
@@ -39,10 +39,14 @@ _DEAD = re.compile(
 
 def _takes_prisoners(char: JSON) -> bool:
     """People do; beasts and the dead don't. A foe the pack doesn't know goes by its words."""
-    if char.get("creature", "humanoid") != "humanoid":
-        return False
-    words = " ".join(str(char.get(k) or "") for k in ("name", "label", "role", "foe_kind"))
-    return not _DEAD.search(words)
+    return char.get("creature", "humanoid") == "humanoid" and not undead(char)
+
+
+def undead(char: JSON) -> bool:
+    """Whether it was dead before the fight, as far as its words tell."""
+    keys = ("name", "label", "role", "foe_kind", FIGHTS_AS, START_FOE)
+    words = " ".join(str(char.get(k) or "") for k in keys)
+    return _DEAD.search(words) is not None
 
 
 def lost(changes: Changes, state: JSON, here: Sequence[str], pack: RulesPack) -> bool:

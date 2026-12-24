@@ -413,6 +413,13 @@ class D20DR:
         (roll,) = dice.roll(1, MEETS_ODDS, f"{BACKGROUND}someone on the way")
         return roll == 1
 
+    def can_rise(self, character: JSON) -> bool:
+        return not defeat.undead(character)
+
+    def stand_up(self, character: JSON) -> JSON:
+        whole = {"dead": False, **({"hp": m} if (m := character.get("max_hp")) else {})}
+        return whole | {k: v for k, v in sheet.HURTS.items() if character.get(k) is not None}
+
     # --- actions ----------------------------------------------------------------------
 
     def action_schema(self) -> JSON:

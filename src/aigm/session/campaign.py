@@ -49,6 +49,7 @@ from aigm.core.clock import clock_label, clock_part, is_dark
 from aigm.core.delta import apply_deltas, apply_recorded_delta, apply_recorded_in_place
 from aigm.core.hexes import HexBoard
 from aigm.core.standing import group_score, nations, step
+from aigm.core.state import WAS_HERO
 from aigm.dice import BACKGROUND, Dice
 from aigm.finds import IN_USE, in_use
 from aigm.llm import load_prompt
@@ -1189,7 +1190,8 @@ class CampaignSession:
         """Record one turn in which ``pc`` becomes the party, ending any fight their fallen
         friends lost."""
         state = self._state
-        deltas = [*deltas, StateDelta("set", PARTY_TARGET, "", [pc])]
+        deltas = [*deltas, *(StateDelta("set", old, WAS_HERO, True) for old in self._pcs())]
+        deltas.append(StateDelta("set", PARTY_TARGET, "", [pc]))
         if state.fight is not None:
             deltas.append(StateDelta("set", FIGHT_TARGET, "", None))
         if pc not in state.scene.present:
@@ -1608,6 +1610,7 @@ class CampaignSession:
             pipeline.asks = self.setting.asks
             pipeline.omens = self.setting.omens
             pipeline.hidden_plan = self.setting.plan
+            pipeline.curse = self.setting.curse
             pipeline.adventure_kinds = self.setting.adventure_kinds
             pipeline.secrets = self.setting.secrets
             pipeline.threats = self.setting.threats

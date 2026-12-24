@@ -30,6 +30,7 @@ from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, TurnResult, replay
 from aigm.pipeline.battlefields import FIGHT_MAPS, kept_maps, map_deltas
+from aigm.pipeline.curses import RISEN_FROM
 from aigm.rulesets.d20.fight import WAYS
 from aigm.session.settings import load_setting_pack
 from aigm.web.board import board_legend, board_list
@@ -164,6 +165,10 @@ def test_someone_no_longer_dead_or_here_lies_there_no_more() -> None:
     assert bodies() == ["orc"]
     state.entities["orc"].attrs = {**orc, "dead": False}
     assert bodies() == []
+    state.entities["orc"].attrs = {k: v for k, v in orc.items() if k != "last_place"}
+    assert bodies() == ["orc"]
+    state.add(Entity("orc_risen", "character", {"name": "The risen orc", RISEN_FROM: "orc"}))
+    assert bodies() == []  # a cursed one got up (D-336)
 
 
 def test_a_body_on_the_board_of_a_wider_place_stays_too() -> None:

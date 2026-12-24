@@ -109,8 +109,9 @@ def test_only_a_living_animal_that_is_here_grows() -> None:
 
 
 def test_a_second_growth_puts_its_attack_up_one_die() -> None:
-    bite = [{"name": "Bite", "damage": "d6+1"}]
+    venom = {"condition": "poisoned"}
+    bite = [{"name": "Bite", "damage": "d6+1", "on_hit": venom}, {"name": "Glare"}]
     state = _party(("dog", {"hp": 5, "max_hp": 5, "attacks": bite, GROWN: 1}))
     state, slip = _better(state)
-    assert state["entities"]["dog"]["attacks"] == [{"name": "Bite", "damage": "d8+1"}]
+    assert state["entities"]["dog"]["attacks"] == [{**bite[0], "damage": "d8+1"}, bite[1]]
     assert slip[-1][1].endswith("hits harder")

@@ -248,10 +248,17 @@ def animal_grows(changes: Changes, eid: str, dice: Dice) -> str:
 
 
 def _hits_harder(changes: Changes, eid: str) -> bool:
-    attacks = [fight.attack_json(a) for a in fight.foe_attacks(changes[eid])]
+    """The next damage die up for each attack; the rest of its row stays as it is written."""
+    rows = changes[eid].get("attacks")
+    if not isinstance(rows, list) or not rows:
+        rows = [fight.attack_json(a) for a in fight.foe_attacks(changes[eid])]
+    attacks = [dict(row) if isinstance(row, dict) else row for row in rows]
     better = False
     for row in attacks:
-        roll = roll_of(row["damage"], "attack")
+        try:
+            roll = roll_of(row["damage"], "attack")
+        except (KeyError, TypeError, ValueError):
+            continue
         if roll.count and roll.sides in HARDER:
             row["damage"], better = str(replace(roll, sides=HARDER[roll.sides])), True
     if better:

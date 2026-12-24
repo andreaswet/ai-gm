@@ -109,6 +109,13 @@ def test_spare_cannons_are_cargo_until_they_are_mounted(rs):
         _shift(rs, armed, "lose", 10)
 
 
+def test_cannons_of_every_kind_in_the_hold_can_be_mounted(rs):
+    held = {"bronze cannons": 1, "iron cannons": 1, "rum": 1}
+    state = _at_sea(rs, {"unarmed": 8, "cargo": 3, "hold": held})
+    ship = _shift(rs, state, "mount", 8)["entities"]["gull"]["ship"]
+    assert (ship["unarmed"], ship["hold"]) == (0, {"rum": 1})
+
+
 def test_cannonballs_are_no_cannons_and_a_full_hold_takes_none(rs):
     state = _at_sea(rs, {"unarmed": 6, "cargo": 8, "hold": {"cannon balls": 8}})
     with pytest.raises(IntentError, match="0 spare cannons"):

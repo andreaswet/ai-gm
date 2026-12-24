@@ -80,16 +80,17 @@ def shift(changes: Changes, ship: str, kind: ShipType, sea: Sea, block: JSON, pa
         raise IntentError(f"{name} can't fight with cannons")
     own = dict(changes[ship].get("ship") or {})
     if way == "mount":
-        spare = next((what for what in held if _NAME.search(what)), None)
+        spare = [what for what in held if _NAME.search(what)]
+        there = sum(held[what] for what in spare)
         deck = block.get("deck_guns", 0)
         slots = -(-max(0, count - deck) // sea.cannon_slot)
         if ready + count > full:
             raise IntentError(f"{name} can fight with at most {full} cannons, and has {ready}")
-        if held.get(spare or "", 0) < slots:
-            there = held.get(spare or "", 0) * sea.cannon_slot + deck
+        if there < slots:
+            there = there * sea.cannon_slot + deck
             raise IntentError(f"there are {there} spare cannons aboard")
-        if slots:
-            hold.take(held, str(spare), slots)
+        for _ in range(slots):
+            hold.take(held, next(what for what in spare if what in held), 1)
         ready += count
         deck += slots * sea.cannon_slot - count  # what is left of the slot last opened
         own["deck_guns"] = deck

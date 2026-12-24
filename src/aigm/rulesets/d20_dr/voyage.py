@@ -9,6 +9,8 @@ run out lowers the crew's skill, as does a battered hull or too small a crew.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from aigm.core import entity_title
 from aigm.core.state import PLACE_SCALES
 from aigm.dice import Dice
@@ -136,13 +138,16 @@ def sail_day(
     params: JSON,
     dice: Dice,
     route: JSON | None = None,
+    pace: Callable[[int], int] = int,
 ) -> bool:
-    """One day at sea; returns whether the ship arrived."""
+    """One day at sea; returns whether the ship arrived. ``pace`` is the speed that is left
+    of the ship's own when it keeps another company."""
     trip = plan(changes, ship, block, params, route)
     notes, name = changes.notes, changes.name(ship)
     yard.stamp(changes, ship)
     hull = changes[ship].get("ship") or {}
     speed, foul = speed_on(sea, hull, block, trip["heading"], changes.clock)
+    speed = pace(speed)
     if foul:
         notes.append(f"A foul hull: speed {foul:+d} until careened.")
     trip["done"] = min(trip["hexes"], trip["done"] + speed)

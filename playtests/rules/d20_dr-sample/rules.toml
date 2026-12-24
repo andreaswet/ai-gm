@@ -664,6 +664,7 @@ crew_min = 6
 crew_max = 20
 cargo = 8
 cannons = 10
+price = 400
 loot = "trader"
 
 [ships.warship]

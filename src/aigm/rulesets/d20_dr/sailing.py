@@ -24,6 +24,7 @@ from aigm.dice import Dice, Roll
 from aigm.ruleset import JSON, IntentError, Passage, Resolution, Sight, StateDelta
 from aigm.rulesets.d20_dr import (
     captives,
+    convoy,
     guns,
     hold,
     loot,
@@ -151,10 +152,14 @@ def held_course(changes: Changes, ship: str, block: JSON) -> JSON | None:
     return course if list(ahead(course)[0]) == list(spot["point"]) else None
 
 
-def ship_facts(sea: Sea, types: Mapping[str, ShipType], block: JSON) -> tuple[tuple[str, str], ...]:
-    """The ship herself and what she carries, for the player."""
-    armed = guns.facts(types[block["type"]], sea.upgrades, block)
-    return (*armed, *captives.facts(block), *voyage.stores_left(block), *hold.facts(block))
+def ship_facts(
+    sea: Sea, types: Mapping[str, ShipType], block: JSON, changes: Changes
+) -> tuple[tuple[str, str], ...]:
+    """The ship herself, what she carries and the prize she brings, for the player."""
+    people = guns.facts(types[block["type"]], sea.upgrades, block)
+    people += captives.facts(block)
+    people += convoy.facts(changes, sea, types, block)
+    return (*people, *voyage.stores_left(block), *hold.facts(block))
 
 
 def leave_chart(changes: Changes, ship: str) -> None:
@@ -209,11 +214,12 @@ class Voyage:
         if self.course.get("chase") and self.quarry is None:
             raise IntentError("that ship is no longer in sight")
         stretch = self.sea.hex * self.course["unit"][1]
+        prize = convoy.brought(self.changes, self.held, self.types)
 
         def pace(heading: str, now: int) -> int:
             block = {**self.block, **self.held}
             speed = voyage.speed_on(self.sea, self.held, block, heading, now)[0]
-            speed = max(1, speed)
+            speed = convoy.pace(max(1, speed), prize)
             if self.types[self.block["type"]].wind != "none":
                 speed = self._sky(now).hexes(speed)
             return round(speed * stretch)
@@ -237,7 +243,7 @@ class Voyage:
         clock = self.run.clock
         sky = (("Weather", self._sky(clock).words(clock)),) if self.sea.weather else ()
         known = notoriety.facts(self.sea, self.changes)
-        ship = ship_facts(self.sea, self.types, {**self.block, **self.held})
+        ship = ship_facts(self.sea, self.types, {**self.block, **self.held}, self.changes)
         return (*ship, *known, *sky)
 
     def _arrival(self) -> int:

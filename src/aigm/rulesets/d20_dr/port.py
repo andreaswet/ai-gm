@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from aigm.ruleset import JSON, Action, Button, IntentError, Panel
-from aigm.rulesets.d20_dr import hold, nations, ships, trade, yard
+from aigm.rulesets.d20_dr import convoy, hold, nations, ships, trade, yard
 from aigm.rulesets.d20_dr.pack import RulesPack
 from aigm.rulesets.d20_dr.purse import UNSHARED, Purse, purse
 from aigm.rulesets.d20_dr.sea import STORES, Sea, Upgrade
@@ -18,6 +18,8 @@ from aigm.rulesets.d20_dr.sheet import Changes
 
 BUTTON = "port:"
 ALL = "*"
+PRIZE = "@prize"
+"""The options of the sell button that are no single goods."""
 STAY = 365
 """More days than any work on a hull takes: until it is whole or the silver is gone."""
 STORES_DAYS = (10, 30)
@@ -52,7 +54,7 @@ def panel(state: JSON, actor: str, pack: RulesPack) -> Panel | None:
     yard_sea = nations.prices(pack.sea, changes, ship)
     shut = nations.refuses(changes, ship)
     found = [
-        _sell(pack.sea, block, shut),
+        *_sell(pack, changes, ship, block, shut),
         *_mend(yard_sea, block, money, shut, changes.clock),
         _stores(pack.sea, block, money, shut),
         _upgrade(yard_sea, state, block, money, shut),
@@ -64,6 +66,8 @@ def panel(state: JSON, actor: str, pack: RulesPack) -> Panel | None:
 
 def press(actor: str, button: str, option: str | None) -> Action:
     what = button.removeprefix(BUTTON)
+    if what == "sell" and option == PRIZE:
+        return Action("sell_prize", actor, {})
     if what == "sell":
         return Action("sell_cargo", actor, {} if option == ALL else {"what": option})
     if what == "mend":
@@ -114,18 +118,44 @@ def _pick(
     )
 
 
-def _sell(sea: Sea, block: JSON, shut: str) -> Button | None:
-    stock = trade.for_sale(sea, block)
-    if not stock:
-        return None
+def _sell(pack: RulesPack, changes: Changes, ship: str, block: JSON, shut: str) -> list[Button]:
+    """One button for all there is to sell: the cargo, and the prize the ship brings."""
+    sea = pack.sea or Sea()
+    stock, prize = trade.for_sale(sea, block), convoy.brought(changes, block, pack.ships)
     worth = {what: n * trade.price(sea, block, what) for what, n in stock.items()}
     total = f"{hold.slots(sum(stock.values()))} · {_silver(sum(worth.values()))}"
     rows = [(w, _capital(w), f"{hold.slots(n)} · {_silver(worth[w])}") for w, n in stock.items()]
     lists: list[tuple[tuple[str, str], ...]] = [()] * len(rows)
     if len(rows) > 1:
         lists.insert(0, (*((name, says) for _, name, says in rows), ("Total", total)))
-        rows.insert(0, (ALL, "Sell everything", total))
-    return _pick("sell", "Sell cargo", rows, shut, total, lists, "Sell")
+        rows.insert(0, (ALL, "Sell all cargo", total))
+    label, refused = "Sell cargo", []
+    if prize is not None:
+        why = shut or refuses(changes, ship, prize[0])
+        name, silver = (
+            convoy.title(changes, prize[0]),
+            convoy.worth(sea, pack.ships, block, prize[1]),
+        )
+        if why:
+            refused = [Button("prize", "Sell prize", False, why)]
+        else:
+            slots, _ = convoy.cargo(sea, block, prize[1])
+            hers = [("Her cargo", hold.slots(slots))] if slots else []
+            state = ("Hull", _capital(convoy.shape(prize[1])[0]))
+            lists.append((state, *hers, ("Price", _silver(silver))))
+            label = "Sell" if rows else "Sell prize"
+            total = _silver(silver + sum(worth.values()))
+            total = f"Cargo and prize · {total}" if rows else total
+            rows.append((PRIZE, name, _silver(silver)))
+    if not rows:
+        return refused
+    return [_pick("sell", label, rows, shut, total, lists, "Sell"), *refused]
+
+
+def refuses(changes: Changes, ship: str, prize: str) -> str:
+    """Why nobody here buys the prize, though the port trades with the party, or empty."""
+    nation = nations.owns(changes, ship, prize)
+    return f"{nation} won't buy its own ship" if nation else ""
 
 
 def _mend(sea: Sea, block: JSON, money: Purse, shut: str, clock: int) -> list[Button]:

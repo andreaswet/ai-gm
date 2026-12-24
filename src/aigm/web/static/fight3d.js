@@ -339,6 +339,8 @@ page.addEventListener("pointermove", (event) => {
   mouse = { x: event.clientX, y: event.clientY, over: event.target === canvas };
   tip();
 });
+// Godot takes every key while the canvas has the focus, Tab too: it never keeps it.
+canvas.addEventListener("focus", () => canvas.blur());
 page.addEventListener("submit", (event) => {
   if (!event.target.matches("form[data-turn]")) return;
   event.preventDefault();

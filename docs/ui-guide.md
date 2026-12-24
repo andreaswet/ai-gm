@@ -18,6 +18,8 @@ Then fix this guide in the same PR.
   roll card with the spinning dice opens over the story. It shows one roll,
   closes on one tap or key, never opens with reduced motion and never opens on
   a plain page load.
+- The 3D fight page has no story column: there the board takes its place, and the words
+  stand on panels at its edges (section 6, D-256).
 - After a result, the player reads what happened first and acts second.
 
 ## 2. Order of information
@@ -53,7 +55,8 @@ sections, Bonds and Portrait sit behind tabs, one at a time (D-168).
 - A fold remembers nothing between turns unless the player would be annoyed to
   reopen it every turn. Say which in the PR.
 - One thing in one place. Show a value once per screen: one target picker that
-  all actions share, one HP bar per creature.
+  all actions share, one HP bar per creature. What stands beside the mouse on the 3D fight
+  board may repeat a name and its HP (D-256).
 - A portrait of someone the player has met opens that person's profile, a
   drawer of its own: the picture, name, role, last place, HP, relationship and
   "What you know". It shows only what the People page shows. A companion who
@@ -136,6 +139,12 @@ characters.
   or can walk there. Heights are numbers, never a tint. The legend names only what the
   board has, and "On this map (N)" lists objects, ladders and
   the bodies of an earlier fight with their squares (#933, D-249).
+- A fight on a square board can open as a 3D page of its own from the Board fold, on a desktop
+  only; the flat board is the fallback (D-236, D-256). There the board takes the story's place:
+  words stand on opaque panels at the edges (the result top centre, the GM's telling left, the
+  turn order right, the actions at the bottom), and the spinning roll card does not open. While
+  a result is acted out, the action bar gives way to "Skip to the result". Every click on the
+  board has a control beside it for the keyboard.
 - On a sea fight's hexes land is one hatched mass, a reef a hollow dashed ring and a rock a solid
   hex, so none looks like a ship. North is up, and the line under the board says where the land
   lies (D-252).
@@ -225,8 +234,9 @@ characters.
 - Every control works with the keyboard and has a label. After a button
   press, focus goes to the latest turn, so its result is read out first.
   Two exceptions: a press that only walked, with the hero still to act and no dice rolled,
-  goes to the fight board (D-244); and a change on the Inventory page needs no turn, so focus
-  stays on the thing and a status line says what changed (D-250).
+  goes to the fight board (D-244), or on the 3D fight page keeps the focus where it was; and a change on the Inventory page needs no turn, so focus
+  stays on the thing and a status line says what changed (D-250). A telling that arrives by
+  itself takes no focus on the 3D fight page (D-256).
 - Headings sit outside clickable fold summaries.
 - Respect reduced motion.
 

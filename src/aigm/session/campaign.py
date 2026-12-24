@@ -1774,7 +1774,10 @@ class CampaignSession:
             events.append(Event(waiting.turn, waiting.seed, "", resolution=so_far))
         pcs = state.pcs(self._player_id)
         data = fight_data(self.ruleset, state, pcs, events, actor)
-        return data if waiting is None else {**data, "reach": [], "targets": {}}
+        if waiting is not None:
+            data |= {"reach": [], "targets": {}}
+        # The map holds names; which setting's looks go with them is said beside it.
+        return {**data, "setting": self.setting.id if self.setting is not None else ""}
 
     def board_picture(self, board_id: str) -> tuple[bytes, str] | None:
         return self.setting.read_board_picture(board_id) if self.setting is not None else None

@@ -1,0 +1,473 @@
+extends Node3D
+## The 3D fight view (D-236, D-256). It draws the fight data it is given (D-254), acts out what
+## happened, and tells the page what the mouse points at and what was clicked. It decides
+## nothing and holds no words: the page around it is fight.html and fight3d.js.
+
+const Ground := preload("res://ground.gd")
+const Figure := preload("res://figure.gd")
+const Marks := preload("res://marks.gd")
+const PlanningCamera := preload("res://camera.gd")
+
+const STEP := 0.17  ## Seconds a square takes to walk, at most.
+const WALK := 1.0  ## Seconds the longest walk takes.
+const SETTLED := 0.7  ## Seconds from the last hit until all is settled (issue #918).
+const SHOT_LANDS := 0.9  ## In a close shot the hit comes later,
+const SHOT_HOLDS := 1.1  ## and is looked at this long.
+const LONGEST := 9.0  ## Seconds a whole round takes, about, however many fight.
+
+var fight := {}
+var figures := {}
+var ground := Ground.new()
+var marks := Marks.new()
+var camera := PlanningCamera.new()
+
+var _host  # the page's half of the talk, JavaScript's window.fightHost
+var _calls := []  # kept here, or JavaScript's hold on them would be lost
+var _drawn := ""  # the map as it is drawn, as text
+var _marked := {"targets": [], "square": ""}
+var _pointed := {}
+var _mouse := Vector2.ZERO
+var _moved := true  # the mouse, since it was last looked at
+var _held := false
+var _slid := 0.0  # how far the mouse has gone with the button down
+
+var _acting := false
+var _skip := false  # to the end
+var _hurry := false  # past this close shot
+var _pace := 1.0
+var _done := {}  # the events acted out ahead of their place
+var _landed := 0  # when the last blow did, in milliseconds
+
+
+func _ready() -> void:
+	add_child(ground)
+	add_child(marks)
+	add_child(camera)
+	_light()
+	var clock := Timer.new()
+	clock.timeout.connect(_rate)
+	add_child(clock)
+	clock.start(1.0)
+	if OS.has_feature("web"):
+		_host = JavaScriptBridge.get_interface("fightHost")
+		var view = JavaScriptBridge.create_object("Object")
+		for call_name: String in ["settle", "play", "skip", "hurry", "mark", "fit"]:
+			var back := JavaScriptBridge.create_callback(Callable(self, "_on_" + call_name))
+			_calls.append(back)
+			view[call_name] = back
+		JavaScriptBridge.get_interface("window").fightView = view
+		_host.ready()
+
+
+func _light() -> void:
+	var sun := DirectionalLight3D.new()
+	sun.light_color = Color("fff0d6")
+	sun.light_energy = 1.25
+	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance = 90.0
+	sun.shadow_normal_bias = 1.5
+	sun.rotation = Vector3(deg_to_rad(-52), deg_to_rad(38), 0)
+	add_child(sun)
+	var air := Environment.new()
+	air.background_mode = Environment.BG_CLEAR_COLOR
+	air.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	air.ambient_light_color = Color("b9c6d6")
+	air.ambient_light_energy = 0.55
+	var world := WorldEnvironment.new()
+	world.environment = air
+	add_child(world)
+
+
+# -- what the page asks for -------------------------------------------------------------------
+
+
+## Shows the fight as it stands. Without a map the fight is over, and all stays as it was.
+func _on_settle(args: Array) -> void:
+	_settle(JSON.parse_string(args[0]))
+
+
+func _on_play(args: Array) -> void:
+	_act_out(JSON.parse_string(args[0]))
+
+
+func _on_skip(_args: Array) -> void:
+	_skip = true
+
+
+func _on_hurry(_args: Array) -> void:
+	_hurry = true
+
+
+## What is picked in the action bar: the figures it can be aimed at, or a square to walk to.
+func _on_mark(args: Array) -> void:
+	_marked = JSON.parse_string(args[0])
+	_draw_marks()
+
+
+## The part of the window no panel covers, as fractions: left, top, right, bottom.
+func _on_fit(args: Array) -> void:
+	var left := float(args[0])
+	var above := float(args[1])
+	camera.clear_part = Rect2(left, above, maxf(0.2, float(args[2]) - left), maxf(0.2, float(args[3]) - above))
+
+
+func _settle(now: Dictionary) -> void:
+	if now.map == null:
+		fight.reach = []
+		fight.targets = {}
+		_draw_marks()
+		return
+	var first := fight.is_empty()
+	fight = now
+	_build(now)
+	var here := {}
+	for seen: Dictionary in now.figures:
+		here[seen.id] = true
+		var who := _figure(seen)
+		who.square = seen.at
+		who.position = ground.place(Ground.parse(seen.at))
+		who.lie(seen.lying if seen.lying else "")
+		who.turn(seen.facing)
+	for id: String in figures.keys():
+		if not here.has(id):
+			_remove(id)
+	ground.show_floor(_floor_shown())
+	if first:
+		var spots: Array[Vector3] = []
+		for who: Figure in figures.values():
+			who.still()
+			spots.append(who.position)
+		camera.limits = Rect2(0, 0, ground.columns * Ground.SIDE, ground.rows * Ground.SIDE)
+		camera.frame(spots)
+	elif figures.has(str(now.actor)):
+		camera.ensure([figures[str(now.actor)].position])
+	_moved = true
+	_draw_marks()
+
+
+func _build(now: Dictionary) -> void:
+	var text := JSON.stringify(now.map)
+	if text != _drawn:
+		_drawn = text
+		ground.build(now.map, str(now.get("setting", "")))
+
+
+## The figure for a row of the fight data, made when it is new.
+func _figure(seen: Dictionary) -> Figure:
+	if not figures.has(seen.id):
+		var who := Figure.new()
+		add_child(who)
+		who.setup(seen, figures.size())
+		who.position = ground.place(Ground.parse(seen.at))
+		who.square = seen.at
+		who.turn(seen.facing)
+		who.still()
+		figures[seen.id] = who
+	return figures[seen.id]
+
+
+func _remove(id: String) -> void:
+	figures[id].queue_free()
+	figures.erase(id)
+
+
+## The highest floor drawn solid: that of whoever acts.
+func _floor_shown() -> int:
+	var who: Figure = figures.get(str(fight.actor))
+	return Ground.parse(who.square).z if who else 0
+
+
+# -- acting it out ----------------------------------------------------------------------------
+
+
+func _act_out(next: Dictionary) -> void:
+	_acting = true
+	_skip = false
+	_done.clear()
+	_landed = 0
+	_draw_marks()
+	var events: Array = next.events
+	_pace = clampf(LONGEST / maxf(0.1, _length(events)), 0.4, 1.0)
+	for at in events.size():
+		if _skip:
+			break
+		if not _done.has(at):
+			_host.act(at)
+			await _act(events, at, next)
+	while _landed and not _skip and Time.get_ticks_msec() < _landed + SETTLED * 1000.0:
+		await get_tree().process_frame
+	camera.open()
+	_host.shot(-1)
+	_acting = false
+	_host.done()
+
+
+## About how long these take at the usual pace, close shots left out.
+func _length(events: Array) -> float:
+	var out := 0.0
+	for event: Dictionary in events:
+		match event["do"]:
+			"move", "climb":
+				out += minf(WALK, STEP * (event.path.size() - 1))
+			"attack":
+				out += Figure.BLOW + 0.3
+			_:
+				out += 0.2
+	return out
+
+
+func _act(events: Array, at: int, next: Dictionary) -> void:
+	var event: Dictionary = events[at]
+	var who: Figure = figures.get(event.get("who", ""))
+	match event["do"]:
+		"move", "climb":
+			if who:
+				await _walk(who, event.path)
+		"attack":
+			var target: Figure = figures.get(event.target)
+			if who and target:
+				await _strike(events, at, who, target)
+		"hurt":
+			if who:
+				who.play("flinch")
+				_land(at, who)
+				await _wait(0.35 * _pace)
+		"fall":
+			if who:
+				who.lie(event.how)
+				await _wait(0.2 * _pace)
+		"rise":
+			if who:
+				who.lie("")
+				await _wait(0.3 * _pace)
+		"join":
+			for seen: Dictionary in next.figures:
+				if seen.id == event.who:
+					who = _figure(seen)
+					who.square = event.at
+					who.position = ground.place(Ground.parse(event.at))
+					camera.ensure([who.position])
+					await _grow(who, 0.0, 1.0)
+		"leave":
+			if who:
+				await _grow(who, 1.0, 0.0)
+				_remove(event.who)
+				_draw_marks()
+		_:  # the board itself changed: a door opened, a crate broke
+			if next.map != null:
+				_build(next)
+			await _wait(0.2 * _pace)
+
+
+func _walk(who: Figure, squares: Array) -> void:
+	var spots: Array[Vector3] = []
+	for square: String in squares:
+		spots.append(ground.place(Ground.parse(square)))
+	camera.ensure([spots[0], spots[-1]])
+	who.play("walk")
+	var whole := minf(STEP * (spots.size() - 1), WALK) * _pace
+	var start := Time.get_ticks_msec()
+	while not _skip:
+		var gone := (Time.get_ticks_msec() - start) / 1000.0 / whole * (spots.size() - 1)
+		if gone >= spots.size() - 1:
+			break
+		var from := spots[int(gone)]
+		var to := spots[int(gone) + 1]
+		var spot := from.lerp(to, fmod(gone, 1.0))
+		if not (squares[int(gone)] + squares[int(gone) + 1]).contains("/"):
+			spot.y = ground.height_at(spot.x, spot.z)
+		who.position = spot
+		who.face(to)
+		await get_tree().process_frame
+	who.position = spots[-1]
+	who.square = squares[-1]
+	who.play("idle")
+
+
+func _strike(events: Array, at: int, who: Figure, target: Figure) -> void:
+	var event: Dictionary = events[at]
+	var is_shot: bool = event.get("shot", false)
+	var pace := _pace
+	var lands := Figure.BLOW * pace
+	who.face(target.position)
+	if not target.lying:
+		target.face(who.position)
+	if is_shot:
+		_hurry = false
+		_host.shot(at)
+		camera.close(who.position, target.position)
+		lands = SHOT_LANDS
+		pace = SHOT_LANDS / Figure.BLOW
+	else:
+		camera.ensure([who.position, target.position])
+	var from_afar := who.position.distance_to(target.position) > Ground.SIDE * 2.9
+	who.play("shoot" if from_afar else "strike", pace)
+	if from_afar:
+		_fly(who, target, lands)
+	await _wait(lands)
+	if _skip:
+		return
+	target.play("flinch" if event.hit else "dodge")
+	_land(at, target)
+	# What the blow did shows with it: the one it fells falls at once.
+	for later in range(at + 1, events.size()):
+		var after: Dictionary = events[later]
+		if after["do"] != "fall" or after.who != event.target:
+			break
+		target.lie(after.how)
+		_done[later] = true
+	await _wait(SHOT_HOLDS if is_shot else 0.3 * _pace)
+	if is_shot:
+		camera.open()
+		_host.shot(-1)
+		await _wait(0.25)
+	_hurry = false
+
+
+## Something small flies from one to the other and is there when the blow lands.
+func _fly(who: Figure, target: Figure, seconds: float) -> void:
+	var shape := BoxMesh.new()
+	shape.size = Vector3(0.05, 0.05, 0.6)
+	var arrow := MeshInstance3D.new()
+	arrow.mesh = shape
+	add_child(arrow)
+	var from := who.position + Vector3.UP * 1.4
+	var to := target.position + Vector3.UP * (0.3 if target.lying else 1.2)
+	arrow.look_at_from_position(from, to, Vector3.UP if absf((to - from).normalized().y) < 0.99 else Vector3.BACK)
+	var away := create_tween()
+	away.tween_interval(seconds * 0.6)
+	away.tween_property(arrow, "position", to, seconds * 0.4)
+	away.tween_callback(arrow.queue_free)
+
+
+func _grow(who: Figure, from: float, to: float) -> void:
+	var grow := create_tween()
+	who.scale = Vector3.ONE * maxf(0.01, from)
+	grow.tween_property(who, "scale", Vector3.ONE * maxf(0.01, to), 0.25 * _pace)
+	await _wait(0.3 * _pace)
+	grow.kill()
+	who.scale = Vector3.ONE
+
+
+## Tells the page that a blow landed, and where on the window.
+func _land(at: int, on: Figure) -> void:
+	_landed = Time.get_ticks_msec()
+	var spot := camera.unproject_position(on.head()) / get_viewport().get_visible_rect().size
+	_host.landed(JSON.stringify({"at": at, "x": clampf(spot.x, 0, 1), "y": clampf(spot.y, 0, 1)}))
+
+
+## Waits by the clock on the wall: Godot's own runs slow when a frame takes long.
+func _wait(seconds: float) -> void:
+	var until := Time.get_ticks_msec() + seconds * 1000.0
+	while Time.get_ticks_msec() < until and not _skip and not _hurry:
+		await get_tree().process_frame
+
+
+# -- the mouse --------------------------------------------------------------------------------
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		_mouse = event.position
+		_moved = true
+		if event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+			camera.turn(event.relative.x)
+		elif _held:
+			_slid += event.relative.length()
+			if _slid > 6.0:
+				camera.slide(event.relative)
+	elif event is InputEventMouseButton:
+		match event.button_index:
+			MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
+				if event.pressed:
+					var way := -1.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0
+					camera.zoom(way * (event.factor if event.factor else 1.0))
+			MOUSE_BUTTON_LEFT:
+				if event.pressed:
+					_mouse = event.position
+					_slid = 0.0
+				elif _held and _slid <= 6.0 and not _acting:
+					var on := _under_mouse()
+					if on:
+						_host.press(JSON.stringify(on))
+				_held = event.pressed
+
+
+func _process(_delta: float) -> void:
+	if fight.is_empty() or not (_moved or camera.moving()):
+		return
+	_moved = false
+	var on := {} if _acting else _under_mouse()
+	if on != _pointed:
+		_pointed = on
+		_host.point(JSON.stringify(on) if on else "")
+		_draw_marks()
+		var live := on.has("who") and fight.targets.has(on.who) or on.has("square") and not _way(on.square).is_empty()
+		Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if live else Input.CURSOR_ARROW)
+
+
+## Who or which square is under the mouse: {"who": id}, {"square": "D8"} or nothing.
+func _under_mouse() -> Dictionary:
+	var from := camera.project_ray_origin(_mouse)
+	var along := camera.project_ray_normal(_mouse)
+	var best := INF
+	var out := {}
+	for who: Figure in figures.values():
+		var low := who.position + Vector3.UP * 0.2
+		var high := who.head()
+		var near := Geometry3D.get_closest_points_between_segments(from, from + along * 200.0, low, high)
+		var reach := 0.7 if who.lying in ["down", "dead"] else 0.42
+		var distance := from.distance_to(near[0])
+		# Whoever lies on the ground never hides one who stands.
+		if near[0].distance_to(near[1]) < reach and distance + (100.0 if who.lying else 0.0) < best:
+			best = distance + (100.0 if who.lying else 0.0)
+			out = {"who": who.id}
+	if out or along.y >= 0.0:
+		return out
+	var ways := {}
+	for way: Dictionary in fight.reach:
+		ways[way.at] = true
+	var square := ground.pick(from, along, _floor_shown(), ways)
+	return {} if square == Ground.NONE else {"square": Ground.name_of(square)}
+
+
+func _way(square: String) -> Array:
+	for way: Dictionary in fight.reach:
+		if way.at == square:
+			return way.path
+	return []
+
+
+# -- what lies over the ground ----------------------------------------------------------------
+
+
+func _draw_marks() -> void:
+	if fight.is_empty():
+		return
+	var lit: Array = [] if _acting else _marked.targets.duplicate()
+	if not _acting and fight.targets.has(_pointed.get("who", "")):
+		lit.append(_pointed.who)
+	marks.rings(figures, "" if _acting else str(fight.actor), lit)
+	if _acting:
+		return
+	var picked: String = _marked.square
+	if picked:
+		marks.reach(ground, fight.reach)
+	var path := _way(_pointed.get("square", picked))
+	if path.is_empty() and picked:
+		path = _way(picked)
+	if path:
+		marks.path(ground, path)
+
+
+## The reading for the speed test (D-236's gate).
+func _rate() -> void:
+	if _host == null:
+		return
+	var frame := {
+		"frames": int(Engine.get_frames_per_second()),
+		"draws": RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+		"triangles": RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
+	}
+	_host.rate(JSON.stringify(frame))

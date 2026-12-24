@@ -27,7 +27,11 @@ The pack's ``[sea]`` table:
   of each ship type, such as ``{ cog = 1, skiff = "d4" }``). With none left, the GM makes
   something up. ``mind`` is what its ships do (D-248): ``hunts`` the party, ``runs`` from it,
   ``holds`` its own course, or ``near`` for what is beside the ship before anyone sees it.
-  Left out, a ``monster`` hunts and dice decide for the rest.
+  Left out, a ``monster`` hunts and dice decide for the rest. With ``flag = true`` its ships fly
+  a nation's flag, picked by dice, and it may be met again under another (D-256).
+- ``[sea.nations]``: what beating a nation's ship does, see ``nations`` (D-256).
+- ``[sea.notoriety]`` and ``[sea.hunters.<id>]``: who comes for a party that beats many, see
+  ``notoriety`` (D-258).
 - ``hex``: how long one hex of a ship's speed is, in the setting map's unit, for sailing
   freely on a map with a chart (D-238). Left out, ships sail by the day on every map.
 - Repairs, careening, upgrades and the crew's spirits: see ``yard``.
@@ -47,6 +51,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from aigm.core import hexes
+from aigm.rulesets.d20_dr.nations import Nations
+from aigm.rulesets.d20_dr.notoriety import Notoriety
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
 
 GUNS = ("broadsides", "small_arms", "ram")
@@ -217,7 +223,7 @@ def _by_gun(row: Mapping[str, Any], key: str, where: str) -> tuple[tuple[str, in
 
 
 def _yard(sea: Mapping[str, Any], where: str) -> dict[str, Any]:
-    repair = sea.get("repair")
+    repair, fame = sea.get("repair"), sea.get("notoriety")
     spirits = sea.get("spirits")
     upgrades = {}
     for uid, row in (sea.get("upgrades") or {}).items():
@@ -242,6 +248,8 @@ def _yard(sea: Mapping[str, Any], where: str) -> dict[str, Any]:
         "upgrades": upgrades,
         "specialists": _specialists(sea, where),
         "shanties": _shanties(sea, where),
+        "nations": _numbers(Nations, sea.get("nations", {}), f"{where}.nations"),
+        "notoriety": None if fame is None else _numbers(Notoriety, fame, f"{where}.notoriety"),
     }
 
 
@@ -267,7 +275,7 @@ class Sinking:
 
 @dataclass(frozen=True)
 class Meeting:
-    """Something met at sea, once a campaign (D-246)."""
+    """Something met at sea, once a campaign (D-246), or a hunter, which may come again."""
 
     id: str
     text: str
@@ -276,6 +284,10 @@ class Meeting:
     ships: tuple[tuple[str, Roll], ...] = ()
     """How many ships of each type it brings."""
     mind: str = ""
+    flag: bool = False
+    """Whether its ships fly a nation's flag (D-256)."""
+    least: int = 0
+    """The notoriety that brings a hunter (D-258)."""
 
 
 @dataclass(frozen=True)
@@ -305,6 +317,9 @@ class Sea:
     upgrades: Mapping[str, Upgrade] = field(default_factory=dict)
     specialists: Mapping[str, Specialist] = field(default_factory=dict)
     shanties: Mapping[str, Shanty] = field(default_factory=dict)
+    nations: Nations = Nations()
+    notoriety: Notoriety | None = None
+    hunters: tuple[Meeting, ...] = ()
 
     def aboard(self, block: Mapping[str, Any]) -> list[Specialist]:
         """The specialists a ship block lists that the pack knows."""
@@ -393,10 +408,12 @@ STORES = ("food", "water", "rum")
 MINDS = ("hunts", "runs", "holds", "near")
 
 
-def _meetings(sea: Mapping[str, Any], types: Mapping[str, Any]) -> tuple[Meeting, ...]:
+def _meetings(
+    sea: Mapping[str, Any], types: Mapping[str, Any], key: str = "meetings"
+) -> tuple[Meeting, ...]:
     out = []
-    for mid, row in sea.get("meetings", {}).items():
-        at = f"sea.meetings.{mid}"
+    for mid, row in sea.get(key, {}).items():
+        at = f"sea.{key}.{mid}"
         if not isinstance(row, dict) or not str(row.get("text", "")).strip():
             raise ValueError(f"{at} needs a text")
         met = row.get("ships", {})
@@ -406,7 +423,15 @@ def _meetings(sea: Mapping[str, Any], types: Mapping[str, Any]) -> tuple[Meeting
         mind = row.get("mind", "")
         if mind and mind not in MINDS:
             raise ValueError(f"{at}.mind must be one of {', '.join(MINDS)}")
-        out.append(Meeting(mid, str(row["text"]), _int(row, "weight", at, 1, 1), ships, mind))
+        flag = row.get("flag", False)
+        if type(flag) is not bool or (flag and not ships):
+            raise ValueError(f"{at}.flag is true or false, for a meeting with ships")
+        weight, least = _int(row, "weight", at, 1, 1), 0
+        if key == "hunters":
+            if not ships:
+                raise ValueError(f"{at} needs ships")
+            mind, least = mind or "hunts", _int(row, "from", at, 1, 1)
+        out.append(Meeting(mid, str(row["text"]), weight, ships, mind, flag, least))
     return tuple(out)
 
 
@@ -437,6 +462,7 @@ def _crew(sea: Mapping[str, Any], where: str, types: Mapping[str, Any]) -> dict[
         "slow": _int(sea, "slow", where, 0, 0),
         "encounter": _int(sea, "encounter", where, 0, 0),
         "meetings": _meetings(sea, types),
+        "hunters": _meetings(sea, types, "hunters"),
         "hex": _int(sea, "hex", where, 0, 0),
         "out_of": tuple(out_of.items()),
         "damaged": tuple(sorted((int(p), int(c)) for p, c in damaged)),

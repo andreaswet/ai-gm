@@ -241,7 +241,8 @@ def item_deltas(
     picking up needs the item to lie at the current place. Giving or lending needs someone
     present to receive it; returning gives a borrowed item back to its owner, present.
     ``spent`` is what the rules already used up this turn (:func:`spent_by_rules`): a
-    ``used`` row for the same item counts that first, so nothing is taken twice. ``earned``
+    ``used`` row for the same item counts that first, so nothing is taken twice, and so does
+    a ``given`` row for coins the rules took. ``earned``
     is the coin the rules already paid this turn (:func:`earned_by_rules`): a ``gained`` row
     for the same coin counts that first, so nothing is paid twice. ``taken`` moves what a
     beaten foe present carries (``beaten`` says who is, :func:`dead_only` by default),
@@ -368,9 +369,12 @@ def item_deltas(
                 name = real
                 if type(count) is int and most:
                     count = min(count, most)  # "six apples" is one bag
-        taken = unspent.get(eid, {}).get(name.lower(), 0) if isinstance(eid, str) else 0
-        if change == "used" and taken and type(count) is int and count >= 1:
-            unspent[eid][name.lower()] = max(0, taken - count)
+        money = coin(name, units)
+        lost = money or name.lower()
+        taken = unspent.get(eid, {}).get(lost, 0) if isinstance(eid, str) else 0
+        gone = change == "used" or (money and change == "given")  # coins paid to someone
+        if gone and taken and type(count) is int and count >= 1:
+            unspent[eid][lost] = max(0, taken - count)
             if count <= taken:
                 bad.append((row, "the rules already used it up"))
                 continue

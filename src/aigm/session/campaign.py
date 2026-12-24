@@ -48,6 +48,7 @@ from aigm.core.board import Board, Square
 from aigm.core.clock import clock_label, clock_part
 from aigm.core.delta import apply_deltas, apply_recorded_delta, apply_recorded_in_place
 from aigm.core.hexes import HexBoard
+from aigm.core.standing import group_score, nations, step
 from aigm.dice import BACKGROUND, Dice
 from aigm.finds import IN_USE, in_use
 from aigm.llm import load_prompt
@@ -71,7 +72,7 @@ from aigm.pipeline.intent import START_FOE, place_foe_deltas
 from aigm.pipeline.items import ITEMS, carried
 from aigm.pipeline.jobs import OPEN, STATUSES, jobs, next_step
 from aigm.pipeline.prepared import heard_rumors, start_goal, start_rumors
-from aigm.pipeline.relations import relationship, step
+from aigm.pipeline.relations import relationship
 from aigm.pipeline.rounds import (
     is_telling,
     round_starts,
@@ -105,6 +106,7 @@ from aigm.ruleset import (
     IntentError,
     Inventory,
     ItemHints,
+    NationRules,
     Panel,
     Pets,
     Pick,
@@ -423,6 +425,17 @@ class PersonView:
     foe: bool = False
     """Fighting the party now, or placed as a start's foe (issue #453)."""
     dead: bool = False
+
+
+@dataclass(frozen=True)
+class NationView:
+    """How one of the setting's nations stands with the party (D-256)."""
+
+    name: str
+    step: str
+    score: int
+    means: str
+    """What that does now, in the rules' words, or empty."""
 
 
 @dataclass(frozen=True)
@@ -752,7 +765,7 @@ def _initialize_campaign(
     if more_names:
         state.party = [m.id for m in members]
     if setting is not None:
-        for place in (*setting.places, *setting.people):
+        for place in (*setting.places, *setting.people, *setting.nations):
             state.add(copy.deepcopy(place))
         scene.location = setting.start
         if chosen is not None:  # a ready-made start sets the place, people and pace (#233)
@@ -855,7 +868,7 @@ def new_pack_entities(setting: SettingPack, known: dict[str, bool]) -> list[Enti
         for p in setting.people
         if p.id not in known and (p.attrs.get("home") not in places or p.attrs["home"] in added)
     ]
-    return ordered + people
+    return ordered + people + [n for n in setting.nations if n.id not in known]
 
 
 _locks: dict[Path, threading.RLock] = {}
@@ -2030,6 +2043,21 @@ class CampaignSession:
                 )
             )
         return people[::-1]
+
+    def nations(self) -> list[NationView]:
+        """The setting's nations and how each stands with the party (D-256)."""
+        with self._open():
+            found = nations({eid: e.attrs for eid, e in self._state.entities.items()})
+        rules = self.ruleset
+        return [
+            NationView(
+                str(nation["name"]),
+                step(group_score(nation)),
+                group_score(nation),
+                rules.nation_means(nation) if isinstance(rules, NationRules) else "",
+            )
+            for nation in found.values()
+        ]
 
     def summary(self) -> SessionSummary:
         with self._open() as store:

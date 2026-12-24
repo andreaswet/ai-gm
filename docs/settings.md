@@ -268,6 +268,12 @@ always = true
   crime is wanted there, the law comes; code sets the fine or the time in the
   cells from the rules pack, and what the player can't pay is owed for a week
   (D-143). Without a keeper anywhere, crimes are only remembered (D-083).
+- **Nations** are optional: one `[[nations]]` block for each power of the setting (D-256),
+  with an `id`, a `name` ("The Northern Crown"), the `adjective` its ships carry
+  ("Northern"), the `ports` it holds (place IDs; whatever lies inside one is its too), its
+  `rivals` (nation IDs), and an optional `description` (100 words) and `goal` (20 words).
+  Code keeps each one's standing with the party and the People page shows it. What that does
+  is the ruleset's: in `d20_dr`, `[sea.nations]` in the rules pack.
 - **Tasks** are optional on a place: up to five hard tasks that take several
   tries, such as a ritual or a cursed mechanism (D-145). Each `[[places.tasks]]`
   has an `id`, a `name`, the `roll` (a skill or attribute in the rules pack's

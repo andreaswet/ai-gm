@@ -15,8 +15,9 @@ from collections.abc import Collection
 
 from aigm.core import GameState
 from aigm.core.names import entity_name, entity_title
+from aigm.core.standing import LOW, STEPS, step
 from aigm.dice import BACKGROUND, Dice
-from aigm.pipeline.relations import ACTS, LOW, STEPS, WITNESS, price, step
+from aigm.pipeline.relations import ACTS, WITNESS, price
 from aigm.ruleset import JSON, StateDelta
 
 BONDS = "bonds"

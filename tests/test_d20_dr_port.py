@@ -163,6 +163,19 @@ def test_what_the_ship_earned_is_shared_and_lifts_the_crew(rs):
     assert "spirits don't lift" in mean.details["notes"][-1]
 
 
+def test_a_party_member_out_of_the_scene_still_pays_and_gets_a_share(rs):
+    state = _port(rs, unshared=480, prize_at=0, shared_at=0)
+    state["entities"]["bo"] = {**state["entities"]["ann"], "coins": {"silver": 200}}
+    state["party"], state["scene"]["present"] = ["ann", "bo"], ["ann"]
+    assert rs.panel("ann", state).note == "Silver: 1,200"
+    share = _buttons(rs, state)["port:share"]
+    shown = dict(share.option_lists[[value for value, _ in share.options].index("equal")])
+    after, told = _press(rs, state, "port:share", "equal")
+    assert told["slip"] == [["Shared", f"{shown['Crew (9)']} to the crew"]]
+    kept = _silver(after) + after["entities"]["bo"]["coins"]["silver"] - (1200 - 480)
+    assert shown["You keep"] == f"{kept} silver"
+
+
 def test_what_the_ship_costs_comes_off_what_is_shared(rs):
     sold, _ = _press(rs, _port(rs, hp=36, **HOLD), "port:sell", "*")
     mended, _ = _press(rs, sold, "port:mend", "hull:shipwright")

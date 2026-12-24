@@ -241,7 +241,7 @@ def panel(rules: D20DR, actor: str, state: JSON) -> Panel | None:
     if prize is not None:  # the wounded are still treated here, but no one rests
         return replace(prize, buttons=(*prize.buttons, treat)) if treat else prize
     rest = tuple(Button(f"rest_{kind}", f"{kind.capitalize()} rest") for kind in ("short", "long"))
-    harbour = port.panel(state, actor, party, rules.pack)
+    harbour = port.panel(state, actor, rules.pack)
     if harbour is not None:
         return replace(harbour, buttons=(*harbour.buttons, *_wounds(treat, rest)))
     if treat is None:

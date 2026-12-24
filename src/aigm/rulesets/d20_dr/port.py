@@ -37,15 +37,16 @@ def ship_here(state: JSON, actor: str) -> str | None:
     return None
 
 
-def panel(state: JSON, actor: str, pcs: Sequence[str], pack: RulesPack) -> Panel | None:
-    """What the party can do for its ship in port, or ``None`` anywhere else."""
+def panel(state: JSON, actor: str, pack: RulesPack) -> Panel | None:
+    """What the party can do for its ship in port, or ``None`` anywhere else. All of the party
+    pays and shares, also who isn't in the scene, as when the button is pressed."""
     ship, changes = ship_here(state, actor), Changes(state)
     if ship is None or pack.sea is None or state.get("fight") or not yard.in_port(changes, ship):
         return None
     block = ships.block(changes[ship], pack.ships)
     if block is None or block.get("sunk") or block.get("boarded"):
         return None
-    money = purse(changes, ship, pcs, actor)
+    money = purse(changes, ship, state.get("party") or (), actor)
     yard_sea = nations.prices(pack.sea, changes, ship)
     shut = nations.refuses(changes, ship)
     found = [

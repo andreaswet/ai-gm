@@ -26,9 +26,10 @@ from aigm.coins import COINS, purse
 from aigm.coins import pay as _pay
 from aigm.core import GameState
 from aigm.core.names import entity_title
-from aigm.ruleset import ITEM_NAMES, ITEM_WEAR, JSON, StateDelta
+from aigm.goods import ITEMS, Goods, carried, changed, goods, hand_over
+from aigm.goods import key_of as _key
+from aigm.ruleset import ITEM_NAMES, JSON, StateDelta
 
-ITEMS = "items"
 BORROWED = "borrowed"
 CHANGES = ("gained", "used", "dropped", "given", "picked up", "taken", "lent", "returned")
 SHOWN = 10
@@ -93,28 +94,9 @@ ITEMS_SCHEMA: JSON = {
 }
 
 
-def carried(attrs: JSON) -> dict[str, int]:
-    """The items a character carries, as code keeps them."""
-    held = attrs.get(ITEMS)
-    if not isinstance(held, dict):
-        return {}
-    return {k: v for k, v in held.items() if isinstance(k, str) and type(v) is int and v > 0}
-
-
-def _key(held: dict[str, int], name: str) -> str:
-    """The carried item ``name`` refers to, matched without case; else ``name`` itself."""
-    return next((k for k in held if k.lower() == name.lower()), name)
-
-
 def item_names(attrs: JSON) -> dict[str, str]:
     """What the story calls items kept under a rules name (#923)."""
-    return _noted(attrs, ITEM_NAMES)
-
-
-def _noted(attrs: JSON, field: str) -> JSON:
-    """What is kept in ``field`` about the things in ``items``, by their names."""
-    kept = attrs.get(field)
-    return dict(kept) if isinstance(kept, dict) else {}
+    return goods(attrs)[ITEM_NAMES]
 
 
 def _meant(names: Mapping[str, str], name: str) -> str | None:
@@ -282,8 +264,7 @@ def item_deltas(
         return [], [(rows, "items must be a list")]
     here = {*state.scene.present, *pcs}
     place = state.scene.location if state.scene.location in state.entities else None
-    holdings: dict[str, dict[str, int]] = {}
-    noted: dict[tuple[str, str], JSON] = {}
+    holdings: dict[str, Goods] = {}
     loans: dict[str, list[JSON]] = {}
     units = units or {}
     purses: dict[str, dict[str, int]] = {}
@@ -299,11 +280,11 @@ def item_deltas(
     def coins(eid: str) -> dict[str, int]:
         return purses.setdefault(eid, purse(state.entities[eid].attrs, units))
 
-    def held(eid: str) -> dict[str, int]:
-        return holdings.setdefault(eid, carried(state.entities[eid].attrs))
+    def things(eid: str) -> Goods:
+        return holdings.setdefault(eid, goods(state.entities[eid].attrs))
 
-    def notes(eid: str, field: str) -> JSON:
-        return noted.setdefault((eid, field), _noted(state.entities[eid].attrs, field))
+    def held(eid: str) -> dict[str, int]:
+        return things(eid)[ITEMS]
 
     def owes(eid: str) -> list[JSON]:
         return loans.setdefault(eid, [dict(r) for r in borrowed(state.entities[eid].attrs)])
@@ -314,27 +295,8 @@ def item_deltas(
 
     def move(source: str, target: str | None, name: str, count: int) -> str:
         """Moves ``count`` of ``name``; returns the key it had at ``source``."""
-        mine = held(source)
-        key = _key(mine, name)
-        mine[key] -= count
-        if not mine[key]:
-            del mine[key]
-        if target is not None:
-            theirs = held(target)
-            other = _key(theirs, key)
-            theirs[other] = theirs.get(other, 0) + count
-            if key in notes(source, ITEM_NAMES):  # the story's name goes with the goods (#923)
-                notes(target, ITEM_NAMES).setdefault(other, notes(source, ITEM_NAMES)[key])
-        if key not in mine:
-            notes(source, ITEM_NAMES).pop(key, None)
-        # How worn each thing is goes with that thing, the worn ones first (D-250).
-        if wear := notes(source, ITEM_WEAR).pop(key, None):
-            if wear[count:]:
-                notes(source, ITEM_WEAR)[key] = wear[count:]
-            if target is not None:
-                there = notes(target, ITEM_WEAR)
-                there[other] = [*there.get(other, ()), *wear[:count]]
-        return key
+        to = None if target is None else things(target)
+        return hand_over(things(source), to, name, count)
 
     def loot(holder: object, eid: object) -> str | None:
         """Why nothing can be taken from ``holder``, or ``None``."""
@@ -396,7 +358,7 @@ def item_deltas(
             and holder in state.entities
             and _key(held(holder), name) not in held(holder)
         ):
-            real = None if coin(name, units) else _meant(notes(holder, ITEM_NAMES), name)
+            real = None if coin(name, units) else _meant(things(holder)[ITEM_NAMES], name)
             most = held(holder).get(real or "", 0)  # or what the rules used up this turn
             most = most or unspent.get(holder, {}).get((real or "").lower(), 0)
             if change == "gained":
@@ -530,14 +492,9 @@ def item_deltas(
             if change == "lent":
                 owes(to).append({"item": key, "count": count, "owner": eid})
     deltas = [
-        StateDelta("set", eid, ITEMS, dict(items))
-        for eid, items in holdings.items()
-        if items != carried(state.entities[eid].attrs)
-    ]
-    deltas += [
         StateDelta("set", eid, field, kept)
-        for (eid, field), kept in noted.items()
-        if kept != _noted(state.entities[eid].attrs, field)
+        for eid, now in holdings.items()
+        for field, kept in changed(state.entities[eid].attrs, now).items()
     ]
     deltas += [
         StateDelta("set", eid, BORROWED, rows)

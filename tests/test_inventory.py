@@ -203,6 +203,17 @@ def test_armor_someone_hands_over_is_as_damaged_as_it_was(rs: D20DR) -> None:
     assert after["ann"]["armor"] == 1 and not after["ann"][ITEM_WEAR]
 
 
+def test_the_storys_name_goes_with_a_gift(rs: D20DR) -> None:
+    state = _state(rs, items={"ration": 2}, item_names={"ration": "a small bag of hard apples"})
+    ann, bo = (state["entities"][eid] for eid in ("ann", "bo"))
+    _press(rs, state, "gear:give:ration", "bo")
+    assert ann["item_names"] == bo["item_names"] == {"ration": "a small bag of hard apples"}
+    _press(rs, state, "gear:drop:ration")
+    assert not ann["item_names"]
+    after = _report(state, id="bo", item="apples", change="used")
+    assert not after["bo"]["items"] and not after["bo"]["item_names"]
+
+
 def test_a_gun_put_away_before_the_page_existed_keeps_its_load(rs: D20DR) -> None:
     state = _state(rs, loaded=["Hand cannon"], items={"Hand cannon": 1})
     _press(rs, state, "gear:wear:Hand cannon")

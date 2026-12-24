@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from aigm import goods
 from aigm.core.names import entity_title
 from aigm.ruleset import (
     ITEM_WEAR,
@@ -418,12 +419,11 @@ def move(rules: D20DR, action: Action, state: JSON, changes: Changes) -> Resolut
         return Resolution(False, f"{changes.name(to)} can carry only {room} more")
     if changes[eid].get("weapon") != what:
         _lay_by(changes, eid, what)  # campaigns from before D-250 kept it with the owner
-    notes = _notes(changes[eid], what)
-    sheet.use_item(changes, eid, what, count)
-    _add(changes, to, what, count)
-    if notes:  # the worn ones and the loaded ones go first, as in ``pipeline.items``
-        _keep(changes, eid, what, notes[count:])
-        _keep(changes, to, what, [*_notes(changes[to], what), *notes[:count]])
+    ours, theirs = goods.goods(changes[eid]), goods.goods(changes[to])
+    goods.hand_over(ours, theirs, what, count)
+    for holder, now in ((eid, ours), (to, theirs)):
+        for field, kept in goods.changed(changes[holder], now).items():
+            changes.set(holder, field, kept)
     name = changes.name(to)
     line = f"Given to {name}: {said}." if kind == "give" else f"Dropped: {said}."
     verb = f"gives {name} {said}" if kind == "give" else f"drops {said}"

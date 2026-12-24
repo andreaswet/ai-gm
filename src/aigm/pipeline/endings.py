@@ -6,9 +6,9 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
-from aigm.core import CAMPAIGN_TARGET, GameState
+from aigm.core import GameState
 from aigm.core.standing import HIGH, LOW, RELATIONSHIP, STANDING, moved, standing
-from aigm.pipeline.plan import PACK, PLAN, ended, finished, people_changed
+from aigm.pipeline.plan import PACK, Plan, end_plan, ended, finished, people_changed
 from aigm.pipeline.when import When
 from aigm.ruleset import StateDelta
 
@@ -28,21 +28,19 @@ class Ending:
     """Points each group, or person who knows the party, thinks better or worse of it."""
 
 
-def ending_deltas(state: GameState, endings: Sequence[Ending]) -> list[StateDelta]:
+def ending_deltas(
+    state: GameState, plan: Plan | None, endings: Sequence[Ending]
+) -> list[StateDelta]:
     """The first ending that has come about, with all it changes, on the turn it does. The
-    pack's adventure ends only once, so nothing more comes of the others. Run it after the
-    plan's own upkeep: an ending says more than that the plan was beaten."""
+    pack's adventure, its ``plan``, ends only once, so nothing more comes of the others. Run
+    it after the plan's own upkeep too: an ending says more than that the plan was beaten."""
     over = ended(state).get(PACK)
     if over is not None and finished(state).get(PACK) != state.turn:
         return []
     end = next((e for e in endings if e.on.met(state)), None)
     if end is None or any(over == e.text for e in endings):
         return []
-    record = dict((state.campaign or {}).get(PLAN) or {})
-    record["ended"] = {**ended(state), PACK: end.text}
-    record["finished"] = {**finished(state), PACK: state.turn}
-    campaign = {**(state.campaign or {}), PLAN: record}
-    deltas = [StateDelta("set", CAMPAIGN_TARGET, "", campaign)]
+    deltas = [end_plan(state, PACK, plan.moves if plan else (), end.text)]
     deltas += people_changed(state, end.dies, end.goes, end.text)
     deltas += [StateDelta("set", pid, "description", now) for pid, now in end.places.items()]
     for eid, points in end.standing.items():

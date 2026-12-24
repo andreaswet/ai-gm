@@ -31,7 +31,7 @@ passed without the party ended with the other side winning.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 from string import Template
 
@@ -283,7 +283,10 @@ def people_changed(
 
 
 def plan_upkeep(
-    state: GameState, plans: Sequence[Plan], units: tuple[ClockUnit, ...]
+    state: GameState,
+    plans: Sequence[Plan],
+    units: tuple[ClockUnit, ...],
+    ending: Callable[[GameState], list[StateDelta]] | None = None,
 ) -> list[StateDelta]:
     """Mark the moves whose day has come as done: live when the party is there, or for the
     final move wherever the party is. A live move the party left is live no more, unless
@@ -292,17 +295,37 @@ def plan_upkeep(
     final day passed without the party (D-195). A move that happened without the party
     changes the people it names (D-332); while one of them is with the party elsewhere, it
     waits, and so does what follows from it. When the clock jumped, each day is settled
-    before the next, so it makes no difference how often this runs."""
+    before the next, so it makes no difference how often this runs. An adventure that has come
+    to an ``ending`` (D-337) ends before anything more happens."""
     if not plans or not units:
         return []
     now = plan_day(state, units)
     days = {m.day + after for plan in plans for m in plan.moves for after in (0, 1)}
     out: list[StateDelta] = []
     for day in sorted({day for day in days if day < now} | {now}):
-        for delta in _upkeep(state, plans, day):
+        found = _upkeep(state, plans, day)
+        if found and ending is not None and (over := ending(state)):
+            for delta in over:
+                state = apply_delta(state, delta)
+            out += over
+            found = _upkeep(state, plans, day)
+        for delta in found:
             state = apply_delta(state, delta)
-            out.append(delta)
+        out += found
     return out
+
+
+def end_plan(state: GameState, plan_id: str, moves: Sequence[Move], how: str) -> StateDelta:
+    """An adventure is over, and ``how``. A move of it that was still about to play out before
+    the party never happens."""
+    record, mine = _record(state), {m.id for m in moves}
+    never = [m for m in record["live"] if m in mine and m not in record["shown"]]
+    record["live"] = [m for m in record["live"] if m not in mine]
+    record["done"] = [m for m in record["done"] if m not in never]
+    record["stopped"] = [*dict.fromkeys([*record["stopped"], *never])]
+    record["ended"][plan_id] = how
+    record["finished"][plan_id] = state.turn
+    return _set(state, record)
 
 
 def _upkeep(state: GameState, plans: Sequence[Plan], now: int) -> list[StateDelta]:

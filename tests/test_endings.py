@@ -3,6 +3,7 @@
 import json
 import re
 import shutil
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -14,7 +15,18 @@ from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.pipeline.endings import Ending, ending_deltas
-from aigm.pipeline.plan import HEAD, PACK, Move, Plan, ended, finished, plan_upkeep
+from aigm.pipeline.plan import (
+    HEAD,
+    PACK,
+    Move,
+    Offer,
+    Plan,
+    done_moves,
+    ended,
+    finished,
+    plan_brief,
+    plan_upkeep,
+)
 from aigm.pipeline.prep import prep_due
 from aigm.pipeline.when import When
 from aigm.rulesets.d20 import CLOCK_UNITS
@@ -54,9 +66,10 @@ def _played(state: GameState, day: int = 1) -> GameState:
     """One turn of the plan's upkeep and then its endings."""
     state.turn += 1
     state.clock = (day - 1) * CLOCK_UNITS[-1].size
-    for delta in plan_upkeep(state, [PLAN], CLOCK_UNITS):
+    ending = partial(ending_deltas, plan=PLAN, endings=[FREED, BURNED])
+    for delta in plan_upkeep(state, [PLAN], CLOCK_UNITS, ending):
         state = apply_delta(state, delta)
-    for delta in ending_deltas(state, [FREED, BURNED]):
+    for delta in ending_deltas(state, PLAN, [FREED, BURNED]):
         state = apply_delta(state, delta)
     return state
 
@@ -81,10 +94,51 @@ def test_the_plans_last_move_ends_it_another_way_and_spares_who_is_with_the_part
     assert "dead" not in state.entities["reeve"].attrs
 
 
+@pytest.mark.parametrize("jump", [False, True])
+def test_an_early_end_comes_before_later_moves_when_days_pass_at_once(jump: bool) -> None:
+    fire = Move("fire", 2, "keep", "The barn burns.", "Ashes.")
+    raid = Move("raid", 4, "keep", "Riders kill the maid.", "A grave.", True, dies=("maid",))
+    plan = Plan("A lord wants the vale.", (fire, raid), (), foe="lord")
+    ending = partial(
+        ending_deltas, plan=plan, endings=[Ending("ashes", When(moves=("fire",)), "All is ash.")]
+    )
+    state = _state()
+    for day in [6] if jump else range(1, 7):
+        state.turn += 1
+        state.clock = (day - 1) * CLOCK_UNITS[-1].size
+        for delta in plan_upkeep(state, [plan], CLOCK_UNITS, ending):
+            state = apply_delta(state, delta)
+        for delta in ending(state):
+            state = apply_delta(state, delta)
+    assert ended(state) == {PACK: "All is ash."}
+    assert "dead" not in state.entities["maid"].attrs and done_moves(state) == {"fire"}
+
+
+def test_a_death_comes_before_the_days_that_pass_after_it() -> None:
+    state = _state()
+    state.entities["maid"].attrs["dead"] = True
+    lost = Ending("lost", When(dead=("maid",)), "The maid is dead.")
+    ending = partial(ending_deltas, plan=PLAN, endings=[lost, BURNED])
+    state.clock = 5 * CLOCK_UNITS[-1].size
+    for delta in plan_upkeep(state, [PLAN], CLOCK_UNITS, ending):
+        state = apply_delta(state, delta)
+    assert ended(state) == {PACK: "The maid is dead."} and done_moves(state) == set()
+
+
+def test_a_move_about_to_play_out_never_does_once_it_is_over() -> None:
+    state = _played(_state(), day=3)
+    assert "Happening now (storm)" in plan_brief(state, [PLAN], (), "")[0]
+    sealed = Ending("sealed", When(at={"pc": "mill"}), "The gate is sealed.")
+    for delta in ending_deltas(state, PLAN, [sealed]):
+        state = apply_delta(state, delta)
+    assert plan_brief(state, [PLAN], (), "") == ("", Offer())
+    assert done_moves(state) == set() and ended(state) == {PACK: "The gate is sealed."}
+
+
 def test_it_ends_once_and_no_second_way() -> None:
     state = _played(_state(), day=4)
     state.entities["lord"].attrs["dead"] = True
-    assert ending_deltas(state, [FREED, BURNED]) == []  # nor again on the same turn
+    assert ending_deltas(state, PLAN, [FREED, BURNED]) == []  # nor again on the same turn
     state = _played(state, day=5)
     assert ended(state) == {PACK: BURNED.text}
     assert STANDING not in state.entities["guild"].attrs
@@ -103,7 +157,7 @@ def test_a_plan_that_ended_before_in_no_listed_way_stays_as_it_ended() -> None:
     state = _state()
     state.turn = 5
     state.campaign = {"plan": {"done": ["storm"], "ended": {PACK: HEAD}, "finished": {PACK: 4}}}
-    assert ending_deltas(state, [BURNED]) == []
+    assert ending_deltas(state, PLAN, [BURNED]) == []
 
 
 def test_the_task_that_ends_it_is_told_as_the_end_on_the_same_turn() -> None:

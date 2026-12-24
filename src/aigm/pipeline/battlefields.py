@@ -69,7 +69,10 @@ def map_deltas(
         return []
     deltas = [d for done in results if done is not None for d in done.deltas]
     fights = [before.fight, *(d.value for d in deltas if d.target == FIGHT_TARGET)]
-    boards: list[JSON] = [f["board"] for f in fights if f and "rows" in (f.get("board") or {})]
+    # A sea fight's hex board has rows but no ID: it is cut from the chart each time (D-252).
+    boards: list[JSON] = [
+        f["board"] for f in fights if f and {"id", "rows"} <= (f.get("board") or {}).keys()
+    ]
     if not boards:
         return []
     last = boards[-1]

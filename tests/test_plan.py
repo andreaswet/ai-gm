@@ -427,6 +427,7 @@ def test_a_pack_plan_loads_and_bad_ones_are_refused(tmp_path: Path) -> None:
     for good, wrong in (
         ('foe = "hob"', 'foe = "nobody"'),
         ('after = "fire"', 'after = "flight"'),
+        ('after = "fire"', 'after = ["fire"]'),
         ("day = 3", "day = 1"),  # before the move it follows
         ('dies = ["hob"]', 'dies = ["mill"]'),
         ('ada = "mill"', 'ada = "ada"'),

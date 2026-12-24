@@ -1159,7 +1159,8 @@ def _plan(table: object, state: GameState, errors: list[str]) -> Plan | None:
             errors.append(f"{label}: final must be true or false")
         after = row.get("after")
         days = {m.id: m.day for m in moves}
-        if after is not None and (after not in days or type(day) is int and day < days[after]):
+        first = days.get(after) if isinstance(after, str) else None
+        if after is not None and (first is None or type(day) is int and day < first):
             errors.append(f"{label}: after must name a move listed before it, on no later day")
         goes = row.get("goes", {})
         if not isinstance(goes, dict):

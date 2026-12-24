@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
-from aigm.core import CAMPAIGN_TARGET, GameState
+from aigm.core import CAMPAIGN_TARGET, GameState, apply_deltas
 from aigm.core.standing import RELATIONSHIP, STANDING, moved, standing
 from aigm.pipeline.deaths import dead, died_deltas
 from aigm.pipeline.extraction import HOME
@@ -56,26 +56,30 @@ def ending_deltas(
 
 
 def side_story_deltas(state: GameState, stories: Sequence[Ending]) -> list[StateDelta]:
-    """The first side story that has come to its end and was not over yet, with all it changes.
-    It is apart from the pack's adventure, which goes on or may be over already (D-344)."""
-    over = _over(state)
-    end = next((s for s in stories if s.id not in over and s.due(state)), None)
-    if end is None:
-        return []
-    record = {**(state.campaign or {}), SIDE: {**over, end.id: state.turn}}
-    deltas = [StateDelta("set", CAMPAIGN_TARGET, "", record), *_changed(state, end)]
-    # The party is usually there to see it, so nobody is spared for being with them. Who goes
-    # somewhere lives there from now on, and leaves the party in the story's own time.
-    here = [who for who in state.scene.present if not dead(state, who)]
-    deltas += [StateDelta("set", who, HOME, there) for who, there in end.goes if who in here]
-    for who in end.dies:
-        if who in here:
-            deltas += died_deltas(state, who, end.text, state.scene.location)
+    """The side stories that have come to their end and were not over yet, in the pack's
+    order, each with all it changes. What one changes counts for the next. They are apart
+    from the pack's adventure, which goes on or may be over already (D-344)."""
+    deltas: list[StateDelta] = []
+    for story in stories:
+        over = _over(state)
+        if story.id in over or not story.due(state):
+            continue
+        record = {**(state.campaign or {}), SIDE: {**over, story.id: state.turn}}
+        new = [StateDelta("set", CAMPAIGN_TARGET, "", record), *_changed(state, story)]
+        # The party is usually there to see it, so nobody is spared for being with them. Who
+        # goes somewhere lives there from now on, and leaves the party in the story's own time.
+        here = [who for who in state.scene.present if not dead(state, who)]
+        new += [StateDelta("set", who, HOME, there) for who, there in story.goes if who in here]
+        for who in story.dies:
+            if who in here:
+                new += died_deltas(state, who, story.text, state.scene.location)
+        state = apply_deltas(state, new)
+        deltas += new
     return deltas
 
 
 def side_story_brief(state: GameState, stories: Sequence[Ending], guide: str) -> str:
-    """Narrator context on the turn a side story ended, after ``guide``."""
+    """Narrator context on the turn side stories ended, after ``guide``."""
     over = _over(state)
     lines = [f"- {s.text}" for s in stories if over.get(s.id) == state.turn]
     return "\n".join(["", guide, *lines]) if lines else ""

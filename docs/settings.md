@@ -204,8 +204,8 @@ standing = { reed_council = 25 }
 
 - **Side stories** are optional (D-344): `[[side_stories]]` blocks, written just like endings.
   Each comes to its end once, whether or not the adventure is over, and the narrator is told on
-  that turn. They need no `[plan]`. When two end together, the second is told a turn later. Who
-  `dies` or `goes` somewhere does so even beside the party.
+  that turn. They need no `[plan]`. Who `dies` or `goes` somewhere does so even beside the
+  party.
 
 ```toml
 [[side_stories]]

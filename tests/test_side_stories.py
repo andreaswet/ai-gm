@@ -60,16 +60,26 @@ def test_a_story_ends_once_and_changes_the_world() -> None:
     assert told == "" and standing(state.entities["reeve"].attrs) == 30
 
 
-def test_two_stories_that_end_together_are_told_one_after_the_other() -> None:
+def test_two_stories_that_end_together_are_both_told_then() -> None:
     state = _state()
     state.scene = Scene("mill", ["pc"])
     state.entities["maid"].attrs[LAST_PLACE] = "mill"
     state.entities["wolf"].attrs["dead"] = True
-    state, first = _turn(state)
-    state, second = _turn(state)
-    assert "home" in first and "wolf" not in first and "The wolf is dead." in second
-    assert state.campaign[SIDE] == {"home": 1, "freed": 2}
+    state, told = _turn(state)
+    assert told == "\nTold:\n- The maid is home.\n- The wolf is dead."
+    assert state.campaign[SIDE] == {"home": 1, "freed": 1}
     assert state.entities["reeve"].attrs[LAST_PLACE] == "keep"
+    assert _turn(state)[1] == ""
+
+
+def test_what_one_story_changes_counts_for_the_next() -> None:
+    lost = Ending("lost", When(at={"maid": "mill"}), "The reeve drowns.", dies=("reeve",))
+    wed = Ending("wed", When(at={"maid": "mill"}), "They wed.", needs=("reeve",))
+    state = _state()
+    state.entities["maid"].attrs[LAST_PLACE] = "mill"
+    for delta in side_story_deltas(state, [lost, wed]):
+        state = apply_delta(state, delta)
+    assert set(state.campaign[SIDE]) == {"lost"}
 
 
 def test_who_goes_home_with_the_party_lives_there_and_stays_in_the_scene() -> None:

@@ -1,1 +1,1 @@
-A smaller story has come to its end, as told below. After what the player does this turn, show it in two or three sentences: what the people in it do and say, or if the player isn't there, how word or a sign of it reaches them. It is settled now, so don't open it again.
+Each smaller story below has come to its end. After what the player does this turn, show each in two or three sentences: what the people in it do and say, or if the player isn't there, how word or a sign of it reaches them. It is settled now, so don't open it again.

@@ -192,7 +192,7 @@ def fill_holds(
     refused = []
     for row in rows:
         row = row if isinstance(row, dict) else {}
-        ship = row.get("ship") if len(waiting) > 1 else next(iter(waiting))
+        ship = row.get("ship", next(iter(waiting)) if len(waiting) == 1 else None)
         if ship not in waiting:
             refused.append(f"ship is one of: {', '.join(waiting)}")
             continue

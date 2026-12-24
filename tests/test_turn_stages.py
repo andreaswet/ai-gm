@@ -16,6 +16,7 @@ from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.pipeline.deaths import dead
 from aigm.pipeline.extraction import SceneReport
 from aigm.pipeline.intent import FREEFORM
+from aigm.pipeline.tables import Asked, Row, Table
 from aigm.pipeline.turn import DroppedDelta, TurnError, _ruled_arrivals
 from aigm.ruleset import Action, Foe, Resolution, StateDelta
 
@@ -88,6 +89,28 @@ def test_ruled_arrivals_keeps_only_scene_moves_in_order() -> None:
         {},
     )
     assert _ruled_arrivals((None, first, second)) == ["a", "b"]
+
+
+def test_asked_rolls_an_omen_a_place_and_a_table_in_that_order(pipeline) -> None:  # type: ignore[no-untyped-def]
+    pipeline.omens = [Row("a red moon")]
+    pipeline.new_places = {"inn": Table((Row("a dry well"),))}
+    pipeline.tables = {"cargo": Table((Row("ten casks"),))}
+    pipeline.asks = {"inn": [Asked("cargo", "when a hold is opened", on_success=True)]}
+    state, dice = _state(), Dice(1)
+    ask = {"omen": {}, "new_place": {}, "table": "cargo"}
+    deed = Action("work", "pc")
+
+    def rolled(intent: object, resolution: Resolution | None):  # type: ignore[no-untyped-def]
+        return pipeline._asked_rolls(intent, state, state, deed, resolution, 4, dice, [], [])
+
+    new, text, omen, asked, tells = rolled(ask, Resolution(True, ""))
+    assert new is state and (omen, asked, tells) == ("a red moon", True, [])
+    assert text.index("red moon") < text.index("dry well") < text.index("ten casks")
+    # A failed action gets the party no new place, nor a table that needs a success.
+    _, text, omen, asked, _ = rolled(ask, Resolution(False, ""))
+    assert omen == "a red moon" and asked is False
+    assert "dry well" not in text and "ten casks" not in text
+    assert rolled(None, None) == (state, "", None, False, [])
 
 
 def test_scene_changes_moves_first_then_checks_who_came_along(pipeline) -> None:  # type: ignore[no-untyped-def]

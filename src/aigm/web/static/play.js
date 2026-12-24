@@ -213,6 +213,87 @@ document.querySelector("#open-plot")?.addEventListener("click", (event) => {
 document.querySelector("#plot")?.addEventListener("close", () => {
   document.querySelector(".settings summary").focus();
 });
+// Help and the tour (D-281). The tour shows itself once in each browser, before the first turn.
+const help = document.querySelector("#help");
+if (help) {
+  const tour = help.querySelector("#tour");
+  const steps = [...tour.querySelectorAll("[data-part]")]
+    .map((line) => [line, document.querySelector(line.dataset.part)])
+    .filter(([line, part]) => part || line.remove());
+  const offer = document.querySelector("#first-visit");
+  let at = 0;
+  const seen = () => {
+    if (offer) offer.hidden = true;
+    try {
+      localStorage.setItem("tour-seen", "1");
+    } catch {
+      // The offer comes back until the first turn is played.
+    }
+  };
+  const step = (to) => {
+    at = to;
+    steps.forEach(([line, part], n) => {
+      line.hidden = n !== at;
+      part.classList.toggle("tour-here", n === at);
+    });
+    tour.querySelector("#tour-count").textContent = `${at + 1} of ${steps.length}`;
+    tour.querySelector("#tour-back").hidden = at === 0;
+    tour.querySelector("#tour-next").textContent = at === steps.length - 1 ? "Done" : "Next";
+  };
+  const show = (touring) => {
+    help.classList.toggle("touring", touring);
+    help.querySelector("#help-heading").textContent = touring ? "Tour" : "Help";
+    help.querySelector("#help-answers").hidden = touring;
+    tour.hidden = !touring;
+    if (!help.open) help.showModal();
+    if (touring) {
+      step(0);
+      tour.querySelector("#tour-next").focus();
+    }
+  };
+  document.querySelector("#open-help").addEventListener("click", (event) => {
+    event.target.closest("details").open = false;
+    show(false);
+  });
+  document.querySelectorAll("[data-tour]").forEach((button) => {
+    button.addEventListener("click", () => {
+      seen();
+      show(true);
+    });
+  });
+  tour.querySelector("#tour-back").addEventListener("click", () => {
+    step(at - 1);
+    if (at === 0) tour.querySelector("#tour-next").focus();
+  });
+  tour.querySelector("#tour-next").addEventListener("click", () => {
+    if (at === steps.length - 1) help.close();
+    else step(at + 1);
+  });
+  help.addEventListener("close", () => {
+    steps.forEach(([, part]) => part.classList.remove("tour-here"));
+    document.querySelector(".settings summary").focus();
+  });
+  if (offer) {
+    offer.querySelector("#skip-tour").addEventListener("click", seen);
+    try {
+      offer.hidden = localStorage.getItem("tour-seen") !== null;
+    } catch {
+      offer.hidden = false;
+    }
+  }
+}
+// A rules word on the sheet says what it means in the line under the boxes; again shuts it.
+document.addEventListener("click", (event) => {
+  const word = event.target.closest?.(".term");
+  if (!word) return;
+  const open = word.getAttribute("aria-expanded") === "true";
+  const line = document.getElementById(word.getAttribute("aria-controls"));
+  for (const other of document.querySelectorAll(`.term[aria-controls="${line.id}"]`)) {
+    other.setAttribute("aria-expanded", "false");
+  }
+  word.setAttribute("aria-expanded", String(!open));
+  line.textContent = open ? "" : word.dataset.means;
+});
 document.querySelector("#open-data")?.addEventListener("click", () => {
   document.querySelector("#diagnostics").showModal();
 });

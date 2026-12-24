@@ -11,6 +11,27 @@ from aigm.rulesets.d20.pack import RulesPack
 RAISED = "◆"
 MARKED = "✓"
 
+TERMS = {
+    "STR": "Hitting hard, lifting, holding on. It also sets how much you can carry.",
+    "CON": "Holding out against poison, cold, hunger and hard days.",
+    "AGL": "Moving fast and quietly, and keeping your balance.",
+    "INT": "Knowing things, spotting things and working things out.",
+    "WIL": "Keeping your nerve. It feeds the strength your abilities draw on.",
+    "CHA": "Talking, bluffing and getting people to like you.",
+}
+
+
+def terms(pack: RulesPack) -> dict[str, str]:
+    """The sheet's words in plain ones, for the attributes this pack has (D-281)."""
+    return {
+        **{a: TERMS[a] for a in pack.attributes if a in TERMS},
+        "HP": "How much harm you can take. At 0 you are down.",
+        "WP": "What your abilities and spells cost. Rest brings it back.",
+        "Load": "How much you carry, and how much you can carry.",
+        "Boon": "An extra die on your roll. The best one counts.",
+        "Bane": "An extra die on your roll. The worst one counts.",
+    }
+
 
 def view(pack: RulesPack, character: JSON, bonus: Callable[[str], int | None]) -> SheetView:
     """``bonus`` gives the sides of an attribute's damage bonus die, or 0 or ``None``."""

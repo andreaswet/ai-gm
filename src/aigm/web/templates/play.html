@@ -127,6 +127,8 @@
 {% endmacro %}
 {# One hero's sheet (D-157): the top band, attribute boxes, then the ruleset's sections. #}
 {% macro sheet_row(row) %}<span class="sheet-mark" aria-hidden="{{ 'false' if row.mark else 'true' }}">{{ row.mark }}</span><span class="sheet-label">{{ row.label }}</span>{% if row.value %}<span class="sheet-value">{{ row.value }}</span>{% endif %}{% endmacro %}
+{# A word of the rules: a tap says what it means, in the line under the boxes (D-281). #}
+{% macro term(word, shown, sheet) %}{% if word in summary.terms %}<button class="term" type="button" aria-expanded="false" aria-controls="term-{{ sheet }}" data-means="{{ word }}: {{ summary.terms[word] }}"{% if word != shown %} aria-label="{{ word }}"{% endif %}>{{ shown }}</button>{% else %}{{ shown }}{% endif %}{% endmacro %}
 {% macro sheet_card(card) %}
   {% set view = card.view %}
   <section class="sheet" id="sheet-{{ card.id }}" aria-labelledby="sheet-name-{{ card.id }}">
@@ -146,7 +148,7 @@
         {% for bar in card.bars %}
           <div class="cast-health extra-bar">
             <meter min="0" max="{{ bar.maximum }}" value="{{ bar.current }}" aria-label="{{ card.name }} {{ bar.label }}"></meter>
-            <span>{{ bar.current }}/{{ bar.maximum }} {{ bar.label }}</span>
+            <span>{{ bar.current }}/{{ bar.maximum }} {{ term(bar.label, bar.label, card.id) }}</span>
           </div>
         {% endfor %}
       </div>
@@ -156,12 +158,13 @@
     <dl class="sheet-boxes" style="--boxes: {{ view.boxes|length }}">
       {% for box in view.boxes %}
       <div class="sheet-box{% if box.harmed %} harmed{% endif %}">
-        <dt><abbr title="{{ box.name }}">{{ box.short }}</abbr></dt>
+        <dt>{% if box.name in summary.terms %}{{ term(box.name, box.short, card.id) }}{% else %}<abbr title="{{ box.name }}">{{ box.short }}</abbr>{% endif %}</dt>
         <dd>{{ box.value }}{% if box.note %}<small>{{ box.note }}</small>{% endif %}{% if box.harmed %}<small class="harm"><span aria-hidden="true">●</span><span class="visually-hidden">{{ box.harmed }}</span></small>{% endif %}</dd>
       </div>
       {% endfor %}
     </dl>
     {% endif %}
+    {% if summary.terms %}<p class="section-note" id="term-{{ card.id }}" role="status"></p>{% endif %}
     {% set bond_count = summary.bonds|selectattr(0, "equalto", card.id)|list|length %}
     {# Details the player added (D-201): this hero's own, then the places'. #}
     {% set told = summary.details|selectattr(0, "equalto", card.id)|list + summary.details|rejectattr(0, "in", summary.sheets|map(attribute="id")|list)|list %}
@@ -270,7 +273,7 @@
   {% if summary and not waiting and not ended %}<li><button class="button secondary" id="open-plot" type="button" aria-controls="plot" aria-haspopup="dialog">Plot: {{ paces[plot][0] }}</button></li>{% endif %}
   {# On a phone Undo sits here, not under the text box where it was cut off (#451). #}
   {% if (latest or (summary and summary.sailed)) and not waiting and not ended %}<li class="settings-undo">{{ undo_fold() }}</li>{% endif %}
-  <li class="section-note settings-tip">Start a line with ? to ask the GM.</li>
+  <li><button class="button secondary" id="open-help" type="button" aria-controls="help" aria-haspopup="dialog">Help</button></li>
 {% endblock %}
 {% block page %}
   {% set rest_panel = panel and not turn_of and not in_fight and not panel.docked %}
@@ -376,6 +379,13 @@
             {% set opening = summary.scene %}<p class="drop-cap prose">{% if opening[1:2] == " " %}{{ opening[0] }}<span class="cap-space"> </span>{{ opening[2:] }}{% else %}{{ opening }}{% endif %}</p>
             {% endif %}
             {{ at_sea(summary.sailed) }}
+            {% if not history and not waiting and not ended and not overfull %}
+            <aside class="recap" id="first-visit" aria-label="New here?" hidden>
+              <p>New here? A short tour shows the page.</p>
+              <button class="button" type="button" data-tour>Show me</button>
+              <button class="button secondary" type="button" id="skip-tour">Skip</button>
+            </aside>
+            {% endif %}
             {% if first_moves and not waiting %}
             <p class="section-note" id="first-moves">Say in your own words what {{ "your heroes do" if summary.party|length > 1 else "your hero does" }} first. For example: “I look around and take in the place.” “I ask the nearest person for news.” “I check my gear and set off.”</p>
             {% endif %}
@@ -931,6 +941,7 @@
         </div>
       </dialog>
       {% endif %}
+      {% include "_help.html" %}
       {{ dice_panel(diced) }}
       {% set newest = waiting.turn if waiting else (history|last) %}
       {# Settled without a test: the strip shows it all, and the next press is beside it (D-305). #}

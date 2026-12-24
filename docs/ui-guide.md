@@ -214,7 +214,7 @@ characters.
   (D-224).
 - A line that starts with "?" asks the GM a question instead of playing a turn. The
   answer shows under the latest turn as "You asked the GM", in the story column, until
-  the next turn; the settings menu says so, not the composer (D-223, D-290).
+  the next turn; Help in the settings menu says so, not the composer (D-223, D-290).
 - Words of the player's that were not played stand faded with a dotted underline in their
   own line; a tap opens one line that says why. No list and no notice (D-270).
 - A typed line with more acts than one turn plays opens a small pop-up before anything is
@@ -224,6 +224,10 @@ characters.
   cogwheel in the top bar, not the campaign's name. The cogwheel opens the settings
   menu: "All campaigns", then People and Story, then the settings (D-175). On Play,
   "Plot: Full" there opens a drawer with how hard the hidden plot pushes (D-277).
+- Before a campaign's first turn a new browser gets one small card under the opening: "New
+  here? A short tour shows the page.", with "Show me" and "Skip". It never takes focus and does not
+  come back. "Help" in the cogwheel menu has the tour, short answers and the ruleset's words. On the Sheet a
+  word with a dotted underline says what it means on a tap, in one line under the boxes (D-281).
 - When the server has a developer notes store, the settings menu also has "Write a
   note" (F1 on any signed-in page). It takes a picture of the page, then opens a
   modal drawer for the note (D-188). Players without a store never see it.

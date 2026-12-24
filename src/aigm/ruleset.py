@@ -789,6 +789,15 @@ class ItemHints(Protocol):
 
 
 @runtime_checkable
+class Terms(Protocol):
+    """Optional: the rules' words with one plain line each, in the ruleset's own wording
+    (D-281). A word the sheet shows as a box's ``name`` or a bar's ``label`` opens its line on
+    a tap; Help lists them all."""
+
+    def terms(self) -> Mapping[str, str]: ...
+
+
+@runtime_checkable
 class PersonStats(Protocol):
     """Optional: game stats the AI picks for a newly named person from the ruleset's lists,
     such as a profession and skills (#329). Code checks the picks and sets the numbers."""

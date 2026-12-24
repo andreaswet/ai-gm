@@ -246,23 +246,24 @@ def kill(changes: Changes, eid: str) -> None:
         changes.set(eid, "returns_at", None)
 
 
-HURTS = (
-    "bleeding",
-    "broken_weapons",
-    "captive",
-    "conditions",
-    "died_at",
-    "effects",
-    "fled",
-    "injuries",
-    "morale_tested",
-    "out_until",
-    "reloading",
-    "returns_at",
-    "surrendered",
-    "temp_hp",
-)
-"""What a fight leaves on someone, gone when a curse puts them back on their feet (D-336)."""
+HURTS: JSON = {
+    "bleeding": None,
+    "broken_weapons": None,
+    "captive": None,
+    "conditions": None,
+    "died_at": None,
+    "effects": None,
+    "fled": False,
+    "injuries": None,
+    "morale_tested": False,
+    "out_until": 0,
+    "reloading": None,
+    "returns_at": None,
+    "surrendered": False,
+    "temp_hp": None,
+}
+"""What a fight leaves on someone, with what it is again once a curse puts them back on
+their feet (D-336)."""
 
 
 def _rises(changes: Changes, eid: str, dice: Dice) -> bool:

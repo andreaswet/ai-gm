@@ -418,7 +418,7 @@ class D20DR:
 
     def stand_up(self, character: JSON) -> JSON:
         whole = {"dead": False, **({"hp": m} if (m := character.get("max_hp")) else {})}
-        return whole | {k: None for k in sheet.HURTS if character.get(k) is not None}
+        return whole | {k: v for k, v in sheet.HURTS.items() if character.get(k) is not None}
 
     # --- actions ----------------------------------------------------------------------
 

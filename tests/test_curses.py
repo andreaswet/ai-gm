@@ -16,7 +16,7 @@ from aigm.pipeline.intent import START_FOE
 from aigm.pipeline.when import When
 from aigm.rulesets.d20 import CLOCK_UNITS
 from aigm.rulesets.d20_dr import with_rules_pack
-from aigm.rulesets.d20_dr.sheet import DAY, HOUR
+from aigm.rulesets.d20_dr.sheet import DAY, HOUR, HURTS
 from aigm.rulesets.simple_d6 import SimpleD6
 from aigm.session import CampaignSession, fake_providers
 from aigm.session.settings import SettingPackError, load_setting_pack
@@ -47,6 +47,7 @@ def _on(state: GameState, clock: int, curse: Curse = CURSE_) -> tuple[GameState,
     state.clock = clock
     deltas, names = curse_deltas(state, curse, DR, UNITS, ["pc"])
     for delta in deltas:
+        assert DR.validate_delta(delta, state.to_json()), delta
         state = apply_delta(state, delta)
     return state, names
 
@@ -79,6 +80,16 @@ def test_who_dies_there_gets_up_once_the_sun_has_set() -> None:
     assert _on(state, 9 * DAY)[1] == []  # killed twice is dead
 
 
+def test_one_killed_in_a_fight_leaves_no_body_behind() -> None:
+    state = _state()
+    state.scene.present += ["miller", "lord"]  # where a fight leaves its dead
+    state = _killed(_killed(state, "miller", 0), "lord", 0)
+    state, names = _on(state, DUSK)
+    assert names == ["The miller"] and state.scene.present == ["pc", "miller_risen"]
+    state = _killed(state, "miller", DUSK)  # the body is seen again after all
+    assert _on(state, 9 * DAY)[1] == []
+
+
 def test_a_death_after_dark_waits_for_the_next_sunset() -> None:
     state = _killed(_state(), "miller", DUSK + HOUR)
     assert _on(state, DAY + HOUR)[1] == []
@@ -95,9 +106,10 @@ def test_a_body_waits_for_the_party_and_a_fight_is_fought_out() -> None:
     assert _on(state, DUSK)[1] == ["The miller"]
 
 
-def test_the_undead_and_the_dead_of_other_lands_stay_down() -> None:
+@pytest.mark.parametrize("key", ["foe_kind", START_FOE, "fights_as"])
+def test_the_undead_and_the_dead_of_other_lands_stay_down(key: str) -> None:
     state = _state()
-    state.entities["miller"].attrs["foe_kind"] = "skeleton"
+    state.entities["miller"].attrs[key] = "skeleton"
     state = _killed(state, "miller", 0)
     state.scene.location = "far"
     state = _killed(state, "lord", 0, "far")
@@ -106,10 +118,13 @@ def test_the_undead_and_the_dead_of_other_lands_stay_down() -> None:
 
 def test_a_named_one_comes_back_whole_at_their_own_place() -> None:
     state = _state()
-    state.entities["lord"].attrs |= {"hp": 0, "max_hp": 20, "bleeding": 3, "fled": True}
+    hurt = {"bleeding": 3, "fled": True, "surrendered": True, "morale_tested": True}
+    hurt |= {"out_until": 9 * DAY, "died_at": 1, "injuries": [{"ability": "agility"}]}
+    hurt |= {k: 1 for k in HURTS if k not in hurt}
+    state.entities["lord"].attrs |= {"hp": 0, "max_hp": 20, **hurt}
     state, names = _on(_killed(state, "lord", 0), DUSK)
     lord = state.entities["lord"].attrs
-    assert (lord["dead"], lord["hp"], lord["bleeding"], lord["fled"]) == (False, 20, None, None)
+    assert (lord["dead"], lord["hp"]) == (False, 20) and not any(lord[k] for k in HURTS)
     assert lord[LAST_PLACE] == lord[HOME] == "crypt" and names == []
     assert state.scene.present == ["pc"]  # the party is at the mill
     state = _killed(state, "lord", DAY, "crypt")

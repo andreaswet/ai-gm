@@ -60,12 +60,13 @@ def _fallen(
     if curse is None or not units or is_lifted(state) or not isinstance(ruleset, Rises):
         return {}
     was, now = _record(state).get("died", {}), sunsets(state.clock, units)
+    up = {e.attrs.get(RISEN_FROM) for e in state.entities.values()}  # nobody rises twice
     return {
         eid: was.get(eid, now)
         for eid, who in state.entities.items()
         if who.kind == "character"
         and dead(state, eid)
-        and eid not in pcs
+        and eid not in up.union(pcs)
         and curse.region in {p.id for p in state.place_chain(who.attrs.get(LAST_PLACE))}
         and (eid in curse.returns or (RISEN_FROM not in who.attrs and ruleset.can_rise(who.attrs)))
     }
@@ -119,11 +120,15 @@ def curse_deltas(
             while up in state.entities:
                 up += "_"
             foe = {"kind": "character", **_risen(eid, name, curse.rises_as, here)}
-            deltas.append(StateDelta("remove", eid, LAST_PLACE))  # no body lies there now
+            deltas.append(StateDelta("remove", eid, LAST_PLACE))
             deltas.append(StateDelta("create", up, "", foe))
-        if back in (None, here):
-            deltas.append(StateDelta("add", SCENE_TARGET, "present", up))
+        lies, stands = eid in state.scene.present, back in (None, here)
+        if lies and not (stands and up == eid):  # no body lies there now
+            deltas.append(StateDelta("remove", SCENE_TARGET, "present", eid))
+        if stands:
             names.append(name)
+            if not (lies and up == eid):
+                deltas.append(StateDelta("add", SCENE_TARGET, "present", up))
     return [*_noted(state, died), *deltas], names
 
 

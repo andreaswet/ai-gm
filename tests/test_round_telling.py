@@ -17,6 +17,7 @@ from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, replay
 from aigm.pipeline.story import latest_story, story_due
 from aigm.ruleset import Action, Resolution, StateDelta
+from aigm.rulesets.telling import big_moment, round_over
 from aigm.session import CampaignSession, TurnView, WaitingView, fake_providers
 from aigm.web import create_app
 
@@ -290,3 +291,19 @@ def test_the_play_page_asks_for_the_telling_and_shows_a_button_when_it_fails(
         page = client.get(found)
         assert "Step by step (3)" in page.text and 'id="tell"' not in page.text
         assert "Yes, undo turns 3 and 4" in page.text
+
+
+def test_what_counts_as_a_big_moment() -> None:
+    def world(**attrs: object) -> dict:
+        return {"entities": {"x": attrs}, "fight": {"round": 1}}
+
+    calm = world(hp=3)
+    assert not big_moment(calm, world(hp=1)) and not round_over(calm, world(hp=1))
+    assert big_moment(calm, world(hp=0)) and not big_moment(world(hp=0), world(hp=0))
+    assert big_moment(calm, world(hp=3, dead=True))
+    assert big_moment(calm, world(hp=3, surrendered=True))
+    afloat = world(ship={"hp": 9, "broken": False})
+    assert big_moment(afloat, world(ship={"hp": 9, "broken": True}))
+    assert big_moment(afloat, world(ship={"hp": 0, "sunk": True}))
+    assert not big_moment(afloat, world(ship={"hp": 2}))
+    assert round_over(calm, {**calm, "fight": {"round": 2}})

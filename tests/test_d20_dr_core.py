@@ -267,6 +267,29 @@ def _fight_on_the_dock(rs) -> GameState:
     return made
 
 
+@pytest.mark.parametrize("kind", [None, "thug"])
+def test_a_named_person_fights_with_their_own_sheet(tmp_path, kind):
+    # D-334: the setting's person has the pack's numbers, with or without a kind from the GM.
+    text = (SAMPLE / "rules.toml").read_text() + (
+        "\n[foes.old-mara]\nunique = true\nhp = 31\nmorale = 11\narmor = 3\n"
+        'attacks = [{ name = "Cold hand", damage = "d10" }]\n'
+    )
+    (tmp_path / "rules.toml").write_text(text)
+    rs = with_rules_pack(tmp_path)
+    kinds = rs.action_schema()["foe_kinds"]
+    assert "thug" in kinds["enum"] and "old-mara" not in [*kinds["enum"], *kinds["creatures"]]
+    state = _fight_on_the_dock(rs)
+    state.fight = None
+    mara = {"name": "Mara", "home": "dock", "fights_as": "old-mara"}
+    state.add(Entity("mara", "character", mara))
+    state.scene.present.append("mara")
+    foes = [{"id": "mara", **({"kind": kind} if kind else {})}]
+    attack = {"kind": "attack", "params": {"target": "mara"}, "foes": foes}
+    met = _play(rs, tmp_path, state, "I strike at Mara.", attack, "dock").entities["mara"].attrs
+    assert (met["max_hp"], met["armor"], met["foe_kind"]) == (31, 3, "old-mara")
+    assert [a["name"] for a in met["attacks"]] == ["Cold hand"]
+
+
 def test_naming_no_foe_keeps_the_fight_going(rs, tmp_path):
     # D-304, #1030: the foe is still up and here, so it still fights.
     state = _fight_on_the_dock(rs)

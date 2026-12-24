@@ -42,6 +42,7 @@ from aigm.pipeline.tables import ROW_LIMIT, Asked, Row, Table
 from aigm.pipeline.threats import Threat
 from aigm.ruleset import (
     BREAK_POINTS,
+    FIGHTS_AS,
     FOE_AIM,
     FOE_AIMS,
     FOE_BREAKS,
@@ -1450,7 +1451,7 @@ def _person(
         errors.append(f"invalid person ID {person_id!r}")
         person_id = None
     label = person_id or f"person {index}"
-    unknown = row.keys() - {"id", "name", "label", "description", "notes", "home"}
+    unknown = row.keys() - {"id", "name", "label", "description", "notes", "home", FIGHTS_AS}
     if unknown:
         errors.append(f"{label}: unknown fields {', '.join(sorted(unknown))}")
     attrs: dict[str, object] = {"name": _text(row.get("name"), f"{label} name", errors)}
@@ -1460,6 +1461,8 @@ def _person(
             if text is not None and limit is not None and len(text.split()) > limit:
                 errors.append(f"{label}: {key} must be at most {limit} words")
             attrs[key] = text
+    if FIGHTS_AS in row:  # the ruleset checks the kind when they fight, as with a start's foe
+        attrs[FIGHTS_AS] = _text(row[FIGHTS_AS], f"{label} {FIGHTS_AS}", errors)
     home = _text(row.get("home"), f"{label} home", errors)
     place = state.entities.get(home or "")
     if home is not None and (place is None or place.kind != "place"):

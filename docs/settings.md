@@ -353,7 +353,11 @@ failed = "The wheel cracks; the curse holds for good."
   most 100 words, what the player can learn) and hidden `notes` (at most 200
   words, only the AI reads them) are optional. When the player is at a
   person's home, the narrator is told they are usually there, so they can
-  answer when the player looks for them.
+  answer when the player looks for them. Someone who should be as strong as the
+  adventure says may name a foe sheet of the rules pack, `fights_as = "reeve"`:
+  code uses it whenever they fight, whatever kind the GM gives them (D-334). A
+  sheet the rules pack doesn't have is ignored. People already in a running
+  campaign don't change.
 
 ```toml
 [[people]]

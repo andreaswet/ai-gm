@@ -35,7 +35,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from string import Template
 
-from aigm.core import CAMPAIGN_TARGET, GameState, display_name, entity_title
+from aigm.core import CAMPAIGN_TARGET, GameState, apply_delta, display_name, entity_title
 from aigm.pipeline.deaths import dead, died_deltas
 from aigm.pipeline.extraction import HOME, LAST_PLACE
 from aigm.pipeline.pace import FULL, OFF, held_days, pace
@@ -240,12 +240,17 @@ def plan_day(state: GameState, units: tuple[ClockUnit, ...]) -> int:
     return today(state, units) - held_days(state)
 
 
+def _gone(state: GameState, who: str | None, unseen: Sequence[Move]) -> bool:
+    """Whether someone is dead, or died in ``unseen`` just now."""
+    return who is not None and (
+        dead(state, who) or any(who in m.dies and who in _away(state, m) for m in unseen)
+    )
+
+
 def _stopped(state: GameState, move: Move, record: JSON, unseen: Sequence[Move]) -> bool:
-    """Whether ``move`` can no longer happen: it follows a stopped one, or needs the dead,
-    those who died in ``unseen`` just now too."""
-    killed = {who for m in unseen for who in m.dies if who in _away(state, m)}
+    """Whether ``move`` can no longer happen: it follows a stopped one, or needs the dead."""
     return move.after in record["stopped"] or any(
-        who in killed or dead(state, who) for who in (*move.needs, *move.changed)
+        _gone(state, who, unseen) for who in (*move.needs, *move.changed)
     )
 
 
@@ -278,15 +283,27 @@ def plan_upkeep(
     the plans that are beaten or came to a head, and move up a written adventure plan whose
     final day passed without the party (D-195). A move that happened without the party
     changes the people it names (D-332); while one of them is with the party elsewhere, it
-    waits."""
+    waits, and so does what follows from it. When the clock jumped, each day is settled
+    before the next, so it makes no difference how often this runs."""
     if not plans or not units:
         return []
-    record, here, now = _record(state), _chain(state), plan_day(state, units)
+    now = plan_day(state, units)
+    days = {m.day + after for plan in plans for m in plan.moves for after in (0, 1)}
+    out: list[StateDelta] = []
+    for day in sorted({day for day in days if day < now} | {now}):
+        for delta in _upkeep(state, plans, day):
+            state = apply_delta(state, delta)
+            out.append(delta)
+    return out
+
+
+def _upkeep(state: GameState, plans: Sequence[Plan], now: int) -> list[StateDelta]:
+    """:func:`plan_upkeep` as it stands on day ``now``."""
+    record, here = _record(state), _chain(state)
     by_id = {m.id: m for plan in plans for m in plan.moves}
     unseen: list[Move] = []  # those that played out without the party
     for plan in plans:  # a dead foe ends the plan before any more of it happens
-        foe = state.entities.get(plan.foe) if plan.foe else None
-        if foe is not None and foe.attrs.get("dead") is True:
+        if _gone(state, plan.foe, ()):
             record["ended"].setdefault(plan.id, BEATEN)
     for move in [by_id[mid] for mid in record["live"] if mid in by_id]:
         if move.final or move.place in here or pace(state) == OFF:
@@ -295,10 +312,15 @@ def plan_upkeep(
         if move.id not in record["shown"]:
             record["done"].remove(move.id)  # left before it played out: settled below
     record["live"] = [mid for mid in record["live"] if mid in by_id]
-    due = [(plan, m) for plan in plans if plan.id not in record["ended"] for m in plan.moves]
-    for plan, move in sorted(due, key=lambda pair: pair[1].day):  # as the days went by
-        if move.id in (*record["done"], *record["stopped"]) or move.day > now:
+    for plan, move in [(p, m) for p in plans for m in p.moves]:
+        over = (*record["done"], *record["stopped"])
+        if plan.id in record["ended"] or move.id in over or move.day > now:
             continue
+        if _gone(state, plan.foe, unseen):
+            record["ended"][plan.id] = BEATEN
+            continue
+        if move.after is not None and move.after not in over:
+            continue  # what it follows from waits, so it does too
         met = move.final or move.place in here
         if _stopped(state, move, record, unseen):
             record["stopped"].append(move.id)

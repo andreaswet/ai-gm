@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -279,6 +280,34 @@ def test_moves_happen_in_the_order_of_their_days_however_far_the_clock_jumps() -
     for days in ((4,), (2, 3, 4)):
         state = _run((death, wedding, END), _people("inn"), *days)
         assert _record(state)["done"] == ["wed", "death"]
+
+
+def test_what_follows_a_waiting_move_waits_too() -> None:
+    state = _people("inn")
+    state.scene = Scene("inn", ["pc", "miller"])  # so the duel waits
+    state = _days(state, 2, 3)
+    assert _record(state) == {} and LAST_PLACE not in state.entities["ada"].attrs
+    state.entities["miller"].attrs["dead"] = True  # some other way
+    assert _record(_days(state, 3))["stopped"] == ["duel", "flight"]
+    state.entities["miller"].attrs["dead"] = False
+    state.scene = Scene("inn", ["pc"])
+    assert _record(_days(state, 3))["done"] == ["duel", "flight"]
+
+
+def test_a_plans_foe_killed_by_another_plan_ends_it_before_its_later_moves() -> None:
+    kill = Move("kill", 2, "ford", "Ada dies.", "x", dies=("ada",))
+    pack = Plan("The bailiff wants the mill.", (kill, END))
+    for day in (2, 3):  # on the same day, or later
+        hers = Plan("Ada wants the inn.", (Move("p1-m", day, "inn", "She takes it.", "y"),))
+        plans = (pack, replace(hers, foe="ada", id="p1"))
+        for days in ((4,), (2, 3, 4)):
+            state = _people("inn")
+            for now in days:
+                state.clock = (now - 1) * DAY
+                for delta in plan_upkeep(state, plans, UNITS):
+                    state = apply_delta(state, delta)
+            record = _record(state)
+            assert (record["done"], record["ended"]) == (["kill"], {"p1": "beaten"})
 
 
 def test_a_final_move_that_lost_someone_it_needs_never_plays_out() -> None:

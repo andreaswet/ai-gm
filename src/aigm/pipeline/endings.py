@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 
 from aigm.core import CAMPAIGN_TARGET, GameState
 from aigm.core.standing import RELATIONSHIP, STANDING, moved, standing
+from aigm.pipeline.deaths import dead, died_deltas
+from aigm.pipeline.extraction import HOME
 from aigm.pipeline.plan import PACK, Plan, end_plan, ended, finished, people_changed, plans_of
 from aigm.pipeline.when import When
 from aigm.ruleset import StateDelta
@@ -50,13 +52,25 @@ def ending_deltas(
 
 def side_story_deltas(state: GameState, stories: Sequence[Ending]) -> list[StateDelta]:
     """The first side story that has come to its end and was not over yet, with all it changes.
-    It is apart from the pack's adventure, which goes on or may be over already (D-344)."""
+    It is apart from the pack's adventure, which goes on or may be over already (D-344). None
+    ends this way once someone it needs, who ``dies`` or ``goes`` in it, is dead."""
     over = _over(state)
-    end = next((s for s in stories if s.id not in over and s.on.met(state)), None)
-    if end is None:
+    for end in stories:
+        needs = (*end.dies, *(who for who, _ in end.goes))
+        if end.id not in over and end.on.met(state) and not any(dead(state, w) for w in needs):
+            break
+    else:
         return []
     record = {**(state.campaign or {}), SIDE: {**over, end.id: state.turn}}
-    return [StateDelta("set", CAMPAIGN_TARGET, "", record), *_changed(state, end)]
+    deltas = [StateDelta("set", CAMPAIGN_TARGET, "", record), *_changed(state, end)]
+    # The party is usually there to see it, so nobody is spared for being with them. Who goes
+    # somewhere lives there from now on, and leaves the party in the story's own time.
+    here = [who for who in state.scene.present if who in state.entities]
+    deltas += [StateDelta("set", who, HOME, there) for who, there in end.goes if who in here]
+    for who in end.dies:
+        if who in here:
+            deltas += died_deltas(state, who, end.text, state.scene.location)
+    return deltas
 
 
 def side_story_brief(state: GameState, stories: Sequence[Ending], guide: str) -> str:

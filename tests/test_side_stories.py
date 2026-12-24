@@ -14,6 +14,7 @@ from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPrompts, replay
 from aigm.pipeline.endings import SIDE, Ending, side_story_brief, side_story_deltas
+from aigm.pipeline.extraction import HOME as HOME_PLACE
 from aigm.pipeline.when import When
 from aigm.session import CampaignSession, fake_providers
 from aigm.session.campaign import use_setting
@@ -69,6 +70,28 @@ def test_two_stories_that_end_together_are_told_one_after_the_other() -> None:
     assert "home" in first and "wolf" not in first and "The wolf is dead." in second
     assert state.campaign[SIDE] == {"home": 1, "freed": 2}
     assert state.entities["reeve"].attrs[LAST_PLACE] == "keep"
+
+
+def test_who_goes_home_with_the_party_lives_there_and_stays_in_the_scene() -> None:
+    state = _state()
+    state.entities["wolf"].attrs["dead"] = True
+    state, _ = _turn(state)
+    assert state.entities["reeve"].attrs[HOME_PLACE] == "keep"
+    assert "reeve" in state.scene.present
+
+
+def test_who_dies_in_it_does_so_before_the_party_and_only_once() -> None:
+    rest = Ending("rest", When(at={"maid": "mill"}), "He is at rest.", dies=("reeve",))
+    state = _state()
+    state.entities["maid"].attrs[LAST_PLACE] = "mill"
+    deltas = side_story_deltas(state, [rest])
+    for delta in deltas:
+        state = apply_delta(state, delta)
+    assert state.entities["reeve"].attrs["dead"] is True and state.scene.present == ["pc"]
+    state = _state()
+    state.entities["maid"].attrs[LAST_PLACE] = "mill"
+    state.entities["reeve"].attrs["dead"] = True
+    assert side_story_deltas(state, [rest]) == []  # killed before it could come to this
 
 
 TOML = """

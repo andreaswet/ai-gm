@@ -46,7 +46,7 @@ from aigm.core import (
 )
 from aigm.core.board import Board, Square
 from aigm.core.clock import clock_label, clock_part
-from aigm.core.delta import apply_recorded_delta, apply_recorded_in_place
+from aigm.core.delta import apply_deltas, apply_recorded_delta, apply_recorded_in_place
 from aigm.core.hexes import HexBoard
 from aigm.core.standing import group_score, nations, step
 from aigm.dice import BACKGROUND, Dice
@@ -87,6 +87,7 @@ from aigm.ruleset import (
     JSON,
     ONWARD,
     START_JOINS,
+    WALK_TO,
     AbilityLists,
     AbilityRow,
     AttackRecord,
@@ -1416,6 +1417,8 @@ class CampaignSession:
             label = f"I cast {button.removeprefix('cast:')}"
         elif button.startswith("gear:"):  # Take in hand or Put away in the Items drawer (#582)
             label = self._gear_label(button, actor)
+        elif button == WALK_TO:  # a click on a square of the board (D-259)
+            label = f"Walk to {option}"
         return self._play(label, wait=True, actor=actor, pressed=(button, option))
 
     @property
@@ -1545,7 +1548,10 @@ class CampaignSession:
             rolls=list(waiting.dice.log),
             llm_calls=waiting.calls,
         )
-        return WaitingView(self._view(so_far), waiting.choices, defence=waiting.defence)
+        seen = self._view(so_far)
+        if not resolution.summary:  # the turn itself is still to come: nothing to report yet
+            seen = replace(seen, result="")
+        return WaitingView(seen, waiting.choices, defence=waiting.defence)
 
     def latest(self) -> TurnView | None:
         """The most recent turn, or None before the first turn."""
@@ -1770,13 +1776,26 @@ class CampaignSession:
 
     def fight_data(self, since: int | None = None, actor: str | None = None) -> JSON:
         """The fight on a square board as data for a 3D view, with what happened after turn
-        ``since``, or on the last turn (D-254). See :mod:`aigm.session.fight_data`."""
+        ``since``, or on the last turn (D-254). A turn that waits for the player's choice is
+        shown as far as it has come, and nothing can be pressed meanwhile (D-259). See
+        :mod:`aigm.session.fight_data`."""
         with self._open() as store:
             state = self._state
             since = state.turn - 1 if since is None else since
             count = min(max(0, state.turn - since), FIGHT_EVENTS)
             events = [e for e in store.recent_events(count) if e.turn > since][::-1]
-        return fight_data(self.ruleset, state, state.pcs(self._player_id), events, actor)
+            waiting = self._waiting_turn()
+        if waiting is not None:
+            so_far = waiting.resolution
+            state = waiting.acting_state if waiting.lead and waiting.acting_state else state
+            state = apply_deltas(state, so_far.deltas)
+            events.append(Event(waiting.turn, waiting.seed, "", resolution=so_far))
+        pcs = state.pcs(self._player_id)
+        data = fight_data(self.ruleset, state, pcs, events, actor)
+        if waiting is not None:
+            data |= {"reach": [], "targets": {}}
+        # The map holds names; which setting's looks go with them is said beside it.
+        return {**data, "setting": self.setting.id if self.setting is not None else ""}
 
     def board_picture(self, board_id: str) -> tuple[bytes, str] | None:
         return self.setting.read_board_picture(board_id) if self.setting is not None else None

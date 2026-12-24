@@ -1,0 +1,102 @@
+/* The 3D fight page (D-259): the board fills the window and the words stand on panels at its
+   edges. The look is the theme's own tokens until the play screen's design is chosen. */
+.fight-3d { overflow: hidden; background: var(--leather-2); }
+.fight-3d .masthead { display: none; }
+#fight3d { position: fixed; inset: 0; font-size: .94rem; line-height: 1.4; }
+#fight-canvas { position: absolute; inset: 0; display: block; inline-size: 100%; block-size: 100%; outline: none; }
+#fight3d:not([data-state="ready"], [data-state="over"]) :is(#hud, .f3-hint) { visibility: hidden; }
+
+.f3-head, .f3-result, .f3-order, .f3-told, .f3-foot { position: absolute; }
+:is(.f3-head h1, .f3-result, .f3-order, .f3-told, .f3-bar, .f3-sheet, .f3-tip, .f3-cover, .f3-rate, .f3-hint, .f3-notice, .f3-foot .waiting-panel) {
+  border: var(--stroke) solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--lift);
+}
+
+/* The way out, top left. */
+.f3-head { inset: 1rem auto auto 1rem; display: flex; align-items: center; gap: var(--space-3); max-inline-size: 23rem; }
+.f3-head h1 { padding: var(--space-1) var(--space-3); color: var(--ink); font-size: 1.25rem; }
+
+/* What just happened, top centre. */
+.f3-result { inset: 1rem auto auto 50%; translate: -50%; inline-size: min(40rem, 100vw - 50rem); padding: var(--space-2) var(--space-4); }
+.f3-result:focus { outline: none; }
+.f3-result .kicker { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+.f3-result .press-result { max-block-size: 4.3rem; overflow-y: auto; }
+.f3-result .dice-link { min-block-size: 2.75rem; margin-block: -.75rem; }
+.f3-log summary, .f3-told summary, .f3-order summary { min-block-size: 2.75rem; align-content: center; cursor: pointer; }
+.f3-log ol { max-block-size: 12rem; overflow-y: auto; }
+
+/* The GM's telling, left; the board stays in play beside it. */
+.f3-told { inset: 4.75rem auto auto 1rem; inline-size: 23rem; background: var(--paper); }
+.f3-told summary { padding-inline: var(--space-4); font: 600 1.15rem/1.2 var(--display); }
+.f3-passage { max-block-size: calc(100vh - 23rem); padding: 0 var(--space-4) var(--space-4); overflow-y: auto; border-block-start: var(--stroke) solid var(--paper-edge); }
+.f3-passage > * + * { margin-block-start: var(--space-3); }
+
+/* Who is in the fight, top right. */
+.f3-order { inset: 1rem 1rem auto auto; inline-size: 20rem; padding-inline: var(--space-3); }
+.f3-order summary { font: 600 1.1rem/1.2 var(--display); }
+.f3-acting { color: var(--red); }
+.f3-order .fight-order { max-block-size: calc(100vh - 17rem); padding-block-end: var(--space-2); overflow-y: auto; }
+.f3-order li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); padding-block: .15rem; }
+.f3-order .fight-hp { margin-inline-start: auto; }
+.f3-order .fight-detail { flex: 1 0 100%; }
+.f3-order:has(li:nth-child(9)) .fight-detail { display: none; } /* twenty stay on one screen */
+
+/* What can be done now, bottom centre; its folds open upward. */
+.f3-foot { inset: auto 0 1rem; display: grid; justify-items: center; gap: var(--space-2); pointer-events: none; }
+/* Clear of the speed reading and the mouse hint in the corners. */
+.f3-foot > * { pointer-events: auto; max-inline-size: min(69rem, 100vw - 28rem); }
+.f3-notice { padding: var(--space-2) var(--space-4); font-weight: 600; }
+.f3-bar { position: relative; padding: var(--space-2) var(--space-4) var(--space-3); }
+.f3-bar-head { display: flex; align-items: center; gap: 0 var(--space-5); }
+.f3-bar-head > p { margin-inline-end: auto; }
+.f3-heroes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+.f3-heroes .chip { min-block-size: 2.75rem; align-content: center; text-decoration: none; }
+.f3-heroes .chip[aria-current] { border-color: var(--red); color: var(--red); font-weight: 700; }
+.f3-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+:is(.f3-actions, .f3-sheet) :is(.button, summary.button) { block-size: 100%; min-inline-size: 7rem; white-space: nowrap; }
+.f3-pick > summary { list-style: none; cursor: pointer; }
+.f3-pick > summary::-webkit-details-marker { display: none; }
+.f3-pick > summary.button::after { content: "▴"; margin-inline-start: var(--space-1); font-size: .8em; }
+.f3-pick[open] > summary.button { border-color: var(--red); box-shadow: inset 0 0 0 var(--stroke) var(--red); }
+.f3-aside > summary { min-block-size: 2.75rem; align-content: center; color: var(--muted); font-size: .86rem; }
+.f3-aside > summary::before { content: "▸ "; }
+.f3-aside[open] > summary::before { content: "▾ "; }
+.f3-sheet { position: absolute; z-index: 1; inset: auto auto calc(100% + .5rem); inline-size: max-content; max-inline-size: 34rem; max-block-size: 24rem; margin: 0; padding: var(--space-3); overflow-y: auto; }
+.f3-sheet:not([style]) { visibility: hidden; } /* until fight3d.js has placed it */
+.f3-sheet .fight-actions { grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); inline-size: 34rem; max-inline-size: 100%; }
+.f3-aside .f3-sheet { inline-size: 26rem; list-style: none; font-size: .86rem; }
+.f3-aside .f3-sheet li + li { margin-block-start: var(--space-2); }
+/* A pick inside a fold opens over the fold, not cut off by it. */
+.f3-sheet:has(> .f3-pick) { overflow: visible; }
+#walk { inline-size: 15rem; }
+.f3-end { display: grid; justify-items: center; gap: var(--space-2); padding-block: var(--space-4); text-align: center; }
+.f3-end h2 { font-size: 1.5rem; }
+.f3-foot .waiting-panel { inline-size: 40rem; max-block-size: 45vh; padding: var(--space-3) var(--space-4); }
+
+/* While it is acted out the bar gives way. */
+#fight3d.acting #hud .f3-foot { display: none; }
+#fight3d.close :is(#hud, .f3-hint) { visibility: hidden; } /* a close shot has its own card only */
+.f3-foot[hidden] { display: none; }
+.f3-acting-out .f3-bar { display: flex; align-items: center; gap: var(--space-4); }
+.f3-shot { display: grid; justify-items: center; gap: var(--space-1); inline-size: 22.5rem; text-align: center; }
+.f3-die:empty, .f3-damage:empty { visibility: hidden; }
+.f3-die { color: var(--muted); font-variant-numeric: tabular-nums; }
+.f3-damage { min-block-size: 1.4em; color: var(--red); font: 700 1.6rem/1.2 var(--display); }
+.f3-target { inline-size: 100%; }
+.f3-target meter { display: block; inline-size: 100%; }
+.f3-float { position: absolute; translate: -50% -100%; padding: 0 var(--space-2); border-radius: 1rem; background: var(--card); color: var(--ink); font: 700 1.35rem/1.4 var(--display); pointer-events: none; animation: f3-rise .9s ease-out forwards; }
+.f3-float.hurts { background: var(--red); color: var(--on-red); }
+@keyframes f3-rise { 70% { opacity: 1; } to { translate: -50% calc(-100% - 2.2rem); opacity: 0; } }
+
+.f3-tip { position: absolute; inset: 0 auto auto 0; display: grid; max-inline-size: 20rem; padding: var(--space-2) var(--space-3); font-size: .875rem; pointer-events: none; }
+.f3-tip[hidden] { display: none; }
+.f3-rate, .f3-hint { position: absolute; inset: auto auto 1rem 1rem; padding: .1rem var(--space-2); color: var(--muted); font-size: .8125rem; pointer-events: none; }
+.f3-rate { white-space: pre-line; }
+.f3-rate:empty { display: none; }
+.f3-hint { inset: auto 1rem 1rem auto; }
+.f3-cover { position: absolute; inset: 50% auto auto 50%; translate: -50% -50%; display: grid; justify-items: center; gap: var(--space-3); inline-size: min(26rem, 100vw - 2rem); padding: var(--space-6); text-align: center; }
+.f3-cover[hidden] { display: none; }
+.f3-cover progress { inline-size: 100%; }
+@media (prefers-reduced-motion: reduce) { .f3-float { display: none; } }

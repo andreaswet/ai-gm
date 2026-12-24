@@ -1651,6 +1651,8 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   text-underline-offset: .2em;
 }
 .fight-board:not([open]) > summary::after { content: "Show"; }
+.board-3d { margin-block: var(--space-2); }
+@media (max-width: 79.99rem) { .board-3d { display: none; } }
 .board-figure { margin: 0; padding-block-end: var(--space-3); }
 .board-scroll { overflow: auto; max-block-size: 70vh; }
 .board-svg {

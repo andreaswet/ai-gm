@@ -2542,7 +2542,9 @@ class D20DR:
             able = [actor]
         if len(able) == 1:  # with more, nobody's turn is known until one of them acts
             (pc,) = able
-            board["reach"] = {pc: ground.walks(pc, self.steps_left(changes, ground, pc))}
+            steps = self.steps_left(changes, ground, pc)
+            board["reach"] = {pc: ground.walks(pc, steps)}
+            board["left"] = {pc: steps * ground.move.square}
         lying = self._look(changes, ground).lying
         board["lying"] = {eid: (ground.at[eid], how) for eid, how in lying.items()}
         return board, ground.standing()

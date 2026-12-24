@@ -122,6 +122,7 @@ from aigm.ruleset import (
     START_FOE,
     START_JOINS,
     TYPED,
+    WALK_TO,
     AbilityRow,
     Action,
     AttackRecord,
@@ -400,6 +401,7 @@ PANEL_GROUPS = {
         ("attack", "shoot", "topple", "weak_spot", "disarm", "grapple", "attack_close"), "attack"
     ),
     **dict.fromkeys(("move_away", "dash_away", "crouch", "escape"), "defend"),
+    "hold": "end",
 }
 SHOVES = {"farther": 2, "same": 0, "closer": -2}
 """A shove's change to the foe's distance, in meters."""
@@ -8394,13 +8396,16 @@ class D20:
             return Action(kind, actor, params, foes)
         panel = self.panel(actor, state)
         offered = {b.id: b for b in panel.buttons} if panel else {}
-        pressed = offered.get(button)
+        # A click on a square is allowed whenever the character may move at all (D-259).
+        pressed = offered.get("move_away" if button == WALK_TO else button)
         if pressed is None:
             raise IntentError(f"there is no button {button!r} now")
         if not pressed.enabled:
             raise IntentError(pressed.reason)
         if pressed.options and option not in dict(pressed.options):
             raise IntentError(f"pick one of {', '.join(dict(pressed.options))}")
+        if button == WALK_TO:
+            return Action("move", actor, {"to": option or ""}, foes)
         if button in ("hold", "pick_up", "escape", "release"):
             return Action(button, actor, foes=foes)
         if button == "end_session" and (end := experience.button(self, actor, state)):
@@ -9159,6 +9164,7 @@ class D20:
         if due is not None and self.pack.movement:  # what the page shades as reachable
             left = self._left(fight, due, state["entities"][due])
             board["reach"] = {due: fights.reachable(seen, due, left)}
+            board["left"] = {due: left}
         return board, standing
 
     def narration_brief(self, resolution: Resolution) -> str:

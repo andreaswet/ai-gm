@@ -140,7 +140,10 @@ def test_the_map_the_figures_and_the_ways(rs) -> None:
     assert data["actor"] == "pc"
     ways = {row["at"]: row for row in data["reach"]}
     assert "E1" not in ways and "B2" not in ways  # the orc stands there, and a wall
-    assert ways["B1"] == {"at": "B1", "steps": 1, "path": ["A1", "B1"]}
+    size = ground["size"]
+    assert ways["B1"]["cost"] == size and ways["B1"]["path"] == ["A1", "B1"]
+    allowance = ways["B1"]["cost"] + ways["B1"]["left"]
+    assert allowance > 0 and all(row["cost"] + row["left"] == allowance for row in ways.values())
     for square, row in ways.items():
         assert row["path"][0] == "A1" and row["path"][-1] == square
         assert "B2" not in row["path"]

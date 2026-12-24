@@ -282,7 +282,7 @@ def test_a_defence_pause_shows_one_line_per_choice_and_take_it_in_place_of_conti
     # Parry and Dodge are one tap each, with their line in view (#451).
     for label in ("Parry", "Dodge"):
         button = f'<button class="button secondary" type="submit">{label}</button>'
-        assert button + '\n          <p class="choice-line">Roll ' in waiting
+        assert re.search(re.escape(button) + r'\s*<p class="choice-line">Roll ', waiting)
     # Take it does what Continue does, so it is the one default button: no Continue (QA 15 Dec).
     assert "Continue" not in waiting
     assert '<input type="hidden" name="choice" value="take">' in waiting

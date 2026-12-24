@@ -10,6 +10,12 @@
 !src/aigm/web/static/*.css
 !src/aigm/web/static/fonts/*.woff2
 !src/aigm/web/static/fonts/*-OFL.txt
+!fight3d/*.gd
+!fight3d/*.gdshader
+!fight3d/*.tscn
+!fight3d/*.godot
+!fight3d/*.cfg
+!fight3d/build.py
 !prompts/__init__.py
 !prompts/*.v*.md
 

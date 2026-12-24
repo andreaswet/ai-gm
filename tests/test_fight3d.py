@@ -1,0 +1,330 @@
+"""The 3D fight page (D-259, issue #918): a click on a square, the action bar, the page a press
+answers with, the built view's files and the scene that measures it. The page itself is played
+in a browser in ``test_fight3d_browser.py``."""
+
+from __future__ import annotations
+
+import gzip
+import json
+import re
+from collections.abc import Iterator
+from html import unescape
+from itertools import product
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from fights3d import duel, stand_in
+from test_fight_data import BORG, DRAGONS, Faces, _data, _press, _state
+
+from aigm.core.board import parse_board, parse_square
+from aigm.ruleset import WALK_TO, Button, IntentError
+from aigm.session import fake_providers
+from aigm.web import create_app, fight3d
+
+GRID = "P....\n.#...\n....F"
+BOTH = pytest.mark.parametrize("rs", [DRAGONS, BORG], ids=["d20", "d20_dr"])
+RULESETS = pytest.mark.parametrize("ruleset", ["d20", "d20_dr"])
+
+
+# --- a click on a square -------------------------------------------------------------------
+
+
+@BOTH
+def test_a_click_walks_to_the_square_and_the_rules_keep_count(rs) -> None:
+    state = _state(rs, GRID, "A1", "E3")
+    ways = {row["at"]: row for row in _data(rs, state)["reach"]}
+    end, acts = _press(rs, state, WALK_TO, "C1", Faces(10))
+    assert acts[0] == {"do": "move", "who": "pc", "path": ways["C1"]["path"]}
+    now = _data(rs, end)
+    assert next(f["at"] for f in now["figures"] if f["id"] == "pc") == "C1"
+    assert {row["cost"] + row["left"] for row in now["reach"]} == {ways["C1"]["left"]}
+
+
+@BOTH
+@pytest.mark.parametrize("square", ["B2", "E3", "Z9", "no square", None])
+def test_a_click_the_rules_refuse_changes_nothing(rs, square) -> None:
+    state = _state(rs, GRID, "A1", "E3")
+    with pytest.raises(IntentError):  # a wall, the orc's square, off the board, no square
+        _press(rs, state, WALK_TO, square, Faces(10))
+
+
+@BOTH
+def test_who_has_no_way_left_is_told_why(rs) -> None:
+    state = _state(rs, "P.....\n......\n.....F", "A1", "F3")
+    while (ways := _data(rs, state)["reach"]) and state["fight"]:
+        far = max(ways, key=lambda row: row["cost"])
+        state = _press(rs, state, WALK_TO, far["at"], Faces(10))[0]
+        if far["left"] <= 0:
+            break
+    with pytest.raises(IntentError, match="mov"):
+        _press(rs, state, WALK_TO, "A1", Faces(10))
+
+
+# --- the action bar ------------------------------------------------------------------------
+
+
+def _buttons(attacks: int, defences: int, others: int) -> tuple[Button, ...]:
+    kinds = [("attack", attacks), ("defend", defences), ("", others), ("end", 1)]
+    return tuple(
+        Button(f"{kind or 'other'}{n}", f"{kind} {n}", group=kind)
+        for kind, count in kinds
+        for n in range(count)
+    )
+
+
+def test_few_buttons_all_show_and_what_ends_the_turn_comes_last() -> None:
+    groups = fight3d.bar(tuple(reversed(_buttons(2, 1, 1))), walk=True)
+    assert [(g.title, len(g.buttons), g.walk) for g in groups] == [("", 4, True), ("", 1, False)]
+    assert groups[0].buttons[0].group == "attack" and groups[1].buttons[0].group == "end"
+
+
+def test_many_buttons_leave_the_attacks_in_front_and_fold_the_rest() -> None:
+    off = Button("no", "No", enabled=False, reason="not now", group="attack")
+    groups = fight3d.bar((off, *_buttons(6, 2, 3)), walk=True)
+    assert [(g.title, g.size) for g in groups] == [
+        ("", 2),
+        ("More attacks", 4),
+        ("Defence", 2),
+        ("Other moves", 4),
+        ("", 1),
+    ]
+    assert off not in [b for g in groups for b in g.buttons]
+
+
+def test_attacks_with_no_room_beside_the_rest_are_one_fold() -> None:
+    hold = Button("hold", "Hold", group="end")
+    groups = fight3d.bar((hold, *_buttons(3, 2, 3)), walk=True, beside=1)
+    assert [g.title for g in groups] == ["Attacks", "Defence", "Other moves", ""]
+    assert fight3d.AT_ONCE - 1 == 3 + groups[-1].size
+
+
+@pytest.mark.parametrize("walk", [True, False])
+@pytest.mark.parametrize("beside", [0, 1])
+def test_the_bar_never_shows_more_than_six_buttons(walk: bool, beside: int) -> None:
+    """Folds and the page's own buttons count too (UI guide, section 4)."""
+    for attacks, defences, others in product(range(9), range(4), range(9)):
+        buttons = _buttons(attacks, defences, others)
+        groups = fight3d.bar(buttons, walk, beside)
+        assert sum(1 if g.title else g.size for g in groups) + beside <= fight3d.AT_ONCE
+        assert sorted(b.id for g in groups for b in g.buttons) == sorted(b.id for b in buttons)
+        assert sum(g.walk for g in groups) == walk
+        assert all(g.size > 1 for g in groups if g.title)
+
+
+# --- the built view's files ----------------------------------------------------------------
+
+
+def test_a_build_with_a_file_missing_is_no_build(tmp_path: Path) -> None:
+    assert fight3d.built(tmp_path / "none") is None
+    folder = stand_in(tmp_path / "view")
+    build = fight3d.built(folder)
+    assert build is not None and "index.wasm" in build.files
+    (folder / "index.pck.gz").write_bytes(gzip.compress(b"another"))
+    assert fight3d.built(folder).version != build.version  # so no browser keeps the old one
+    (folder / "index.wasm.gz").unlink()
+    assert fight3d.built(folder) is None
+
+
+class Site:
+    """The web app, logged in, with fights in the middle."""
+
+    def __init__(self, client: TestClient, data: Path) -> None:
+        self.client = client
+        self.data = data
+
+    def page(self, path: str, **params: object) -> str:
+        answer = self.client.get(path, params=params)
+        assert answer.status_code == 200
+        return answer.text
+
+    def send(self, name: str, what: str, page: str, **fields: object):
+        """A form of the fight page as fight3d.js sends it, answered with the next page."""
+        csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+        turn = fight_of(page)["turn"]
+        body = {"csrf": csrf, "after": turn, "shown": turn, "actor": "player", **fields}
+        return self.client.post(f"/campaigns/{name}/{what}", data=body)
+
+
+def fight_of(page: str) -> dict:
+    """The fight data that stands in the page."""
+    return json.loads(re.search(r'id="fight-data">(.*?)</script>', page, re.S).group(1))
+
+
+def _words(page: str) -> str:
+    return re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", " ", page)))
+
+
+@pytest.fixture
+def site(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Site]:
+    build = fight3d.built(stand_in(tmp_path / "view"))
+    monkeypatch.setattr(fight3d, "built", lambda: build)
+    yield from _site(tmp_path, monkeypatch)
+
+
+@pytest.fixture
+def flat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Site]:
+    """The same app where no 3D view was built."""
+    monkeypatch.setattr(fight3d, "built", lambda: None)
+    yield from _site(tmp_path, monkeypatch)
+
+
+def _site(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Site]:
+    data = tmp_path / "data"
+    monkeypatch.setenv("AIGM_PASSWORD", "pw")
+    monkeypatch.setenv("AIGM_SECRET_KEY", "key")
+    monkeypatch.setenv("AIGM_DATA_DIR", str(data))
+    app = create_app(providers_factory=fake_providers)
+    with TestClient(app, base_url="https://testserver") as client:
+        token = re.search(r'name="csrf" value="([^"]+)"', client.get("/login").text).group(1)
+        client.post("/login", data={"password": "pw", "csrf": token})
+        yield Site(client, data)
+
+
+def test_the_built_files_go_out_packed_and_only_to_who_is_logged_in(site: Site) -> None:
+    page = site.page("/fight3d/test")
+    base = re.search(r'data-build="([^"]+)"', page).group(1)
+    engine = site.client.get(f"{base}.wasm")
+    assert engine.content == b"wasm" and engine.headers["content-encoding"] == "gzip"
+    assert engine.headers["content-type"] == "application/wasm"
+    assert "max-age" in engine.headers["cache-control"]
+    assert site.client.get(f"{base}.exe").status_code == 404
+    old = re.sub(r"/fight3d/\w+/", "/fight3d/0000/", base)
+    assert site.client.get(f"{old}.wasm").status_code == 404
+    site.client.cookies.clear()
+    assert site.client.get(f"{base}.wasm", follow_redirects=False).status_code != 200
+
+
+def test_without_a_build_the_flat_board_is_all(flat: Site) -> None:
+    duel(flat.data, "duel", "d20")
+    assert "Fight in 3D" not in flat.page("/campaigns/duel")
+    page = flat.page("/campaigns/duel/fight/3d")
+    assert 'data-build=""' in page and "on the flat board" in page
+
+
+# --- the page and what a press answers -----------------------------------------------------
+
+
+@RULESETS
+def test_the_page_offers_what_the_rules_offer(site: Site, ruleset: str) -> None:
+    duel(site.data, "duel", ruleset)
+    assert "Fight in 3D" in site.page("/campaigns/duel")
+    page = site.page("/campaigns/duel/fight/3d")
+    fight = fight_of(page)
+    assert fight["events"] == [] and fight["actor"] == "player"
+    assert "Your turn: Wren · 40 / 40 HP" in _words(page)
+    # The chance on the button is the one beside the figure.
+    chance = next(r["chance"] for r in fight["targets"]["orc"] if r["button"] == "attack")
+    form = re.search(r'<form[^>]+data-button="attack" data-option="orc">.*?</form>', page, re.S)
+    assert f"{chance}% to hit" in form.group(0)
+    for row in fight["reach"]:  # every square a click may take is there for the keyboard
+        assert f'<option value="{row["at"]}">' in page
+
+
+@RULESETS
+def test_a_press_answers_with_what_happened_since(site: Site, ruleset: str) -> None:
+    duel(site.data, "duel", ruleset, hp=40)
+    page = site.page("/campaigns/duel/fight/3d")
+    walked = site.send("duel", "press", page, button=WALK_TO, option="C1")
+    assert walked.history and "/fight/3d?" in str(walked.url)
+    fight = fight_of(walked.text)
+    assert [act["do"] for act in fight["events"]] == ["move"] and fight["turn"] == 1
+    assert "Walk to C1" in _words(walked.text)
+    struck = site.send("duel", "press", walked.text, button="attack", option="orc")
+    fight = fight_of(struck.text)
+    assert {act["turn"] for act in fight["events"]} == {2}  # the walk isn't acted out again
+    assert "attack" in [act["do"] for act in fight["events"]]
+
+
+@RULESETS
+def test_a_refused_press_says_why_and_changes_nothing(site: Site, ruleset: str) -> None:
+    duel(site.data, "duel", ruleset)
+    page = site.page("/campaigns/duel/fight/3d")
+    answer = site.send("duel", "press", page, button=WALK_TO, option="G3")
+    fight = fight_of(answer.text)
+    assert fight["events"] == [] and fight["figures"] == fight_of(page)["figures"]
+    assert re.search(r'<p class="notice f3-notice" role="alert">[^<]*G3', answer.text)
+    unknown = site.send("duel", "press", answer.text, button="no_such_button")
+    assert 'id="fight3d"' in unknown.text and "f3-notice" in unknown.text
+
+
+def test_a_press_sent_twice_plays_once(site: Site) -> None:
+    duel(site.data, "duel", "d20")
+    page = site.page("/campaigns/duel/fight/3d")
+    site.send("duel", "press", page, button=WALK_TO, option="B1")
+    again = site.send("duel", "press", page, button=WALK_TO, option="B1")
+    fight = fight_of(again.text)
+    assert fight["turn"] == 1 and [act["do"] for act in fight["events"]] == ["move"]
+
+
+@RULESETS
+def test_a_fight_goes_on_to_its_end_on_the_page(site: Site, ruleset: str) -> None:
+    duel(site.data, "duel", ruleset, hp=1)
+    page = site.page("/campaigns/duel/fight/3d")
+    told = waited = 0
+    for _ in range(80):
+        fight = fight_of(page)
+        if 'id="tell"' in page:
+            page = site.send("duel", "tell", page).text
+            assert "The GM's telling" in _words(page)
+            told += 1
+        elif 'id="waiting"' in page:
+            assert "f3-actions" not in page  # the roll first
+            page = site.send("duel", "choose", page).text
+            waited += 1
+        elif fight["map"] is None:
+            break
+        elif fight["targets"].get("orc"):
+            page = site.send("duel", "press", page, button="attack", option="orc").text
+        else:
+            ends = {"d20": "hold", "d20_dr": "end_turn"}
+            page = site.send("duel", "press", page, button=ends[ruleset]).text
+        assert 'id="fight3d"' in page
+    assert fight["map"] is None and told
+    assert "The fight is over" in _words(page) and "Back to the story" in page
+    assert "Fight in 3D" not in site.page("/campaigns/duel")
+
+
+def test_a_blow_shows_while_the_foes_answer_waits(site: Site) -> None:
+    """Nothing is saved yet, but the player sees their own blow before picking a defence."""
+    duel(site.data, "duel", "d20", foes=3, hp=40)
+    page = site.page("/campaigns/duel/fight/3d")
+    foe = next(iter(fight_of(page)["targets"]))
+    page = site.send("duel", "press", page, button="attack", option=foe).text
+    fight = fight_of(page)
+    assert 'id="waiting"' in page and fight["turn"] == 0
+    assert [act["do"] for act in fight["events"]] == ["move", "attack"]
+    left = next(f["hp"][0] for f in fight["figures"] if f["id"] == foe)
+    assert left == 40 - fight["events"][1]["damage"] and f"{left} / 40 HP" in _words(page)
+    assert fight["reach"] == [] and fight["targets"] == {}  # the waiting blow comes first
+    after = fight_of(site.send("duel", "choose", page).text)
+    assert after["turn"] == 1 and after["events"][:2] == fight["events"]
+    assert len(after["events"]) > 2
+
+
+def test_no_fight_no_board(site: Site) -> None:
+    duel(site.data, "duel", "d20", hp=1)
+    # A press from the Play page goes back to the Play page.
+    page = site.page("/campaigns/duel/fight/3d")
+    answer = site.send("duel", "press", page, button=WALK_TO, option="B1", shown="")
+    assert str(answer.url).split("#")[0].endswith("/campaigns/duel")
+    assert site.client.get("/campaigns/none/fight/3d").status_code == 404
+
+
+# --- the scene that measures the view ------------------------------------------------------
+
+
+def test_the_speed_test_has_twenty_figures_that_walk_on_open_ground(site: Site) -> None:
+    fight = fight_of(site.page("/fight3d/test"))
+    assert len(fight["figures"]) == 20 and len({f["at"] for f in fight["figures"]}) == 20
+    ground = {k: v for k, v in fight["map"].items() if k not in ("size", "unit")}
+    board = parse_board(
+        ground.pop("id"), ground.pop("name"), ground.pop("rows"), **ground, part=True
+    )
+    objects = {thing["at"] for thing in fight["map"]["objects"]}
+    for act in fight["events"]:
+        for square in act.get("path", ()):
+            assert board.inside(parse_square(square)) and square not in objects
+    assert {"move", "attack", "fall"} == {act["do"] for act in fight["events"]}
+    assert len(fight_of(site.page("/fight3d/test", figures=6))["figures"]) == 6
+    assert len(fight_of(site.page("/fight3d/test", figures=900))["figures"]) == 20

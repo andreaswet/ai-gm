@@ -2,7 +2,7 @@
 
 The app runs on [Fly.io](https://fly.io) in Stockholm (see [D-013](decisions/D-013-host-fly-io.md)). Everything Fly needs is already in the repository:
 
-- [`fly.toml`](../fly.toml) runs one always-on machine (`shared-cpu-1x`, 512 MB) in `arn`, builds the `Dockerfile`, mounts a 1 GB volume at `/data` for campaigns, forces HTTPS and checks `/healthz`.
+- [`fly.toml`](../fly.toml) runs one always-on machine (`shared-cpu-1x`, 512 MB) in `arn`, builds the `Dockerfile` (which first builds the 3D fight view with Godot, D-259), mounts a 1 GB volume at `/data` for campaigns, forces HTTPS and checks `/healthz`.
 - [`deploy/aigm.toml`](../deploy/aigm.toml) picks the models and their prices. It is built into the image, and `fly.toml` points `AIGM_CONFIG` at it. To change a model or a price, edit that file and push to `main`.
 
 You only add the secrets: the password and the API key.

@@ -4,6 +4,8 @@
 {% from "_roll_show.html" import roll_show %}
 {% from "_torn_map.html" import torn_map %}
 {% from "_portrait.html" import portrait_controls, profile_opener, person_profile with context %}
+{% from "_waiting.html" import waiting_panel with context %}
+{% from "_abilities.html" import abilities_drawer with context %}
 {% macro last_time() %}{% if recap %}
             {% set mine = summary.jobs|selectattr("status", "equalto", "accepted")|sort(attribute="pinned", reverse=true)|list %}
             <aside class="recap" id="recap" aria-labelledby="recap-heading" data-recap-turn="{{ summary.turn }}" hidden>
@@ -336,6 +338,8 @@
         {% if board_floors %}
         <details class="fight-board" id="fight-board" tabindex="-1" open>
           <summary>Board · {{ board.board.name }}</summary>
+          {# Shown by play.js where the browser can draw it, on a wide screen only (D-259). #}
+          {% if has_fight3d %}<p class="board-3d" data-needs-3d hidden><a class="button secondary" href="{{ url_for('fight_3d', name=name).path }}">Fight in 3D</a></p>{% endif %}
           <figure class="board-figure">
             {% if board_floors|length == 1 %}
             <div class="board-scroll" data-label="{{ board_floors[0].label }}">{{ board_floors[0].svg }}</div>
@@ -530,65 +534,7 @@
         {% endif %}
       </main>
       {% if waiting %}
-      <section id="waiting" class="composer waiting-panel" aria-labelledby="waiting-heading">
-        {% if error %}<p class="notice" role="alert">{{ error }}</p>{% endif %}
-        <p class="field-label" id="waiting-heading">{% if waiting.defence and waiting.choices|selectattr('options')|list %}Make your pick before the fight goes on.{% elif waiting.defence %}A blow lands. How do you meet it?{% else %}Your roll is waiting. What do you do?{% endif %}</p>
-        {# Each choice says in one line what it does (#451). A choice the ruleset marks as doing
-           what Continue does takes Continue's place, so two buttons never do the same. #}
-        {% set go_on = waiting.choices|selectattr("enabled")|selectattr("default")|rejectattr("options")|rejectattr("ask")|first %}
-        {% for choice in waiting.choices if choice.enabled and choice != go_on %}
-        {% if choice.options or choice.ask %}
-        <details class="choice"{% if error %} open{% endif %}>
-          <summary><span class="button secondary">{{ choice.label }}</span>{% if choice.hint %}<span class="choice-line">{{ choice.hint }}</span>{% endif %}</summary>
-          <form method="post" action="{{ url_for('choose', name=name).path }}" data-turn>
-            <input type="hidden" name="csrf" value="{{ session.csrf }}">
-            <input type="hidden" name="choice" value="{{ choice.id }}">
-            {% if choice.hint %}<p class="choice-line">{{ choice.hint }}</p>{% endif %}
-            {% if choice.options %}
-            <fieldset class="choice-options">
-              <legend class="field-label">Choose one</legend>
-              {% for value, label in choice.options %}
-              <label><input type="radio" name="option" value="{{ value }}" required> {{ label }}</label>
-              {% endfor %}
-            </fieldset>
-            {% endif %}
-            {% if choice.ask %}
-            <label class="field-label" for="answer-{{ choice.id }}">{{ choice.ask }}</label>
-            <textarea id="answer-{{ choice.id }}" name="text" rows="2" maxlength="300" required></textarea>
-            {% endif %}
-            <button class="button secondary" type="submit">{{ choice.label }}</button>
-            <span class="thinking" role="status"></span>
-          </form>
-        </details>
-        {% else %}
-        <form class="choice" method="post" action="{{ url_for('choose', name=name).path }}" data-turn>
-          <input type="hidden" name="csrf" value="{{ session.csrf }}">
-          <input type="hidden" name="choice" value="{{ choice.id }}">
-          <button class="button secondary" type="submit">{{ choice.label }}</button>
-          {% if choice.hint %}<p class="choice-line">{{ choice.hint }}</p>{% endif %}
-          <span class="thinking" role="status"></span>
-        </form>
-        {% endif %}
-        {% endfor %}
-        <form class="choice" method="post" action="{{ url_for('choose', name=name).path }}" data-turn>
-          <input type="hidden" name="csrf" value="{{ session.csrf }}">
-          {% if go_on %}<input type="hidden" name="choice" value="{{ go_on.id }}">{% endif %}
-          <button class="button" type="submit" data-go-on>{{ go_on.label if go_on else "Continue" }}</button>
-          <p class="choice-line">{{ go_on.hint if go_on and go_on.hint else "Go on without any of these." }}</p>
-          <span class="thinking" role="status"></span>
-        </form>
-        {% set shut = waiting.choices|rejectattr("enabled")|list %}
-        {% if shut %}
-        <details class="fight-locked">
-          <summary>Not possible now ({{ shut|length }})</summary>
-          <ul>
-          {% for choice in shut %}
-            <li><strong>{{ choice.label }}:</strong> <span class="fight-why">{{ choice.reason }}</span></li>
-          {% endfor %}
-          </ul>
-        </details>
-        {% endif %}
-      </section>
+      {{ waiting_panel(waiting, name, error) }}
       {% elif ended and telling_due and not tell_error %}
       {% elif ended %}
       <section class="play-on" aria-labelledby="play-on-heading">
@@ -663,9 +609,10 @@
         {# One short button per action; one with several targets opens a row of targets below it.
            The ruleset sorts them into attacks, defence and the rest (D-200). #}
         {% set live = panel.buttons|selectattr("enabled")|list %}
-        {% set grouped = live|rejectattr("group", "equalto", "")|list %}
+        {% set other = ["", "end"] %}
+        {% set grouped = live|rejectattr("group", "in", other)|list %}
         {% for gid, gname in (("attack", "Attacks"), ("defend", "Defence"), ("", "Other moves")) %}
-        {% set group_buttons = live|selectattr("group", "equalto", gid)|list %}
+        {% set group_buttons = live|selectattr("group", "in", [gid] if gid else other)|list %}
         {% if group_buttons %}
         {# When every button in the group aims at the same one target, it is named once (D-200). #}
         {% set ns = namespace(target=none, same=group_buttons|length > 1) %}
@@ -829,95 +776,7 @@
         </form>
       </dialog>
       {% endif %}
-      {% if summary.abilities %}
-      <dialog class="drawer" id="abilities" aria-labelledby="abilities-heading">
-        <header class="sheet-heading">
-          <h2 id="abilities-heading">Abilities</h2>
-          <form method="dialog"><button class="button secondary">Close</button></form>
-        </header>
-        {% macro ability_form(owner, use, value=none) %}
-        <form class="fight-button" method="post" action="{{ url_for('press', name=name).path }}" data-turn>
-          <input type="hidden" name="csrf" value="{{ session.csrf }}">
-          <input type="hidden" name="after" value="{{ summary.turn if summary is defined else '' }}">
-          <input type="hidden" name="button" value="{{ use.id }}">
-          <input type="hidden" name="actor" value="{{ owner.id }}">
-          {% if value is not none %}<input type="hidden" name="option" value="{{ value }}">{% endif %}
-          <button class="button secondary" type="submit">{{ caller() }}</button>
-        </form>
-        {% endmacro %}
-        {# Use buttons first, then counted folds: used another way, why these rolls and not
-           possible now with the ruleset's reasons (#584). #}
-        {% for owner in summary.abilities %}
-        <section class="ability-owner" aria-labelledby="abilities-{{ owner.id }}">
-          <h3 id="abilities-{{ owner.id }}">{{ owner.name }}{% if owner.bar %} <span class="muted">· {{ owner.bar.current }} {{ owner.bar.label }}</span>{% endif %}</h3>
-          {% for group, rows in owner.groups %}
-          {% if group %}<h4 class="kicker ability-group">{{ group }}</h4>{% endif %}
-          <ul class="ability-list">
-            {% for row in rows %}
-            {% set use = row.use %}
-            <li class="ability">
-              <p class="ability-head"><strong>{{ row.name }}</strong>{% if row.cost %}<span class="ability-cost">{{ row.cost }}</span>{% endif %}</p>
-              {% if row.text %}<p class="ability-text">{{ row.text }}</p>{% endif %}
-              {% if use.options|length > 1 %}
-              <details class="fight-pick ability-pick">
-                <summary class="button secondary"><span>{{ use.label }}{% if use.roll %}<span class="fight-roll">{{ use.roll }}</span>{% endif %}</span></summary>
-                <div class="fight-targets" role="group" aria-label="{{ use.label }}: pick one">
-                {% for value, label in use.options %}
-                {% call ability_form(owner, use, value) %}{{ label }}{% if use.option_rolls[loop.index0] %}<span class="fight-roll">{{ use.option_rolls[loop.index0] }}</span>{% endif %}{% endcall %}
-                {% endfor %}
-                </div>
-              </details>
-              {% elif use.options %}
-              {% call ability_form(owner, use, use.options[0][0]) %}{{ use.label }}<span class="fight-target">{{ use.options[0][1] }}</span>{% if use.roll %}<span class="fight-roll">{{ use.roll }}</span>{% endif %}{% endcall %}
-              {% else %}
-              {% call ability_form(owner, use) %}{{ use.label }}{% if use.roll %}<span class="fight-roll">{{ use.roll }}</span>{% endif %}{% endcall %}
-              {% endif %}
-            </li>
-            {% endfor %}
-          </ul>
-          {% endfor %}
-          {% if owner.notes %}
-          <details class="fight-locked"{% if not owner.groups %} open{% endif %}>
-            <summary>Used another way ({{ owner.notes|length }})</summary>
-            <ul>
-            {% for row in owner.notes %}
-              <li><strong>{{ row.name }}</strong>{% if row.cost %} · {{ row.cost }}{% endif %}{% if row.text %}: {{ row.text }}{% endif %}{% if row.note %} <span class="fight-why">{{ row.note }}</span>{% endif %}</li>
-            {% endfor %}
-            </ul>
-          </details>
-          {% endif %}
-          {# Why each roll has its boons and banes, as in the fight panel (D-165). #}
-          {% set whys = namespace(rows={}) %}
-          {% for group, rows in owner.groups %}{% for row in rows %}
-          {% if row.use.why and whys.rows.setdefault(row.use.why, []).append(row.use.label) %}{% endif %}
-          {% for value, label in row.use.options %}{% set why = row.use.option_whys[loop.index0] %}
-          {% if why and whys.rows.setdefault(why, []).append(row.use.label ~ " " ~ label) %}{% endif %}
-          {% endfor %}
-          {% endfor %}{% endfor %}
-          {% if whys.rows %}
-          <details class="fight-locked">
-            <summary>Why these rolls ({{ whys.rows|length }})</summary>
-            <ul>
-            {% for why, labels in whys.rows.items() %}
-              <li><strong>{{ labels|join(", ") }}:</strong> <span class="fight-why">{{ why }}</span></li>
-            {% endfor %}
-            </ul>
-          </details>
-          {% endif %}
-          {% if owner.shut %}
-          <details class="fight-locked">
-            <summary>Not possible now ({{ owner.shut|length }})</summary>
-            <ul>
-            {% for row in owner.shut %}
-              <li><strong>{{ row.name }}</strong>{% if row.cost %} · {{ row.cost }}{% endif %}: <span class="fight-why">{{ row.use.reason }}</span></li>
-            {% endfor %}
-            </ul>
-          </details>
-          {% endif %}
-        </section>
-        {% endfor %}
-      </dialog>
-      {% endif %}
+      {{ abilities_drawer(summary, name) }}
       {% if summary.jobs or summary.rumors %}
       <dialog class="drawer" id="jobs" aria-labelledby="jobs-heading">
         <header class="sheet-heading">

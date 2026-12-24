@@ -1,0 +1,62 @@
+{# A roll that waits for the player's choice (D-038), on the Play page and the 3D fight. #}
+{% macro waiting_panel(waiting, name, error="") %}
+<section id="waiting" class="composer waiting-panel" aria-labelledby="waiting-heading">
+  {% if error %}<p class="notice" role="alert">{{ error }}</p>{% endif %}
+  <p class="field-label" id="waiting-heading">{% if waiting.defence and waiting.choices|selectattr('options')|list %}Make your pick before the fight goes on.{% elif waiting.defence %}A blow lands. How do you meet it?{% else %}Your roll is waiting. What do you do?{% endif %}</p>
+  {# Each choice says in one line what it does (#451). A choice the ruleset marks as doing
+     what Continue does takes Continue's place, so two buttons never do the same. #}
+  {% set go_on = waiting.choices|selectattr("enabled")|selectattr("default")|rejectattr("options")|rejectattr("ask")|first %}
+  {% for choice in waiting.choices if choice.enabled and choice != go_on %}
+  {% if choice.options or choice.ask %}
+  <details class="choice"{% if error %} open{% endif %}>
+    <summary><span class="button secondary">{{ choice.label }}</span>{% if choice.hint %}<span class="choice-line">{{ choice.hint }}</span>{% endif %}</summary>
+    <form method="post" action="{{ url_for('choose', name=name).path }}" data-turn>
+      <input type="hidden" name="csrf" value="{{ session.csrf }}">
+      <input type="hidden" name="choice" value="{{ choice.id }}">
+      {% if choice.hint %}<p class="choice-line">{{ choice.hint }}</p>{% endif %}
+      {% if choice.options %}
+      <fieldset class="choice-options">
+        <legend class="field-label">Choose one</legend>
+        {% for value, label in choice.options %}
+        <label><input type="radio" name="option" value="{{ value }}" required> {{ label }}</label>
+        {% endfor %}
+      </fieldset>
+      {% endif %}
+      {% if choice.ask %}
+      <label class="field-label" for="answer-{{ choice.id }}">{{ choice.ask }}</label>
+      <textarea id="answer-{{ choice.id }}" name="text" rows="2" maxlength="300" required></textarea>
+      {% endif %}
+      <button class="button secondary" type="submit">{{ choice.label }}</button>
+      <span class="thinking" role="status"></span>
+    </form>
+  </details>
+  {% else %}
+  <form class="choice" method="post" action="{{ url_for('choose', name=name).path }}" data-turn>
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    <input type="hidden" name="choice" value="{{ choice.id }}">
+    <button class="button secondary" type="submit">{{ choice.label }}</button>
+    {% if choice.hint %}<p class="choice-line">{{ choice.hint }}</p>{% endif %}
+    <span class="thinking" role="status"></span>
+  </form>
+  {% endif %}
+  {% endfor %}
+  <form class="choice" method="post" action="{{ url_for('choose', name=name).path }}" data-turn>
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    {% if go_on %}<input type="hidden" name="choice" value="{{ go_on.id }}">{% endif %}
+    <button class="button" type="submit" data-go-on>{{ go_on.label if go_on else "Continue" }}</button>
+    <p class="choice-line">{{ go_on.hint if go_on and go_on.hint else "Go on without any of these." }}</p>
+    <span class="thinking" role="status"></span>
+  </form>
+  {% set shut = waiting.choices|rejectattr("enabled")|list %}
+  {% if shut %}
+  <details class="fight-locked">
+    <summary>Not possible now ({{ shut|length }})</summary>
+    <ul>
+    {% for choice in shut %}
+      <li><strong>{{ choice.label }}:</strong> <span class="fight-why">{{ choice.reason }}</span></li>
+    {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+</section>
+{% endmacro %}

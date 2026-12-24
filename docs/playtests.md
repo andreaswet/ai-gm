@@ -98,6 +98,10 @@ AIGM_SCREENSHOTS=shots pytest tests/test_browser.py
 
 A plain `pytest` skips it when Playwright or Chromium is missing.
 
+`tests/test_fight3d_browser.py` does the same for the 3D fight page (D-259). It plays whole
+fights by clicks with a stand-in for the Godot view, and tries the view itself where it has
+been built (`python fight3d/build.py`, as CI does).
+
 ## Write a scenario
 
 Bring the people you speak to into the scene first. Introduce them in the same

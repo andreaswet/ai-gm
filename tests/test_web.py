@@ -2726,7 +2726,7 @@ def test_the_abilities_drawer_uses_an_ability(client: TestClient, tmp_path: Path
     use = page.index('name="button" value="ability:Reed-sense"')
     other = page.index("Used another way (1)")
     assert use < other < page.index("Always on.") < page.index("Not possible now (1)")  # #584
-    assert '<details class="fight-locked">\n            <summary>Used another way' in page
+    assert re.search(r'<details class="fight-locked">\s*<summary>Used another way', page)
     assert "<strong>Scent of prey</strong> · 1 WP: " in page and "Nobody here to mark." in page
     assert 'value="ability:Scent of prey"' not in page
     set_testing_mode(client, token, True, "gift")

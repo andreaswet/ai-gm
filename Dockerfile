@@ -1,8 +1,14 @@
+# The 3D fight view (D-259): Godot stays in this stage, only the built files go on.
+FROM python:3.12-slim AS view
+COPY fight3d/ /fight3d/
+RUN python /fight3d/build.py --out /built
+
 FROM python:3.12-slim
 
 WORKDIR /app
 COPY pyproject.toml setup.py ./
 COPY src/ ./src/
+COPY --from=view /built/ ./src/aigm/web/fight3d/
 COPY prompts/ ./prompts/
 COPY deploy/aigm.toml ./deploy/aigm.toml
 COPY --chmod=0755 deploy/docker-entrypoint.sh /usr/local/bin/aigm-entrypoint

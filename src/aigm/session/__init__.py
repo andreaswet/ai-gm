@@ -20,7 +20,7 @@ from aigm.core.names import initial
 from aigm.memory import OldCampaignError
 from aigm.pipeline.bonds import LEVELS as BOND_LEVELS
 from aigm.pipeline.questions import question_text
-from aigm.ruleset import IntentError, RulesPackError
+from aigm.ruleset import Button, IntentError, RulesPackError
 from aigm.session.campaign import (
     INTENT_ERROR_MESSAGE,
     MAX_PARTY,
@@ -132,6 +132,7 @@ __all__ = [
     "BOND_LEVELS",
     "Board",
     "BoardView",
+    "Button",
     "HexView",
     "FALLEN",
     "at_floor",

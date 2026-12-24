@@ -22,13 +22,14 @@ from aigm.core.board import (
     parse_square,
     reach,
 )
+from aigm.core.hexes import parse_hex_board
 from aigm.core.mapmaker import Ask, make_map
 from aigm.core.sight import look
 from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, TurnResult, replay
-from aigm.pipeline.battlefields import FIGHT_MAPS, kept_maps
+from aigm.pipeline.battlefields import FIGHT_MAPS, kept_maps, map_deltas
 from aigm.rulesets.d20.fight import WAYS
 from aigm.session.settings import load_setting_pack
 from aigm.web.board import board_legend, board_list
@@ -196,6 +197,15 @@ def test_a_ready_board_keeps_its_own_start_squares() -> None:
 def test_a_whole_region_keeps_no_map() -> None:
     state = _won("d20", _state("d20", "greenwood")).state
     assert FIGHT_MAPS not in state.entities["greenwood"].attrs
+
+
+def test_the_end_of_a_sea_fight_keeps_no_map() -> None:
+    # #1034: its hex board has rows too, and the turn that ended the fight crashed on it.
+    after = _state("d20_dr")
+    after.fight = None
+    before = after.copy()
+    before.fight = {"sea": True, "board": parse_hex_board(["...", "..."]).to_json()}
+    assert map_deltas(before, after, []) == []
 
 
 def test_the_model_never_sees_or_writes_the_saved_map() -> None:

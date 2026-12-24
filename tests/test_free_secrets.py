@@ -54,22 +54,29 @@ def test_only_secrets_that_fit_the_scene_are_offered() -> None:
 def test_a_revealed_secret_is_marked_found_once_and_never_offered_again() -> None:
     state = _state()
     offer = offered_secrets(state, PACK, "the deed", stalled=False)
-    deltas, bad = secret_deltas({"secrets_found": ["deed", "gold"]}, state, [s.id for s in offer])
-    assert len(bad) == 1  # gold wasn't offered
+    told, ids = "Hob sighs. The deed is forged.", [s.id for s in offer]
+    row = {"id": "deed", "quote": "the deed is forged"}
+    for wrong in ("deed", {"id": "deed"}, {**row, "quote": "she did it"}, {**row, "id": "gold"}):
+        deltas, bad = secret_deltas({"secrets_found": [wrong]}, state, ids, told)
+        assert deltas == [] and len(bad) == 1  # no quote, not told, or not offered
+    deltas, bad = secret_deltas({"secrets_found": [row]}, state, ids, told)
+    assert bad == []
     state.campaign = deltas[0].value
     assert found(state) == {"deed"}
     assert "deed" not in [s.id for s in offered_secrets(state, PACK, "the deed", stalled=True)]
-    assert secret_deltas({"secrets_found": ["deed"]}, state, ["deed"]) == ([], [])
+    assert secret_deltas({"secrets_found": [row]}, state, ["deed"], told) == ([], [])
 
 
 def test_the_extractor_field_names_each_offered_id_with_its_text() -> None:
     field = secrets_schema(PACK[:1])["secrets_found"]
-    assert field["items"]["enum"] == ["deed"] and "forged" in field["description"]
+    assert (
+        field["items"]["properties"]["id"]["enum"] == ["deed"] and "forged" in field["description"]
+    )
     assert secrets_schema(()) == {}
 
 
 def test_a_turn_offers_a_fitting_secret_and_keeps_it_found() -> None:
-    report = {"deltas": [], "secrets_found": ["deed"]}
+    report = {"deltas": [], "secrets_found": [{"id": "deed", "quote": "his sister"}]}
     narrator = FakeProvider([Completion("Hob mutters about his sister.", USAGE)])
     extractor = FakeProvider([Completion(json.dumps(report), USAGE)])
     providers = Providers(

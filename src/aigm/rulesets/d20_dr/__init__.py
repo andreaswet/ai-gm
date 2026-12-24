@@ -1995,6 +1995,9 @@ class D20DR:
             parts = growth.level_up(self.pack, levels, changes, pc, dice)
             parts += growth.find(self.pack, levels, changes, pc, dice)
             slip.append([changes.name(pc), ", ".join(parts) or "no change"])
+        for pet in growth.animals(changes, (state.get("scene") or {}).get("present") or ()):
+            self._first_fight(changes, Foe(pet), dice)  # its fight numbers, if it has none yet
+            slip.append([changes.name(pet), growth.animal_grows(changes, pet, dice)])
         details = {"notes": changes.notes, "test_label": "Getting better", "slip": slip}
         summary = f"The party gets better: {moment}"
         return Resolution(True, summary, deltas=changes.deltas, details=details)

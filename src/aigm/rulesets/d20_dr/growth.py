@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
+from dataclasses import replace
+
 from aigm.dice import Dice
 from aigm.ruleset import IntentError
-from aigm.rulesets.d20_dr import casting, sheet
+from aigm.rulesets.d20_dr import casting, fight, sheet
 from aigm.rulesets.d20_dr.creation import (
     ABILITY_IDS,
     CALLING,
@@ -16,6 +19,7 @@ from aigm.rulesets.d20_dr.creation import (
 )
 from aigm.rulesets.d20_dr.levels import Levels
 from aigm.rulesets.d20_dr.pack import RulesPack
+from aigm.rulesets.d20_dr.rolls import roll_of
 from aigm.rulesets.d20_dr.sheet import Changes
 
 ABILITY_DIE = 6
@@ -204,3 +208,52 @@ def rise_again(pack: RulesPack, changes: Changes, party: list[str], dice: Dice) 
         changes.set(eid, "bleeding", None)
         shown = f": {', '.join(kinds)}" if kinds else ""
         changes.notes.append(f"{who} comes back from death as {klass.name}{shown}, with 1 HP.")
+
+
+GROWN = "_grown"
+"""How often an animal companion has got better with the party."""
+MOST = 5
+"""The most times it does (D-286)."""
+HP_DIE = 4
+HARDER = {4: 6, 6: 8, 8: 10}
+"""The next damage die up; a d10 or anything else stays as it is."""
+
+
+def animals(changes: Changes, present: Collection[str]) -> list[str]:
+    """The living animals travelling along that can still get better."""
+    found = []
+    for eid in present:
+        char = changes[eid] if eid in changes else {}
+        beast = char.get("pet_of") or char.get("creature", "humanoid") != "humanoid"
+        if char.get("companion") is not True or not beast or casting.SUMMONED in char:
+            continue
+        if not sheet.is_dead(char) and char.get(GROWN, 0) < MOST:
+            found.append(eid)
+    return found
+
+
+def animal_grows(changes: Changes, eid: str, dice: Dice) -> str:
+    """An animal gets better: more HP, and every second time it hits harder. Returns the
+    words for the player's slip."""
+    char, times = changes[eid], changes[eid].get(GROWN, 0) + 1
+    (gained,) = dice.roll(1, HP_DIE, label=f"{changes.name(eid)} HP")
+    top = (sheet.max_hp(char) or 0) + gained
+    changes.set(eid, "max_hp", top)
+    changes.set(eid, GROWN, times)
+    said = f"max HP {top}"
+    if times % 2 == 0 and _hits_harder(changes, eid):
+        said += ", hits harder"
+    changes.notes.append(f"{changes.name(eid)} has grown with the party: {said}.")
+    return said
+
+
+def _hits_harder(changes: Changes, eid: str) -> bool:
+    attacks = [fight.attack_json(a) for a in fight.foe_attacks(changes[eid])]
+    better = False
+    for row in attacks:
+        roll = roll_of(row["damage"], "attack")
+        if roll.count and roll.sides in HARDER:
+            row["damage"], better = str(replace(roll, sides=HARDER[roll.sides])), True
+    if better:
+        changes.set(eid, "attacks", attacks)
+    return better

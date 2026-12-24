@@ -840,6 +840,13 @@ def create_app(
         headers = {"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=300"}
         return Response(data, media_type=media_type, headers=headers)
 
+    @app.get("/campaigns/{name}/fight")
+    def fight(name: str, since: int | None = None, actor: str | None = None) -> Response:
+        """The fight on a square board as data for a 3D view (D-254): the map, the figures,
+        what ``actor`` can do now and what happened after turn ``since``."""
+        with open_campaign(existing_campaign_path(name)) as session:
+            return JSONResponse(session.fight_data(since, actor))
+
     @app.get("/campaigns/{name}/map")
     def campaign_map(request: Request, name: str, whole: bool | None = None) -> Response:
         with open_campaign(existing_campaign_path(name)) as session:

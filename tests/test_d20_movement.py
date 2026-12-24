@@ -67,7 +67,8 @@ def test_leaving_melee_takes_an_evade_roll_and_a_failure_gives_a_free_attack() -
     # A failed evade: the orc (attack 20, d2) hits for 2, less Leather's 1; Wren still moves.
     lost = _move("move_away", _state(0), dice=Scripted(20, 5, 2))
     assert not lost.success and _orc_distance(lost) == 10
-    assert lost.details["free"] == [{"name": "Orc", "hit": True, "damage": 1}]
+    blow = {"attacker": "orc", "name": "Orc", "hit": True, "damage": 1}
+    assert lost.details["free"] == [blow]
     assert [(d.target, d.path, d.value) for d in lost.deltas][0] == ("pc", "hp", 12)
     assert "free attack" in RS.narration_brief(lost)
 

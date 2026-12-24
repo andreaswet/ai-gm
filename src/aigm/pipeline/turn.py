@@ -36,6 +36,7 @@ from aigm.core import (
     LLMCall,
     NarratorInput,
     Scene,
+    acts,
     apply_delta,
     apply_deltas,
     hexes,
@@ -1171,6 +1172,7 @@ class TurnPipeline:
                     **pre.details,
                     **(mine.details if mine else {}),
                     "pre_rolls": pre_rolls,
+                    "pre_deltas": len(pre.deltas),
                     # An order the rules refused or failed on: the ruleset may keep the
                     # character's turn going (D-056).
                     **({"refused": True} if intent_error or resolution_failed else {}),
@@ -1964,7 +1966,13 @@ class TurnPipeline:
             resolution = replace(resolution, details={**resolution.details, "actor": acting})
         if resolution is not None and parts:
             rows = [
-                {"actor": a.actor, "kind": a.kind, "success": r.success, "summary": r.summary}
+                {
+                    "actor": a.actor,
+                    "kind": a.kind,
+                    "success": r.success,
+                    "summary": r.summary,
+                    **({acts.OWN: r.details[acts.OWN]} if acts.OWN in r.details else {}),
+                }
                 for (a, _), r in zip(also, parts, strict=True)
             ]
             resolution = replace(resolution, details={**resolution.details, "also": rows})

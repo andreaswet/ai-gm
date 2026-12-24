@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 
-from aigm.core import CLOCK_TARGET, hexes
+from aigm.core import CLOCK_TARGET, acts, hexes
 from aigm.core.board import Square, Ways, parse_square, square_name
 from aigm.core.state import IN_SIGHT_OF, SIGHTED
 from aigm.core.terrain import Terrain
@@ -37,6 +37,7 @@ from aigm.ruleset import (
     FoeTurn,
     GearPage,
     Helm,
+    HitChance,
     IntentError,
     Panel,
     Passage,
@@ -833,6 +834,7 @@ class D20DR:
         ):
             who = changes.name(action.actor)
             return Resolution(False, f"{who} is in a sea fight: give the ship's turn (D-124)")
+        self._watch(state, changes, action.actor)
         sheet.bleed_out(changes)
         reason = self._cannot_act(action.actor, changes)
         if action.kind == "rest" and not sheet.is_dead(changes[action.actor]):
@@ -844,11 +846,12 @@ class D20DR:
                 action, reason = replace(action, params={}), None
                 changes.notes.append("No one aboard can act: the ship drifts.")
         if reason:
-            return Resolution(False, reason, deltas=changes.deltas)
+            done = Resolution(False, reason, deltas=changes.deltas)
+            return self._acted(done, state, changes, action.actor) if done.deltas else done
         bled = list(changes.deltas)
         changes.acted = _acted_before(state, action)
         start = len(dice.log)
-        result = handler(action, state, changes, dice)
+        result = self._acted(handler(action, state, changes, dice), state, changes, action.actor)
         if bled and result.deltas[: len(bled)] != bled:
             result = replace(result, deltas=bled + list(result.deltas))
         # How many deltas are this action's own, so a luck choice replaces only those.
@@ -943,6 +946,7 @@ class D20DR:
         close = action.params.get("close") is True
         if ground is not None:
             self._get_at(changes, ground, action.actor, target)
+            self._see(changes, ground)
             changes.deltas.append(StateDelta("set", "@fight", "", ground.into(state["fight"])))
             close = self._up_close(ground, weapon, action.actor, target)
         danger = next((f for f in action.foes if f.id == target), Foe(target))
@@ -957,6 +961,7 @@ class D20DR:
             close=close,
             over=over,
         )
+        self._blow(changes, action.actor, target, strike)
         more = self._more_attacks(state, changes, action, target, dice, strike, close)
         told = [  # the roll card shows the first attack and tells the others below it
             f"Next attack: d20 {s.d20} {s.modifier:+d} vs DR {s.dr}, {_struck(s)}." for s in more
@@ -1019,7 +1024,48 @@ class D20DR:
                     close=close,
                 )
             )
+            self._blow(changes, actor, target, out[-1])
         return out
+
+    # --- what happens on a fight board, act by act (D-254) ------------------------------
+
+    def _look(self, changes: Changes, ground: Ground) -> acts.Look:
+        up = ground.standing()
+        lying = {
+            eid: acts.DEAD if sheet.is_dead(changes[eid]) else acts.DOWN
+            for eid in ground.at
+            if eid not in up
+            and changes[eid].get("fled") is not True
+            and changes[eid].get("surrendered") is not True
+        }
+        at = {eid: sq for eid, sq in ground.at.items() if eid in up or eid in lying}
+        hp = {eid: n for eid in at if (n := sheet.hp(changes[eid])) is not None}
+        return acts.Look(ground.board, at, ground.party, up, hp, lying)
+
+    def _see(self, changes: Changes, ground: Ground | None) -> None:
+        if changes.watch is not None and ground is not None:
+            changes.watch.see(self._look(changes, ground))
+
+    def _watch(self, state: JSON, changes: Changes, actor: str) -> None:
+        """Start writing down what happens from here on, in a fight on a board."""
+        ground = self.ground(changes, state.get("fight"), panel.party_here(state, actor))
+        if ground is not None:
+            changes.watch = acts.Watch(ground.ways, self._look(changes, ground))
+
+    def _acted(self, done: Resolution, state: JSON, changes: Changes, actor: str) -> Resolution:
+        """``done`` with what the action did since :meth:`_watch`."""
+        if changes.watch is None:
+            return done
+        fights = [d.value for d in done.deltas if d.target == "@fight" and d.value]
+        fight_now = fights[-1] if fights else state["fight"]
+        self._see(changes, self.ground(changes, fight_now, panel.party_here(state, actor)))
+        return replace(done, details={**done.details, acts.OWN: changes.watch.acts})
+
+    def _blow(self, changes: Changes, who: str, target: str, strike: fight.Strike) -> None:
+        """Write down an attack of a player character's."""
+        how = "shot" if strike.ranged else "strike"
+        if changes.watch is not None:
+            changes.watch.attack(who, target, strike.hit, strike.damage, how)
 
     # --- moving on a fight board (D-236) ----------------------------------------------
 
@@ -1964,6 +2010,8 @@ class D20DR:
             details["notes"] = notes
         if changes.cards:
             details["cards"] = [*details.get("cards", []), *changes.cards]
+        if changes.watch is not None and changes.watch.acts:
+            details[acts.BEFORE if phase == "before" else acts.AFTER] = changes.watch.acts
         return Resolution(base.success, base.summary, [*base.deltas, *changes.deltas], details)
 
     def _round(
@@ -1996,8 +2044,13 @@ class D20DR:
                 for flag in ("morale_tested", "fled", "surrendered"):
                     if changes[foe.id].get(flag) is True:
                         changes.set(foe.id, flag, False)
+            opening = self.ground(changes, fight_now, panel.party_here(state, action.actor))
+            if opening is not None:  # what the sight of the foes does is told too
+                opening.place([*opening.party, *(f.id for f in foes)])
+                changes.watch = acts.Watch(opening.ways, self._look(changes, opening))
             self._terrify(changes, foes, panel.party_here(state, action.actor), dice)
             self._nerve(changes, panel.party_here(state, action.actor), dice)
+            self._see(changes, opening)
             changes.notes.append(
                 "The foes act first." if fight_now["first"] == "foes" else "The party acts first."
             )
@@ -2006,6 +2059,8 @@ class D20DR:
         ground = self.ground(changes, fight_now, here)
         going = False  # on a board the hero's turn goes on after a move or a refusal
         if ground is not None:
+            if not started:
+                self._watch(state, changes, action.actor)  # before a newcomer is placed
             ground.place([*here, *(f.id for f in _roster(fight_now, foes, changes))])
             details = base.details
             going = phase == "after" and (
@@ -2053,6 +2108,7 @@ class D20DR:
                 )
         elif phase == "before" and ground is not None and fight_now != state.get("fight"):
             changes.deltas.append(StateDelta("set", "@fight", "", fight_now))
+        self._see(changes, ground)  # what the end of the round brings is in it too
         return changes, attacks, []
 
     def _terrify(self, changes: Changes, foes: list[Foe], here: list[str], dice: Dice) -> None:
@@ -2163,6 +2219,7 @@ class D20DR:
                     face, able = self._foe_closes_in(changes, ground, foe.id, actor, here, options)
                     if not able:
                         break
+                self._see(changes, ground)
                 attack = able[0]
                 if len(able) > 1:
                     (pick,) = dice.roll(1, len(able), label=f"{changes.name(foe.id)} attack")
@@ -2206,8 +2263,13 @@ class D20DR:
                     if defender != actor:
                         row["target"] = changes.name(defender)
                     rows.append(row)
+                    if changes.watch is not None:
+                        near = ground is None or not ground.feet(foe.id, defender)
+                        how = "strike" if near and not attack.gun else "shot"
+                        changes.watch.attack(foe.id, defender, row["hit"], row["damage"], how)
                     if strike.crit:
                         self._strike_back(changes, defender, foe.id, dice, ground)
+                    self._see(changes, ground)
         return rows, []
 
     def _foe_closes_in(
@@ -2283,6 +2345,7 @@ class D20DR:
         free = fight.player_attack(
             self.pack, changes, defender, foe, dice, target_is_pc=False, close=close
         )
+        self._blow(changes, defender, foe, free)
         changes.notes.append(
             f"{changes.name(defender)} turns the blow and strikes back: "
             + (f"hit for {free.damage}." if free.hit else "miss.")
@@ -2369,7 +2432,9 @@ class D20DR:
             kept = [r for r in kept if not (isinstance(r, dict) and r.get("label") in labels)]
         start = len(dice.log)
         rolling = fight.KeptDice(dice, list(kept)) if isinstance(kept, list) else dice
+        self._watch(state, changes, action.actor)
         again = handler(action, state, changes, rolling, over)
+        again = self._acted(again, state, changes, action.actor)
         luck = (state["entities"][action.actor].get("luck") or 0) - len(spent)
         own = resolution.details.get("own", len(resolution.deltas))
         # Deltas before this action's own (foes who went first) stay as they were.
@@ -2411,7 +2476,9 @@ class D20DR:
         """What the names on a board do in a land fight; ``None`` in a pack without a grid."""
         return ways(self.pack.movement) if self.pack.movement is not None else None
 
-    def fight_board(self, state: JSON) -> tuple[JSON, dict[str, Square]] | None:
+    def fight_board(
+        self, state: JSON, actor: str | None = None
+    ) -> tuple[JSON, dict[str, Square]] | None:
         """The board of a land fight and where everyone still in it stands (D-120, D-236)."""
         party = panel.party_here(state, _heroes(state)[0])
         changes = Changes(state)
@@ -2421,10 +2488,13 @@ class D20DR:
         board = {k: v for k, v in state["fight"]["board"].items() if k != "at"}
         board["party"] = [p for p in party if p in ground.at]
         able = [p for p in board["party"] if not self._cannot_act(p, changes)]
+        if actor in able:
+            able = [actor]
         if len(able) == 1:  # with more, nobody's turn is known until one of them acts
             (pc,) = able
-            spots = ground.spots(pc, self.steps_left(changes, ground, pc))
-            board["reach"] = {pc: [sq for sq in spots if sq != ground.at[pc]]}
+            board["reach"] = {pc: ground.walks(pc, self.steps_left(changes, ground, pc))}
+        lying = self._look(changes, ground).lying
+        board["lying"] = {eid: (ground.at[eid], how) for eid, how in lying.items()}
         return board, ground.standing()
 
     def hex_board(self, state: JSON) -> JSON | None:
@@ -2451,6 +2521,24 @@ class D20DR:
 
     def turn_of(self, state: JSON) -> str | None:
         return None  # the party acts in any order
+
+    def hit_chance(
+        self, actor: str, button: str, option: str | None, state: JSON
+    ) -> HitChance | None:
+        """The chance of the attack roll a press makes, read from a trial of the press on
+        throwaway dice, so it is the very roll it then makes (D-254)."""
+        try:
+            action = self.press(actor, button, option, state)
+            details = self.resolve(action, state, Dice(0)).details
+        except IntentError:
+            return None
+        test, target = details.get("test"), action.params.get("target")
+        if action.kind != "attack" or not test or not isinstance(target, str):
+            return None
+        modifier, dr = test["modifier"], test["dr"]
+        rows = [f"{label}: {text}" for label, text in details["slip"] if label != "Weapon"]
+        first = f"{test['ability']} {modifier:+d} against DR {dr}"
+        return HitChance(target, fight.odds(modifier, dr), (first, *rows))
 
     def press(self, actor: str, button: str, option: str | None, state: JSON) -> Action:
         if button.startswith("gear:"):
@@ -2491,6 +2579,9 @@ class D20DR:
         dead carrier back, or the pack's after-death class does; summoned creatures leave
         at dawn; a pet in someone's bag joins the scene."""
         changes = Changes(state)
+        lead = next(iter(_heroes(state)), None)
+        if lead is not None:
+            self._watch(state, changes, lead)
         sheet.bleed_out(changes)
         present = (state.get("scene") or {}).get("present") or []
         casting.dismiss(changes, _party(state), list(present))
@@ -2503,7 +2594,12 @@ class D20DR:
             fight.end_fight_conditions(self.pack, changes, changes.ids())
         if not changes.deltas:
             return None
-        return Resolution(True, " ".join(changes.notes), changes.deltas, {"notes": changes.notes})
+        details: JSON = {"notes": changes.notes}
+        if changes.watch is not None:
+            self._see(changes, self.ground(changes, state["fight"], panel.party_here(state, lead)))
+            if changes.watch.acts:
+                details[acts.UPKEEP] = changes.watch.acts
+        return Resolution(True, " ".join(changes.notes), changes.deltas, details)
 
     def campaign_over(self, state: JSON, pcs: list[str]) -> bool:
         entities = state["entities"]

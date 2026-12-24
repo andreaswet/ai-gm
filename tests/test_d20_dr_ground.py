@@ -357,7 +357,7 @@ def test_the_board_shows_who_stands_and_where_the_hero_can_walk(rs):
     state = _state(rs, "A1", "D1")
     board, at = rs.fight_board(state)
     assert at == {"pc": (0, 0), "foe": (3, 0)} and board["party"] == ["pc"]
-    assert board["reach"] == {"pc": [(1, 0), (2, 0)]}  # not past the thug
+    assert list(board["reach"]["pc"]) == [(1, 0), (2, 0)]  # not past the thug
     text = describe(parse_board("f", "F", FIELD, environment="w"), at, {}, 4, board["unit"])
     assert "15 by 1 squares of 4 feet" in text
     alone = json.loads(json.dumps(state).replace('"pc"', '"player"'))

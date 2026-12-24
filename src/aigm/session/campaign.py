@@ -118,6 +118,7 @@ from aigm.ruleset import (
     StateDelta,
     TreasureDeck,
 )
+from aigm.session.fight_data import fight_data
 from aigm.session.inventory import HeroGear, InventoryView, sentence_with
 from aigm.session.legs import as_leg
 from aigm.session.loot import FindView, LootView, carried_finds, loot_view
@@ -177,6 +178,8 @@ OPENING_SCENE = "Your adventure begins. What do you do?"
 PLAYER_ID = "player"
 MAX_PARTY = 6
 """Player characters at the start of a campaign (D-035)."""
+FIGHT_EVENTS = 50
+"""The most turns whose fight acts are given at once."""
 
 ProvidersFactory = Callable[[str], Providers]
 """Returns the providers for one turn, given the player's input for that turn."""
@@ -1746,6 +1749,16 @@ class CampaignSession:
         )
         size, unit = int(data.get("size", 2)), str(data.get("unit", "m"))
         return BoardView(board, tuple(markers), reach_squares, size, picture, unit)
+
+    def fight_data(self, since: int | None = None, actor: str | None = None) -> JSON:
+        """The fight on a square board as data for a 3D view, with what happened after turn
+        ``since``, or on the last turn (D-254). See :mod:`aigm.session.fight_data`."""
+        with self._open() as store:
+            state = self._state
+            since = state.turn - 1 if since is None else since
+            count = min(max(0, state.turn - since), FIGHT_EVENTS)
+            events = [e for e in store.recent_events(count) if e.turn > since][::-1]
+        return fight_data(self.ruleset, state, state.pcs(self._player_id), events, actor)
 
     def board_picture(self, board_id: str) -> tuple[bytes, str] | None:
         return self.setting.read_board_picture(board_id) if self.setting is not None else None

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+from aigm.core.acts import Watch
 from aigm.core.names import entity_title
 from aigm.dice import Dice
 from aigm.ruleset import JSON, StateDelta
@@ -37,6 +38,8 @@ class Changes:
         to them lasts one round more, so it still costs them a turn."""
         self.cards: list[JSON] = []
         """Rolls made on the way, such as a test as a fight starts, for the dice panel."""
+        self.watch: Watch | None = None
+        """What happens on the fight's board, act by act (D-254)."""
 
     def __contains__(self, entity_id: str) -> bool:
         return entity_id in self._entities

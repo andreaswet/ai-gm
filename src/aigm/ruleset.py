@@ -287,6 +287,30 @@ class RollPreviews(Protocol):
 
 
 @dataclass(frozen=True)
+class HitChance:
+    """The chance that an attack hits, before the press (D-254), worked out by the ruleset."""
+
+    target: str
+    percent: int
+    """Of the attack roll. What the target may still do about a hit, such as parry, is not
+    in it."""
+    reasons: tuple[str, ...] = ()
+    """What makes the chance what it is, one line each: first the roll and its number."""
+
+
+@runtime_checkable
+class HitChances(Protocol):
+    """Optional: the chance to hit of a button press that attacks someone (D-254)."""
+
+    def hit_chance(
+        self, actor: str, button: str, option: str | None, state: JSON
+    ) -> HitChance | None:
+        """The very chance the press then rolls against, or ``None`` when it makes no
+        attack roll."""
+        ...
+
+
+@dataclass(frozen=True)
 class PanelRow:
     """One line of the fight panel: who, how they stand, and their HP."""
 
@@ -693,11 +717,15 @@ class HexBoards(Protocol):
 class FightBoards(Protocol):
     """Optional: the square-grid board of the fight in progress, for the AI and the play
     page (D-120): the board's JSON with ``size`` (a square's side), ``unit`` (``m`` when left
-    out), ``party`` (the ids on the player's side) and ``reach`` (by id, the squares the
-    character whose turn it is may still walk to), and the square each fighter stands on;
-    ``None`` without a board fight."""
+    out), ``party`` (the ids on the player's side), ``reach`` (by id, the squares the
+    character whose turn it is may still walk to, each with its
+    :class:`aigm.core.board.Walk`) and ``lying`` (by id, the square and the word for each who
+    lies on the ground, D-254), and the square each fighter stands on; ``None`` without a
+    board fight. ``actor`` is who acts next, where the rules leave that to the player."""
 
-    def fight_board(self, state: JSON) -> tuple[JSON, dict[str, Square]] | None: ...
+    def fight_board(
+        self, state: JSON, actor: str | None = None
+    ) -> tuple[JSON, dict[str, Square]] | None: ...
 
     def board_ways(self) -> Ways | None:
         """What the names on a board do to walking and sight, so that code can make and

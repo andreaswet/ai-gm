@@ -55,6 +55,7 @@ class Strike:
     damage: int = 0
     soak: int = 0
     rows: list[list[str]] = field(default_factory=list)
+    ranged: bool = False
 
 
 def weapon_in_hand(pack: RulesPack, char: JSON) -> Weapon | None:
@@ -304,8 +305,19 @@ def test(
         d20 = over.d20
     fumble = d20 == 1 and not over.no_fumble
     crit = d20 == 20
-    hit = crit or (not fumble and d20 + modifier >= dr)
+    hit = hits(d20, modifier, dr, not over.no_fumble)
     return Strike(d20, modifier, dr, hit, crit, fumble, rows=rows)
+
+
+def hits(d20: int, modifier: int, dr: int, fumbles: bool = True) -> bool:
+    """Whether a d20 makes the test: a natural 20 always does, and a natural 1 never unless
+    luck cancels the fumble."""
+    return d20 == 20 or (not (fumbles and d20 == 1) and d20 + modifier >= dr)
+
+
+def odds(modifier: int, dr: int) -> int:
+    """The chance in percent that :func:`hits`."""
+    return 5 * sum(hits(d20, modifier, dr) for d20 in range(1, 21))
 
 
 def damage_roll(dice: Dice, spec: Roll, label: str, most: bool) -> int:
@@ -337,6 +349,7 @@ def player_attack(
     dr = dr if type(dr) is int else pack.normal_dr
     kind = "ranged" if ranged else "melee"
     strike = test(pack, changes, actor, ability, dr, dice, rows, over, kind, target)
+    strike.ranged = ranged
     bonus = boost(pack, char, changes.clock, "damage")  # before a fragile one ends
     break_fragile(pack, changes, actor)
     if weapon is not None and weapon.gun:

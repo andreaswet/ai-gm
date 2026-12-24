@@ -450,15 +450,17 @@
                 <input type="hidden" name="action" value="{{ loot.take_all }}">
                 <button class="button" type="submit">Take all</button>
               </form>
-              {# One button per thing; past five they go behind a fold (ui-guide §4, D-190). #}
+              {# One owner: a button per thing; past five they go behind a fold (ui-guide §4, D-190). #}
               {% if loot.picks|length > 1 %}
               {# One owner: the line above names them, so the buttons don't repeat it. #}
               {% set owner = loot.lines[0][0].removeprefix("On ") if loot.lines|length == 1 and loot.lines[0][0].startswith("On ") else "" %}
-              {% for thing, words in loot.picks[:5] %}{{ take_one(thing, words, owner) }}{% endfor %}
-              {% if loot.picks|length > 5 %}
+              {# Several owners: the lines above say it all, so the single things are folded (D-291). #}
+              {% set open = 5 if loot.lines|length == 1 else 0 %}
+              {% for thing, words in loot.picks[:open] %}{{ take_one(thing, words, owner) }}{% endfor %}
+              {% if loot.picks|length > open %}
               <details class="find-more">
-                <summary>More things ({{ loot.picks|length - 5 }})</summary>
-                <div class="fight-actions">{% for thing, words in loot.picks[5:] %}{{ take_one(thing, words, owner) }}{% endfor %}</div>
+                <summary>{% if open %}More things ({{ loot.picks|length - open }}){% else %}Take one thing ({{ loot.picks|length }}){% endif %}</summary>
+                <div class="fight-actions">{% for thing, words in loot.picks[open:] %}{{ take_one(thing, words, owner) }}{% endfor %}</div>
               </details>
               {% endif %}
               {% endif %}

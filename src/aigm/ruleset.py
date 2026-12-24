@@ -866,6 +866,20 @@ class Loot(Protocol):
         ...
 
 
+@runtime_checkable
+class Keepsakes(Protocol):
+    """Optional: beaten foes who now and then carry one personal thing the GM names (D-291)."""
+
+    def keepsakes(self, state: JSON) -> tuple[str, ...]:
+        """The beaten in the scene whose personal thing has no name yet."""
+        ...
+
+    def name_keepsake(self, holder: object, item: object, state: JSON) -> list[StateDelta]:
+        """Lay the thing the GM named on ``holder``. Raises :class:`IntentError` with the
+        reason when it isn't an ordinary thing, or not theirs to have."""
+        ...
+
+
 @dataclass(frozen=True)
 class Find:
     """One card drawn from a treasure deck (D-134): a plain item and how many, or a special

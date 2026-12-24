@@ -78,7 +78,7 @@ def test_an_upkeep_result_does_not_turn_a_refusal_into_an_action(tmp_path: Path)
         tmp_path / "c.sqlite3",
         "d20_dr",
         "Wren",
-        4,
+        5,
         providers_factory=_providers,
         rules_pack=sample.name,
         data_dir=data,

@@ -491,10 +491,13 @@ def break_weapon(changes: Changes, eid: str, name: str) -> None:
 
 
 def foe_attacks(foe: JSON, pack: RulesPack | None = None) -> list[FoeAttack]:
-    """The attacks a foe's sheet lists, or one with its plain damage dice."""
+    """The attacks a foe's sheet lists, but for a weapon taken from it (D-291), or one with
+    its plain damage dice."""
     rows = foe.get("attacks")
     out = []
     for row in rows if isinstance(rows, list) else ():
+        if isinstance(row, dict) and "item" in row and not sheet.carries(foe, row["item"]):
+            continue
         try:
             conditions = pack.gear.conditions if pack is not None else {}
             out.append(

@@ -236,6 +236,9 @@ characters.
   pop-up lists the goods, an upgrade's effects or who gets what before it happens, its last row
   is the sum, and its button says "Sell", "Buy" or "Share". After a press the turn shows a strip with what the
   ship got and "Paid 2,000 silver".
+- Loot lies under the latest turn: a line per owner with what they leave, then "Take all". One owner
+  has a button per thing beside it; with more owners those sit behind "Take one thing (6)", since the
+  lines already say it all (D-190, D-291).
 - Text that only repeats what a button's name says, or that explains a key or a gesture anyone
   knows, is left out. Andreas: "Too much superfluous text here." (2026-12-24)
 - A turn that finds or takes something without a test shows a strip with only that ("Captured 9

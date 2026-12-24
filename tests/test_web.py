@@ -3196,6 +3196,32 @@ def test_things_to_take_show_under_the_story_and_in_the_inventory(
     assert "It broke the siege of the mill." in page
 
 
+def test_the_loot_of_a_beaten_crew_folds_the_single_things(
+    client: TestClient, tmp_path: Path
+) -> None:
+    """D-291: the lines list everything, so one button per thing would say it twice."""
+    data = tmp_path / "campaigns"
+    sample = Path(__file__).parents[1] / "playtests" / "rules" / "sample"
+    shutil.copytree(sample, data / "rules" / "sample")
+    path = data / "crew.sqlite3"
+    CampaignSession.create(
+        path, "d20", "Wren", 3, providers_factory=fake_providers, rules_pack="sample", data_dir=data
+    )
+    with sqlite3.connect(path) as db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        for n in range(3):
+            foe = {"kind": "character", "name": f"Thug {n}", "hp": 0, "weapon": "Club"}
+            state["entities"][f"thug{n}"] = {**foe, "items": {"Rope": 1}}
+            state["scene"]["present"].append(f"thug{n}")
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    login(client)
+    things = client.get("/campaigns/crew").text.split('aria-label="Things to take"')[1]
+    shown, folded = things.split("</section>")[0].split("<summary>Take one thing (6)</summary>")
+    assert shown.count("Loot from Thug") == 3 and shown.count("<button") == 1
+    assert folded.count("<button") == 6
+
+
 def test_map_tab_lists_the_places_beyond_the_map(client: TestClient, mapped_campaign: Path) -> None:
     def place(pid: str, name: str, **more: object) -> StateDelta:
         value = {"kind": "place", "name": name, "description": f"{name} text.", **more}

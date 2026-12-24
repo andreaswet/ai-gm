@@ -16,7 +16,7 @@ from aigm.ruleset import JSON, IntentError
 UNNAMED = "cargo"
 NAME_MOST = 40
 """The most letters in the name of a cargo."""
-_PEOPLE = re.compile(
+PEOPLE = re.compile(
     r"slave|\b(captives?|prisoners?|hostages?|convicts?|passengers?|castaways?|stowaways?"
     r"|refugees?|people|persons?|humans?|child(ren)?|boys?|girls?|servants?|labou?rers?"
     r"|(wo|sea|crew|fisher|noble|gentle|work)?m[ae]n|crews?(?! (rations|provisions|supplies))"
@@ -61,7 +61,7 @@ def named(what: object) -> str:
     name = " ".join(what.split()) if isinstance(what, str) else ""
     if not name or len(name) > NAME_MOST:
         raise IntentError(f"name the goods in up to {NAME_MOST} letters")
-    if _PEOPLE.search(name):
+    if PEOPLE.search(name):
         raise IntentError(f"people are never cargo: {name}")
     return name
 

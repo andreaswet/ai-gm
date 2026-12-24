@@ -18,4 +18,4 @@
 
 **Why:** The old vision called the game text-first and left tactical maps out, while D-231, D-236 and D-238 had already made the map and 3D fights part of the game. On tone, Andreas said the game can be light-hearted too, and then not to overdo the grim or the funny bits. A model takes one hint about tone and repeats it in every sentence, so the vision asks for restraint. This rules out a text-only game, a game that is all misery or all jokes, and new Dragonbane features beside the pirate game.
 
-**Status:** accepted
+**Status:** accepted; the first stop moved by D-321

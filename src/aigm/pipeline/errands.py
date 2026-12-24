@@ -19,11 +19,13 @@ or with somebody on their trail.
 from __future__ import annotations
 
 import itertools
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
+from string import Template
 
 from aigm.core import SCENE_TARGET, GameState
 from aigm.core.names import entity_title
 from aigm.dice import BACKGROUND, Dice
+from aigm.llm import load_fragment
 from aigm.pipeline.appointments import _quoted
 from aigm.pipeline.companions import LADDER, bond
 from aigm.pipeline.deaths import dead
@@ -53,6 +55,13 @@ HURT_DIE = 6
 MISLED = "misled"
 """Wrong news somebody brought back and believes: ``what`` and ``until``, kept by code."""
 MISLED_DAYS = 7
+
+
+def twist_lines() -> dict[str, str]:
+    """What the narrator is told of each turn an errand took, by its name (D-275)."""
+    lines = load_fragment("errand_twists", 1).splitlines()
+    return dict(line.split(": ", 1) for line in lines if line)
+
 
 _TEXT = {"type": "string"}
 ERRAND_SCHEMA: JSON = {
@@ -239,6 +248,7 @@ def _twist(
     record: JSON,
     outcome: str,
     made: set[str],
+    lines: Mapping[str, str],
 ) -> tuple[list[StateDelta], str]:
     """What an errand that didn't go well turned into: the changes and the narrator's words,
     or nothing (D-275). The die is a hidden one, so it gives no wrong news away."""
@@ -250,15 +260,12 @@ def _twist(
     if twist == "false":
         until = state.clock + MISLED_DAYS * units[-1].size
         news = {"what": f"{record['what']} ({record['where']})", "until": until}
-        return [StateDelta("set", eid, MISLED, news)], (
-            "they bring back news they believe, and it is wrong. Tell it as they do, with one "
-            "small thing in the scene that doesn't fit. Never tell the player it is wrong"
-        )
+        return [StateDelta("set", eid, MISLED, news)], (lines[twist])
     if twist == "hurt" and isinstance(ruleset, Tasks):
         (lost,) = dice.roll(1, HURT_DIE, f"{BACKGROUND}hurt on the errand")
         wound = ruleset.task_points(eid, {"hp": lost}, state.to_json(), most=True)
         if wound:
-            return wound, "it failed, and they come back hurt; show the wound and who gave it"
+            return wound, lines[twist]
     if twist == "followed":
         numbers = itertools.count(1)
         ids = (f"follower_{n}" for n in numbers)
@@ -268,15 +275,16 @@ def _twist(
         return [
             StateDelta("create", new, "", {"kind": "character", "label": label}),
             StateDelta("add", SCENE_TARGET, "present", new),
-        ], (
-            f"it failed, and somebody followed them here: the {label} ({new}) is in the scene "
-            "now. Show them, and what they seem to want"
-        )
+        ], Template(lines[twist]).substitute(follower=f"{label} ({new})")
     return [], ""
 
 
 def errand_upkeep(
-    state: GameState, ruleset: Ruleset, dice: Dice, units: Sequence[ClockUnit]
+    state: GameState,
+    ruleset: Ruleset,
+    dice: Dice,
+    units: Sequence[ClockUnit],
+    twists: Mapping[str, str],
 ) -> tuple[list[StateDelta], str]:
     """Errands whose time has come, rolled by the ruleset; outside fights only."""
     if not isinstance(ruleset, Errands) or state.fight or not units:
@@ -304,14 +312,14 @@ def errand_upkeep(
         deltas.append(StateDelta("set", eid, ERRAND, None))
         if eid not in state.scene.present:
             deltas.append(StateDelta("add", SCENE_TARGET, "present", eid))
-        worse, result = _twist(state, ruleset, dice, units, eid, record, outcome, made)
+        worse, result = _twist(state, ruleset, dice, units, eid, record, outcome, made, twists)
         deltas += worse
         result = result or OUTCOMES.get(outcome, OUTCOMES["failed"])
         lines.append(f"{_name(state, eid)} is back from the errand {task}: {result} ({rolled}).")
     return deltas, "".join(f"\n{line}" for line in lines)
 
 
-def errands_brief(state: GameState, units: Sequence[ClockUnit]) -> str:
+def errands_brief(state: GameState, units: Sequence[ClockUnit], twists: Mapping[str, str]) -> str:
     """The narrator's lines for errands still running and people held."""
     day = units[-1].size if units else 0
     lines = []
@@ -330,8 +338,7 @@ def errands_brief(state: GameState, units: Sequence[ClockUnit]) -> str:
         news = state.entities[eid].attrs.get(MISLED) if eid in state.entities else None
         if isinstance(news, dict) and news.get("until", 0) > state.clock:
             lines.append(
-                f"The news {_name(state, eid)} brought back is wrong, and they don't know it: "
-                f"{news['what']}. Acting on it shows that; until then, only hint."
+                Template(twists["misled"]).substitute(name=_name(state, eid), news=news["what"])
             )
     return "".join(f"\n{line}" for line in lines)
 

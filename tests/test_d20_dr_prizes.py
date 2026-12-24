@@ -271,6 +271,14 @@ def test_cargo_moves_to_the_partys_hold_as_far_as_it_fits(rs):
         rs.resolve(Action("prize", "ann", {"way": "cargo"}), full, Dice(1))
 
 
+def test_cargo_counted_before_goods_had_names_is_kept(rs):
+    state = _state(rs, theirs={"cargo": 3})
+    assert rs.hold_to_fill(state) is None
+    after = _press(rs, state, "prize:cargo", "cargo")
+    assert _ship(rs, after, "gull")["hold"] == {"cargo": 3}
+    assert _ship(rs, after, "raven")["cargo"] == 0
+
+
 def test_no_cargo_from_an_empty_or_untaken_ship(rs):
     empty, _ = _fill(rs, _state(rs))
     for state, why in (

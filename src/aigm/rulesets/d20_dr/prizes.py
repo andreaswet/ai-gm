@@ -147,7 +147,9 @@ def hold_to_fill(
 ) -> OpenHold | None:
     """The taken ship lashed to the party's, while its cargo has still to be picked."""
     pair = None if state.get("fight") else lashed(changes, state, actor, types)
-    if pair is None or not pair.taken or "hold" in pair.theirs or not hold.free(pair.theirs):
+    if pair is None or not pair.taken or not pair.theirs["cargo_max"]:
+        return None
+    if "hold" in pair.theirs or pair.theirs["cargo"]:  # a count from before goods had names
         return None
     kind = types[pair.theirs["type"]].name
     return OpenHold(pair.other, changes.name(pair.other), kind, pair.theirs["cargo_max"])

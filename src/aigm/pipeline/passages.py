@@ -86,6 +86,16 @@ def course(
     return {"map": world.id, "way": [list(p) for p in way], "to": to, "unit": unit, "done": 0}
 
 
+def chase(state: GameState, atlas: Atlas, helm: Helm, ship: str) -> JSON | None:
+    """The course that closes in on a ship in sight, or ``None`` when it isn't."""
+    start = ship_spot(state, atlas, helm)
+    if start is None or start[0].terrain is None or ship not in {s.id for s in helm.sights}:
+        return None
+    unit = [start[0].unit, start[0].terrain.unit]
+    way = [list(start[1])]
+    return {"map": start[0].id, "way": way, "to": None, "unit": unit, "done": 0, "chase": ship}
+
+
 def _way(sea: Terrain, here: Point, stops: Sequence[Point]) -> list[Point] | None:
     # A ship stopped a hair off a line along the shore starts from the water beside it.
     water = sea.berth(here, 2 * sea.cell)

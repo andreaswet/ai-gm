@@ -20,7 +20,7 @@ from aigm.core import (
     entity_title,
     estimate_tokens,
 )
-from aigm.core.state import IN_SIGHT_OF, KIND_KEY
+from aigm.core.state import IN_SIGHT_OF, KIND_KEY, SIGHTED
 from aigm.llm import Message
 from aigm.memory import EntityRecord, EventRecord, RetrievedMemory
 from aigm.pipeline.story import capped
@@ -85,7 +85,11 @@ def _render_scene(state: GameState, board: str | None = None, *, opening: bool =
             ref["description"] = description
         return ref
 
-    in_sight = [place_ref(place) for place in nearby if IN_SIGHT_OF in place.attrs]
+    in_sight = [
+        {**place_ref(place), **({"seen": at["seen"]} if (at := place.attrs.get(SIGHTED)) else {})}
+        for place in nearby
+        if IN_SIGHT_OF in place.attrs
+    ]
     return json.dumps(
         {
             "location": scene.location,

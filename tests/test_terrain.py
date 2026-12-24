@@ -57,6 +57,25 @@ def test_a_ship_does_not_slip_between_two_corners_of_land() -> None:
     assert chart("~f", "f~").path(at(0, 0), at(1, 1)) is None
 
 
+def test_a_straight_line_is_open_only_when_every_cell_it_crosses_is_water() -> None:
+    clips = chart("~f", "~~", cell=100)
+    assert not clips.open((50, 48), (150, 150)) and not clips.open((150, 150), (50, 48))
+    assert clips.open((50, 60), (150, 170)) and not clips.open((50, 60), (50, 200))
+    rng = random.Random(248)
+    for _ in range(300):
+        sea = chart(*("".join(rng.choice("~~~f") for _ in range(6)) for _ in range(6)), cell=7)
+        a, b = ((rng.randrange(42), rng.randrange(42)) for _ in range(2))
+        steps = 2000
+        spots = (
+            (int(a[0] + (b[0] - a[0]) * i / steps), int(a[1] + (b[1] - a[1]) * i / steps))
+            for i in range(steps + 1)
+        )
+        dry = not all(map(sea.is_water, spots))
+        assert sea.open(a, b) == sea.open(b, a)
+        if dry:
+            assert not sea.open(a, b)
+
+
 def test_a_way_keeps_off_a_reef_unless_it_ends_there() -> None:
     sea = chart(*["~" * 21] * 4, *["~" * 8 + "%%%%" + "~" * 9] * 3, *["~" * 21] * 4)
     way = sea.path(at(1, 5), at(19, 5))

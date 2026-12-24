@@ -853,18 +853,20 @@ def create_app(
         to: Field = "",
         via: Field = "",
         along: Field = "",
+        chase: Field = "",
         clock: Annotated[int, Form()] = -1,
         until: Annotated[int, Form()] = -1,
         csrf: Field = "",
     ) -> Response:
         """The Map tab's sailing (D-238): the course an order means, the voyage it leads to,
         or the ship stopped at ``until`` and saved. ``via`` is ``x,y`` percents with spaces
-        between the points, ``along`` the IDs of who sails with the party."""
+        between the points, ``along`` the IDs of who sails with the party,
+        ``chase`` the ID of a ship to close in on."""
         verify_form(request, csrf)
         with open_campaign(existing_campaign_path(name)) as session:
             try:
                 points = tuple((float(x), float(y)) for x, y in (p.split(",") for p in via.split()))
-                order = Order(to or None, points, tuple(along.split()))
+                order = Order(to or None, points, tuple(along.split()), chase or None)
                 if ask == "plot":
                     return JSONResponse(asdict(session.plot(order, clock)))
                 if ask == "voyage":

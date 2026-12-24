@@ -12,13 +12,13 @@ from itertools import pairwise
 
 from aigm.core import SCENE_TARGET, GameState, Leg, entity_title
 from aigm.core.clock import clock_label
-from aigm.core.terrain import Point, distance
+from aigm.core.terrain import Point, Terrain, distance
 from aigm.core.worldmap import Atlas, WorldMap
 from aigm.pipeline.charts import places_on, vague
 from aigm.pipeline.companions import travelling_companions
 from aigm.pipeline.deaths import dead
 from aigm.pipeline.extraction import LAST_PLACE
-from aigm.pipeline.passages import berth, course, helm_of, ship_spot
+from aigm.pipeline.passages import berth, chase, course, helm_of, ship_spot
 from aigm.ruleset import (
     JSON,
     Helm,
@@ -49,6 +49,8 @@ class Order:
     via: tuple[Spot, ...] = ()
     along: tuple[str, ...] = ()
     """The IDs of :attr:`SeaView.others` who sail along. The rest stay behind."""
+    chase: str | None = None
+    """The ID of a ship in sight to close in on (D-248), instead of ``to`` and ``via``."""
 
 
 @dataclass(frozen=True)
@@ -85,6 +87,19 @@ class SeaView:
     tell: str = ""
     """The words of the turn in which the GM tells why the ship stopped, or empty when it only
     stopped as the player asked (D-242)."""
+    sights: tuple[SightView, ...] = ()
+    """The ships in sight, nearest first. Empty until the GM has told of what is just met."""
+
+
+@dataclass(frozen=True)
+class SightView:
+    """Another ship in sight (:class:`aigm.ruleset.Sight`)."""
+
+    id: str
+    name: str
+    at: Spot
+    off: str
+    does: str
 
 
 @dataclass(frozen=True)
@@ -99,6 +114,8 @@ class CourseView:
     """The game time it gets there, if nothing stops it."""
     takes: str
     """How long that is, such as "about 2 days"."""
+    chase: str | None = None
+    """The ID of the ship it closes in on, by the name in ``bound``."""
 
 
 @dataclass(frozen=True)
@@ -114,6 +131,8 @@ class VoyageView:
     """What happened, in plain sentences."""
     facts: tuple[tuple[int, tuple[tuple[str, str], ...]], ...] = ()
     """(clock, :attr:`SeaView.facts`) each time they changed on the way."""
+    others: tuple[tuple[str, tuple[tuple[int, float, float], ...]], ...] = ()
+    """The other ships in sight, each as its ID and its own (clock, x, y) marks."""
 
 
 @dataclass(frozen=True)
@@ -170,6 +189,11 @@ class Sea:
         return (entity_title(entity.attrs) or entity.id) if entity else None
 
     @property
+    def _chart(self) -> Terrain:
+        assert self.world.terrain is not None  # see `of`
+        return self.world.terrain
+
+    @property
     def _hour(self) -> int:
         return next((u.size for u in self.ruleset.clock_units() if u.name == "hour"), 1)
 
@@ -178,7 +202,13 @@ class Sea:
 
     def view(self) -> SeaView:
         """The ship as it lies, with the places it can be ordered to."""
-        held = self.helm.course
+        held = None
+        if self.helm.course and not self.helm.refusal:
+            try:
+                held = self.course_view(self.helm.course, self.helm.ahead)
+            except IntentError:
+                pass  # the ship it was closing in on can't be caught any more
+        met = self.last is not None and self.last.resolution.details.get("stop") == "met"
         return SeaView(
             self.helm.ship,
             self._name(self.helm.ship) or self.helm.ship,
@@ -196,13 +226,19 @@ class Sea:
                 and not vague(self.state, p)
                 and berth(self.state, self.atlas, p) is not None
             ),
-            self.course_view(held, self.helm.ahead) if held and not self.helm.refusal else None,
+            held,
             self.helm.remedy,
             self.last.resolution.details.get("stop", "") if self.last else "",
             passage_text(self.last.resolution) if self.last else (),
             self._hour,
             tuple((eid, self._name(eid) or eid) for eid in self.others),
             self._tell(),
+            ()
+            if met
+            else tuple(
+                SightView(s.id, s.name, self.world.point_percent(s.point), s.off, s.does)
+                for s in self.helm.sights
+            ),
         )
 
     def _tell(self) -> str:
@@ -219,6 +255,10 @@ class Sea:
         """The course an order means. Raises :class:`IntentError` when there is none."""
         if self.helm.refusal:
             raise IntentError(self.helm.refusal)
+        if order.chase is not None:
+            if (hunt := chase(self.state, self.atlas, self.helm, order.chase)) is None:
+                raise IntentError("that ship is no longer in sight")
+            return hunt
         if order.to is None and not order.via:
             if self.helm.course is None:
                 raise IntentError("the ship has no course to hold")
@@ -235,15 +275,19 @@ class Sea:
 
     def course_view(self, held: JSON, ahead: Sequence[Point]) -> CourseView:
         assert isinstance(self.ruleset, Sails)
-        arrival = self.ruleset.arrival(self.json, held)
+        track = self.ruleset.forecast(self.json, held, self._chart)
+        arrival, quarry = track[-1][0], held.get("chase")
+        if quarry:  # its way bends as the other ship does, so show the whole of it
+            ahead = [(x, y) for _, x, y in track]
         word, unit = held["unit"]
         return CourseView(
             tuple(map(self.world.point_percent, ahead)),
-            self._name(held["to"]),
+            self._name(quarry or held["to"]),
             round(sum(distance(a, b) for a, b in pairwise(ahead)) / unit),
             word,
             self._time(arrival),
             self._takes(arrival - self.state.clock),
+            quarry,
         )
 
     def _takes(self, ticks: int) -> str:
@@ -272,7 +316,7 @@ class Sea:
         scene = self.json["scene"]
         present = [eid for eid in scene["present"] if eid not in behind]
         before = {**self.json, "scene": {**scene, "present": present}}
-        sailed = self.ruleset.sail(before, held, seed, until)
+        sailed = self.ruleset.sail(before, held, self._chart, seed, until)
         if until is not None and sailed.clock < until:
             raise IntentError("the ship stopped before that")
         resolution = sailed.resolution
@@ -309,6 +353,10 @@ class Sea:
             sailed.stop,
             passage_text(sailed.resolution),
             sailed.facts,
+            tuple(
+                (eid, tuple((t, *self.world.point_percent((x, y))) for t, x, y in track))
+                for eid, track in sailed.others
+            ),
         )
 
     def sailed(self, passage: Passage) -> tuple[GameState, Leg, list[str]]:

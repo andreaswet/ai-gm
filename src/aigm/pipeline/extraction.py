@@ -14,6 +14,7 @@ from aigm.core import SCENE_TARGET, DeltaError, Entity, GameState, Scene
 from aigm.core.delta import ENTITY_ID, PlaceLinkError
 from aigm.core.events import delta_to_json
 from aigm.core.names import entity_title
+from aigm.core.state import IN_SIGHT_OF, SIGHTED
 from aigm.pipeline.apply import _apply_checked, _is_place_create
 from aigm.ruleset import FOE_BREAKS, FOE_PURPOSE, JSON, Ruleset, StateDelta
 
@@ -40,6 +41,8 @@ CODE_ONLY = (
     LAST_PLACE,
     "alert",  # a place's alert after noise (D-220)
     "at",  # a made place's spot on a world map, picked by code (D-217)
+    IN_SIGHT_OF,  # what is met at sea (D-246, D-248)
+    SIGHTED,
     "lead",  # a made place's lead and what was told of it (D-217)
     "lead_area",
     "lead_near",

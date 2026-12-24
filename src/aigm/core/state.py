@@ -22,6 +22,9 @@ ENTITY_KINDS = ("character", "place", "item", "faction", "job", "appointment")
 one (D-059)."""
 IN_SIGHT_OF = "in_sight_of"
 """On a place that isn't inside another: the ID of the place it can be seen from (D-246)."""
+SIGHTED = "sighted"
+"""On a place in sight at sea: where it is on the chart and what it does, kept by the ruleset
+(D-248). ``seen`` puts that in words for the game master."""
 PLACE_SCALES = ("region", "location", "area")
 
 

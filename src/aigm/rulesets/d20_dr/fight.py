@@ -393,12 +393,13 @@ def player_attack(
 
 def befall(
     pack: RulesPack, changes: Changes, eid: str, hit: OnHit, dice: Dice, *, pc: bool
-) -> None:
+) -> bool:
     """What a hit does besides damage: a test to shrug it off, then a condition or more
-    damage. A player character adds the ability; a creature rolls a plain d20."""
+    damage. A player character adds the ability; a creature rolls a plain d20. Returns
+    whether it did anything."""
     char = changes[eid]
     if sheet.is_dead(char):
-        return
+        return False
     name = changes.name(eid)
     if hit.ability:
         modifier = sheet.ability(char, hit.ability, changes.clock) if pc else 0
@@ -407,14 +408,18 @@ def befall(
         (d20,) = dice.roll(1, 20, label=f"{name} {pack.abilities[hit.ability].name} test")
         if d20 + modifier >= dr:
             changes.notes.append(f"{name} shrugs it off.")
-            return
+            return False
+    did = not hit.condition and hit.damage is None  # the text is all there is to it
     if hit.text:
         changes.notes.append(f"{name}: {hit.text}")
     if hit.condition:
+        did = hit.rounds is not None or hit.condition not in (char.get("conditions") or ())
         give_condition(changes, eid, hit.condition, hit.rounds, dice)
     if hit.damage is not None:
         extra = max(0, sheet.roll(dice, hit.damage, f"{name} extra damage"))
         sheet.take_damage(changes, eid, extra, dice, pack, pc=pc, spec=hit.damage)
+        did = did or extra > 0
+    return did
 
 
 def end_fight_conditions(pack: RulesPack, changes: Changes, ids: list[str]) -> None:
@@ -599,7 +604,8 @@ def defend(
     row["soak"] = taken_off
     sheet.take_damage(changes, defender, damage, dice, pack, pc=True, spec=attack.damage)
     if attack.on_hit is not None and not ignored:  # a hat that takes the blow takes it all
-        befall(pack, changes, defender, attack.on_hit, dice, pc=True)
+        if befall(pack, changes, defender, attack.on_hit, dice, pc=True):
+            row["effect"] = True
     return row, strike
 
 

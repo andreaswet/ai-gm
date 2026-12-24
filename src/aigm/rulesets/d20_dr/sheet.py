@@ -40,6 +40,8 @@ class Changes:
         """Rolls made on the way, such as a test as a fight starts, for the dice panel."""
         self.struck_back: dict[str, str] = {}
         """Foes hurt by the one they attacked, and by whom."""
+        self.tries: list[tuple[str, str, bool]] = []
+        """Attacks by foes with more than one: the foe, the attack and whether it did anything."""
         self.watch: Watch | None = None
         """What happens on the fight's board, act by act (D-254)."""
 

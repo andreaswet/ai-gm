@@ -10,7 +10,15 @@ import pytest
 
 from aigm import registry
 from aigm.core import CLOCK_TARGET, DeltaError, GameState, apply_delta
-from aigm.core.clock import check_units, clock_label, clock_part, clock_reading
+from aigm.core.clock import (
+    check_units,
+    clock_label,
+    clock_part,
+    clock_reading,
+    is_dark,
+    span,
+    time_brief,
+)
 from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
@@ -153,3 +161,23 @@ def test_time_survives_save_reopen_and_replay(tmp_path: Path) -> None:
             assert again.event == event
             state = again.state
     assert state.clock == 3  # "wait" is a third round: the brute is still up (D-133)
+
+
+NIGHTS = (
+    ClockUnit("hour", 1),
+    ClockUnit("part", 6, ("dawn", "noon", "dusk", "dark"), ("dusk", "dark")),
+    ClockUnit("day", 24),
+)
+
+
+def test_a_clock_knows_its_dark_hours() -> None:
+    assert [is_dark(hour, NIGHTS) for hour in (0, 11, 12, 23, 24)] == [False, False, True, True, 0]
+    assert is_dark(12, UNITS) is None and is_dark(12, ()) is None
+    assert time_brief(12, NIGHTS).endswith("Day 1, dusk. It is dark outdoors.")
+    assert "dark outdoors" not in time_brief(6, NIGHTS) and time_brief(6, UNITS) == ""
+    with pytest.raises(ValueError, match="among its names"):
+        check_units((ClockUnit("tick", 1), ClockUnit("bell", 2, ("a",), ("b",))))
+
+
+def test_a_length_of_time_reads_in_hours_or_days() -> None:
+    assert [span(n, NIGHTS) for n in (1, 5, 72)] == ["1 hour", "5 hours", "about 3 days"]

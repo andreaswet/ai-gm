@@ -217,7 +217,7 @@ the cells (D-143)."""
 CLOCK_UNITS = (
     ClockUnit("round", 1),
     ClockUnit("stretch", 90),
-    ClockUnit("shift", 90 * 24, ("morning", "afternoon", "evening", "night")),
+    ClockUnit("shift", 90 * 24, ("morning", "afternoon", "evening", "night"), ("night",)),
     ClockUnit("day", 90 * 24 * 4),
 )
 """Rounds of 10 seconds; 90 make a stretch, 24 stretches a shift, 4 shifts a day, named

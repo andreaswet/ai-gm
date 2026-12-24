@@ -23,6 +23,7 @@ from aigm.ruleset import (
     FOE_AIM,
     FOE_BREAKS,
     FOE_PURPOSE,
+    FOE_WHEN,
     JSON,
     Ruleset,
     StateDelta,
@@ -62,6 +63,8 @@ CODE_ONLY = (
     "unheard",
     ALLY,
     FIGHTS_AS,
+    FOE_WHEN,
+    "withdrawn",  # a place's foe that is gone until its hours return (D-335)
     FOE_PURPOSE,
     FOE_BREAKS,
     FOE_AIM,

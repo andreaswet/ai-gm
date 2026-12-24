@@ -196,6 +196,10 @@ LOOTED: JSON = {**SETTLED, "to_tell": True}
 
 
 SENTENCES = {"minor": (10, 1), "serious": (50, 7), "grave": (200, 30)}
+WATCHES = ("morning", "midday", "afternoon", "evening", "night", "late night")
+"""The parts of the day from dawn on, four hours each; the last three are dark (D-335)."""
+MEETS_ODDS = 3
+"""One walk in this many between places meets someone or something (D-335)."""
 HEALING_ODDS = 4
 """One person in this many met in a fight carries something to treat wounds with (D-283)."""
 ERRAND_ABILITIES = {"ask": "presence", "buy": "presence", "scout": "agility", "deliver": "agility"}
@@ -398,8 +402,16 @@ class D20DR:
             ClockUnit("round", sheet.ROUND),
             ClockUnit("minute", sheet.MINUTE),
             ClockUnit("hour", sheet.HOUR),
+            ClockUnit("watch", sheet.WATCH, WATCHES, WATCHES[3:]),
             ClockUnit("day", sheet.DAY),
         )
+
+    def walk_time(self, miles: float) -> int:
+        return max(1, round(miles / sheet.WALK_MILES)) * sheet.HOUR
+
+    def meets_on_foot(self, dice: Dice) -> bool:
+        (roll,) = dice.roll(1, MEETS_ODDS, f"{BACKGROUND}someone on the way")
+        return roll == 1
 
     # --- actions ----------------------------------------------------------------------
 

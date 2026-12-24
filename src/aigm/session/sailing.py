@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, replace
 from itertools import pairwise
 
 from aigm.core import SCENE_TARGET, GameState, Leg, entity_title
-from aigm.core.clock import clock_label
+from aigm.core.clock import clock_label, span
 from aigm.core.terrain import Point, Terrain, distance
 from aigm.core.worldmap import Atlas, WorldMap
 from aigm.pipeline.charts import places_on, unheard, vague
@@ -306,11 +306,7 @@ class Sea:
         )
 
     def _takes(self, ticks: int) -> str:
-        day = next((u.size for u in self.ruleset.clock_units() if u.name == "day"), None)
-        if day is not None and ticks > 1.5 * day:
-            return f"about {round(ticks / day)} days"
-        hours = max(1, round(ticks / self._hour))
-        return f"{hours} hour{'' if hours == 1 else 's'}"
+        return span(ticks, self.ruleset.clock_units())
 
     def plot(self, order: Order) -> CourseView:
         """The course an order means, with nothing sailed."""

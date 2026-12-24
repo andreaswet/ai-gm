@@ -19,6 +19,9 @@ from aigm.rulesets.d20_dr.rolls import Roll, roll, roll_of
 ROUND = 1
 MINUTE = 10
 HOUR = 600
+WATCH = 4 * HOUR
+WALK_MILES = 2
+"""Miles an hour on foot, over rough ground."""
 DAY = 14_400
 """Clock units in rounds of six seconds."""
 

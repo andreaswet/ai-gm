@@ -484,7 +484,7 @@ def test_sailing_on_the_map(server: str, browser: object, size: str) -> None:
     page.locator("form button[type=submit]").click()
     page.goto(f"{server}/campaigns/plot-{size}/map")
     main, plan, news = (page.locator(css) for css in (".sea-main", ".sea-plan", ".sea-news"))
-    expect(page.locator(".sea-where")).to_have_text("In port at Gullhaven · Day 1, hour 1")
+    expect(page.locator(".sea-where")).to_have_text("In port at Gullhaven · Day 1, morning")
     expect(main).to_be_hidden()
 
     if size == "phone":  # zoomed in on the ship; fingers drag and zoom, and plot nothing

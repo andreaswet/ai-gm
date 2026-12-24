@@ -40,14 +40,17 @@ from aigm.pipeline.sites import TYPES
 from aigm.pipeline.skies import CLIMATES
 from aigm.pipeline.tables import ROW_LIMIT, Asked, Row, Table
 from aigm.pipeline.threats import Threat
+from aigm.pipeline.walks import BY_BOAT, SIZE_MILES
 from aigm.ruleset import (
     BREAK_POINTS,
+    DAY_OR_NIGHT,
     FIGHTS_AS,
     FOE_AIM,
     FOE_AIMS,
     FOE_BREAKS,
     FOE_DISTANCE_MAX,
     FOE_PURPOSE,
+    FOE_WHEN,
     JSON,
     START_DISTANCE,
     START_JOINS,
@@ -129,6 +132,8 @@ class StartFoe:
     says (D-310)."""
     joins: int = 1
     """The fight round they join in, hidden until then and striking by surprise (D-208)."""
+    when: str = ""
+    """For a place's foe there only by day or by night: one of ``DAY_OR_NIGHT`` (D-335)."""
 
 
 def without_pace(summary: str) -> str:
@@ -864,17 +869,19 @@ def _adventure_kinds(table: object, errors: list[str]) -> dict[str, tuple[str, .
     return kinds
 
 
-def _rows(rows: object, label: str, errors: list[str]) -> tuple[Row, ...]:
+def _rows(rows: object, label: str, errors: list[str], hours: bool = False) -> tuple[Row, ...]:
     """Table rows: each a ``text``, an optional whole-number ``weight``, optional
     ``then``, the IDs of tables rolled after it (D-128, D-167), and optional ``treasure``,
-    the cards code draws when it comes up (D-186)."""
+    the cards code draws when it comes up (D-186). With ``hours`` a row may say ``when`` it
+    can come up (D-335)."""
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         errors.append(f"{label} must be a list of row tables")
         return ()
     out: list[Row] = []
     for index, row in enumerate(rows, 1):
         where = f"{label} row {index}"
-        if unknown := row.keys() - {"text", "weight", "then", "treasure"}:
+        known = {"text", "weight", "then", "treasure"} | ({"when"} if hours else set())
+        if unknown := row.keys() - known:
             errors.append(f"{where}: unknown fields {', '.join(sorted(unknown))}")
         if "text" not in row:
             errors.append(f"{where} text must be non-empty text")
@@ -887,7 +894,8 @@ def _rows(rows: object, label: str, errors: list[str]) -> tuple[Row, ...]:
         elif not (type(treasure) is int and 0 <= treasure <= 6):
             errors.append(f"{where}: treasure must be 0 to 6 cards")
         elif text is not None:
-            out.append(Row(" ".join(text.split()), weight, then, treasure))
+            when = _when(row, where, errors)
+            out.append(Row(" ".join(text.split()), weight, then, treasure, when))
     return tuple(out)
 
 
@@ -905,8 +913,9 @@ _TABLE_FIELDS = {"id", "rows", "added", "times", "then"}
 def _table(raw: dict[str, object], label: str, errors: list[str]) -> Table | None:
     """The rows of one table: the book's ``rows`` then any ``added`` rows, kept apart in the
     pack so new ideas can grow the table (D-167). ``times``: rolled one to that many times."""
-    rows = _rows(raw.get("rows", []), label, errors)
-    rows += _rows(raw.get("added", []), f"{label} added", errors)
+    hours = label.startswith("encounters")
+    rows = _rows(raw.get("rows", []), label, errors, hours)
+    rows += _rows(raw.get("added", []), f"{label} added", errors, hours)
     times = raw.get("times", 1)
     if type(times) is not int or times < 1:
         errors.append(f"{label}: times must be a whole number of at least 1")
@@ -1302,6 +1311,8 @@ def _starts(rows: object, state: GameState, errors: list[str]) -> tuple[Start, .
         if row.get("pace") not in PACES:
             errors.append(f"{label}: pace must be one of {', '.join(PACES)}")
         foes = _start_foes(row.get("foes", []), label, errors)
+        if any(foe.when for foe in foes):
+            errors.append(f"{label}: a start's foes take no when")
         solo = row.get("solo", False)
         if not isinstance(solo, bool):
             errors.append(f"{label}: solo must be true or false")
@@ -1369,6 +1380,7 @@ def foe_entities(prefix: str, foes: Sequence[StartFoe], party_size: int) -> list
                         **({FOE_PURPOSE: foe.purpose} if foe.purpose else {}),
                         **({FOE_BREAKS: foe.breaks} if foe.breaks else {}),
                         **({FOE_AIM: foe.aim} if foe.aim else {}),
+                        **({FOE_WHEN: foe.when} if foe.when else {}),
                         **({START_JOINS: foe.joins} if foe.joins > 1 else {}),
                     },
                 )
@@ -1394,7 +1406,7 @@ def _start_foes(rows: object, label: str, errors: list[str]) -> tuple[StartFoe, 
         return ()
     foes: list[StartFoe] = []
     for row in rows:
-        known = {"kind", "count", "name", "distance", "purpose", "breaks", "aim", "joins"}
+        known = {"kind", "count", "name", "distance", "purpose", "breaks", "aim", "joins", "when"}
         if row.keys() - known:
             errors.append(f"{label}: a foe has unknown fields")
             continue
@@ -1424,10 +1436,20 @@ def _start_foes(rows: object, label: str, errors: list[str]) -> tuple[StartFoe, 
         if not (type(joins) is int and 1 <= joins <= JOINS_MAX):
             errors.append(f"{label}: a foe joins the fight in round 1 to {JOINS_MAX}")
             continue
+        when = _when(row, f"{label}: a foe", errors)
         if kind is not None and name is not None:
             purpose = " ".join(purpose.split())
-            foes.append(StartFoe(kind, count, name, distance, purpose, breaks, aim, joins))
+            foes.append(StartFoe(kind, count, name, distance, purpose, breaks, aim, joins, when))
     return tuple(foes)
+
+
+def _when(row: Mapping[str, object], label: str, errors: list[str]) -> str:
+    """An optional ``when``: there only by day or by night (D-335)."""
+    when = row.get("when", "")
+    if when not in ("", *DAY_OR_NIGHT):
+        errors.append(f"{label}'s when is one of {', '.join(DAY_OR_NIGHT)}")
+        return ""
+    return str(when)
 
 
 def _names(table: object, errors: list[str]) -> dict[str, tuple[str, ...]]:
@@ -1589,6 +1611,21 @@ def _place(index: int, row: dict[str, object], errors: list[str]) -> Entity | No
             errors.append(f"{label}: position needs x and y percentages from 0 to 100")
         else:
             attrs["position"] = position
+    if SIZE_MILES in row:  # its map is to scale, so walks on it take time (D-335)
+        size = row[SIZE_MILES]
+        if not (
+            isinstance(size, list)
+            and len(size) == 2
+            and all(type(n) in (int, float) and n > 0 for n in size)
+            and "map" in row
+        ):
+            errors.append(f"{label}: {SIZE_MILES} needs a map and its miles across and down")
+        else:
+            attrs[SIZE_MILES] = size
+    if BY_BOAT in row:
+        if not isinstance(row[BY_BOAT], bool):
+            errors.append(f"{label}: {BY_BOAT} must be true or false")
+        attrs[BY_BOAT] = row[BY_BOAT]
     if "kin" in row:  # who lives here, weighting the ruleset's kin for new people (D-068)
         kin = row["kin"]
         if (

@@ -60,6 +60,11 @@ them alone, so nobody it left out turns up at its end (D-282)."""
 BREAK_POINTS = ("first_blood", "half", "leader", "never")
 """``leader``: it flees once a leader on its side is down (D-208)."""
 
+FOE_WHEN = "foe_when"
+"""The attribute holding when a place's foe is there: one of :data:`DAY_OR_NIGHT` (D-335)."""
+
+DAY_OR_NIGHT = ("day", "night")
+
 FOE_AIM = "foe_aim"
 """The attribute holding how a setting's foe moves on a fight board: one of :data:`FOE_AIMS`
 (D-310). A ruleset that knows the idea applies it; others ignore it."""
@@ -416,12 +421,14 @@ class ClockUnit:
     A ruleset lists its units smallest first; the first has ``size`` 1 and each
     one is a whole number of the one before (D-039). ``names``, when given, name each
     count of the unit within the next larger one, such as the parts of a day, and the
-    clock then shows the name instead of a number (D-204).
+    clock then shows the name instead of a number (D-204). ``dark`` are those of the names
+    when it is night outdoors (D-335).
     """
 
     name: str
     size: int
     names: tuple[str, ...] = ()
+    dark: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1077,6 +1084,20 @@ class FightTelling(Protocol):
         ended, or something big happened, such as a death, a surrender or a player character
         falling. ``results`` are the presses since ``before``, in order. A fight that ended
         is told without asking."""
+        ...
+
+
+@runtime_checkable
+class Walks(Protocol):
+    """Optional: walks between places on a map to scale take time (D-335). A ruleset with
+    journeys of its own leaves this out."""
+
+    def walk_time(self, miles: float) -> int:
+        """How long the party walks for that many miles, in the clock's smallest unit."""
+        ...
+
+    def meets_on_foot(self, dice: Dice) -> bool:
+        """Whether the party meets someone or something on a walk."""
         ...
 
 

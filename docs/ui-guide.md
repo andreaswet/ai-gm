@@ -292,6 +292,9 @@ characters.
   end in "…" (never in the time, which a ruleset may draw as marks for the parts
   of the day before the words, D-204): the full chain is on the Map (when the setting has one) and is
   read out as the page heading.
+  After a walk on a map to scale, the arriving turn's small heading adds how long it took,
+  "Alderbank · 2 hours on foot", and a place's panel on the Map tab says the same under its
+  name (D-335). No screen names an hour of the clock.
   A card's name keeps one line and may end in "…": the full name is in the
   note above the tool row once picked, the Sheet and the fight panel. Both are exceptions to "Cut-off
   content".

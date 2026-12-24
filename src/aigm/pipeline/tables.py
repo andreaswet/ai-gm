@@ -29,7 +29,7 @@ from string import Template
 from aigm.core import CAMPAIGN_TARGET, GameState
 from aigm.dice import BACKGROUND, Dice
 from aigm.pipeline.prepared import Goal, goal_reached
-from aigm.ruleset import JSON, ClockUnit, StateDelta
+from aigm.ruleset import DAY_OR_NIGHT, JSON, ClockUnit, StateDelta
 
 ROW_LIMIT = 150
 """Words in one table row."""
@@ -65,6 +65,8 @@ class Row:
     then: tuple[str, ...] = ()
     treasure: int = 0
     """Treasure cards code draws at the party's place when this row comes up (D-186)."""
+    when: str = ""
+    """An encounter only by day or by night: one of ``DAY_OR_NIGHT`` (D-335)."""
 
 
 @dataclass(frozen=True)
@@ -140,17 +142,22 @@ def row_key(row: Row) -> str:
 
 
 def encounter(
-    state: GameState, encounters: Mapping[str, Table], dice: Dice, tables: Mapping[str, Table]
+    state: GameState,
+    encounters: Mapping[str, Table],
+    dice: Dice,
+    tables: Mapping[str, Table],
+    dark: bool | None = None,
 ) -> tuple[str, str | None, list[str]]:
     """Where a rolled encounter comes from: ``("table", row, met)`` or ``("made up", None,
     [])``. A book row comes up once a campaign; ``met`` names the rows used now, and a table
-    with none left makes one up (D-206)."""
+    with none left makes one up (D-206). A row for the day or the night alone comes up only
+    then, as ``dark`` tells (D-335)."""
     found = _region(state, encounters)
     if not found:
         return MADE_UP, None, []
     _, table = found[0]
     used = set((state.campaign or {}).get(MET, []))
-    left = tuple(r for r in table.rows if row_key(r) not in used)
+    left = tuple(r for r in table.rows if row_key(r) not in used and fits(r.when, dark))
     if not left:
         return MADE_UP, None, []
     if not table.always:
@@ -168,6 +175,12 @@ def encounter(
         left = tuple(r for r in left if r is not picked[0])
         met.append(row_key(picked[0]))
     return TABLE, "; ".join(texts), met
+
+
+def fits(when: str, dark: bool | None) -> bool:
+    """Whether something for the day or the night alone is there now; always on a clock that
+    doesn't tell them apart (D-335)."""
+    return not when or dark is None or when == DAY_OR_NIGHT[dark]
 
 
 def encounter_mark(state: GameState, met: Sequence[str]) -> StateDelta:

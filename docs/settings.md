@@ -78,7 +78,9 @@ position = { x = 30, y = 45 }
   `distance`). The first time the party is at the place, code puts them in the
   scene, so the hero can talk to them, sneak past or attack them by name. They
   are made once per campaign: if they die or flee, they don't come back (D-180).
-  Say in the notes how they behave.
+  Say in the notes how they behave. With `when = "night"` or `when = "day"` they
+  are there only then: code takes them out of the scene when their hours are over
+  and brings them back later, unless they died (D-335).
 - **Background** is optional: hidden text of at most 300 words about the whole
   campaign, which the narrator gets every turn and the player never sees. Put it
   near the top, before the first `[[places]]` block (D-127).
@@ -216,7 +218,8 @@ given = 1
   rolls about one chance in two to take a row from the table of the region the
   party is in, or always with `always = true` (D-206); otherwise, or in a region
   without a table, the GM makes one up (D-128). Each row comes up once a
-  campaign; once a region's rows are all used, the GM makes one up (D-206).
+  campaign; once a region's rows are all used, the GM makes one up (D-206). A row
+  with `when = "night"` or `when = "day"` comes up only then (D-335).
 - **Omens** are optional: `[[omens]]` rows, each a `text` and an optional
   `weight`. The GM may ask for an omen at most once a game day, and code rolls
   which. They stop once the `[goal]` is reached. Any roll an omen asks for, such
@@ -454,7 +457,10 @@ second one (a campaign uses one setting, D-141).
    description. Leave out `position` if the region is off the pack's picture.
 2. Give it its own map if you like: put the picture in the pack folder and set
    `map = "saltmarch.jpg"` on the region. Places inside it with a `position` sit
-   on that map.
+   on that map. If the map is to scale, add how many miles it shows across and
+   down, such as `size_miles = [16, 11]`: walks between its places then take time,
+   and may meet someone from the region's encounter table (D-335). Give a place
+   nobody can walk to, such as a reef, `by_boat = true`.
 3. Add its towns, sites and people with `inside` (or `home`) pointing at the new
    region.
 4. Say how to get there in the hidden `notes` of the border regions next to it,

@@ -42,6 +42,7 @@ from aigm.core import (
     hexes,
 )
 from aigm.core.board import Board, board_for_place, describe, generic_board
+from aigm.core.clock import is_dark, time_brief
 from aigm.core.decks import Decks, Lashed, lash, man
 from aigm.core.mapmaker import Kind, ask_schema, make_map, read_ask, start_again
 from aigm.core.names import entity_title
@@ -462,6 +463,7 @@ from aigm.pipeline.unread import (
 )
 from aigm.pipeline.voices import companions as talkers
 from aigm.pipeline.voices import voices_brief, voices_deltas
+from aigm.pipeline.walks import walk_brief, walk_deltas, walk_time
 from aigm.pipeline.wants import want_deltas
 from aigm.pipeline.watch import watch_deltas, watch_leaves
 from aigm.ruleset import (
@@ -497,6 +499,7 @@ from aigm.ruleset import (
     StoryOnly,
     Travels,
     UnknownTargetError,
+    Walks,
 )
 
 log = logging.getLogger(__name__)
@@ -2198,7 +2201,7 @@ class TurnPipeline:
         # The foes the setting keeps here, before the narrator tells the scene (D-180). One
         # the intent step just cast is taken as that foe, never made twice.
         fresh_cast = [d.target for d in cast if d.op == "create"]
-        waiting = place_foe_deltas(new_state, self.place_foes, fresh_cast)
+        waiting = place_foe_deltas(new_state, self.place_foes, fresh_cast, self._dark(new_state))
         new_state = _apply_scene(self.ruleset, new_state, waiting, turn, laid, dropped)
         # A trap among them springs on the first player character here (issue #593).
         # Only after its tell was shown, and when the find is touched or taken (D-196).
@@ -2302,7 +2305,9 @@ class TurnPipeline:
         # 3c. An encounter the ruleset rolled: from the setting's table or made up (D-128).
         met: list[str] = []
         if any(r is not None and r.details.get("encounter") is True for r in (resolution, *parts)):
-            source, row, met = encounter(new_state, self.encounters, dice, self.tables)
+            source, row, met = encounter(
+                new_state, self.encounters, dice, self.tables, self._dark(new_state)
+            )
             brief += encounter_brief(row, self.prompts.encounter)
             if resolution is not None:
                 details = {**resolution.details, "encounter_source": source}
@@ -2434,7 +2439,9 @@ class TurnPipeline:
         brief += "".join(
             "\n" + Template(self.prompts.tell).safe_substitute(what=what) for what in tells
         )
-        brief += foe_signs(new_state, self.place_foes, self.prompts.foes_near)
+        brief += foe_signs(
+            new_state, self.place_foes, self.prompts.foes_near, self._dark(new_state)
+        )
         took_part = {acting, *(a.actor for a, _ in also), *filter(None, map(actor_of, untold))}
         pcs_then = state.pcs(self.player_id)
         # Others the ruleset says took part (issue #201).
@@ -2586,6 +2593,18 @@ class TurnPipeline:
         brief += ruled_brief(
             [r for why in stopped if (r := _readable(why, new_state))], self.prompts.ruled
         )
+        # How long the way is, and now and then someone on it from the region's table (D-335).
+        ahead = tried_move(intent_out, new_state)
+        shut = ahead is None or self._move_refusal(state, new_state, ahead) is not None
+        walk = 0 if shut else walk_time(self.ruleset, new_state, new_state.scene.location, ahead)
+        if walk and ahead is not None:
+            name = entity_title(new_state.entities[ahead].attrs) or ahead
+            brief += walk_brief(name, walk, new_state.clock, clock_units)
+            if isinstance(self.ruleset, Walks) and not (new_state.fight or met):
+                if region_table(new_state, self.encounters) and self.ruleset.meets_on_foot(dice):
+                    dark = self._dark(new_state)
+                    _, row, met = encounter(new_state, self.encounters, dice, self.tables, dark)
+                    brief += encounter_brief(row, self.prompts.encounter)
         acts_done = [(a.actor, a.kind) for a in (action, *(a for a, _ in also)) if a is not None]
         unread = unread_parts(intent_out, player_input, acts_done, new_state.pcs(self.player_id))
         brief += unread_brief(unread, self.prompts.unread)
@@ -2640,7 +2659,7 @@ class TurnPipeline:
             turned = sky_deltas(new_state, clock_units, dice)
             new_state = _apply_scene(self.ruleset, new_state, turned, turn, laid, dropped)
             words = sky_words(new_state, clock_units, self.climate)
-        brief += sky_brief(words)
+        brief += sky_brief(words) + time_brief(new_state.clock, clock_units)
         # What the player did, for the models: the presses told, when there are no words.
         did = player_input or "; ".join(e.player_input for e in untold)
         done_now = [*presses, *([resolution] if resolution else [])]
@@ -2916,7 +2935,12 @@ class TurnPipeline:
         # The foes the setting keeps where the party now is, in the scene the first time
         # too (D-180), before code records where everyone present is (6c).
         fresh = [e for e in new_state.entities if e not in start.entities]
-        waiting = place_foe_deltas(new_state, self.place_foes, fresh)
+        # The way there took its time, before code looks who is there at that hour (D-335).
+        gone_on = walk_deltas(
+            walk_time(self.ruleset, new_state, ruled.location, new_state.scene.location)
+        )
+        new_state = _apply_scene(self.ruleset, new_state, gone_on, turn, extracted, dropped)
+        waiting = place_foe_deltas(new_state, self.place_foes, fresh, self._dark(new_state))
         new_state = _apply_scene(self.ruleset, new_state, waiting, turn, extracted, dropped)
         # A fight the party walked away from is over, on this same turn (D-304).
         moved = new_state.scene.location != start.scene.location
@@ -3550,6 +3574,9 @@ class TurnPipeline:
         if not isinstance(meant.params.get("to"), str):
             return None  # another try at getting away, not a trip
         return with_way(replace(meant, actor=action.actor), state, self.atlas, self.ruleset)
+
+    def _dark(self, state: GameState) -> bool | None:
+        return is_dark(state.clock, self.ruleset.clock_units())
 
     def _under_way(self, state: GameState) -> bool:
         """The party is part way along a journey, so its spot on the map is unknown (D-217)."""

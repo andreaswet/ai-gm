@@ -182,6 +182,25 @@ returns = { drowned_abbot = "old_mill" }
 ends = { dead = ["widow_marsh"], moves = ["toll_taken"] }
 ```
 
+- **Endings** are optional (D-337): `[[endings]]` blocks, the ways the `[plan]` can end. Code
+  takes the first one that has come about, once, and the adventure is over; a new one is made
+  up from what happened. Each has an `id`, `on` (any one of the things a curse can wait for,
+  above), and `text`, how it ended, in at most 60 words. It may change the world: who `dies`,
+  who `goes` where, `places` with a new description, and `standing`, the points a group or a
+  person who knows the party thinks better or worse of it. Whoever is with the party at that
+  moment is left to the story. List the endings that need more before those that need less: a
+  plan whose `foe` dies, or whose final move passes, is over even when no ending fits.
+
+```toml
+[[endings]]
+id = "toll_broken"
+on = { dead = ["widow_marsh"] }
+text = "The widow is dead and nobody takes toll on the causeway any more."
+goes = { lost_heir = "old_mill" }
+places = { causeway = "A plank road through the reeds, open to anyone." }
+standing = { reed_council = 25 }
+```
+
 - **Secrets** are optional: `[[secrets]]` blocks with an `id` (not `s1`, `s2` and so on) and
   a `text` of at most 40 words, a fact that can be found in many ways (D-195). The narrator
   gets one when it shares words with the scene, often from the first turn on, and code keeps

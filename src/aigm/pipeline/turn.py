@@ -123,6 +123,7 @@ from aigm.pipeline.details import (
     question_due,
     subject,
 )
+from aigm.pipeline.endings import Ending, ending_deltas
 from aigm.pipeline.errands import (
     ERRAND_SCHEMA,
     FALSE_NEWS,
@@ -959,6 +960,8 @@ class TurnPipeline:
     """The setting's hidden plan, moving on the game clock (D-144)."""
     curse: Curse | None = None
     """The setting's curse, under which the dead rise until it is lifted (D-336)."""
+    endings: tuple[Ending, ...] = ()
+    """The ways the setting's own adventure can end (D-337)."""
     secrets: Sequence[Secret] = ()
     """The setting's free secrets, not tied to a place (D-195)."""
     adventure_kinds: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
@@ -2303,7 +2306,6 @@ class TurnPipeline:
             new_state = self._prep(new_state, turn, dice, calls, laid, dropped)
             moved_on = plan_upkeep(new_state, plans_of(new_state, self.hidden_plan), clock_units)
             new_state = _apply_scene(self.ruleset, new_state, moved_on, turn, laid, dropped)
-        plans = plans_of(new_state, self.hidden_plan)
         # Companions told to stay are where they were told to be, whatever moved the party (D-282).
         kept = held_deltas(new_state)
         new_state = _apply_scene(self.ruleset, new_state, kept, turn, laid, dropped)
@@ -2405,7 +2407,10 @@ class TurnPipeline:
             plans = plans_of(new_state, self.hidden_plan)
             moved_on = plan_upkeep(new_state, plans, clock_units)
             new_state = _apply_scene(self.ruleset, new_state, moved_on, turn, laid, dropped)
-            plans = plans_of(new_state, self.hidden_plan)
+        # Which way the adventure went (D-337), after the plans and the tasks too.
+        ended_so = ending_deltas(new_state, self.endings)
+        new_state = _apply_scene(self.ruleset, new_state, ended_so, turn, laid, dropped)
+        plans = plans_of(new_state, self.hidden_plan)
         # The dead of a cursed land get up at sunset, or the curse ends (D-336). After the
         # plans and the tasks, either of which may have ended it this turn.
         pcs_now = new_state.pcs(self.player_id)

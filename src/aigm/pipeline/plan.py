@@ -31,7 +31,7 @@ passed without the party ended with the other side winning.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from string import Template
 
@@ -243,7 +243,7 @@ def plan_day(state: GameState, units: tuple[ClockUnit, ...]) -> int:
 def _gone(state: GameState, who: str | None, unseen: Sequence[Move]) -> bool:
     """Whether someone is dead, or died in ``unseen`` just now."""
     return who is not None and (
-        dead(state, who) or any(who in m.dies and who in _away(state, m) for m in unseen)
+        dead(state, who) or any(who in m.dies and who in _away(state, m.changed) for m in unseen)
     )
 
 
@@ -254,25 +254,31 @@ def _stopped(state: GameState, move: Move, record: JSON, unseen: Sequence[Move])
     )
 
 
-def _away(state: GameState, move: Move) -> set[str]:
-    """Those ``move`` changes who live and aren't with the party."""
-    alive = {who for who in move.changed if who in state.entities and not dead(state, who)}
+def _away(state: GameState, changed: Iterable[str]) -> set[str]:
+    """Those of ``changed`` who live and aren't with the party."""
+    alive = {who for who in changed if who in state.entities and not dead(state, who)}
     return alive - {*state.scene.present}
 
 
-def _changes(state: GameState, move: Move) -> list[StateDelta]:
-    """What a move that happened without the party does to people. Whoever is with the party
-    is spared."""
-    away = _away(state, move)
+def people_changed(
+    state: GameState,
+    dies: Sequence[str],
+    goes: Sequence[tuple[str, str]],
+    cause: str,
+    place: str | None = None,
+) -> list[StateDelta]:
+    """What happened to people without the party: who ``dies``, at ``place`` or where they
+    were, and who ``goes`` where. Whoever is with the party is spared."""
+    away = _away(state, [*dies, *(who for who, _ in goes)])
     deltas: list[StateDelta] = []
-    for who in move.dies:
+    for who in dies:
         if who in away:
-            deltas += died_deltas(state, who, move.what, move.place)
-    for who, place in move.goes:
+            deltas += died_deltas(state, who, cause, place)
+    for who, there in goes:
         if who in away:
             # A companion told to wait (D-282) waits there from now on, not where they were.
             told = (STAYS,) if state.entities[who].attrs.get(STAYS) is not None else ()
-            deltas += [StateDelta("set", who, key, place) for key in (HOME, LAST_PLACE, *told)]
+            deltas += [StateDelta("set", who, key, there) for key in (HOME, LAST_PLACE, *told)]
     return deltas
 
 
@@ -377,7 +383,11 @@ def _upkeep(state: GameState, plans: Sequence[Plan], now: int) -> list[StateDelt
     moved = written != [p.to_json() for p in written_plans(state)]
     if record == _record(state) and not moved:
         return []
-    changed = [d for move in unseen for d in _changes(state, move)]
+    changed = [
+        d
+        for move in unseen
+        for d in people_changed(state, move.dies, move.goes, move.what, move.place)
+    ]
     return [_set(state, record, written if moved else None), *changed]
 
 

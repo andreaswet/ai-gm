@@ -17,4 +17,4 @@ Everything comes from tokens in `theme.css` (D-074); the grain and leather are t
 
 **Why:** The first proposal kept the old look and was rejected. A book is what the game already is (D-028); the richer version makes that visible without moving any information, so the order and limits in `docs/ui-guide.md` still hold. Andreas first saw a version that only restyled the old layout and asked for it to match the mockup, so the place and portraits moved to the left page. Drawers and the roll card (D-155) are unchanged.
 
-**Status:** accepted
+**Status:** accepted; for the pirate game amended by D-322

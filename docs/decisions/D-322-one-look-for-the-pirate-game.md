@@ -20,7 +20,7 @@
 
 **Stays as it is:** the captain and navigator sheets, the six action icons (except Move's ground) and the realistic world map (D-229).
 
-**Not decided here:** the look of the monsters, which needs its own sheet; the layout of the play screen; and the speed on Andreas's computer, which nobody has measured.
+**Not decided here:** the look of the monsters, which needs its own sheet; the layout of the play screen; and the speed with finished art. The only speed test so far was 20 plain figures on Andreas's iPhone.
 
 **Why:** Until now only the people and the map had a chosen look, so each new ship, house or screen could go its own way. A harbour with a house, props, a sloop, the sea and a play screen was drawn in the game's own 3D program to test the rules together. By day the browser and the desktop renderer gave nearly the same picture; at night the desktop one had softer shadows and lamp glow. Three shadow-casting lamps took 5.6 million triangles in that scene and one took 3.1 million, with almost the same picture. This rules out outlines or cel shading in this setting's world, leather and gilt on its new screens, green used as an ordinary accent, and art that only works in a desktop app.
 

@@ -151,8 +151,8 @@ def adrift(changes: Changes, state: JSON, actor: str, pack: RulesPack) -> None:
         return
     for ship in (pair.mine, pair.other):
         _set(changes, ship, boarded=None)
-    if (state.get("scene") or {}).get("location") != pair.mine:
-        changes.deltas.append(StateDelta("set", SCENE_TARGET, "location", pair.mine))
+    if ships.ship_place(state, (state.get("scene") or {}).get("location")) != pair.mine:
+        _go(changes, state, pair.mine, pair.other)
     changes.notes.append(f"{changes.name(pair.other)} casts off.")
 
 

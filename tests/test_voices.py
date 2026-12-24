@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
+from aigm import registry
 from aigm.core import CAMPAIGN_TARGET, Entity, GameState, Scene
 from aigm.core.delta import apply_deltas
 from aigm.dice import Dice
-from aigm.pipeline import TurnPrompts
+from aigm.llm import Completion, FakeProvider, Usage
+from aigm.memory import MemoryStore
+from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.pipeline.focus import FOCUS
 from aigm.pipeline.voices import MOMENT_REST, VOICES, companions, voices_brief, voices_deltas
 from aigm.ruleset import StateDelta
 
+RULES = Path(__file__).resolve().parents[1] / "playtests" / "rules"
 TEXT = TurnPrompts.load().voices
 
 
@@ -93,3 +99,23 @@ def test_someone_sidelined_for_cutting_in_gets_no_turn_until_named() -> None:
     assert "it is Osk's turn" in _brief(state)[0]
     assert "Osk" in _brief(state, calm=True, dice=Script(1, 1))[0]
     assert "speaks to Mara, who answers" in _brief(state, "Mara, come here.")[0]
+
+
+def test_someone_who_cannot_speak_gets_no_turn_and_is_no_partner() -> None:
+    state = _state("Mara", "Osk")
+    text, moment = voices_brief(state, "I wait.", True, 9, Script(1, 1), TEXT, ["mara"])
+    assert moment and "Osk" in text and "Mara" not in text
+    assert voices_brief(state, "Mara!", True, 9, Script(2), TEXT, ["mara"]) == ("", False)
+
+
+def test_a_sleeping_companion_is_silent_in_play() -> None:
+    state = _state("Mara", "Osk")
+    state.party = ["pc"]
+    state.entities["mara"].attrs["asleep"] = {"until": 99999}
+    done = Completion('{"kind":"freeform","deltas":[]}', Usage(0, 0, 0.0))
+    providers = Providers(*(FakeProvider([done]) for _ in range(3)))
+    with MemoryStore(":memory:") as memory:
+        ruleset = registry.load("d20", RULES / "sample")
+        pipeline = TurnPipeline(ruleset, providers, memory, TurnPrompts.load(), "pc")
+        pipeline.run("Mara, look at this.", state, 2)
+    assert "speaks to Mara" not in providers.narrator.calls[0].messages[-1]["content"]

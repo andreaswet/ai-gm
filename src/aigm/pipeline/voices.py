@@ -7,6 +7,7 @@ small moment of their own."""
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from string import Template
 
 from aigm.core import CAMPAIGN_TARGET, GameState
@@ -46,11 +47,18 @@ def _name(state: GameState, eid: str) -> str:
 
 
 def voices_brief(
-    state: GameState, player_input: str, calm: bool, turn: int, dice: Dice, template: str
+    state: GameState,
+    player_input: str,
+    calm: bool,
+    turn: int,
+    dice: Dice,
+    template: str,
+    silent: Collection[str] = (),
 ) -> tuple[str, bool]:
     """The narrator's lines about whose turn it is to talk, and whether one is a small
-    moment. ``calm`` is a turn with no fight, no roll and nothing else set up by code."""
-    here = companions(state)
+    moment. ``calm`` is a turn with no fight, no roll and nothing else set up by code.
+    ``silent`` are those who can't speak now, asleep or knocked out."""
+    here = [e for e in companions(state) if e not in silent]
     if not here or state.fight:
         return "", False
     lines = dict(row.split(": ", 1) for row in template.splitlines() if row)

@@ -425,6 +425,7 @@ from aigm.pipeline.unread import (
     unread_brief,
     unread_parts,
 )
+from aigm.pipeline.voices import companions as talkers
 from aigm.pipeline.voices import voices_brief, voices_deltas
 from aigm.pipeline.wants import want_deltas
 from aigm.ruleset import (
@@ -2524,8 +2525,14 @@ class TurnPipeline:
         events += (arrival_lines, tells, met, omen, ask_about, scene_text, owed)
         moved = new_state.scene.location != state.scene.location
         still = quiet_now and not moved and not any(events)
+        now_json = new_state.to_json()
+        silent = [  # asleep, knocked out or otherwise unable to do a thing
+            eid
+            for eid in talkers(new_state)
+            if self.ruleset.cannot_act(Action("wait", eid), now_json) is not None
+        ]
         voices, small_moment = voices_brief(
-            new_state, player_input, still, turn, dice, self.prompts.voices
+            new_state, player_input, still, turn, dice, self.prompts.voices, silent
         )
         brief += voices
         # What the player did, for the models: the presses told, when there are no words.

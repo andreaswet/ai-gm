@@ -675,7 +675,7 @@
         {% for button in panel.buttons if button.enabled %}
         {% if button.why %}{% if whys.rows.setdefault(button.why, []).append(button.label) %}{% endif %}{% endif %}
         {% for value, label in button.options %}{% set why = button.option_whys[loop.index0] %}
-        {% if why and whys.rows.setdefault(why, []).append(button.label ~ " " ~ label) %}{% endif %}
+        {% if why and whys.rows.setdefault(why, []).append(button.label ~ " · " ~ label) %}{% endif %}
         {% endfor %}
         {% endfor %}
         {% if whys.rows %}

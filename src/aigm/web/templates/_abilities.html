@@ -62,7 +62,7 @@
     {% for group, rows in owner.groups %}{% for row in rows %}
     {% if row.use.why and whys.rows.setdefault(row.use.why, []).append(row.use.label) %}{% endif %}
     {% for value, label in row.use.options %}{% set why = row.use.option_whys[loop.index0] %}
-    {% if why and whys.rows.setdefault(why, []).append(row.use.label ~ " " ~ label) %}{% endif %}
+    {% if why and whys.rows.setdefault(why, []).append(row.use.label ~ " · " ~ label) %}{% endif %}
     {% endfor %}
     {% endfor %}{% endfor %}
     {% if whys.rows %}

@@ -106,6 +106,7 @@ from aigm.ruleset import (
     GearSlots,
     GearView,
     HexBoards,
+    HitChances,
     IntentError,
     Inventory,
     ItemHints,
@@ -115,6 +116,7 @@ from aigm.ruleset import (
     Pick,
     Resolution,
     RollCard,
+    RollPreview,
     RollPreviews,
     Ruleset,
     RulesPackError,
@@ -1471,11 +1473,11 @@ class CampaignSession:
     def _with_roll(self, button: Button, actor: str, state: JSON) -> Button:
         """The button with the roll a press makes, when the ruleset can tell (D-165): one
         short line and its reasons, what every option shares on the button, the rest on
-        each option."""
-        if not isinstance(self.ruleset, RollPreviews) or not button.enabled or button.intent:
+        each option. An attack's chance to hit stands in place of its roll (D-280)."""
+        if not button.enabled or button.intent:
             return button
         values = [value for value, _ in button.options] or [None]
-        previews = [self.ruleset.roll_preview(actor, button.id, v, state) for v in values]
+        previews = [self._preview(actor, button.id, value, state) for value in values]
         rolls, roll_extra = _shared([p.parts if p else () for p in previews])
         whys, why_extra = _shared([p.reasons if p else () for p in previews])
         return replace(
@@ -1485,6 +1487,19 @@ class CampaignSession:
             why=whys,
             option_whys=why_extra if button.options and any(why_extra) else (),
         )
+
+    def _preview(
+        self, actor: str, button: str, option: str | None, state: JSON
+    ) -> RollPreview | None:
+        roll = None
+        if isinstance(self.ruleset, RollPreviews):
+            roll = self.ruleset.roll_preview(actor, button, option, state)
+        if isinstance(self.ruleset, HitChances):
+            chance = self.ruleset.hit_chance(actor, button, option, state)
+            if chance is not None:  # a short count such as "bane" stays beside it
+                count = roll.parts[1:] if roll else ()
+                return RollPreview((f"{chance.percent}% to hit", *count), chance.reasons)
+        return roll
 
     def in_fight(self) -> bool:
         """Whether a fight is underway, in any ruleset (#181)."""

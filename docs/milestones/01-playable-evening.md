@@ -9,7 +9,7 @@
 3. **Memory:** an NPC I met earlier is recognised when they come back, even if they're only described, and they remember what happened.
 4. **Rules and combat:** risky actions and enemy attacks are rolled by the Dragonbane rules (D-024, D-033), failure or a hit can hurt me, I can be defeated, and the story follows the result. I see each attack's damage and everyone's HP. I create my character with the rules.
 5. **Pacing:** moves finish in one turn, turns are short (usually 80–200 words), descriptions don't repeat, and it's always "you".
-6. **Cost:** under 2 cents a turn at turn 60.
+6. **Cost:** about 3 cents a turn at turn 60 (was under 2 cents; D-267).
 7. **Stable:** no errors or crashes in 60 turns.
 8. **Looks:** the game uses the new book theme chosen from the mock pages (#72). The human signs this one off by eye.
 9. **Map:** the game starts in the setting's start place, the Map tab marks where I am, and I can read a short description of each place (D-030). The human signs off the Map tab by eye.

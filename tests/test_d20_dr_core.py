@@ -3,13 +3,18 @@ treatment, reaction and morale."""
 
 from __future__ import annotations
 
+import json
 import shutil
 from pathlib import Path
 
 import pytest
 
 from aigm import registry
+from aigm.core import Entity, GameState
 from aigm.dice import Dice
+from aigm.llm import Completion, FakeProvider, Usage
+from aigm.memory import MemoryStore
+from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.ruleset import Action, CardDie, Foe, IntentError, RulesPackError, StateDelta
 from aigm.rulesets.d20_dr import D20DR, with_rules_pack
 from aigm.rulesets.d20_dr import sheet as sh
@@ -179,6 +184,64 @@ def test_a_character_out_cold_cannot_act(rs):
     assert not result.success and "out cold" in result.summary and not result.deltas
     rest = rs.resolve(Action("rest", "pc", {"length": "long"}), state, Dice(2))
     assert any(d.target == "@clock" for d in rest.deltas)  # time still passes
+
+
+def test_a_lone_hero_out_cold_lies_there_until_they_wake(rs):
+    # D-302, #840: whatever the player writes, the turn is spent coming to.
+    state = {**_state(rs, out_until=630), "clock": 30}
+    for action in (Action("freeform", "pc"), Action("test", "pc", {"ability": "strength"})):
+        result = rs.resolve_compelled(action, state, Dice(2))
+        assert result.deltas == [StateDelta("add", "@clock", "", 600)]
+        assert "After 60 minutes Hero comes to" in result.summary
+    assert rs.resolve_compelled(Action("rest", "pc", {"length": "long"}), state, Dice(2)) is None
+    state["clock"] = 630
+    assert rs.resolve_compelled(Action("freeform", "pc"), state, Dice(2)) is None
+
+
+def test_a_hero_out_cold_does_nothing_in_a_fight_or_beside_a_friend(rs):
+    state = {**_state(rs, out_until=600), "fight": {"round": 1, "foes": ["foe"]}}
+    result = rs.resolve_compelled(Action("freeform", "pc"), state, Dice(2))
+    assert not result.success and not result.deltas and "does nothing" in result.summary
+    state["fight"] = None
+    state["entities"]["mate"] = {"kind": "character", **rs.new_character({"name": "Mate"})}
+    state |= {"party": ["pc", "mate"], "scene": {"present": ["pc", "mate"]}}
+    result = rs.resolve_compelled(Action("freeform", "pc"), state, Dice(2))
+    assert not result.success and not result.deltas
+    state["entities"]["mate"]["out_until"] = 50  # both are out: the first to wake wakes
+    result = rs.resolve_compelled(Action("freeform", "pc"), state, Dice(2))
+    assert result.deltas == [StateDelta("add", "@clock", "", 50)]
+    assert "Mate comes to" in result.summary
+    state["entities"]["mate"]["dead"] = True  # the dead never come to
+    result = rs.resolve_compelled(Action("freeform", "pc"), state, Dice(2))
+    assert result.deltas == [StateDelta("add", "@clock", "", 600)]
+    assert "Hero comes to" in result.summary
+
+
+def test_a_turn_out_cold_moves_nobody(rs, tmp_path):
+    usage = Usage(0, 0, 0.0)
+    state = GameState.from_json(
+        {**_state(rs, out_until=20), "party": ["pc"], "scene": {"present": ["pc"]}}
+    )
+    for place in ("dock", "lane"):
+        state.add(Entity(place, "place", {"name": place, "scale": "location"}))
+    state.scene.location = "dock"
+    report = {"deltas": [], "scene": {"location": "lane", "came_along": [], "shown": []}}
+    providers = Providers(
+        *(
+            FakeProvider([Completion(text, usage)])
+            for text in (
+                json.dumps({"kind": "freeform", "foes": [], "surprise": []}),
+                "The hero wakes on the dock.",
+                json.dumps(report),
+            )
+        )
+    )
+    with MemoryStore(tmp_path / "c.sqlite") as store:
+        pipeline = TurnPipeline(rs, providers, store, TurnPrompts.load(), "pc")
+        result = pipeline.run("I walk up the lane.", state, 1)
+    assert (result.state.scene.location, result.state.clock) == ("dock", 20)
+    brief = providers.narrator.calls[0].messages[-1]["content"]
+    assert "does nothing of what was meant" in brief
 
 
 def test_items_are_matched_without_case(rs):

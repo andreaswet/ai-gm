@@ -241,6 +241,34 @@ def test_a_move_the_party_took_someone_from_waits_until_they_part() -> None:
     assert _days(state, 2).entities["miller"].attrs["dead"] is True
 
 
+def test_a_beaten_plans_unseen_move_changes_nobody() -> None:
+    state = _days(_people("ford"), 2)
+    assert _record(state)["live"] == ["duel"]
+    state.entities["bailiff"].attrs["dead"] = True
+    state.scene = Scene("inn", ["pc"])
+    state = _days(state, 2)
+    assert _record(state)["ended"] == {"pack": "beaten"}
+    assert "dead" not in state.entities["miller"].attrs
+
+
+def test_a_move_does_not_move_someone_who_died_before_it_was_left() -> None:
+    state = _days(_people("ford"), 2)
+    state.entities["miller"].attrs |= {"dead": True, LAST_PLACE: "mill"}
+    state.scene = Scene("inn", ["pc"])
+    assert _days(state, 2).entities["miller"].attrs[LAST_PLACE] == "mill"
+
+
+def test_the_final_move_stays_open_while_someone_it_changes_is_with_the_party() -> None:
+    state = _days(_people("inn"), 2, 3)
+    state.scene = Scene("inn", ["pc", "ada"])
+    state = _days(state, 5, 6)
+    assert "end" in _record(state)["live"] and not _record(state).get("ended")
+    state.scene = Scene("inn", ["pc"])
+    state = _days(state, 7)
+    assert state.entities["ada"].attrs["dead"] is True
+    assert _record(state)["ended"] == {"pack": "came to a head"}
+
+
 def test_moves_that_come_due_together_heed_who_died_in_the_earlier_ones() -> None:
     plan = Plan(
         "The bailiff wants the mill.",

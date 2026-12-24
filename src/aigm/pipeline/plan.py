@@ -250,8 +250,9 @@ def _stopped(state: GameState, move: Move, record: JSON, unseen: Sequence[Move])
 
 
 def _away(state: GameState, move: Move) -> set[str]:
-    """Those ``move`` changes who aren't with the party."""
-    return {who for who in move.changed if who in state.entities} - {*state.scene.present}
+    """Those ``move`` changes who live and aren't with the party."""
+    alive = {who for who in move.changed if who in state.entities and not dead(state, who)}
+    return alive - {*state.scene.present}
 
 
 def _changes(state: GameState, move: Move) -> list[StateDelta]:
@@ -291,7 +292,9 @@ def plan_upkeep(
         if move.final or move.place in here or pace(state) == OFF:
             continue
         record["live"].remove(move.id)
-        if move.id in record["shown"]:
+        if move.id in record["shown"] or any(
+            move in plan.moves and plan.id in record["ended"] for plan in plans
+        ):
             continue
         if any(who in state.scene.present for who in move.changed):
             record["done"].remove(move.id)  # the party took them along, so it waits
@@ -332,7 +335,7 @@ def plan_upkeep(
                     for move in row["moves"]:
                         move.pop("final", None)
             record["live"] = [mid for mid in record["live"] if mid != final.id]
-        elif final.day < now:
+        elif final.day < now and not any(who in state.scene.present for who in final.changed):
             record["ended"][plan.id] = WON if plan.id != PACK else HEAD
             unseen.append(final)
     was = _record(state)["ended"]

@@ -834,6 +834,7 @@ class D20DR:
         ):
             who = changes.name(action.actor)
             return Resolution(False, f"{who} is in a sea fight: give the ship's turn (D-124)")
+        self._watch(state, changes, action.actor)
         sheet.bleed_out(changes)
         reason = self._cannot_act(action.actor, changes)
         if action.kind == "rest" and not sheet.is_dead(changes[action.actor]):
@@ -845,11 +846,11 @@ class D20DR:
                 action, reason = replace(action, params={}), None
                 changes.notes.append("No one aboard can act: the ship drifts.")
         if reason:
-            return Resolution(False, reason, deltas=changes.deltas)
+            done = Resolution(False, reason, deltas=changes.deltas)
+            return self._acted(done, state, changes, action.actor) if done.deltas else done
         bled = list(changes.deltas)
         changes.acted = _acted_before(state, action)
         start = len(dice.log)
-        self._watch(state, changes, action.actor)
         result = self._acted(handler(action, state, changes, dice), state, changes, action.actor)
         if bled and result.deltas[: len(bled)] != bled:
             result = replace(result, deltas=bled + list(result.deltas))
@@ -2043,8 +2044,13 @@ class D20DR:
                 for flag in ("morale_tested", "fled", "surrendered"):
                     if changes[foe.id].get(flag) is True:
                         changes.set(foe.id, flag, False)
+            opening = self.ground(changes, fight_now, panel.party_here(state, action.actor))
+            if opening is not None:  # what the sight of the foes does is told too
+                opening.place([*opening.party, *(f.id for f in foes)])
+                changes.watch = acts.Watch(opening.ways, self._look(changes, opening))
             self._terrify(changes, foes, panel.party_here(state, action.actor), dice)
             self._nerve(changes, panel.party_here(state, action.actor), dice)
+            self._see(changes, opening)
             changes.notes.append(
                 "The foes act first." if fight_now["first"] == "foes" else "The party acts first."
             )
@@ -2053,10 +2059,9 @@ class D20DR:
         ground = self.ground(changes, fight_now, here)
         going = False  # on a board the hero's turn goes on after a move or a refusal
         if ground is not None:
-            self._watch(state, changes, action.actor)  # before a newcomer is placed
+            if not started:
+                self._watch(state, changes, action.actor)  # before a newcomer is placed
             ground.place([*here, *(f.id for f in _roster(fight_now, foes, changes))])
-            if changes.watch is None:  # the fight has only begun
-                changes.watch = acts.Watch(ground.ways, self._look(changes, ground))
             details = base.details
             going = phase == "after" and (
                 details.get("refused") is True

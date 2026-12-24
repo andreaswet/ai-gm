@@ -531,3 +531,32 @@ def test_a_blow_struck_in_a_rage_is_an_attack() -> None:
     blow = next(a for a in acts_in(result.details) if a["do"] == "attack")
     assert (blow["who"], blow["target"], blow["hit"]) == ("pc", "rook", True)
     assert "hurt" not in [a["do"] for a in acts_in(result.details)]
+
+
+def test_a_death_or_harm_before_the_action_is_told_in_d20_dr() -> None:
+    # The hero's friend bleeds to death as the hero acts.
+    state = _state(BORG, "P...F", "A1", "B1")
+    state["entities"]["ash"] = {**state["entities"]["pc"], "name": "Ash", "hp": 0}
+    state["entities"]["ash"]["bleeding"] = {"dies_at": 0}
+    state["party"].append("ash")
+    state["scene"]["present"].append("ash")
+    state["fight"]["board"]["at"]["ash"] = [2, 0]
+    died = {"do": "fall", "who": "ash", "how": "dead"}
+    mine = BORG.resolve(BORG.press("pc", "attack", "orc", state), state, Faces(19))
+    assert acts_in(mine.details)[0] == died
+    state["entities"]["pc"].update(hp=0, bleeding={"dies_at": 0})
+    refused = BORG.resolve(Action("attack", "pc", {"target": "orc"}), state, Faces(19))
+    assert not refused.success and died in acts_in(refused.details)
+
+    # A foe so awful that the sight of it hurts.
+    state = _state(BORG, "P...F", "A1", "B1")
+    state["fight"] = None
+    state["entities"]["orc"]["terrify"] = {"damage": "d4"}
+    ground = parse_board("yard", "A yard", "P...F", environment="yard").to_json()
+    opening = Action("freeform", "pc", foes=FOES, board=ground)
+    before = BORG.resolve_attacks(opening, None, state, Dice(1), "before")
+    lost = 30 - _applied(state, before.deltas)["entities"]["pc"]["hp"]
+    told = acts_in(before.details)
+    assert (told[0]["do"], told[0]["who"]) == ("hurt", "pc") and told[0]["damage"] > 0
+    struck = sum(a["damage"] for a in told if a["do"] == "attack")
+    assert told[0]["damage"] + struck == lost

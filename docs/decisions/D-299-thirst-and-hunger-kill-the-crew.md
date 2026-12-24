@@ -8,6 +8,7 @@
 - **Water:** a crew lasts two whole days with none. From the third day on, one in five dies each day, and at least one.
 - **Food:** a crew lasts a week. From the eighth day on, one in ten dies each day, and at least one.
 - **When both are gone** the worse of the two counts, not both.
+- **Hands on a prize** die like the rest: each ship loses its share. The party can still bring her in when nobody is left.
 - **The characters aboard suffer too,** but never die of it at sea: on every day that costs sailors, each loses what the pack's rest rules give for starving, down to 1 HP. The two days are the pack's too for a character without food or drink.
 - **The player is told in time.** The voyage stops when a store runs out and says in how many days the crew starts to die, and it stops again at the first deaths. The Map tab shows it at all times: "none, deaths in 2 days".
 - **Water ashore or bought ends it:** the count starts over in port, or on the first day with something in the casks again.

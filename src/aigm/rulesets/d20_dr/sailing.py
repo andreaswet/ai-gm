@@ -367,9 +367,9 @@ class Voyage:
             if now % DAY == 0:
                 notes += (out := voyage.use_stores(held))
                 crew = {**self.block, **held}["crew"]
-                hands = (crew, convoy.away(convoy.brought(changes, held, self.types)))
+                prize = convoy.brought(changes, held, self.types)
                 own = Dice(_day_seed(seed, ship, "stores", day))
-                if toll.day(changes, held, hands, aboard, self.loss, own) or out:
+                if toll.day(changes, held, crew, prize, aboard, self.loss, own) or out:
                     stop = "event" if stop == "ordered" else stop
                 rolls += own.log
             sky = self._sky(now)

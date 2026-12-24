@@ -1579,10 +1579,9 @@ class D20DR:
         if (held := sailing.held_course(changes, here, block)) and not action.params.get("to"):
             return self._set_course(changes, here, block, held)
         sailing.leave_chart(changes, here)
-        prize = convoy.brought(changes, block, self.pack.ships)
         voyage.sail_day(
             *(self.pack.sea, changes, here, block, action.params, dice, action.route),
-            beside=prize[1] if prize else None,
+            prize=convoy.brought(changes, block, self.pack.ships),
             aboard=[eid for eid in state["scene"]["present"] if eid in changes],
             loss=self.pack.rest.starving_loss,
         )

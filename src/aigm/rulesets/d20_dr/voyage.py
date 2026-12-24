@@ -171,18 +171,24 @@ class Toll:
     """The HP of each character, by the cause."""
 
     def day(
-        self, changes: Changes, held: JSON, hands: tuple[int, int], aboard: Sequence[str],
-        loss: Roll, dice: Dice,
+        self, changes: Changes, held: JSON, crew: int, prize: tuple[str, JSON] | None,
+        aboard: Sequence[str], loss: Roll, dice: Dice,
     ) -> bool:  # fmt: skip
-        """A day too long without water or food costs lives in the crew, of which ``hands`` are
-        aboard and on a prize, and HP of the characters ``aboard``, who live. Returns whether it
-        is the first such day."""
+        """A day too long without water or food costs lives in the ``crew`` and among its hands
+        on the ``prize``, and HP of the characters ``aboard``, who live. Returns whether it is
+        the first such day."""
         lacks = {store: _due(held, store) for store in WITHOUT if _due(held, store) <= 0}
         if not lacks:
             return False
-        crew, away = hands
-        dead = min(crew, max(-(-(crew + away) // WITHOUT[store][1]) for store in lacks))
-        held["crew"] = crew - dead
+        away = prize[1]["crew"] if prize else 0
+        dead = max(-(-(crew + away) // WITHOUT[store][1]) for store in lacks)
+        if prize:  # she loses her share of them
+            there = dead * away // max(1, crew + away)
+            block = {**(changes[prize[0]].get("ship") or {}), "crew": away - there}
+            changes.set(prize[0], "ship", block)
+            held["crew"] = crew - (dead - there)
+        else:
+            held["crew"] = crew - dead
         cause = "thirst" if "water" in lacks else "hunger"
         self.dead[cause] += dead
         for eid in aboard:
@@ -214,28 +220,28 @@ def sail_day(
     params: JSON,
     dice: Dice,
     route: JSON | None = None,
-    beside: JSON | None = None,
+    prize: tuple[str, JSON] | None = None,
     aboard: Sequence[str] = (),
     loss: Roll | None = None,
 ) -> bool:
-    """One day at sea; returns whether the ship arrived. With the ship whose block is
-    ``beside`` it keeps company, so the slower of the two sets the pace."""
+    """One day at sea; returns whether the ship arrived. With a ``prize``, her ID and
+    block, it keeps company, so the slower of the two sets the pace."""
     trip = plan(changes, ship, block, params, route)
     notes, name = changes.notes, changes.name(ship)
     yard.stamp(changes, ship)
     hull = changes[ship].get("ship") or {}
     speed, foul = speed_on(sea, hull, block, trip["heading"], changes.clock)
-    if beside is not None:
-        speed = min(speed, speed_on(sea, beside, beside, trip["heading"], changes.clock)[0])
+    if prize is not None:
+        hers = speed_on(sea, prize[1], prize[1], trip["heading"], changes.clock)[0]
+        speed = min(speed, hers)
     if foul:
         notes.append(f"A foul hull: speed {foul:+d} until careened.")
     trip["done"] = min(trip["hexes"], trip["done"] + speed)
     held = dict(changes[ship].get("ship") or {})
     notes += use_stores(held)
     if loss is not None:
-        hands = (block["crew"], beside["crew"] if beside else 0)
         toll = Toll()
-        toll.day(changes, held, hands, aboard, loss, dice)
+        toll.day(changes, held, block["crew"], prize, aboard, loss, dice)
         notes += toll.words(changes)
     arrived = trip["done"] >= trip["hexes"]
     held[VOYAGE] = None if arrived else trip

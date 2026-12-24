@@ -268,6 +268,24 @@ def test_the_crew_dies_of_thirst_after_a_warning(pack: SettingPack, rules: D20DR
     assert _crew(rules, last) == 0 and last.entities["ann"].attrs["hp"] == 1
 
 
+def test_the_hands_on_a_prize_die_of_thirst_too(pack: SettingPack, rules: D20DR) -> None:
+    rules = _calm(0, rules)
+    state, held = _dry(pack, rules, water=0)
+    ship = {"type": "cog", "crew": 5}
+    raven = {"name": "The Raven", "scale": "area", "ship": ship}
+    state.entities["raven"] = Entity("raven", "place", raven)
+    state.entities["gull"].attrs["ship"] |= {"brings": "raven", "crew": 10}
+
+    def hands(state: GameState) -> tuple[int, int]:
+        return _crew(rules, state), state.entities["raven"].attrs["ship"]["crew"]
+
+    dying, _ = _sail(rules, state, held)
+    assert hands(dying) == (8, 4)  # one in five of fifteen
+    last, done = _on(rules, dying, dying.clock + 30 * DAY)
+    assert hands(last) == (0, 0)
+    assert "12 of the crew die of thirst." in done.resolution.details["notes"]
+
+
 def test_hunger_is_slower_and_water_ends_the_thirst(pack: SettingPack, rules: D20DR) -> None:
     rules = _calm(0, rules)
     state, held = _dry(pack, rules, food=0)

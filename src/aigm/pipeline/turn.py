@@ -123,6 +123,7 @@ from aigm.pipeline.details import (
     question_due,
     subject,
 )
+from aigm.pipeline.endings import Ending, ending_deltas
 from aigm.pipeline.errands import (
     ERRAND_SCHEMA,
     FALSE_NEWS,
@@ -959,6 +960,8 @@ class TurnPipeline:
     """The setting's hidden plan, moving on the game clock (D-144)."""
     curse: Curse | None = None
     """The setting's curse, under which the dead rise until it is lifted (D-336)."""
+    endings: tuple[Ending, ...] = ()
+    """The ways the setting's own adventure can end (D-337)."""
     secrets: Sequence[Secret] = ()
     """The setting's free secrets, not tied to a place (D-195)."""
     adventure_kinds: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
@@ -2290,7 +2293,7 @@ class TurnPipeline:
         if clock_units:  # the plans' own days, by how hard the plot pushes (D-277)
             counted_days = pace_upkeep(new_state, clock_day(new_state, clock_units))
             new_state = _apply_scene(self.ruleset, new_state, counted_days, turn, laid, dropped)
-        moved_on = plan_upkeep(new_state, plans_of(new_state, self.hidden_plan), clock_units)
+        moved_on = self._plans_go_on(new_state, clock_units)
         new_state = _apply_scene(self.ruleset, new_state, moved_on, turn, laid, dropped)
         if clock_units:  # groups whose goal day has come, before prep gives new ones (#766)
             reached = goal_upkeep(new_state, plan_day(new_state, clock_units))
@@ -2301,9 +2304,8 @@ class TurnPipeline:
             and prep_due(new_state, self.hidden_plan, turn)
         ):
             new_state = self._prep(new_state, turn, dice, calls, laid, dropped)
-            moved_on = plan_upkeep(new_state, plans_of(new_state, self.hidden_plan), clock_units)
+            moved_on = self._plans_go_on(new_state, clock_units)
             new_state = _apply_scene(self.ruleset, new_state, moved_on, turn, laid, dropped)
-        plans = plans_of(new_state, self.hidden_plan)
         # Companions told to stay are where they were told to be, whatever moved the party (D-282).
         kept = held_deltas(new_state)
         new_state = _apply_scene(self.ruleset, new_state, kept, turn, laid, dropped)
@@ -2402,10 +2404,12 @@ class TurnPipeline:
         hastened = hasten_deltas(new_state, setback, units)  # the other side gains (#769)
         new_state = _apply_scene(self.ruleset, new_state, hastened, turn, laid, dropped)
         if hastened and clock_units:  # a move pulled onto today happens now
-            plans = plans_of(new_state, self.hidden_plan)
-            moved_on = plan_upkeep(new_state, plans, clock_units)
+            moved_on = self._plans_go_on(new_state, clock_units)
             new_state = _apply_scene(self.ruleset, new_state, moved_on, turn, laid, dropped)
-            plans = plans_of(new_state, self.hidden_plan)
+        # Which way the adventure went (D-337), after the plans and the tasks too.
+        ended_so = self._ending(new_state)
+        new_state = _apply_scene(self.ruleset, new_state, ended_so, turn, laid, dropped)
+        plans = plans_of(new_state, self.hidden_plan)
         # The dead of a cursed land get up at sunset, or the curse ends (D-336). After the
         # plans and the tasks, either of which may have ended it this turn.
         pcs_now = new_state.pcs(self.player_id)
@@ -3417,6 +3421,12 @@ class TurnPipeline:
                 deltas += stats_deltas(eid, stats, state.entities[eid].attrs)
             state = _apply_scene(self.ruleset, state, deltas, state.turn, extracted, dropped)
         return state
+
+    def _plans_go_on(self, state: GameState, units: tuple[ClockUnit, ...]) -> list[StateDelta]:
+        return plan_upkeep(state, plans_of(state, self.hidden_plan), units, self._ending)
+
+    def _ending(self, state: GameState) -> list[StateDelta]:
+        return ending_deltas(state, self.hidden_plan, self.endings)
 
     def _prep(
         self,

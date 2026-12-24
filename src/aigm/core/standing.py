@@ -78,10 +78,12 @@ def group_score(attrs: JSON) -> int:
     return score if type(score) is int else 0
 
 
-def moved(attrs: JSON, points: int) -> JSON:
-    """A group's whole ``standing`` after ``points``. What it lost can be won back (D-067)."""
-    held, score = attrs.get(STANDING), group_score(attrs)
+def moved(attrs: JSON, points: int, key: str = STANDING) -> JSON:
+    """A group's whole ``standing``, or a person's ``relationship``, after ``points``. What it
+    lost can be won back (D-067)."""
+    held = attrs.get(key)
     after = {**held} if isinstance(held, dict) else {}
+    score = after["score"] if type(after.get("score")) is int else 0
     after["score"] = max(LOW, min(HIGH, score + points))
     if after["score"] < score:
         after["lost"] = after.get("lost", 0) + score - after["score"]

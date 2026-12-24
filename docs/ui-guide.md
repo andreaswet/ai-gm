@@ -17,7 +17,7 @@ Then fix this guide in the same PR.
 - One exception (D-155): right after the player sends a turn that rolled, one
   roll card with the spinning dice opens over the story. It shows one roll,
   closes on one tap or key, never opens with reduced motion and never opens on
-  a plain page load.
+  a plain page load, nor after a press settled without a test (D-305).
 - The pop-up about a line with several acts (section 6, D-270) covers the story too. It opens
   once, as the answer to a sent line, never on a plain page load.
 - The 3D fight page has no story column: there the board takes its place, and the words
@@ -232,6 +232,10 @@ characters.
   command and scuttling say only what is lost. There is no "At a glance". "Cast off" asks whether to
   bring her in, with her state, what she sells for and how many of the crew it takes; when it can't be done it
   is one press, and the reason stands under "Not possible now" (D-293).
+- Taking cargo, capturing the crew and searching the cabin are settled with no words from the GM
+  (D-305). The result is the turn's strip in the story, never a line in the panel beside it, and the
+  focus is on that turn. A document found is "unread" in the strip: the next told turn, usually
+  "Cast off", "Take command" or "Scuttle", says what is in it, and the looting folds above it.
 - While the party's ship lies in port the tool row has "Port" instead of "Wounds" (D-292). Its
   drawer opens with one line, "Silver: 1,240", and a button for each thing the ship can use
   now, six at most: "Sell cargo" ("Sell prize", or "Sell" when there are both; D-293), "Mend ship" (hull, armor and cleaning), "Take on stores",

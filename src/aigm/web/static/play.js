@@ -351,8 +351,10 @@ if (recap) {
 
 const latest = document.querySelector("#latest-turn");
 // Business settled in the Port drawer comes back to it, with what it did read out first; the
-// story behind stands at that turn (D-294).
-if (window.location.hash === "#rest") {
+// story behind stands at that turn (D-294). A docked panel is still there, so there the focus
+// is on the turn, whose strip lands at the foot of the story (D-305).
+const settled = window.location.hash === "#rest";
+if (settled) {
   history.replaceState(null, "", window.location.pathname + window.location.search);
   const drawer = document.querySelector("#rest");
   const done = drawer?.querySelector("#done");
@@ -360,6 +362,8 @@ if (window.location.hash === "#rest") {
     drawer.showModal();
     done.focus();
     drawer.addEventListener("close", () => latest?.focus(), { once: true });
+  } else {
+    latest?.focus({ preventScroll: true });
   }
 }
 if (recapShown && (!window.location.hash || window.location.hash === "#latest-turn")) {
@@ -371,7 +375,7 @@ if (recapShown && (!window.location.hash || window.location.hash === "#latest-tu
   board.scrollIntoView({ block: "start" });
   board.querySelector(".b-current")?.closest(".board-scroll").scrollIntoView({ block: "nearest" });
 } else if (latest && (!window.location.hash || window.location.hash === "#latest-turn")) {
-  latest.scrollIntoView({ block: "start" });
+  latest.scrollIntoView({ block: settled ? "end" : "start" });
 }
 
 // Wide screens show the fight panel's order beside the story, so its fold must be open there.

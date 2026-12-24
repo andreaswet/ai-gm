@@ -197,8 +197,9 @@ def search(
     items = dict(changes[actor].get("items") or {})
     called = f"{paper} from {entity_title(changes[ship]) or ship}"
     items[called] = items.get(called, 0) + 1
-    parts = [f"{silver} silver"] * bool(silver) + [f"a {paper}"]
-    changes.notes.append(f"In the cabin of {name}: {' and '.join(parts)}.")
+    coins = [f"{silver} silver"] * bool(silver)
+    parts = [*coins, f"an unread {paper}"]
+    changes.notes.append(f"In the cabin of {name}: {' and '.join([*coins, f'a {paper}'])}.")
     if relic := _relic(pack, changes, kind, pcs, dice):
         items[relic] = 1
         parts.append(relic)

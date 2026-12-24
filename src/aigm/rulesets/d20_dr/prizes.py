@@ -307,7 +307,7 @@ def plunder(
     changes.notes.append(f"Moved to the hold of {mine}: {hold.words(moved)} (slots). {now}.")
     if left["hold"]:
         changes.notes.append(f"Still aboard {other}: {hold.words(left['hold'])}.")
-    return f"{changes.name(actor)} takes cargo from {other}", _all_of(pack, moved)
+    return f"{changes.name(actor)} takes cargo from {other}", _all_of(pack, moved, "worth ")
 
 
 def search(
@@ -404,9 +404,9 @@ def _capital(what: str) -> str:
     return what[0].upper() + what[1:]
 
 
-def _all_of(pack: RulesPack, moved: Mapping[str, int]) -> str:
+def _all_of(pack: RulesPack, moved: Mapping[str, int], worth: str = "") -> str:
     total = sum(_price(pack, what) * slots for what, slots in moved.items())
-    return hold.slots(sum(moved.values())) + (f" · {total:,} silver" if total else "")
+    return hold.slots(sum(moved.values())) + (f" · {worth}{total:,} silver" if total else "")
 
 
 def _worth(slots: int, price: int, of: int | None = None) -> str:

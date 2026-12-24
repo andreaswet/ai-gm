@@ -1,5 +1,5 @@
 """The character sheet's layout for a d20_dr character (D-157): ability boxes, then class
-features, weapons and armor, traits and the figures :meth:`D20DR.sheet_facts` works out."""
+features, traits and the figures :meth:`D20DR.sheet_facts` works out."""
 
 from __future__ import annotations
 
@@ -20,15 +20,6 @@ def view(pack: RulesPack, character: JSON, facts: tuple[tuple[str, str], ...]) -
     features = tuple(
         SheetRow(f, note=str(texts.get(f, ""))) for f in _strings(character.get("features"))
     )
-    gear = tuple(
-        SheetRow(label, value)
-        for label, value in (
-            ("Weapon", character.get("weapon")),
-            ("Armor", character.get("armor_item")),
-            ("Hat", character.get("hat")),
-        )
-        if isinstance(value, str) and value
-    )
     traits = tuple(
         SheetRow(t["text"])
         for t in character.get("traits") or ()
@@ -40,7 +31,6 @@ def view(pack: RulesPack, character: JSON, facts: tuple[tuple[str, str], ...]) -
     )
     sections = (
         SheetSection("Features", (("", features), *magic)),
-        SheetSection("Gear", (("", gear),)),
         SheetSection("Traits", (("", traits),)),
         SheetSection("Notes", (("", tuple(SheetRow(k, v) for k, v in facts)),)),
     )

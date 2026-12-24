@@ -1,0 +1,179 @@
+/* The Inventory page (D-250): a ship's wall with the hero's figure on the left, and a sail
+   hung over the rest of it, the pack in the middle and the chosen thing on the right. Its
+   colours and textures are the "Inventory page" tokens at the top of theme.css; its pictures
+   are in items/. The wall's rib stands at 30.6% of the picture, so the sail starts there. */
+.hold-page {
+  --wall-inline: max(30.6vw, 54.4vh);
+  --step: clamp(.94rem, .62rem + .46vw, 1.5rem);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  block-size: 100vh;
+  block-size: 100dvh;
+  background: var(--wall-shade), var(--wall) left top / cover no-repeat var(--sail);
+  color: var(--on-sail);
+  font-size: var(--step);
+}
+.hold-page .masthead { border-block-end: 0; background: none; color: var(--on-wall); }
+.hold-page .masthead-inner { max-inline-size: none; padding-inline: 1.6rem; }
+.hold-page .campaign-tabs { margin-inline-start: -.75rem; text-shadow: var(--wall-text); }
+.hold-page .campaign-tabs a { font: 600 1.25em/1 var(--display); }
+.hold-page .campaign-tabs a[aria-current="page"] { border-block-end-color: var(--brass); }
+.hold-page :focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+.hold-page .button { border-radius: .3rem; font-size: 1em; }
+.hold-page .button:not(.secondary) { background: var(--brass); border-color: var(--brass); color: var(--sail); font-weight: 650; }
+.hold-page .button:not(.secondary):hover { background: color-mix(in srgb, var(--brass) 84%, var(--on-sail)); }
+.hold-page .button.secondary { background: none; border-color: var(--on-sail-2); color: var(--on-sail); white-space: nowrap; }
+.hold-page .button.secondary:hover { background: var(--brass-soft); }
+
+.hold { display: grid; grid-template-columns: var(--wall-inline) minmax(0, 1fr); min-block-size: 0; }
+
+/* The hero on the wall. */
+.wall-side { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-block-size: 0; padding: .4rem 1.6rem 1.4rem; }
+.wall-side header { position: relative; z-index: 2; min-block-size: 3em; padding-inline-end: 4em; }
+.wall-side h1 { color: var(--on-wall); font-size: 2.3em; font-weight: 600; text-shadow: var(--wall-text); text-wrap: balance; }
+.wall-side h1.is-long { font-size: 1.55em; line-height: 1.1; }
+.heroes { position: absolute; inset: 0 0 auto auto; display: grid; justify-items: center; gap: .5em; }
+:is(.heroes a, .face-button) { position: relative; display: grid; justify-items: center; min-inline-size: 4em; max-inline-size: 7.5em; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: none; cursor: pointer; }
+.heroes a { color: var(--on-wall); text-shadow: var(--wall-text); }
+.ring { display: block; overflow: hidden; inline-size: max(2.75rem, 2.8em); block-size: max(2.75rem, 2.8em); border: 2px solid transparent; border-radius: 50%; background: var(--plate); }
+.face-button .ring { border: 1px solid var(--on-sail-2); }
+.ring :is(img, .face) { display: grid; place-items: center; inline-size: 100%; block-size: 100%; border: 0; border-radius: 0; background: none; color: var(--on-sail); font: 600 1.3em/1 var(--display); object-fit: cover; text-shadow: none; }
+:is(.heroes a, .face-button):hover .ring { border-color: var(--brass); }
+.heroes a[aria-current] .ring { border-color: var(--brass); }
+.heroes a[aria-current] .face-name { display: none; }
+.face-name { max-inline-size: 100%; font-size: max(.8em, .8125rem); line-height: 1.35; text-align: center; overflow-wrap: anywhere; }
+.heroes .face-name { margin-block-start: .15em; padding-inline: .5em; border-radius: 1em; background: var(--plate); color: var(--on-sail); text-shadow: none; }
+.heavy { position: absolute; inset: 2.2em calc(50% - 2em) auto auto; display: grid; place-items: center; inline-size: 1.4em; block-size: 1.4em; border-radius: 50%; background: var(--less); color: var(--sail); font: 800 max(.78em, .8125rem)/1 var(--serif); text-shadow: none; }
+.figure { position: relative; grid-area: 2 / 1 / 4; min-block-size: 0; margin-block-end: 5.6em; overflow: hidden; mask-image: linear-gradient(#000 82%, transparent 99%); }
+.figure img { position: absolute; inset-block-end: 0; inset-inline-start: 50%; block-size: 100%; inline-size: auto; max-inline-size: none; transform: translateX(-50%); }
+.put-on { animation: put-on .32s ease-out; }
+@keyframes put-on { from { opacity: 0; transform: translateX(-50%) translateY(-1.2%); } }
+
+.worn .thing img { max-inline-size: 5.6em; }
+.worn { position: relative; z-index: 1; grid-area: 3 / 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5em; margin: 0; padding: 0; list-style: none; }
+.worn .thing { block-size: 100%; background: var(--plate); }
+.worn .nothing { grid-template-rows: 1fr; place-items: center; min-block-size: 6em; color: var(--on-sail-2); cursor: default; }
+
+/* The sail: woven cloth with a hem, and a seam between its two widths. */
+.sail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(17.5em, 24.4vw);
+  min-block-size: 0;
+  margin: 0 1.6rem 1.6rem 0;
+  outline: 1px dashed var(--stitch);
+  outline-offset: -.6rem;
+  background:
+    linear-gradient(100deg, var(--sail-light), transparent 42%, var(--sail-shade)),
+    url("items/weave.webp") 0 0 / 16rem,
+    var(--sail);
+  background-blend-mode: normal, soft-light, normal;
+  box-shadow: var(--sail-hang);
+}
+.pack { container: pack / inline-size; display: grid; grid-template-rows: minmax(0, 1fr) auto; min-block-size: 0; min-inline-size: 0; padding: .6rem 0 .6rem .6rem; }
+.pack-things {
+  --cols: 5;
+  --tile: calc((100cqi - 2em - (var(--cols) - 1) * .3em) / var(--cols));
+  display: flex;
+  flex-wrap: wrap;
+  align-content: start;
+  gap: .8em calc(var(--tile) * .25);
+  padding: 1.1em 1em 1.3em;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--on-sail-2) transparent;
+  mask-image: linear-gradient(transparent, #000 1em calc(100% - 1.3em), transparent);
+}
+/* As many columns as leave each at least 5.7em, so that long words fit. */
+@container pack (min-width: 38.3em) { .pack-things { --cols: 6; } }
+@container pack (min-width: 43.6em) { .pack-things { --cols: 7; } }
+@container pack (min-width: 50em) { .pack-things { --cols: 8; } }
+@container pack (max-width: 32.2em) { .pack-things { --cols: 4; } }
+@container pack (max-width: 26.1em) { .pack-things { --cols: 3; } }
+.stow { min-inline-size: 0; }
+.stow h2 { margin: 0 .4em .3em; color: var(--on-sail-2); font: 600 1.15em/1.2 var(--display); }
+.stow ul { display: grid; grid-template-columns: repeat(min(var(--n), var(--cols)), var(--tile)); gap: .3em; margin: 0; padding: 0; list-style: none; }
+.pack-empty { color: var(--on-sail-2); font-size: 1.1em; }
+
+.thing { position: relative; display: grid; grid-template-rows: auto auto 1fr; justify-items: center; block-size: 100%; padding: .4em 0 .45em; border: 1px solid transparent; border-radius: .35rem; color: var(--on-sail); text-align: center; text-decoration: none; cursor: pointer; }
+.thing img { inline-size: 82%; block-size: auto; aspect-ratio: 1; object-fit: contain; filter: var(--item-light); transition: transform .16s ease-out; }
+.thing-name { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; max-inline-size: 100%; font-size: max(.86em, .8125rem); line-height: 1.2; hyphens: auto; overflow-wrap: anywhere; }
+.thing-stat { color: var(--on-sail-2); font-size: max(.86em, .8125rem); font-weight: 650; font-variant-numeric: lining-nums; }
+.thing.is-worse .thing-stat { color: var(--less); }
+.thing-count { position: absolute; inset: .1em .1em auto auto; min-inline-size: 1.5em; padding: .12em .3em .16em; border-radius: .3rem; background: color-mix(in srgb, var(--sail) 88%, transparent); font: 700 1.2em/1 var(--display); font-variant-numeric: lining-nums; }
+a.thing:hover { background: var(--brass-soft); }
+a.thing:hover img { transform: scale(1.07); }
+a.thing[aria-current] { border-color: var(--brass); background: var(--chosen); }
+.is-new::before { content: ""; position: absolute; inset: .5em auto auto .5em; inline-size: .6em; block-size: .6em; border-radius: 50%; background: var(--brass); }
+.drop-here { outline: 2px solid var(--brass); outline-offset: -4px; border-radius: .35rem; }
+
+.burden { display: flex; align-items: center; justify-content: space-between; gap: 1.5em; margin-inline: 1.4em; padding-block: .8em .6em; border-block-start: 1px dashed var(--stitch); font-variant-numeric: lining-nums; }
+.burden-load { flex: 1; max-inline-size: 27em; }
+.burden-load p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1em; }
+.burden-load span { color: var(--on-sail-2); }
+.burden-load .burden-over { color: var(--less); font-size: .92em; }
+.burden-bar { position: relative; display: block; block-size: .36em; margin-block: .35em .25em; border-radius: 1em; background: linear-gradient(var(--brass) 0 0) 0 / calc(var(--now) * 100%) 100% no-repeat color-mix(in srgb, var(--stitch) 45%, transparent); }
+.is-over .burden-bar { background-image: linear-gradient(var(--less) 0 0); }
+.burden-bar::after { content: ""; position: absolute; inset: -.25em auto -.25em calc(var(--ease) * 100%); inline-size: 2px; background: var(--on-sail); }
+.burden-coins { display: flex; flex: none; align-items: center; gap: .3em; font-weight: 650; }
+.burden-coins img { inline-size: 2.6em; block-size: 2.6em; }
+
+/* The chosen thing: its words scroll when they must; what can be done stays in one place. */
+.look { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-block-size: 0; min-inline-size: 0; margin-block: .6rem; padding: 1.2em 1.9em .7em 1.6em; border-inline-start: 1px dashed var(--stitch); }
+.regard { display: flex; flex-direction: column; min-block-size: 0; }
+.regard[hidden] { display: none; }
+/* The picture gives way first; then the words scroll, and fade where they go on. */
+.regard-words { display: flex; flex-direction: column; min-block-size: 0; margin-inline-end: -.6em; padding: 0 .6em 1em 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--on-sail-2) transparent; mask-image: linear-gradient(#000 calc(100% - 1em), transparent); }
+.regard-words > * { flex: none; }
+.regard-words > .regard-picture { flex: 0 1 min(31vh, 22vw); min-block-size: 4.5em; margin-block-end: .4em; }
+.regard-picture img { display: block; inline-size: 100%; block-size: 100%; object-fit: contain; filter: var(--item-light); }
+.regard h2 { font-size: 2em; font-weight: 600; line-height: 1.05; }
+.regard-count { color: var(--on-sail-2); font-variant-numeric: lining-nums; white-space: nowrap; }
+.regard-kind { margin-block-start: .2em; color: var(--on-sail-2); }
+.regard-kind strong { color: var(--less); }
+.regard-facts { margin-block-start: .8em; font-variant-numeric: lining-nums; }
+.regard-facts div { display: flex; gap: 1em; padding-block: .2em; }
+.regard-facts dt { flex: none; color: var(--on-sail-2); }
+.regard-facts dd { flex: 1; margin: 0; font-weight: 650; text-align: end; }
+.regard-facts :is(.better, .worse, .same) { display: inline-block; font-weight: 400; }
+.same { color: var(--on-sail-2); }
+.better { color: var(--more); }
+.worse { color: var(--less); }
+:is(.regard-text, .regard-tale) { margin-block-start: .8em; line-height: 1.45; }
+.regard-tale { color: var(--on-sail-2); font-style: italic; }
+.regard-tale a { color: inherit; font-style: normal; white-space: nowrap; }
+.regard-moves { display: grid; flex: none; gap: .6em; padding-block-start: .2em; }
+.regard-moves > .button { inline-size: 100%; font-size: 1.1em; text-align: center; text-decoration: none; }
+/* Drop stands at the end of the first line, whatever begins it. */
+.move-away { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .3em .6em; }
+.move-away > .button:not([data-give]) { grid-area: 1 / 2; }
+.move-count ~ .button[data-give] { grid-column: 1 / -1; }
+.give-to { color: var(--on-sail-2); }
+.faces { display: flex; grid-column: 1 / -1; flex-wrap: wrap; gap: .3em .1em; margin-inline-start: -.5em; }
+.move-count { display: flex; align-items: center; gap: .4em; color: var(--on-sail-2); }
+.move-count input { inline-size: 3.6em; min-block-size: 2.75rem; margin: 0; border: 1px solid var(--on-sail-2); border-radius: .3rem; background: none; color: var(--on-sail); font: inherit; text-align: center; }
+.move-note { color: var(--on-sail-2); font-size: .94em; }
+.said { display: flex; align-items: center; justify-content: space-between; gap: 1em; min-block-size: 3.4em; }
+.said p { min-inline-size: 0; font-weight: 600; }
+.said .is-wrong { color: var(--less); }
+.is-busy { cursor: progress; }
+
+/* A narrow or low window: smaller tiles, and the page as one column on a phone. */
+@media (max-height: 46rem) {
+  .hold-page { --step: clamp(.94rem, .6rem + .36vw, 1rem); }
+  .regard-tale { display: none; }
+}
+@media (max-width: 60rem) {
+  .hold-page { display: block; block-size: auto; min-block-size: 100dvh; }
+  .hold { display: block; }
+  .wall-side { padding-inline: 1rem; }
+  .figure { grid-area: 2 / 1; block-size: 46vh; margin-block-end: -3em; }
+  .sail { display: flex; flex-direction: column; margin: 1rem .5rem; }
+  .look { order: -1; margin: .6rem .6rem 0; border-inline-start: 0; border-block-end: 1px dashed var(--stitch); overflow: visible; }
+  .regard-words > .regard-picture { flex-basis: 10em; }
+  .pack { display: block; }
+  .pack-things { overflow: visible; mask-image: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .put-on { animation: none; }
+  .thing img { transition: none; }
+}

@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% macro picture(item, size) %}<img src="{{ url_for('static', path='/items/' ~ art_of(item.name, item.kind) ~ '.webp').path }}?v={{ asset_version }}" alt="" width="{{ size }}" height="{{ size }}" draggable="false">{% endmacro %}
+{% macro called(item) %}{{ item.name[0]|upper }}{{ item.name[1:] }}{% endmacro %}
+{% macro at(key) %}{{ url_for('inventory', name=name).path }}?hero={{ hero.id|urlencode }}&amp;item={{ key|urlencode }}{% endmacro %}
+{% macro face(id, who) %}<span class="ring">{% if id in portraits %}<img src="{{ url_for('portrait', name=name, character=id).path }}" alt="">{% else %}<span class="face">{{ who|initial }}</span>{% endif %}</span><span class="face-name">{{ short[id] }}</span>{% endmacro %}
+{% macro thing(key, item) %}
+<a class="thing{% if item.state %} is-worse{% endif %}" href="{{ at(key) }}" data-key="{{ key }}" data-name="{{ item.name }}"{% if key == chosen %} aria-current="true"{% endif %} draggable="true">
+  {{ picture(item, 96) }}
+  <span class="thing-name">{{ called(item) }}</span>
+  <span class="thing-stat">{{ item.state or item.stat }}</span>
+  {% if item.count > 1 %}<span class="thing-count"><span class="visually-hidden">, </span>{{ item.count }}</span>{% endif %}
+</a>
+{% endmacro %}
+{% macro detail(key, item, worn) %}
+{% set open = item.moves|selectattr("enabled")|list if not view.blocked else [] %}
+{% set mains = open|rejectattr("options")|list %}
+{% set main = mains[0] if mains and not mains[0].id.startswith(("gear:drop", "gear:toss")) else none %}
+{% set give = open|selectattr("options")|first %}
+{% set leave = mains[-1] if mains and mains[-1].id.startswith(("gear:drop", "gear:toss")) else none %}
+{% set title_id = "thing-" ~ key|replace(" ", "-") %}
+<article class="regard" data-for="{{ key }}" aria-labelledby="{{ title_id }}"{% if key != chosen %} hidden{% endif %}>
+  <div class="regard-words">
+    <div class="regard-picture">{{ picture(item, 320) }}</div>
+    <h2 id="{{ title_id }}">{{ called(item) }}{% if item.count > 1 %} <span class="regard-count">× {{ item.count }}</span>{% endif %}</h2>
+    {% if item.kind or item.state %}<p class="regard-kind">{{ item.kind }}{% if item.state %}{% if item.kind %} · {% endif %}<strong>{{ item.state }}</strong>{% endif %}</p>{% endif %}
+    {% if item.facts %}
+    <dl class="regard-facts">
+      {% for fact in item.facts %}
+      <div><dt>{{ fact.label }}</dt><dd>{{ fact.value }}{% if fact.better %} <span class="{{ 'better' if fact.better > 0 else 'worse' }}"><span aria-hidden="true">{{ "▲" if fact.better > 0 else "▼" }}</span><span class="visually-hidden">{{ "better" if fact.better > 0 else "worse" }},</span> now {{ fact.than }}</span>{% elif fact.than %} <span class="same">same as now</span>{% endif %}</dd></div>
+      {% endfor %}
+    </dl>
+    {% endif %}
+    {% if item.text %}<p class="regard-text">{{ item.text[0] if item.text[1:2].isdigit() else item.text[0]|upper }}{{ item.text[1:] }}{% if item.text[-1] not in ".!?" %}.{% endif %}</p>{% endif %}
+    {% set tale = hero.stories.get(item.name) %}
+    {% if tale %}<p class="regard-tale">{{ tale[0] }} <a href="{{ url_for('story', name=name).path }}">Turn {{ tale[1] }}</a></p>{% endif %}
+  </div>
+  {% if not view.blocked %}
+  <form class="regard-moves" method="post" action="{{ url_for('move_gear', name=name).path }}">
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    <input type="hidden" name="after" value="{{ turn }}">
+    <input type="hidden" name="hero" value="{{ hero.id }}">
+    <input type="hidden" name="item" value="{{ item.name }}">
+    {% if item.count > 1 %}<button disabled hidden></button>{# so that Enter in the count moves nothing #}{% endif %}
+    {% if main and view.fighting %}<p class="move-note">This is {{ hero.name }}’s action.</p>{% endif %}
+    {% if main %}<button class="button" name="move" value="|{{ main.id }}" data-main>{{ main.label }}</button>
+    {% elif not worn and not view.fighting %}<a class="button" href="{{ url_for('play', name=name).path }}?say={{ ('I use the ' ~ item.name ~ ' ')|urlencode }}&amp;actor={{ hero.id|urlencode }}#action" data-main>Use in the story</a>{% endif %}
+    {% if give or leave %}
+    <div class="move-away">
+      {% if item.count > 1 %}<label class="move-count"><span class="visually-hidden">How many</span><input type="number" name="count" min="1" max="{{ item.count }}" value="1" inputmode="numeric"> of {{ item.count }}</label>{% endif %}
+      {% if give and give.options|length > 1 %}
+      <span class="give-to" aria-hidden="true">Give to</span>
+      <div class="faces" role="group" aria-label="Give to">
+        {% for pc, who in give.options %}<button class="face-button" name="move" value="{{ pc }}|{{ give.id }}" data-give="{{ pc }}" title="{{ who }}" aria-label="{{ who }}">{{ face(pc, who) }}</button>{% endfor %}
+      </div>
+      {% elif give %}
+      <button class="button secondary" name="move" value="{{ give.options[0][0] }}|{{ give.id }}" data-give="{{ give.options[0][0] }}">Give to {{ short[give.options[0][0]] }}</button>
+      {% endif %}
+      {% if leave %}<button class="button secondary" name="move" value="|{{ leave.id }}">{{ leave.label }}</button>{% endif %}
+    </div>
+    {% endif %}
+    {% if give and give.reason %}<p class="move-note">{{ give.reason }}.</p>{% endif %}
+    {% for reason, moves in item.moves|rejectattr("enabled")|groupby("reason") %}<p class="move-note">{{ reason }}: {{ moves|map(attribute="label")|join(", ")|lower }}.</p>{% endfor %}
+  </form>
+  {% endif %}
+</article>
+{% endmacro %}
+{% block title %}Inventory · {{ name|replace("-", " ") }} · AI Game Master{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ url_for('static', path='/inventory.css').path }}?v={{ asset_version }}">{% endblock %}
+{% block body_attributes %} class="single-page hold-page"{% endblock %}
+{% set active_tab = "inventory" %}
+{% block page %}
+<main class="hold" id="hold" data-hero="{{ hero.id }}" data-campaign="{{ name }}" data-play="{{ url_for('play', name=name).path }}"{% if view.fighting %} data-fighting{% endif %}>
+  <section class="wall-side" aria-labelledby="hero-name">
+    <header>
+      <h1 id="hero-name"{% if hero.name|length > 20 %} class="is-long"{% endif %}>{{ hero.name }}</h1>
+      {% if view.heroes|length > 1 %}
+      <nav class="heroes" aria-label="Heroes">
+        {% for each in view.heroes %}
+        <a href="{{ url_for('inventory', name=name).path }}?hero={{ each.id|urlencode }}" data-hero="{{ each.id }}"{% if each.id == hero.id %} aria-current="page"{% endif %} title="{{ each.name }}" aria-label="{{ each.name }}{% if each.page.over %}, overloaded{% endif %}">
+          {{ face(each.id, each.name) }}
+          {% if each.page.over %}<span class="heavy">!</span>{% endif %}
+        </a>
+        {% endfor %}
+      </nav>
+      {% endif %}
+    </header>
+    <div class="figure" aria-hidden="true">
+      {% for layer in layers %}<img src="{{ url_for('static', path='/items/' ~ layer ~ '.webp').path }}?v={{ asset_version }}" alt="">{% endfor %}
+    </div>
+    <ul class="worn">
+      {% for place in hero.page.body %}
+      <li>{% if place.item %}{{ thing(place.id, place.item) }}{% else %}<span class="thing nothing" data-place="{{ place.id }}"><span class="thing-name">{{ place.empty }}</span></span>{% endif %}</li>
+      {% endfor %}
+    </ul>
+  </section>
+  <div class="sail">
+    <section class="pack" aria-label="Pack">
+      <div class="pack-things" tabindex="-1">
+        {% for group in hero.page.pack|map(attribute="group")|unique %}
+        {% set items = hero.page.pack|selectattr("group", "equalto", group)|list %}
+        <section class="stow" style="--n: {{ items|length }}" aria-labelledby="stow-{{ loop.index }}">
+          <h2 id="stow-{{ loop.index }}">{{ group }}</h2>
+          <ul>{% for item in items %}<li>{{ thing(item.name, item) }}</li>{% endfor %}</ul>
+        </section>
+        {% else %}
+        <p class="pack-empty">The pack is empty.</p>
+        {% endfor %}
+      </div>
+      <footer class="burden{% if hero.page.over %} is-over{% endif %}">
+        {% if hero.page.load %}
+        {% set load = hero.page.load %}
+        <div class="burden-load">
+          <p><strong>{{ load.label }} {{ load.current }} of {{ load.maximum }}</strong>{% if not hero.page.over %} <span>{{ hero.page.note }}</span>{% endif %}</p>
+          <span class="burden-bar" style="--now: {{ [load.current / load.maximum, 1]|min if load.maximum else 0 }}; --ease: {{ hero.page.ease / load.maximum if load.maximum else 0 }}" aria-hidden="true"></span>
+          {% if hero.page.over %}<p class="burden-over">{{ hero.page.note }}</p>{% endif %}
+        </div>
+        {% endif %}
+        {% if hero.coins %}<p class="burden-coins"><img src="{{ url_for('static', path='/items/coins.webp').path }}?v={{ asset_version }}" alt="" width="44" height="44">{% for coin, count in hero.coins.items() %}{{ count }} {{ coin }}{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+      </footer>
+    </section>
+    <section class="look" aria-label="Chosen thing">
+      {% for place in hero.page.body if place.item %}{{ detail(place.id, place.item, true) }}{% endfor %}
+      {% for item in hero.page.pack %}{{ detail(item.name, item, false) }}{% endfor %}
+      {% if view.blocked %}<p class="move-note">{{ view.blocked.rstrip(".") }}. <a href="{{ url_for('play', name=name).path }}">Back to Play</a></p>{% endif %}
+      <div class="said">
+        <p role="status"{% if error %} class="is-wrong"{% endif %}>{{ error or said or view.last }}</p>
+        {% if view.undo and not view.blocked %}
+        <form method="post" action="{{ url_for('move_gear', name=name).path }}">
+          <input type="hidden" name="csrf" value="{{ session.csrf }}">
+          <input type="hidden" name="after" value="{{ turn }}">
+          <input type="hidden" name="hero" value="{{ hero.id }}">
+          <input type="hidden" name="item" value="{{ chosen }}">
+          <button class="button secondary" name="move" value="undo|{{ view.undo }}">Undo</button>
+        </form>
+        {% endif %}
+      </div>
+    </section>
+  </div>
+</main>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', path='/inventory.js').path }}?v={{ asset_version }}" defer></script>{% endblock %}

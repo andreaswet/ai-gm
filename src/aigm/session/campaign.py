@@ -27,6 +27,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from aigm import registry
+from aigm.coins import purse
 from aigm.core import (
     FIGHT_TARGET,
     PARTY_TARGET,
@@ -85,6 +86,7 @@ from aigm.ruleset import (
     Button,
     CharacterCreation,
     Choice,
+    Coins,
     CreationError,
     CreationStep,
     ExtraBars,
@@ -93,6 +95,7 @@ from aigm.ruleset import (
     GearView,
     HexBoards,
     IntentError,
+    Inventory,
     ItemHints,
     Panel,
     Pets,
@@ -108,6 +111,8 @@ from aigm.ruleset import (
     StateDelta,
     TreasureDeck,
 )
+from aigm.session.inventory import HeroGear, InventoryView, sentence_with
+from aigm.session.legs import as_leg
 from aigm.session.loot import FindView, LootView, carried_finds, loot_view
 from aigm.session.sailing import AT_SEA, CourseView, Order, Sea, SeaView, VoyageView, passage_text
 from aigm.session.settings import (
@@ -1769,7 +1774,7 @@ class CampaignSession:
 
     def _sea(self) -> Sea | None:
         atlas = self.setting.atlas if self.setting is not None else None
-        legs = self._latest.legs if self._latest is not None else ()
+        legs = self._latest.sailed if self._latest is not None else ()
         refusal = ""
         party = self._state.party or [self._player_id]
         if any(CREATION in self._state.entities[pc].attrs for pc in party):
@@ -1962,15 +1967,24 @@ class CampaignSession:
         )
 
     def _gear_label(self, button: str, actor: str | None) -> str:
-        """The story line for an Items drawer button: its label and the item's name."""
+        """The story line for an Items drawer or Inventory button: its label and the item's
+        name."""
         with self._open():
             state = self._state
-        if not isinstance(self.ruleset, GearSlots):
-            return button
-        view = self.ruleset.gear_view(actor or self._due(state), state.to_json())
-        rows = (r for _, rows in view.slots for r in rows)
-        row = next((r for r in rows if r.move and r.move.id == button), None)
-        return f"{row.move.label}: {row.name}" if row and row.move else button
+        moves = self._gear_moves(actor or self._due(state), state.to_json())
+        return next((f"{m.label}: {name}" for m, name in moves if m.id == button), button)
+
+    def _gear_moves(self, pc: str, raw: JSON) -> list[tuple[Button, str]]:
+        """Each button for a hero's things, in the Items drawer or on the Inventory page, with
+        the name of its thing."""
+        if isinstance(self.ruleset, GearSlots):
+            slots = self.ruleset.gear_view(pc, raw).slots
+            return [(r.move, r.name) for _, rows in slots for r in rows if r.move]
+        if isinstance(self.ruleset, Inventory):
+            page = self.ruleset.gear_page(pc, raw)
+            things = (*(p.item for p in page.body if p.item), *page.pack)
+            return [(m, t.name) for t in things for m in t.moves]
+        return []
 
     def _gear(self, state: GameState) -> dict[str, GearView]:
         if not isinstance(self.ruleset, GearSlots):
@@ -2057,10 +2071,13 @@ class CampaignSession:
             latest = self._latest
             if latest is None or (turn is not None and turn != last):
                 raise LookupError("There is no such turn to undo.")
-            if legs is not None and len(latest.legs) != legs:
+            if legs is not None and len(latest.sailed) != legs:
                 raise LookupError("There is no such voyage to undo.")
-            if latest.legs:
-                return self._undo_leg(store, latest)
+            if latest.sailed:
+                last_sailed = max(n for n, leg in enumerate(latest.legs) if not leg.gear)
+                return self._undo_legs(store, latest, last_sailed)
+            if last == 0:  # only gear was moved before the first turn
+                raise LookupError("There is no such turn to undo.")
             touched = store.written_on(last)  # the records the undone turn wrote
             seen = dict.fromkeys(touched, 0)
             before = store.load_campaign()[3]
@@ -2080,16 +2097,111 @@ class CampaignSession:
             _refusals.pop(key, None)
             self._restart(store)
 
-    def _undo_leg(self, store: MemoryStore, latest: Event) -> None:
-        *kept, undone = latest.legs
+    def _undo_legs(self, store: MemoryStore, latest: Event, keep: int) -> None:
+        """Take back what was done since the latest turn, but for the first ``keep``."""
+        kept, undone = latest.legs[:keep], latest.legs[keep:]
         before = store.load_campaign()[3]
         for event in store.iter_events(after_turn=-1):
             _replay(before, replace(event, legs=kept) if event.turn == latest.turn else event)
-        touched = {d.target for d in undone.resolution.deltas} & before.entities.keys()
-        entities = [before.entities[eid] for eid in sorted(touched)]
+        touched = {d.target for leg in undone for d in leg.resolution.deltas}
+        entities = [before.entities[eid] for eid in sorted(touched & before.entities.keys())]
         store.save_legs(replace(latest, legs=kept), entities)
         self._changed_past()
         self._restart(store)
+
+    def move_gear(
+        self, actor: str, button: str, option: str | None = None, count: int = 1
+    ) -> str | TurnView | WaitingView:
+        """Do what a button on the Inventory page says (D-250). In a fight it plays a turn;
+        otherwise code alone does it at once, saves it with the latest turn, and what was
+        done comes back in a line. Raises ``IntentError`` when it can't be done, and for
+        anyone but a player character or any button but that page's."""
+        with self._open() as store:
+            if self._ended():
+                raise CampaignEndedError
+            if self._waiting_turn() is not None:
+                raise TurnWaitingError
+            raw, pcs = self._state.to_json(), self._state.pcs(self._player_id)
+            moves = self._gear_moves(actor, raw) if self.has_inventory and actor in pcs else []
+            if button not in {move.id for move, _ in moves}:
+                raise IntentError("That is no longer there")
+            if self._state.fight is not None:
+                return self.press_turn(button, option, actor)
+            action = self.ruleset.press(actor, button, option, raw)
+            action = replace(action, params={**action.params, "count": count})
+            seed = turn_seed(self._campaign_seed, self._state.turn)
+            resolution = self.ruleset.resolve(action, raw, Dice(seed))
+            if not resolution.success:
+                raise IntentError(resolution.summary)
+            state, leg, touched = as_leg(self.ruleset, self._state, resolution, gear=True)
+            latest = self._latest or Event(0, self._campaign_seed)  # before the first turn
+            event = replace(latest, legs=[*latest.legs, leg])
+            store.save_legs(event, [state.entities[eid] for eid in touched])
+            self._state, self._latest = state, event
+            self._changed_past()
+            return _done(resolution)
+
+    def undo_gear(self, legs: int) -> None:
+        """Take back the last thing moved on the Inventory page, when the latest turn still
+        has ``legs`` records after it and the last one is such a move. Raises
+        :class:`TurnWaitingError` while a roll waits, and ``LookupError`` with no such move."""
+        with self._open() as store:
+            if self._waiting_turn() is not None:
+                raise TurnWaitingError
+            latest = self._latest
+            last = latest.legs[-1] if latest is not None and latest.legs else None
+            if latest is None or last is None or len(latest.legs) != legs or not last.gear:
+                raise LookupError("There is nothing to undo.")
+            self._undo_legs(store, latest, legs - 1)
+
+    @property
+    def has_inventory(self) -> bool:
+        """Whether the ruleset gives its heroes an Inventory page (D-250)."""
+        return isinstance(self.ruleset, Inventory)
+
+    def inventory(self) -> InventoryView | None:
+        """The Inventory page of each hero, or ``None`` when the ruleset has none (D-250)."""
+        if not isinstance(self.ruleset, Inventory):
+            return None
+        with self._open() as store:
+            state, latest = self._state, self._latest
+            waiting, ended = self._waiting_turn() is not None, self._ended()
+            raw, pcs = state.to_json(), state.pcs(self._player_id)
+            gained = {pc: self._gained(state, pc) for pc in pcs}
+            turns = {turn for found in gained.values() for turn in found.values()}
+            told = {e.turn: e.narration for e in store.iter_events() if e.turn in turns}
+        blocked = "The campaign is over" if ended else WAITING_REASON if waiting else ""
+        units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else {}
+        heroes = tuple(
+            HeroGear(
+                pc,
+                entity_title(state.entities[pc].attrs) or pc,
+                self.ruleset.gear_page(pc, raw),
+                {
+                    item: (line, turn)
+                    for item, turn in gained[pc].items()
+                    if (line := sentence_with(told.get(turn, ""), item))
+                },
+                purse(state.entities[pc].attrs, units),
+            )
+            for pc in pcs
+        )
+        fighting = state.fight is not None
+        if latest is None or not latest.legs or not latest.legs[-1].gear:
+            return InventoryView(heroes, blocked, fighting)
+        return InventoryView(
+            heroes, blocked, fighting, len(latest.legs), _done(latest.legs[-1].resolution)
+        )
+
+    def _gained(self, state: GameState, pc: str) -> dict[str, int]:
+        """The turn each thing a hero has now was last gained on, as code recorded it."""
+        name = entity_title(state.entities[pc].attrs) or pc
+        return {
+            change.item: turn
+            for turn, changes in sorted(self._item_changes.items())
+            for change in changes
+            if change.who == name and change.count > 0
+        }
 
     def _catch_up(self, store: MemoryStore) -> None:
         """Apply turns committed since this session last looked, in order."""
@@ -2182,7 +2294,12 @@ class CampaignSession:
 
 def _sailed(event: Event) -> tuple[str, ...]:
     """What was sailed after a turn, a line for each stretch."""
-    return tuple(" ".join(passage_text(leg.resolution)) for leg in event.legs)
+    return tuple(" ".join(passage_text(leg.resolution)) for leg in event.sailed)
+
+
+def _done(moved: Resolution) -> str:
+    """What moving a thing did, in the ruleset's own line for the player."""
+    return str(moved.details.get("done", f"{moved.summary}."))
 
 
 def _waiting_foes(setting: SettingPack, party: int) -> dict[str, list[Entity]]:

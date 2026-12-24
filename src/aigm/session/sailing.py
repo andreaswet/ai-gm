@@ -14,7 +14,6 @@ from aigm.core import SCENE_TARGET, GameState, Leg, entity_title
 from aigm.core.clock import clock_label
 from aigm.core.terrain import Point, Terrain, distance
 from aigm.core.worldmap import Atlas, WorldMap
-from aigm.pipeline.apply import _apply_checked, _committed_delta
 from aigm.pipeline.charts import places_on, vague
 from aigm.pipeline.companions import travelling_companions
 from aigm.pipeline.deaths import dead
@@ -30,6 +29,7 @@ from aigm.ruleset import (
     Sails,
     StateDelta,
 )
+from aigm.session.legs import as_leg
 
 Spot = tuple[float, float]
 """Percent across and down the map picture."""
@@ -375,13 +375,7 @@ class Sea:
 
     def sailed(self, passage: Passage) -> tuple[GameState, Leg, list[str]]:
         """The state after a passage, the record to keep, and the entities it changed."""
-        state, committed = self.state.copy(), []
-        for delta in passage.resolution.deltas:
-            state = _apply_checked(self.ruleset, state, delta)
-            committed.append(_committed_delta(state, delta))
-        touched = dict.fromkeys(d.target for d in committed if d.target in state.entities)
-        resolution = replace(passage.resolution, deltas=committed)
-        return state, Leg(resolution, passage.rolls), list(touched)
+        return as_leg(self.ruleset, self.state, passage.resolution, passage.rolls)
 
 
 def passage_text(resolution: Resolution) -> tuple[str, ...]:

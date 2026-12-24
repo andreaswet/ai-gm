@@ -50,7 +50,7 @@ def person_fight(state: JSON) -> JSON | None:
     return fight_now if isinstance(fight_now, dict) and not fight_now.get("sea") else None
 
 
-def _foes_up(rules: D20DR, state: JSON) -> list[str]:
+def foes_up(rules: D20DR, state: JSON) -> list[str]:
     fight_now = person_fight(state) or {}
     chars = state["entities"]
     clock = int(state.get("clock", 0))
@@ -136,7 +136,7 @@ def buttons(
     char = chars[actor]
     clock = int(state.get("clock", 0))
     out: list[Button] = []
-    up = tuple((eid, entity_title(chars[eid]) or eid) for eid in _foes_up(rules, state))
+    up = tuple((eid, entity_title(chars[eid]) or eid) for eid in foes_up(rules, state))
     weapon = fight.weapon_in_hand(rules.pack, char)
     unloaded = weapon is not None and weapon.gun and weapon.name not in (char.get("loaded") or ())
     if up:
@@ -240,7 +240,7 @@ def press(rules: D20DR, actor: str, button: str, option: str | None, state: JSON
         raise IntentError(pressed.reason)
     if pressed.options and option not in dict(pressed.options):
         raise IntentError(f"pick one of {', '.join(dict(pressed.options))}")
-    foes = tuple(Foe(eid) for eid in _foes_up(rules, state)) if state.get("fight") else ()
+    foes = tuple(Foe(eid) for eid in foes_up(rules, state)) if state.get("fight") else ()
     if button in ("attack", "attack_close"):
         params: JSON = {"target": option, "close": button == "attack_close"}
         return Action("attack", actor, params, foes)

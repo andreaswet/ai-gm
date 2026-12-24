@@ -58,14 +58,34 @@ def test_the_fight_keeps_what_each_attack_did(rs):
         assert kept == {"Bite": 2, "Claw": 0 if hit else 1}
 
 
+def test_a_hit_that_was_shrugged_off_did_nothing(rs):
+    sting = {"name": "Sting", "damage": "d1-1"}
+    venom = {"ability": "toughness", "condition": "stunned", "rounds": "d6"}
+    state = _two(rs, False)
+    foe = state["entities"]["foe"]
+    for dr, dull in ((-20, 1), (40, 0)):  # always shrugged off, and never
+        foe["attacks"] = [{**sting, "on_hit": {**venom, "dr": dr}}, CLAW]
+        state["fight"]["dull"] = {"foe": {"Claw": 2}}
+        hits = 0
+        for seed in range(20):
+            _, told = _struck(rs, state, seed=seed)
+            (kept,) = [d.value["dull"]["foe"] for d in told.deltas if d.target == "@fight"]
+            (row,) = told.details["attacks"]
+            hits += row["hit"]
+            assert row["damage"] == 0 and kept["Sting"] == (dull if row["hit"] else 1)
+        assert hits
+
+
 def test_some_people_carry_healing_and_no_beast_does(rs):
-    def carried(kind: str, seed: int) -> bool:
+    def carried(kind: str | None, seed: int, creature: str | None = None) -> bool:
         state = _two(rs, False)
         state["entities"]["foe"] = {"kind": "character", "label": "somebody"}
         changes = Changes(state)
-        rs._first_fight(changes, Foe("foe", "normal", kind=kind), Dice(seed))
+        rs._first_fight(changes, Foe("foe", "normal", kind=kind, creature=creature), Dice(seed))
         return "bandages" in (changes["foe"].get("items") or {})
 
-    people = [carried("freebooter", seed) for seed in range(60)]
-    assert 5 < sum(people) < 28 and people == [carried("freebooter", s) for s in range(60)]
+    for kind in ("freebooter", None):  # with a sheet in the pack, and without
+        people = [carried(kind, seed) for seed in range(60)]
+        assert 5 < sum(people) < 28 and people == [carried(kind, s) for s in range(60)]
+    assert not any(carried(None, s, "animal") for s in range(60))
     assert not any(carried(kind, s) for kind in ("sea-beast", "bone-walker") for s in range(60))

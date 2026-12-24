@@ -1024,7 +1024,10 @@ class D20DR:
         changes.set(foe.id, "armor", danger.armor)
         changes.set(foe.id, "damage", str(danger.damage))
         changes.set(foe.id, "danger", word)
-        spoils.equip(self.pack, changes, foe.id, None, foe.creature in (None, "humanoid"), dice)
+        person = foe.creature in (None, "humanoid")
+        spoils.equip(self.pack, changes, foe.id, None, person, dice)
+        if person:
+            self._packs_healing(changes, foe.id, dice)
 
     def loot_refusal(self, holder: str, state: JSON) -> str | None:
         return spoils.refusal(holder, state)
@@ -2584,7 +2587,7 @@ class D20DR:
                         near = ground is None or not ground.feet(foe.id, defender)
                         how = "strike" if near and not attack.gun else "shot"
                         changes.watch.attack(foe.id, defender, row["hit"], row["damage"], how)
-                    worked = worked or row["hit"] and bool(row["damage"] or attack.on_hit)
+                    worked = worked or bool(row["damage"] or row.get("effect"))
                     if strike.crit:
                         self._strike_back(changes, defender, foe.id, dice, ground)
                         fight_now = targets.struck_back(fight_now, changes)

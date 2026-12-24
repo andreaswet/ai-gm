@@ -975,7 +975,8 @@
         {% endif %}
       </dialog>
       {% endif %}
-      {% set carded = ((history + [waiting.turn]) if waiting else history)|selectattr("cards")|list %}
+      {% set diced = (diced + [waiting.turn]) if waiting else diced %}
+      {% set carded = diced|selectattr("cards")|list %}
       {% if carded %}
       {% set last = carded[-1] %}
       <aside class="dice-dock" aria-labelledby="dice-dock-heading">
@@ -990,7 +991,7 @@
         </ul>
       </aside>
       {% endif %}
-      {{ dice_panel((history + [waiting.turn]) if waiting else history) }}
+      {{ dice_panel(diced) }}
       {% set newest = waiting.turn if waiting else (history|last) %}
       {% if newest and not (error or intent_error) %}{{ roll_show(newest) }}{% endif %}
       {% endif %}

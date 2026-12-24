@@ -611,6 +611,8 @@ def create_app(
             name=name,
             summary=summary,
             history=history,
+            # The dice drawer and dock also show the presses folded into a telling (D-253).
+            diced=[turn for told in history for turn in (*told.steps, told)],
             waiting=session.waiting(),
             ended=session.ended,
             telling_due=session.telling_due(),

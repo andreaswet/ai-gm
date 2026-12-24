@@ -263,8 +263,8 @@ def test_the_play_page_asks_for_the_telling_and_shows_a_button_when_it_fails(
 ) -> None:
     models = Models()
     session = _game(tmp_path, models)
-    for _ in range(3):
-        _press(session, "hold")
+    presses = [_press(session, "hold") for _ in range(3)]
+    rolled = [str(t.turn) for t in presses if t.rolls]
     monkeypatch.setenv("AIGM_PASSWORD", "pw")
     monkeypatch.setenv("AIGM_SECRET_KEY", "key")
     monkeypatch.setenv("AIGM_DATA_DIR", str(session.path.parent))
@@ -291,6 +291,12 @@ def test_the_play_page_asks_for_the_telling_and_shows_a_button_when_it_fails(
         page = client.get(found)
         assert "Step by step (3)" in page.text and 'id="tell"' not in page.text
         assert "Yes, undo turns 3 and 4" in page.text
+        # The told round's dice stay in the drawer, for the folded buttons.
+        assert rolled and "No dice rolled yet." not in page.text
+        assert re.findall(r'id="dice-turn-(\d+)"', page.text) == rolled[::-1]
+        assert set(re.findall(r'class="dice-link"[^>]*data-dice-turn="(\d+)"', page.text)) == set(
+            rolled
+        )
 
 
 def test_what_counts_as_a_big_moment() -> None:

@@ -1478,6 +1478,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 }
 .map-area:is(:hover, :focus-visible, :active) { border-color: var(--red); }
 .map-place-area { font-style: italic; }
+.map-pieces { margin-block: 0 .5rem; padding-inline-start: 1.25rem; }
 /* A place an open job leads to (issue #585): a ring around its dot, explained in the header. */
 .map-dot-job::before { box-shadow: 0 0 0 1px var(--binding), 0 0 0 3px var(--on-binding), 0 0 0 5px var(--binding); }
 /* A place made in play (D-217) has no name on the picture, so its dot always shows. */

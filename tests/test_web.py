@@ -807,11 +807,44 @@ def test_a_place_made_in_play_shows_on_a_map_with_hidden_dots(
     assert re.findall(r'class="map-area" href="#map-place-(\w+)"', page) == ["pirate_hoard"]
     assert 'aria-label="Pirate Hoard, somewhere in this area"' in page
     assert "Choose a dot or a circle" in page and "Somewhere in this area</p>" in page
+    assert "Torn map" not in page
     play = client.get("/campaigns/isles").text
     assert (
         "Points to Pirate Hoard, somewhere around Thornkey</p><p>Gold, somewhere on Thornkey.</p>"
         in play
     )
+
+
+def test_a_map_in_pieces_shows_how_many_are_found(client: TestClient, tmp_path: Path) -> None:
+    token = login(client)
+    pack = tmp_path / "campaigns" / "settings" / "saltreach"
+    shutil.copytree(SETTING_SAMPLE.parent / "saltreach", pack)
+    shutil.copy(SETTING_SAMPLE / "map.png", pack / "map.png")
+    manifest = (pack / "setting.toml").read_text()
+    head = 'maps = ["isles.toml"]\n'
+    (pack / "setting.toml").write_text(manifest.replace(head, head + 'picture = "map.png"\n', 1))
+    form = {"csrf": token, "name": "isles", "ruleset": "simple_d6", "character": "Rowan"}
+    client.post("/campaigns", data={**form, "setting": "saltreach"}, follow_redirects=False)
+
+    def show(held: list[str], lead: str) -> tuple[str, str]:
+        with closing(sqlite3.connect(tmp_path / "campaigns" / "isles.sqlite3")) as db, db:
+            state = json.loads(db.execute("SELECT initial_state FROM campaign").fetchone()[0])
+            hoard = {"kind": "place", "name": "Pirate Hoard", "scale": "location"}
+            hoard |= {"at": {"map": "isles", "hex": [10, 4]}, "lead": lead, "type": "cache"}
+            hoard |= {"lead_near": "Thornkey", "lead_told": "Gold, somewhere on Thornkey."}
+            hoard |= {"lead_area": {"hex": [11, 4], "radius": 2}}
+            hoard["lead_map"] = {"of": 2, "held": held}
+            state["entities"]["pirate_hoard"] = hoard
+            db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+        return client.get("/campaigns/isles/map").text, client.get("/campaigns/isles").text
+
+    page, play = show(["the torn north corner"], "vague")
+    assert "Torn map: 1 of 2 pieces found" in page and "Torn map: 1 of 2 pieces found" in play
+    assert "somewhere in this area, torn map, 1 of 2 pieces found" in page
+    assert "<li>the torn north corner</li>" in page
+    page, play = show(["the torn north corner", "the south half"], "exact")
+    assert "Map whole: all 2 pieces found" in page and "Map whole: all 2 pieces found" in play
+    assert 'class="map-area"' not in page and "<li>the south half</li>" not in page
 
 
 def test_upload_reports_all_manifest_problems(client: TestClient, tmp_path: Path) -> None:

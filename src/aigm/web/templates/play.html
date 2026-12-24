@@ -2,6 +2,7 @@
 {% from "_story_turn.html" import at_sea, story_turn %}
 {% from "_dice_panel.html" import dice_panel %}
 {% from "_roll_show.html" import roll_show %}
+{% from "_torn_map.html" import torn_map %}
 {% from "_portrait.html" import portrait_controls, profile_opener, person_profile with context %}
 {% from "_waiting.html" import waiting_panel with context %}
 {% from "_abilities.html" import abilities_drawer with context %}
@@ -835,8 +836,8 @@
         {% if summary.rumors %}
         <h3>Rumors heard</h3>
         <ul class="job-list rumor-list">
-          {% for text, site in summary.rumors %}
-          <li class="job" data-news="rumor:{{ text }}"><p class="kicker"><span data-news-tag hidden>New · </span>Points to {{ site }}</p><p>{{ text }}</p></li>
+          {% for text, site, pieces in summary.rumors %}
+          <li class="job" data-news="rumor:{{ text }}{% if pieces %}:{{ pieces[0] }}{% endif %}"><p class="kicker"><span data-news-tag hidden>New · </span>Points to {{ site }}</p><p>{{ text }}</p>{% if pieces %}<p class="job-place">{{ torn_map(pieces) }}</p>{% endif %}</li>
           {% endfor %}
         </ul>
         {% endif %}

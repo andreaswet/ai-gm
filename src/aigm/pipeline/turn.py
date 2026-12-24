@@ -319,12 +319,16 @@ from aigm.pipeline.sent_away import keep_away, sent_away_deltas
 from aigm.pipeline.sites import (
     LEARNED,
     LEARNED_SCHEMA,
+    MAP_PIECES,
+    MAP_PIECES_SCHEMA,
     SITES,
     SITES_SCHEMA,
     false_brief,
     false_leads,
     learned_deltas,
+    map_lines,
     open_leads,
+    piece_deltas,
     site_deltas,
     vague_sites,
 )
@@ -555,7 +559,9 @@ class TurnPrompts:
     leads: str = field(default_factory=lambda: load_fragment("leads", 1))
     map: str = field(default_factory=lambda: load_fragment("map", 1))
     false_leads: str = field(default_factory=lambda: load_fragment("false_leads", 1))
-    sparks: str = field(default_factory=lambda: load_fragment("sparks", 1))
+    sparks: str = field(default_factory=lambda: load_fragment("sparks", 2))
+    torn_maps: str = field(default_factory=lambda: load_fragment("torn_maps", 1))
+    """Treasure maps with pieces missing, added to the narrator's brief (D-257)."""
     spark_examples: str = field(default_factory=lambda: load_fragment("spark_examples", 1))
     """The map's distances and headings, added to the narrator's brief (D-217)."""
     """How to name the places the party's leads go to, added to the narrator's brief (D-177)."""
@@ -641,7 +647,7 @@ class TurnPrompts:
         *,
         intent: int = 14,
         narrator: int = 14,
-        extractor: int = 28,
+        extractor: int = 29,
         foe: int = 3,
         foe_choice: int = 3,
         sheet: int = 4,
@@ -2308,6 +2314,8 @@ class TurnPipeline:
         leads = list(dict.fromkeys([*lead_sites(new_state, self.rumors), *open_leads(new_state)]))
         brief += leads_brief(new_state, leads, self.prompts.leads)
         brief += false_brief(new_state, false_leads(new_state), self.prompts.false_leads)
+        if torn := map_lines(new_state):
+            brief += f"\n{self.prompts.torn_maps}\n{torn}"
         if not self._under_way(new_state):  # part way along, the scene is where they set out
             brief += map_brief(new_state, self.atlas, self.prompts.map, player_input)
         tellers = [e for e in new_state.scene.present if e not in pcs_now]
@@ -2498,6 +2506,13 @@ class TurnPipeline:
             offered[SITES] = SITES_SCHEMA
         if vague_sites(new_state):  # D-217
             offered[LEARNED] = LEARNED_SCHEMA
+        torn = map_lines(new_state)
+        if torn or SITES in offered:  # a map told of this turn may come with a piece (D-257)
+            offered[MAP_PIECES] = MAP_PIECES_SCHEMA
+        if torn:
+            last = extractor_messages[-1]
+            content = last["content"] + "\n\nTreasure maps in pieces now:\n" + torn
+            extractor_messages[-1] = {**last, "content": content}
         if picked:  # lore the narrator saw may change for good (#43, D-173)
             offered[LORE_CHANGES] = LORE_CHANGE_SCHEMA
             last = extractor_messages[-1]
@@ -2667,8 +2682,12 @@ class TurnPipeline:
         made, bad_sites = site_deltas(output, new_state, atlas, dice)
         dropped += [DroppedDelta(row, reason) for row, reason in bad_sites]
         new_state = _apply_scene(self.ruleset, new_state, made, turn, extracted, dropped)
+        # Map pieces first (D-257): on the way the map is off, but a piece still counts.
+        pieces, bad_pieces = piece_deltas(output, new_state, self.atlas, extractor_narration, dice)
+        dropped += [DroppedDelta(row, reason) for row, reason in bad_pieces]
+        new_state = _apply_scene(self.ruleset, new_state, pieces, turn, extracted, dropped)
         # A vague lead's spot told, or a made site reached (D-217).
-        sharpened, bad_spots = learned_deltas(output, new_state, atlas, narration)
+        sharpened, bad_spots = learned_deltas(output, new_state, atlas, extractor_narration)
         dropped += [DroppedDelta(row, reason) for row, reason in bad_spots]
         new_state = _apply_scene(self.ruleset, new_state, sharpened, turn, extracted, dropped)
         # Jobs people offer, accepted only in the player's own words (D-064). The giver's
@@ -3386,6 +3405,7 @@ OPTIONAL_FIELDS: JSON = {
     "rumors_heard": _RUMOR_ROWS,
     SITES: SITES_SCHEMA,
     LEARNED: LEARNED_SCHEMA,
+    MAP_PIECES: MAP_PIECES_SCHEMA,
     LORE_CHANGES: LORE_CHANGE_SCHEMA,
     BARRIERS: BARRIER_SCHEMA,
 }

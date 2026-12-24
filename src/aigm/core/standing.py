@@ -1,12 +1,16 @@
-"""How a person stands with the player, as the rules may read it (D-219).
+"""How a person or a nation stands with the player, as the rules may read it (D-219, D-256).
 
-The pipeline keeps the score (``aigm.pipeline.relations``, D-032, D-067); a ruleset only
-reads it here, so it never imports the pipeline (golden rule 2).
+The pipeline keeps a person's score (``aigm.pipeline.relations``, D-032, D-067); a ruleset
+reads it here, so it never imports the pipeline (golden rule 2). A nation is a group in the
+world (D-080) that the setting pack gives ports; the rules move its standing too.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
+
+JSON = dict[str, Any]
 
 RELATIONSHIP = "relationship"
 """A character's relationship with the player, kept by code: ``score``, recent ``lost``
@@ -35,3 +39,71 @@ def cold(attrs: dict[str, Any]) -> bool:
     with no score yet counts as Neutral."""
     score = standing(attrs)
     return score is not None and score < NEUTRAL
+
+
+LOW, HIGH = -100, 100
+STEPS = (
+    ("Hostile", -70),
+    ("Unfriendly", DISLIKES),
+    ("Wary", NEUTRAL - 1),
+    ("Neutral", 19),
+    ("Warm", LIKES - 1),
+    ("Friendly", 69),
+    ("Close", HIGH),
+)
+"""Each step and the highest score in it (the first takes everything up to -70)."""
+
+
+def step(score: int) -> str:
+    """The step a score falls in."""
+    return next(name for name, top in STEPS if score <= top)
+
+
+STANDING = "standing"
+"""A group's standing with the player, kept by code: ``score``, as for a person (D-080)."""
+PORTS = "ports"
+"""The places a nation holds, by ID, from the setting pack. Only a nation has it (D-256)."""
+RIVALS = "rivals"
+"""The IDs of the nations that are glad when this one is hurt."""
+ADJECTIVE = "adjective"
+"""A nation's word before a ship's type, as in "a Northern cog"."""
+FLAG = "nation_flag"
+"""On a ship's place: the ID of the nation whose flag it flies, kept by code."""
+
+
+def group_score(attrs: JSON) -> int:
+    """A group's standing score; 0 before anything moved it."""
+    held = attrs.get(STANDING)
+    score = held.get("score") if isinstance(held, dict) else None
+    return score if type(score) is int else 0
+
+
+def moved(attrs: JSON, points: int) -> JSON:
+    """A group's whole ``standing`` after ``points``. What it lost can be won back (D-067)."""
+    held, score = attrs.get(STANDING), group_score(attrs)
+    after = {**held} if isinstance(held, dict) else {}
+    after["score"] = max(LOW, min(HIGH, score + points))
+    if after["score"] < score:
+        after["lost"] = after.get("lost", 0) + score - after["score"]
+    return after
+
+
+def nations(entities: Mapping[str, JSON]) -> dict[str, JSON]:
+    """The setting's nations, by ID, from the state's JSON or any map of attributes."""
+    return {eid: e for eid, e in sorted(entities.items()) if isinstance(e.get(PORTS), list)}
+
+
+def holder(entities: Mapping[str, JSON], place: object) -> str | None:
+    """The nation that holds ``place``, or the nearest place around it that one holds."""
+    held = {pid: nid for nid, nation in nations(entities).items() for pid in nation[PORTS]}
+    seen: set[str] = set()
+    while isinstance(place, str) and place in entities and place not in seen:
+        if place in held:
+            return held[place]
+        seen.add(place)
+        place = entities[place].get("inside")
+    return None
+
+
+def friendly(nation: JSON) -> bool:
+    return group_score(nation) >= LIKES

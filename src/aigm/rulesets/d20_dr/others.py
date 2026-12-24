@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from itertools import pairwise
 
+from aigm.core.standing import FLAG, friendly
 from aigm.core.state import IN_SIGHT_OF, SIGHTED
 from aigm.core.terrain import Point, Terrain, along, bearing, distance
 from aigm.ruleset import JSON, StateDelta
@@ -57,7 +58,10 @@ class Other:
         way = [(x, y) for x, y in held["way"]]
         unit = (held["unit"][0], held["unit"][1])
         speed = 0 if block.get("sunk") or block.get("broken") else block["speed"]
-        ship = (eid, changes.name(eid), held["mind"], held["heading"], way, held["since"])
+        mind, flag = held["mind"], changes[eid].get(FLAG)
+        if mind == "hunts" and flag in changes and friendly(changes[flag]):
+            mind = "holds"  # its nation has become a friend since (D-256)
+        ship = (eid, changes.name(eid), mind, held["heading"], way, held["since"])
         return cls(*ship, unit, speed, types[block["type"]].wind != "none")
 
     def to_json(self, clock: int, here: Point) -> JSON:

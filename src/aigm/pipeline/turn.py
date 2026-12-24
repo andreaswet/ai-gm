@@ -294,6 +294,7 @@ from aigm.pipeline.questions import RECENT_ASKED, Shown, question_slots
 from aigm.pipeline.relations import (
     group_deltas,
     groups_brief,
+    nations_brief,
     relation_deltas,
     relationship,
     step,
@@ -2272,7 +2273,8 @@ class TurnPipeline:
         # The round the orders were given in, not the one the foes' attacks moved on to.
         marks = order_marks(state, [a.actor for a, _ in also if a.actor not in pcs_then])
         new_state = _apply_scene(self.ruleset, new_state, marks, turn, laid, dropped)
-        brief += player_factions(new_state) + groups_brief(new_state) + crimes_brief(new_state)
+        brief += player_factions(new_state) + groups_brief(new_state)
+        brief += nations_brief(new_state, self.ruleset) + crimes_brief(new_state)
         coins = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else {}
         brief += law_brief(new_state, self.ruleset, self.ruleset.clock_units(), coins)
         law_at = new_state.scene.location  # where the law met the player (D-143)
@@ -2710,7 +2712,7 @@ class TurnPipeline:
         acted = with_acts(output, broke)
         felt, bad_acts = relation_deltas(acted, new_state, pcs)
         # A group's standing moves with acts on it or its members (D-080).
-        standing = group_deltas(acted, new_state, belonged)
+        standing = group_deltas(acted, new_state, belonged, start)
         # Companions join by agreement and walk the reaction ladder (D-067).
         bonds, bad_bonds = companion_deltas(output, apply_deltas(new_state, felt), pcs)
         # Items change hands only through code (D-055, issue #271).

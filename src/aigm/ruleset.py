@@ -1031,6 +1031,15 @@ class Passage:
 
 
 @runtime_checkable
+class NationRules(Protocol):
+    """Optional: a nation's standing with the party counts in the rules (D-256)."""
+
+    def nation_means(self, nation: JSON) -> str:
+        """What its standing means for the party now, for the player, or empty."""
+        ...
+
+
+@runtime_checkable
 class Pets(Protocol):
     """Optional: characters may start with a living pet (D-243)."""
 

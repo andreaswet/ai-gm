@@ -45,7 +45,7 @@ from aigm.web import create_app
 
 RULES = ROOT / "rules" / "d20_dr-sample"
 CHARTS: dict[str, Terrain] = {}  # of the pack below, by map
-SHIPS = ("trader", "fishers", "pilgrims")  # the sample meetings that lie miles off
+SHIPS = ("trader", "fishers", "pilgrims", "patrol")  # the sample meetings that lie miles off
 COG = 3 * 50  # the sample ship's speed in hexes, and the book's 50 miles a hex
 
 

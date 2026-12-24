@@ -14,6 +14,7 @@ from aigm.core import SCENE_TARGET, DeltaError, Entity, GameState, Scene
 from aigm.core.delta import ENTITY_ID, PlaceLinkError
 from aigm.core.events import delta_to_json
 from aigm.core.names import entity_title
+from aigm.core.standing import STANDING
 from aigm.core.state import IN_SIGHT_OF, LAST_PLACE, SIGHTED
 from aigm.pipeline.apply import _apply_checked, _is_place_create
 from aigm.ruleset import FOE_BREAKS, FOE_PURPOSE, JSON, Ruleset, StateDelta
@@ -78,6 +79,8 @@ CODE_ONLY = (
     "last_day",
     "errand",
     "player_facts",
+    "nation_flag",
+    "nation_knows",
 )
 """Fields only code writes: the last known place, a place's treasure cards (D-134),
 a faction's founder, a person's sheet, an errand they are away on (D-149),
@@ -91,7 +94,8 @@ what a character borrowed (D-087)
 what they believe after the player lied (D-088),
 a person's past wants (D-089)
 and what a place says about the player (D-090), and the bonds between player
-characters (D-102)."""
+characters (D-102), and the nation whose flag a ship flies and whether it knows that the
+party beat the ship (D-256)."""
 EXTRACTOR_SCHEMA: JSON = {
     "type": "object",
     "required": ["deltas", "scene", "happened"],
@@ -358,9 +362,6 @@ FACTION_LIMIT = 100
 """Word limit of a faction's description (D-059). Tuned here after play-tests."""
 FOUNDER = "founder"
 """The player character who founded a faction, set by code (D-059)."""
-STANDING = "standing"
-"""A group in the world's standing with the player, kept by code (D-080): the same
-``score`` as a person's relationship (D-067)."""
 GOAL_LIMIT = 20
 """Word limit of a group's goal (D-080): what it wants now, for the narrator to use."""
 FACTION_KEYS = frozenset({"kind", "name", "description", "goal", "members", "founded"})

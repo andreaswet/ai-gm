@@ -925,6 +925,7 @@ def create_app(
             status_code=status_code,
             name=name,
             people=session.people(),
+            nations=session.nations(),
             active_tab="people",
             has_map=session.map_view() is not None,
             has_inventory=session.has_inventory,

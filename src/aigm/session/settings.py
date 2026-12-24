@@ -14,6 +14,7 @@ from threading import Lock
 from aigm.core.board import MAP_FIELDS, Board, BoardError, parse_board
 from aigm.core.delta import DeltaError, validate_place
 from aigm.core.mapmaker import COAST, Kind, parse_kind
+from aigm.core.standing import ADJECTIVE, PORTS, RIVALS, STANDING
 from aigm.core.state import PLACE_SCALES, Entity, GameState
 from aigm.core.terrain import Terrain
 from aigm.core.worldmap import (
@@ -24,6 +25,7 @@ from aigm.core.worldmap import (
     parse_terrain,
     parse_world_map,
 )
+from aigm.pipeline.extraction import FACTION, FACTION_LIMIT, GOAL_LIMIT
 from aigm.pipeline.free_secrets import Secret
 from aigm.pipeline.intent import START_FOE
 from aigm.pipeline.items import NAME_LIMIT
@@ -233,6 +235,8 @@ class SettingPack:
     atlas: Atlas | None = None
     """The pack's world maps that code reads its geography from (D-217); ``None`` without."""
     """Load-time warnings: too few ways into a site, a start with no opening (D-195)."""
+    nations: tuple[Entity, ...] = ()
+    """The powers that hold its ports, as groups in the world (D-256)."""
     place_kinds: tuple[Kind, ...] = ()
     """The kinds of place code makes fight maps of, each from its own file (D-245)."""
 
@@ -533,6 +537,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
                     errors.append(str(exc))
                 else:
                     people.append(person)
+    nations = _nations(data.get("nations", []), state, errors)
     starts = _starts(data.get("starts", []), state, errors)
     examples = data.get("job_examples", [])
     if not isinstance(examples, list) or not all(
@@ -606,6 +611,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
         atlas=atlas,
         sparks=sparks,
         place_kinds=place_kinds,
+        nations=nations,
     )
 
 
@@ -1378,6 +1384,54 @@ def _person(
         errors.append(f"{label}: home must name a place in the pack, got {home!r}")
     attrs["home"] = home
     return Entity(person_id, "character", attrs) if person_id is not None else None
+
+
+def _nations(rows: object, state: GameState, errors: list[str]) -> tuple[Entity, ...]:
+    """Optional ``[[nations]]``: the powers of the setting, with the places each holds (D-256)."""
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        errors.append("nations must be a list of nation tables")
+        return ()
+    out: list[Entity] = []
+    ids = {row.get("id") for row in rows if isinstance(row.get("id"), str)}
+    held: set[str] = set()
+    for index, row in enumerate(rows, 1):
+        nid = _text(row.get("id"), f"nation {index} ID", errors)
+        label = nid or f"nation {index}"
+        if nid is not None and _PLACE_ID.fullmatch(nid) is None:
+            errors.append(f"invalid nation ID {nid!r}")
+        known = {"id", "name", ADJECTIVE, PORTS, RIVALS, "description", "goal"}
+        if unknown := row.keys() - known:
+            errors.append(f"{label}: unknown fields {', '.join(sorted(unknown))}")
+        ports = _ids(row.get(PORTS, []), f"{label} ports", errors)
+        rivals = _ids(row.get(RIVALS, []), f"{label} rivals", errors)
+        for pid in ports:
+            place = state.entities.get(pid)
+            if place is None or place.kind != "place" or pid in held:
+                errors.append(f"{label}: {pid!r} is not a place that only this nation holds")
+            held.add(pid)
+        if nid in rivals or set(rivals) - ids:
+            errors.append(f"{label}: rivals must name other nations")
+        attrs: JSON = {
+            "name": _text(row.get("name"), f"{label} name", errors),
+            ADJECTIVE: _text(row.get(ADJECTIVE), f"{label} adjective", errors),
+            PORTS: list(ports),
+            RIVALS: list(rivals),
+            "members": [],
+            STANDING: {"score": 0},
+        }
+        for key, limit in (("description", FACTION_LIMIT), ("goal", GOAL_LIMIT)):
+            if (text := _limited(row, key, f"{label} {key}", limit, errors)) is not None:
+                attrs[key] = text
+        if nid is None:
+            continue
+        nation = Entity(nid, FACTION, attrs)
+        try:
+            state.add(nation)
+        except ValueError as exc:
+            errors.append(str(exc))
+        else:
+            out.append(nation)
+    return tuple(out)
 
 
 def _personalities(rows: object, errors: list[str]) -> dict[str, tuple[Personality, ...]] | None:

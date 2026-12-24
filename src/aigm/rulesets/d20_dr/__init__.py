@@ -57,6 +57,7 @@ from aigm.rulesets.d20_dr import (
     features,
     fight,
     growth,
+    nations,
     others,
     panel,
     pets,
@@ -158,6 +159,7 @@ CODE_ONLY = (
 """Sheet entries a model may not create; the rules set them (issue #315)."""
 NOT_FIGHTERS = ("place", "item")
 DEFAULT_HP = 6
+NO_SHIPWRIGHT = "lets no shipwright work on"
 REST_KINDS = ("short", "long")
 
 
@@ -1399,6 +1401,9 @@ class D20DR:
         self._own(changes, ship, crew, crew[0])
         return changes.deltas
 
+    def nation_means(self, nation: JSON) -> str:
+        return nations.means(nation)
+
     def _under_sail(self, state: JSON) -> tuple[Sea, Changes, str, JSON]:
         helm = self.helm(state)
         if helm is None or helm.refusal:
@@ -1440,6 +1445,8 @@ class D20DR:
         if state.get("fight") or isinstance(block.get("voyage"), dict) or not in_port:
             # In port: moored at a location (a town, a cove), not out in a sea region.
             return Resolution(False, f"{changes.name(here)} takes on stores only in port")
+        if why := nations.refuses(changes, here, "sells no stores to"):
+            return Resolution(False, why)
         voyage.provision(changes, here, action.params)
         summary = f"{changes.name(here)} takes on stores"
         return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
@@ -1462,6 +1469,10 @@ class D20DR:
 
     def _repair_ship(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         here, block, sea = self._at_rest(action, state, changes)
+        if action.params.get("by") == "shipwright":
+            if why := nations.refuses(changes, here, NO_SHIPWRIGHT):
+                return Resolution(False, why)
+            sea = nations.prices(sea, changes, here)
         yard.mend(sea.repair, changes, here, block, action.params)
         return self._done(here, "repairs", changes)
 
@@ -1469,6 +1480,9 @@ class D20DR:
         self, action: Action, state: JSON, changes: Changes, dice: Dice
     ) -> Resolution:
         here, block, sea = self._at_rest(action, state, changes)
+        if why := nations.refuses(changes, here, NO_SHIPWRIGHT):
+            return Resolution(False, why)
+        sea = nations.prices(sea, changes, here)
         yard.upgrade(sea.upgrades, changes, here, block, action.params)
         return self._done(here, "an upgrade", changes)
 
@@ -1825,6 +1839,9 @@ class D20DR:
             for foe in foes:
                 seafight.enemy_turn(sail, foe, here)
         going = seafight.end_round(sail)
+        for foe in sail.fight["foes"]:
+            if foe in changes and not sail.able(foe) and not sail.spot(foe).get("gone"):
+                nations.beaten(sea.nations, changes, foe)
         changes.tick(1)
         changes.deltas.append(StateDelta("set", "@fight", "", sail.fight if going else None))
         if not going and not sail.fight.get("boarded"):
@@ -2096,7 +2113,7 @@ class D20DR:
                     changes.deltas.append(StateDelta("set", "@fight", "", fight_now))
                 changes.deltas.append(StateDelta("set", "@fight", "", None))
                 changes.notes.append("The fight is over.")
-                prizes.won(changes, state, action.actor, self.pack.ships)
+                prizes.won(changes, state, action.actor, self.pack)
                 fight.end_fight_conditions(self.pack, changes, changes.ids())
             elif not going:
                 changes.tick(1)

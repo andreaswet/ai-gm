@@ -9,15 +9,19 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from aigm.core.delta import SCENE_TARGET
 from aigm.core.names import entity_title
 from aigm.core.state import IN_SIGHT_OF, LAST_PLACE, SIGHTED
 from aigm.ruleset import JSON, Button, IntentError, Panel, PanelRow, StateDelta
-from aigm.rulesets.d20_dr import others, sailing, sheet, ships, yard
+from aigm.rulesets.d20_dr import nations, others, sailing, sheet, ships, yard
 from aigm.rulesets.d20_dr.sea import STORES, Spirits
 from aigm.rulesets.d20_dr.sheet import ROUND, Changes
 from aigm.rulesets.d20_dr.ships import ShipType
+
+if TYPE_CHECKING:
+    from aigm.rulesets.d20_dr.pack import RulesPack
 
 BUTTON = "prize:"
 WAYS = ("command", "cast_off", "scuttle")
@@ -70,12 +74,14 @@ def lashed(
     return Lashed(mine, block, other, theirs)
 
 
-def won(changes: Changes, state: JSON, actor: str, types: Mapping[str, ShipType]) -> None:
+def won(changes: Changes, state: JSON, actor: str, pack: RulesPack) -> None:
     """A fight on deck ends with no enemy standing: the ship lashed to the party's is taken."""
-    pair = lashed(changes, state, actor, types)
+    pair = lashed(changes, state, actor, pack.ships)
     if pair is not None and not (pair.taken or pair.theirs.get("sunk")):
         _set(changes, pair.other, broken=True)
         changes.notes.append(f"{changes.name(pair.other)} is taken.")
+        if pack.sea is not None:
+            nations.beaten(pack.sea.nations, changes, pair.other)
 
 
 def panel(state: JSON, actor: str, types: Mapping[str, ShipType]) -> Panel | None:

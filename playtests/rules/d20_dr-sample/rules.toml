@@ -732,6 +732,18 @@ weight = 2
 ships = { cog = 1 }
 mind = "holds"
 
+[sea.meetings.patrol]
+text = "A patrol that wants a look at every hold."
+weight = 1
+ships = { cog = 1 }
+mind = "hunts"
+flag = true  # it flies a nation's flag where the setting has nations (D-256)
+
+[sea.nations]
+beaten = -20
+rivals = 8
+shipwright = 80
+
 [sea.meetings.wreckage]
 text = "Broken planks and a floating chest."
 

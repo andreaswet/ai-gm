@@ -38,12 +38,28 @@
     <h1>People</h1>
   </header>
   {% if error and error_for not in people|map(attribute="id")|list %}<p class="notice" role="alert">{{ error }}</p>{% endif %}
+  {% if nations %}
+    <h2 class="people-group">Nations</h2>
+    <ul class="people-list">
+      {% for nation in nations %}
+        <li class="person">
+          <h3>{{ nation.name }}</h3>
+          <p class="relationship">
+            <span class="relationship-step">{{ nation.step }}</span>
+            <meter min="-100" max="100" low="-20" high="20" optimum="100" value="{{ nation.score }}"
+                   aria-label="How {{ nation.name }} stands with you: {{ nation.step }}">{{ nation.step }}</meter>
+          </p>
+          {% if nation.means %}<p>{{ nation.means }}</p>{% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
   {% if people %}
     {# Foes in their own group (issue #453); everyone else first. #}
     {% set foes = people|selectattr("foe")|list %}
     {% set others = people|rejectattr("foe")|list %}
     {% if others %}
-      {% if foes %}<h2 class="people-group">People you met</h2>{% endif %}
+      {% if foes or nations %}<h2 class="people-group">People you met</h2>{% endif %}
       {{ people_list(others) }}
     {% endif %}
     {% if foes %}
@@ -51,6 +67,7 @@
       {{ people_list(foes) }}
     {% endif %}
   {% else %}
+    {% if nations %}<h2 class="people-group">People you met</h2>{% endif %}
     <p class="section-note">You haven't met anyone yet.</p>
   {% endif %}
 {% endblock %}

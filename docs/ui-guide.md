@@ -158,6 +158,9 @@ characters.
 - Today's weather at sea stands last among the ship's stores ("Weather: Fog"). When a storm is
   coming the ship stops as the day begins with a line that says so and one that names both choices: shelter in a port, or sail on.
   The arrival on the course line follows the weather while the ship sails (D-251).
+- The People page starts with the setting's nations, if it has any: name, step and meter as for
+  a person, and one line on what a low or high standing does (D-256). They have no portrait and
+  no profile. Groups the story names are not listed. A ship's flag is part of its name.
 - Before the ship leaves, the course line says how far, how long and when it arrives. When people
   who don't travel with the party are in the scene, "Who sails with you?" lists them unticked, and
   the main button says "Leave them and set sail" until all are ticked.

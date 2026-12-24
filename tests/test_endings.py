@@ -3,6 +3,7 @@
 import json
 import re
 import shutil
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 
@@ -133,6 +134,23 @@ def test_a_move_about_to_play_out_never_does_once_it_is_over() -> None:
         state = apply_delta(state, delta)
     assert plan_brief(state, [PLAN], (), "") == ("", Offer())
     assert done_moves(state) == set() and ended(state) == {PACK: "The gate is sealed."}
+
+
+def test_what_an_ending_costs_with_someone_can_be_made_good() -> None:
+    state = _state()
+    state.entities["reeve"].attrs[RELATIONSHIP] = {"score": 10, "lost": 5}
+    hated = Ending("hated", When(at={"pc": "mill"}), "All is lost.", standing={"reeve": -30})
+    for delta in ending_deltas(state, PLAN, [hated]):
+        state = apply_delta(state, delta)
+    assert state.entities["reeve"].attrs[RELATIONSHIP] == {"score": -20, "lost": 35}
+
+
+def test_an_adventure_that_never_ran_in_this_campaign_has_no_end() -> None:
+    state = _state()
+    state.entities["lord"].attrs["dead"] = True
+    theirs = Plan("A wolf wants the sheep.", (Move("w", 9, "mill", "It eats.", "Wool."),), ())
+    state.campaign = {"plans": [replace(theirs, id="wolf").to_json()]}
+    assert ending_deltas(state, PLAN, [FREED]) == []
 
 
 def test_it_ends_once_and_no_second_way() -> None:

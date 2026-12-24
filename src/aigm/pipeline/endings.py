@@ -7,8 +7,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 from aigm.core import GameState
-from aigm.core.standing import HIGH, LOW, RELATIONSHIP, STANDING, moved, standing
-from aigm.pipeline.plan import PACK, Plan, end_plan, ended, finished, people_changed
+from aigm.core.standing import RELATIONSHIP, STANDING, moved, standing
+from aigm.pipeline.plan import PACK, Plan, end_plan, ended, finished, people_changed, plans_of
 from aigm.pipeline.when import When
 from aigm.ruleset import StateDelta
 
@@ -34,22 +34,26 @@ def ending_deltas(
     """The first ending that has come about, with all it changes, on the turn it does. The
     pack's adventure, its ``plan``, ends only once, so nothing more comes of the others. Run
     it after the plan's own upkeep too: an ending says more than that the plan was beaten."""
+    if plan is None or plan not in plans_of(state, plan):  # it never ran in this campaign
+        return []
     over = ended(state).get(PACK)
     if over is not None and finished(state).get(PACK) != state.turn:
         return []
     end = next((e for e in endings if e.on.met(state)), None)
     if end is None or any(over == e.text for e in endings):
         return []
-    deltas = [end_plan(state, PACK, plan.moves if plan else (), end.text)]
+    deltas = [end_plan(state, PACK, plan.moves, end.text)]
     deltas += people_changed(state, end.dies, end.goes, end.text)
-    deltas += [StateDelta("set", pid, "description", now) for pid, now in end.places.items()]
+    known = state.entities  # one added to the pack later may not be there
+    deltas += [
+        StateDelta("set", pid, "description", now)
+        for pid, now in end.places.items()
+        if pid in known
+    ]
     for eid, points in end.standing.items():
-        attrs = state.entities[eid].attrs
-        if state.entities[eid].kind != "character":
-            deltas.append(StateDelta("set", eid, STANDING, moved(attrs, points)))
-        elif (score := standing(attrs)) is not None:
-            score = max(LOW, min(HIGH, score + points))
-            deltas.append(
-                StateDelta("set", eid, RELATIONSHIP, {**attrs[RELATIONSHIP], "score": score})
-            )
+        person = eid in known and known[eid].kind == "character"
+        if eid not in known or (person and standing(known[eid].attrs) is None):
+            continue  # nobody who knows the party
+        key = RELATIONSHIP if person else STANDING
+        deltas.append(StateDelta("set", eid, key, moved(known[eid].attrs, points, key)))
     return deltas

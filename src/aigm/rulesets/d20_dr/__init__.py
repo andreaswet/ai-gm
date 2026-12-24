@@ -1583,6 +1583,8 @@ class D20DR:
         voyage.sail_day(
             *(self.pack.sea, changes, here, block, action.params, dice, action.route),
             beside=prize[1] if prize else None,
+            aboard=[eid for eid in state["scene"]["present"] if eid in changes],
+            loss=self.pack.rest.starving_loss,
         )
         summary = f"{changes.name(here)} sails for a day"
         return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
@@ -1678,15 +1680,15 @@ class D20DR:
     ) -> Passage:
         sea, changes, ship, block = self._under_sail(state)
         aboard = [eid for eid in state["scene"]["present"] if eid in changes]
-        voyage = sailing.Voyage(sea, chart, self.pack.ships, changes, ship, block, course, seed)
-        return voyage.sail(until, aboard)
+        held = (sea, chart, self.pack.ships, changes, ship, block, course, seed)
+        return sailing.Voyage(*held, self.pack.rest.starving_loss).sail(until, aboard)
 
     def forecast(
         self, state: JSON, course: JSON, chart: Terrain, seed: int
     ) -> tuple[tuple[int, int, int], ...]:
         sea, changes, ship, block = self._under_sail(state)
-        voyage = sailing.Voyage(sea, chart, self.pack.ships, changes, ship, block, course, seed)
-        return voyage.forecast()
+        held = (sea, chart, self.pack.ships, changes, ship, block, course, seed)
+        return sailing.Voyage(*held, self.pack.rest.starving_loss).forecast()
 
     def weather(self, state: JSON, seed: int) -> str:
         sea, clock = self.pack.sea, int(state.get("clock", 0))

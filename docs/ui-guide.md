@@ -182,7 +182,9 @@ characters.
 - The ship's hull, crew and cannons stand first, each with its most ("Hull: 14 of 30", "Crew: 9 of
   10", "Cannons: 5 of 8 · weaker broadsides"), with a few words only when a broadside is weakened. A
   boat without cannons has no such line (D-266). "Fights worse: no rum, low spirits" follows only
-  when it is so, the worst reason first and without numbers (D-295). Then come the stores.
+  when it is so, the worst reason first and without numbers (D-295). Then come the stores,
+  each in days; water and food that are gone say "none, deaths in 3 days" or "none, the crew is
+  dying" (D-299).
 - A sea fight has a docked panel (D-295). "At a glance" stands above the buttons with two ships,
   and under them with more, so the actions stay in view. It has a row per ship, ours first:
   name, a hull bar, and for an enemy how far off she is, on which side and whether "guns bear". Under "Fights worse: …" come at most six buttons, each a whole round: Broadside, Close in,

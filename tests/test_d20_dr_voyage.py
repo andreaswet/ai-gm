@@ -127,7 +127,7 @@ def test_the_encounter_die_tells_the_gm(rs):
 def test_stores_run_out_and_lower_crew_skill(rs):
     state = _state(rs, food=1, water=5, rum=1)
     day = _do(rs, state, "sail", to="Port Rot", hexes=9, heading="south")
-    assert "The food has run out." in day.details["notes"]
+    assert "The food has run out. The crew starts to die in 8 days." in day.details["notes"]
     block = rs.pack.ships["cog"]
     held = {**_apply(state, day)["entities"]["gull"]["ship"]}
     from aigm.rulesets.d20_dr import ships

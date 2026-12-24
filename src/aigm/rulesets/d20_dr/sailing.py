@@ -38,6 +38,7 @@ from aigm.rulesets.d20_dr import (
 )
 from aigm.rulesets.d20_dr.others import Other, in_sight
 from aigm.rulesets.d20_dr.pets import free_id
+from aigm.rulesets.d20_dr.rolls import Roll as Harm
 from aigm.rulesets.d20_dr.sea import Meeting, Sea
 from aigm.rulesets.d20_dr.sheet import DAY, HOUR, Changes
 from aigm.rulesets.d20_dr.ships import ShipType
@@ -127,11 +128,16 @@ def _lost(names: Sequence[str]) -> str:
     return f"{names[0]} and {len(names) - 1} more are lost from sight." if names else ""
 
 
+def _day_seed(seed: int, ship: str, what: str, day: int) -> int:
+    """So a calendar day gives the same however often the voyage stops."""
+    text = f"{seed}:{ship}:{what}:{day}"
+    return int.from_bytes(hashlib.sha256(text.encode()).digest()[:8], "big") >> 1
+
+
 def _met(sea: Sea, seed: int, ship: str, day: int) -> tuple[Dice, int | None]:
     """The dice of a calendar day with its encounter die thrown, and the clock time something
     is met, if at all."""
-    text = f"{seed}:{ship}:sea:{day}"
-    dice = Dice(int.from_bytes(hashlib.sha256(text.encode()).digest()[:8], "big") >> 1)
+    dice = Dice(_day_seed(seed, ship, "sea", day))
     (rolled,) = dice.roll(1, sea.encounter, label="sea encounter")
     if rolled != 1:
         return dice, None
@@ -213,6 +219,8 @@ class Voyage:
     block: JSON
     course: JSON
     seed: int
+    loss: Harm
+    """What a character loses in a day of thirst or hunger."""
 
     def __post_init__(self) -> None:
         self.known: int | None = None  # the last day whose weather a forecast may use
@@ -318,6 +326,7 @@ class Voyage:
         gone: list[tuple[str, tuple[tuple[int, int, int], ...]]] = []
         lost: list[str] = []
         rolls: list[Roll] = []
+        toll = voyage.Toll()
         facts, arrivals = [], []
         stop, met = "ordered", ""
         dying = [due for eid in aboard if (due := sheet.dies_at(changes[eid])) and due > start]
@@ -356,9 +365,13 @@ class Voyage:
             day = (now - 1) // DAY
             dice, at = _met(sea, seed, ship, day) if sea.encounter else (Dice(0), None)
             if now % DAY == 0:
-                if out := voyage.use_stores(held):
+                notes += (out := voyage.use_stores(held))
+                crew = {**self.block, **held}["crew"]
+                hands = (crew, convoy.away(convoy.brought(changes, held, self.types)))
+                own = Dice(_day_seed(seed, ship, "stores", day))
+                if toll.day(changes, held, hands, aboard, self.loss, own) or out:
                     stop = "event" if stop == "ordered" else stop
-                    notes += [f"The {store} has run out." for store in out]
+                rolls += own.log
             sky = self._sky(now)
             if now == sky.breaks and not run.arrived:
                 notes += self._storm(sky)
@@ -376,6 +389,7 @@ class Voyage:
             if at == now or (at is None and now % DAY == 0):
                 rolls += dice.log  # shown once the day's die is settled, so it gives nothing away
 
+        notes += toll.words(changes)
         for day in range(start // DAY, (run.clock - 1) // DAY + 1) if sea.weather else ():
             sky = self._sky(day * DAY)
             # The hour of a storm still to come stays hidden from a ship at sea.
@@ -444,6 +458,7 @@ class Voyage:
         changes.set(ship, "ship", held)
         if run.arrived and to is not None and changes[to].get("scale") == "location":
             leave_chart(changes, ship)
+            changes.set(ship, "ship", {**changes[ship]["ship"], voyage.DRY: None})  # water ashore
             for other in self.fleet:
                 others.forget(changes, other.id, IN_SIGHT_OF, SIGHTED)
         else:

@@ -44,6 +44,13 @@ FOE_BREAKS = "foe_breaks"
 BREAK_POINTS = ("first_blood", "half", "leader", "never")
 """``leader``: it flees once a leader on its side is down (D-208)."""
 
+FOE_AIM = "foe_aim"
+"""The attribute holding how a setting's foe moves on a fight board: one of :data:`FOE_AIMS`
+(D-310). A ruleset that knows the idea applies it; others ignore it."""
+
+FOE_AIMS = ("close_in", "keep_distance", "hold", "protect")
+"""``hold``: it stays about its first square. ``protect``: it stays by its side's leader."""
+
 START_JOINS = "start_joins"
 """The attribute holding the round in which a hidden start foe joins the fight (D-208)."""
 

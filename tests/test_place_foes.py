@@ -199,9 +199,10 @@ def test_waiting_foes_start_no_fight_on_the_first_turn() -> None:
 
 
 def test_a_foe_row_may_give_a_purpose_and_a_breaking_point(tmp_path: Path) -> None:
-    from aigm.ruleset import FOE_BREAKS, FOE_PURPOSE
+    from aigm.ruleset import FOE_AIM, FOE_BREAKS, FOE_PURPOSE
 
     more = 'purpose = "Keep strangers from the altar until the rite is done"\nbreaks = "half"\n'
+    more += 'aim = "hold"\n'
     (foe,) = load_setting_pack(_pack(tmp_path, FOES + more)).place_foes["east_landing"]
     assert (foe.purpose, foe.breaks) == (
         "Keep strangers from the altar until the rite is done",
@@ -209,13 +210,18 @@ def test_a_foe_row_may_give_a_purpose_and_a_breaking_point(tmp_path: Path) -> No
     )
     made = foe_entities("altar_foe", [foe], 1)
     assert made[0].attrs[FOE_PURPOSE] == foe.purpose and made[0].attrs[FOE_BREAKS] == "half"
+    assert made[0].attrs[FOE_AIM] == "hold"
     plain = foe_entities("x", [StartFoe("cutpurse", 1, "Thief")], 1)
     assert FOE_PURPOSE not in plain[0].attrs and FOE_BREAKS not in plain[0].attrs
 
 
 @pytest.mark.parametrize(
     ("line", "error"),
-    [('breaks = "soon"\n', "breaks at one of"), (f'purpose = "{"w " * 21}"\n', "at most 20 words")],
+    [
+        ('breaks = "soon"\n', "breaks at one of"),
+        ('aim = "x"\n', "aim is one of"),
+        (f'purpose = "{"w " * 21}"\n', "at most 20 words"),
+    ],
 )
 def test_a_bad_purpose_or_breaking_point_is_refused(tmp_path: Path, line: str, error: str) -> None:
     with pytest.raises(SettingPackError, match=error):
@@ -263,9 +269,15 @@ def test_the_narrator_is_told_what_foes_are_here_for_and_when_their_fight_ends()
 
 
 def test_a_character_taken_as_a_waiting_foe_gets_its_purpose_and_breaking_point() -> None:
-    from aigm.ruleset import FOE_BREAKS, FOE_PURPOSE
+    from aigm.ruleset import FOE_AIM, FOE_BREAKS, FOE_PURPOSE
 
-    attrs = {"name": "Orc", START_FOE: "orc", FOE_PURPOSE: "hold the altar", FOE_BREAKS: "half"}
+    attrs = {
+        "name": "Orc",
+        START_FOE: "orc",
+        FOE_PURPOSE: "hold the altar",
+        FOE_BREAKS: "half",
+        FOE_AIM: "hold",
+    }
     waiting = {"altar": [Entity("altar_foe_1", "character", attrs)]}
     state = _state("altar")
     state.add(Entity("grunt", "character", {"label": "an orc"}))
@@ -274,3 +286,4 @@ def test_a_character_taken_as_a_waiting_foe_gets_its_purpose_and_breaking_point(
         state = apply_delta(state, delta)
     grunt = state.entities["grunt"].attrs
     assert (grunt[FOE_PURPOSE], grunt[FOE_BREAKS]) == ("hold the altar", "half")
+    assert grunt[FOE_AIM] == "hold"

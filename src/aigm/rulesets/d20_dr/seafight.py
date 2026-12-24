@@ -27,7 +27,7 @@ from aigm.core import hexes
 from aigm.core.hexes import Hex, HexBoard
 from aigm.dice import Dice
 from aigm.ruleset import JSON, IntentError
-from aigm.rulesets.d20_dr import fight, sheet, ships, voyage, waters, yard
+from aigm.rulesets.d20_dr import fight, guns, sheet, ships, voyage, waters, yard
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
 from aigm.rulesets.d20_dr.sea import Sea
 from aigm.rulesets.d20_dr.sheet import Changes
@@ -246,6 +246,12 @@ class Sail:
             notes.append(f"{name}'s {order.replace('_', ' ')} miss {aim}.")
             return
         damage = sheet.roll(self.dice, roll_of(block[order], order), f"{name} {order}")
+        full, manned = self.cannons(sid)
+        whole = damage
+        if order == guns.BROADSIDES and full:
+            damage = guns.weaken(damage, self.types[block["type"]], self.sea.upgrades, block)
+        if damage < whole:
+            notes.append(f"{name} fires {manned} of {full} cannons, which does less damage.")
         target_block = self.block(target)
         if d20 == 20:
             damage *= 2
@@ -258,6 +264,17 @@ class Sail:
         self.hurt(target, damage, f"{name}'s {order.replace('_', ' ')}")
         if d20 == 20:
             self.falter(target, "a crit")
+
+    def cannons(self, sid: str) -> tuple[int, int]:
+        """A ship's full set of cannons, and how many of them can be fired now."""
+        block = self.block(sid)
+        ship = (self.types[block["type"]], self.sea.upgrades, block)
+        return guns.most(*ship), guns.fired(*ship)
+
+    def silent(self, sid: str, order: str) -> bool:
+        """Whether a broadside has cannons to count and none that can be fired."""
+        full, manned = self.cannons(sid)
+        return order == guns.BROADSIDES and full > 0 and not manned
 
     def attacks(self, sid: str, order: str) -> int:
         block = self.block(sid)
@@ -485,8 +502,9 @@ def _score(sail: Sail, sid: str, at: Hex, facing: int, foe: Hex) -> tuple[int, i
     distance = hexes.distance(at, foe)
     if "monster" in sail.traits(sid):
         return (0, distance)  # a beast closes in to ram
-    guns = "broadsides" in block and "broadsides" not in block["misfired"]
-    aimed = guns and distance <= sail.range() and in_arc(at, facing, foe)
+    ready = "broadsides" in block and "broadsides" not in block["misfired"]
+    ready = ready and not sail.silent(sid, "broadsides")
+    aimed = ready and distance <= sail.range() and in_arc(at, facing, foe)
     return (0 if aimed else 1, abs(distance - 2))
 
 
@@ -526,6 +544,8 @@ def enemy_turn(sail: Sail, sid: str, party: str) -> None:
         if not sail.afloat(party):
             break
         if order not in block or order in block["misfired"] or not in_range:
+            continue
+        if sail.silent(sid, order):
             continue
         if order == "broadsides" and not in_arc(at, facing, foe):
             continue
@@ -857,9 +877,9 @@ def _party_fire(sail: Sail, party: str, order: str, target: object, by: str | No
     if target is None and len(foes) == 1:
         target = foes[0]
     if (target is None and not foes) or (target in sail.fight["foes"] and target not in foes):
-        guns = order.replace("_", " ")
+        name = order.replace("_", " ")
         sail.changes.notes.append(
-            f"The {guns} hold fire: the target is gone or has struck its colours."
+            f"The {name} hold fire: the target is gone or has struck its colours."
         )
         return
     if target not in foes:
@@ -870,6 +890,8 @@ def _party_fire(sail: Sail, party: str, order: str, target: object, by: str | No
         raise IntentError(f"{sail.changes.name(party)} has no {order.replace('_', ' ')}")
     if order in block["misfired"]:
         raise IntentError(f"the {order.replace('_', ' ')} misfired and need repair first")
+    if sail.silent(party, order):
+        raise IntentError(f"{sail.changes.name(party)} has no cannons the crew can fire")
     at, aim = _hex(sail.spot(party)), _hex(sail.spot(target))
     if hexes.distance(at, aim) > sail.range():
         raise IntentError(f"{sail.changes.name(target)} is out of range")

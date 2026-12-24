@@ -32,6 +32,7 @@ The pack's ``[sea]`` table:
 - ``[sea.nations]``: what beating a nation's ship does, see ``nations`` (D-256).
 - ``[sea.notoriety]`` and ``[sea.hunters.<id>]``: who comes for a party that beats many, see
   ``notoriety`` (D-258).
+- ``cannon_slot``: how many spare cannons fill one cargo slot (default 4, see ``guns``).
 - ``hex``: how long one hex of a ship's speed is, in the setting map's unit, for sailing
   freely on a map with a chart (D-238). Left out, ships sail by the day on every map.
 - Repairs, careening, upgrades and the crew's spirits: see ``yard``.
@@ -311,6 +312,7 @@ class Sea:
     out_of: tuple[tuple[str, int], ...] = ()
     damaged: tuple[tuple[int, int], ...] = ()
     short_handed: int = 0
+    cannon_slot: int = 4
     morale: int = 4
     repair: Repair | None = None
     spirits: Spirits | None = None
@@ -467,5 +469,6 @@ def _crew(sea: Mapping[str, Any], where: str, types: Mapping[str, Any]) -> dict[
         "out_of": tuple(out_of.items()),
         "damaged": tuple(sorted((int(p), int(c)) for p, c in damaged)),
         "short_handed": _int(sea, "short_handed", where, 0),
+        "cannon_slot": _int(sea, "cannon_slot", where, 4, 1),
         "morale": _int(sea, "morale", where, 4),
     }

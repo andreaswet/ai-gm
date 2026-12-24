@@ -59,7 +59,7 @@ from aigm.rulesets.d20_dr import (
     features,
     fight,
     growth,
-    hold,
+    guns,
     nations,
     notoriety,
     others,
@@ -573,6 +573,21 @@ class D20DR:
                     },
                 },
                 {
+                    "description": "Cannons on the party's ship: mount spare ones from the hold, "
+                    "stow mounted ones in it, or lose them for good (thrown overboard, sold, "
+                    "taken).",
+                    "properties": {
+                        "kind": {"const": "cannons"},
+                        "params": {
+                            "required": ["way", "count"],
+                            "properties": {
+                                "way": {"enum": list(guns.WAYS)},
+                                "count": {"type": "integer"},
+                            },
+                        },
+                    },
+                },
+                {
                     "description": "Use a relic the character carries (its power works, "
                     "then a Spirit test). Name the targets when it has any.",
                     "properties": {
@@ -833,6 +848,7 @@ class D20DR:
             "upgrade_ship": self._upgrade_ship,
             "pay_officials": self._pay_officials,
             "stow_cargo": self._stow_cargo,
+            "cannons": self._cannons,
             "crew_event": self._crew_event,
             "crew_specialist": self._crew_specialist,
             "sing": self._sing,
@@ -1421,8 +1437,7 @@ class D20DR:
             course,
             sailing.ahead(course),
             (
-                *voyage.stores_left(block),
-                *hold.facts(block),
+                *sailing.ship_facts(self.pack.sea, self.pack.ships, block),
                 *notoriety.facts(self.pack.sea, changes),
             ),
             f"{name} can't sail mid-fight"
@@ -1550,6 +1565,11 @@ class D20DR:
             raise IntentError("no one shifts cargo mid-fight")
         yard.stow(changes, here, block, action.params)
         return self._done(here, "cargo", changes)
+
+    def _cannons(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+        here, block, sea = self._at_rest(action, state, changes)
+        guns.shift(changes, here, self.pack.ships[block["type"]], sea, block, action.params)
+        return self._done(here, "cannons", changes)
 
     def _magic_here(self, state: JSON, actor: str) -> tuple[set[str], list[str]]:
         here = {*((state.get("scene") or {}).get("present") or ()), actor}

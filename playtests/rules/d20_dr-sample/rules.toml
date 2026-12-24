@@ -650,6 +650,7 @@ ram = "d8"
 crew_min = 6
 crew_max = 20
 cargo = 8
+cannons = 10
 
 [ships.warship]
 name = "Warship"
@@ -667,6 +668,7 @@ ram = "d8"
 crew_min = 40
 crew_max = 120
 cargo = 4
+cannons = 24
 
 [ships.ghost_cog]
 name = "Ghost cog"
@@ -682,6 +684,7 @@ ram = "d8"
 crew_min = 6
 crew_max = 20
 cargo = 8
+cannons = 10
 traits = ["winds_of_hell", "undead_fortitude", "terrifying", "never_yields"]
 
 [ships.sea_beast]

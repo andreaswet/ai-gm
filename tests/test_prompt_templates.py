@@ -184,6 +184,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "foe_purpose_end.v1.md",
         "grimoire.v1.md",
         "encounter.v2.md",
+        "encounter_own.v1.md",
         "omen.v1.md",
         "new_place.v1.md",
         "law.v1.md",

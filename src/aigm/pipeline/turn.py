@@ -401,7 +401,6 @@ from aigm.pipeline.story import (
 from aigm.pipeline.tables import (
     NEW_PLACE_SCHEMA,
     OMEN_SCHEMA,
-    OWN_ENCOUNTER,
     Asked,
     Row,
     Table,
@@ -639,6 +638,8 @@ class TurnPrompts:
     """How to name the places the party's leads go to, added to the narrator's brief (D-177)."""
     encounter: str = field(default_factory=lambda: load_fragment("encounter", 2))
     """An encounter from the setting's table, added to the narrator's brief (D-128)."""
+    encounter_own: str = field(default_factory=lambda: load_fragment("encounter_own", 1))
+    """One the narrator makes up, on a walk that uses no row of the table (D-335)."""
     omen: str = field(default_factory=lambda: load_fragment("omen", 1))
     """An omen the GM asked for, added to the narrator's brief (D-128)."""
     new_place: str = field(default_factory=lambda: load_fragment("new_place", 1))
@@ -2605,7 +2606,8 @@ class TurnPipeline:
                 if region_table(new_state, self.encounters) and self.ruleset.meets_on_foot(dice):
                     dark = self._dark(new_state)
                     _, row, met = encounter(new_state, self.encounters, dice, self.tables, dark)
-                    brief += encounter_brief(row, self.prompts.encounter) or OWN_ENCOUNTER
+                    brief += encounter_brief(row, self.prompts.encounter)
+                    brief += "" if row else f"\n{self.prompts.encounter_own}"
         acts_done = [(a.actor, a.kind) for a in (action, *(a for a, _ in also)) if a is not None]
         unread = unread_parts(intent_out, player_input, acts_done, new_state.pcs(self.player_id))
         brief += unread_brief(unread, self.prompts.unread)

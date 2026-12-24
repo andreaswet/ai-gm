@@ -1478,6 +1478,8 @@ class CampaignSession:
             return button
         values = [value for value, _ in button.options] or [None]
         previews = [self._preview(actor, button.id, value, state) for value in values]
+        if not any(previews):  # no roll to tell: the button's own prices and amounts stay
+            return button
         rolls, roll_extra = _shared([p.parts if p else () for p in previews])
         whys, why_extra = _shared([p.reasons if p else () for p in previews])
         return replace(

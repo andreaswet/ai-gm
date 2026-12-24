@@ -191,6 +191,7 @@ def test_a_ship_that_gave_up_out_of_reach_can_still_be_boarded(rs):
         assert after["entities"]["gull"]["ship"]["boarded"] == "raven"
         assert after["entities"]["raven"]["ship"]["boarded"] == "gull"
         assert result.details["slip"] == [["Boarded", "The Raven"]]
+        assert result.details.get("to_tell", False) is ("broken" in beaten)
         fights = "surrendered" not in " ".join(result.details["notes"])
         assert fights is (beaten == {"hp": 0})
 

@@ -2093,6 +2093,8 @@ class D20DR:
                 seafight.lash(changes, self.pack.ships, here, prize, lies)
                 changes.tick(1)
                 told = {"test_label": "", "slip": [["Boarded", changes.name(prize)]]}
+                if theirs.get("broken"):  # no one resists: the looting begins (D-305)
+                    told = {**LOOTED, **told}
                 summary = f"{who} boards {changes.name(prize)}"
                 details = {"notes": changes.notes, **told}
                 return Resolution(True, summary, deltas=changes.deltas, details=details)

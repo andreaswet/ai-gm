@@ -23,6 +23,7 @@ from aigm.llm.fake import FakeProvider
 from aigm.llm.prompts import load_fragment
 from aigm.pipeline.apply import _apply_checked
 from aigm.pipeline.charts import here_on_map, map_brief
+from aigm.pipeline.pace import held_days
 from aigm.pipeline.passages import (
     berth,
     chase,
@@ -834,6 +835,28 @@ def test_a_new_campaign_sails_before_its_first_turn(game: CampaignSession, tmp_p
     assert played._state.to_json() == start == _open(game, data)._state.to_json()
     with pytest.raises(LookupError):
         played.undo_turn(0, legs=0)
+
+
+def test_a_changed_plot_after_the_first_voyage_is_undone_with_it(
+    game: CampaignSession, tmp_path: Path
+) -> None:
+    game.undo_turn()
+    game.set_plot("off")
+    start, clock = game._state.to_json(), game.sea_view().clock  # type: ignore[union-attr]
+    game.stop_ship(Order("thorn_landing"), clock, clock + 5 * HOUR)
+    legs = 1
+    while game._state.clock // DAY == clock // DAY:
+        game.stop_ship(Order(), game._state.clock, game._state.clock + 4 * HOUR)
+        legs += 1
+    game.set_plot("full")
+    assert game.plot_pace() == "full" and held_days(game._state) == 1
+    again = _open(game, tmp_path / "data")
+    assert again._state.to_json() == game._state.to_json()
+    assert len(again.summary().sailed) == legs
+    for left in range(legs, 0, -1):
+        again.undo_turn(0, legs=left)
+    assert again._state.to_json() == start and held_days(again._state) == 0
+    assert _open(game, tmp_path / "data")._state.to_json() == start
 
 
 def test_the_next_turn_hears_of_the_voyage(game: CampaignSession) -> None:

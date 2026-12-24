@@ -9,7 +9,7 @@
 - **Gentle:** the plans' days pass at half the speed, a failed roll no longer brings a plan closer, and a stalled scene gets its move after six turns instead of three.
 - **Off:** the plans' days stand still, a move that was about to play out waits, no new adventure is written, and a stalled scene gets no move. What already happened stays in the world: traces, news and clues.
 - The plans have days of their own, which fall behind the game clock. So a change loses nothing, and the plot goes on from where it stood. Groups' goal days follow the plans.
-- Code does all of this. No prompt says how hard to push. A change made in play is saved as a turn of its own with no model call, as a bond is (D-104), so undo and replay keep it.
+- Code does all of this. No prompt says how hard to push. A change made in play is saved as a turn of its own with no model call, as a bond is (D-104), so undo and replay keep it. Before the first turn but after a voyage, the change is kept with that voyage, and undoing the voyage undoes it too.
 
 **Not in this:** place threats, omens, errands, the law, and people who come back. They answer what the party does, or belong to the setting.
 

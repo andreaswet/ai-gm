@@ -1305,8 +1305,8 @@ class CampaignSession:
 
     def set_plot(self, chosen: str) -> None:
         """The player changes how hard the plot pushes, from today on. Saved as
-        :meth:`set_bond` saves, so undo and replay keep it. Raises ``ValueError`` for an
-        unknown choice."""
+        :meth:`set_bond` saves, so undo and replay keep it; before the first turn but after
+        a voyage, with that voyage. Raises ``ValueError`` for an unknown choice."""
         with self._open() as store:
             if self._waiting_turn() is not None:
                 raise TurnWaitingError
@@ -1315,7 +1315,19 @@ class CampaignSession:
             if not deltas:
                 return
             if not self._state.turn:
-                store.replace_initial_state(apply_recorded_delta(store.load_campaign()[3], *deltas))
+                latest = self._latest
+                if latest is not None and latest.sailed:
+                    # It counts the days sailed, so it goes with that voyage, undo included.
+                    last = max(n for n, leg in enumerate(latest.legs) if not leg.gear)
+                    legs, done = [*latest.legs], latest.legs[last].resolution
+                    done = replace(done, deltas=[*done.deltas, *deltas])
+                    legs[last] = replace(legs[last], resolution=done)
+                    self._latest = replace(latest, legs=legs)
+                    store.save_legs(self._latest, [])
+                    self._changed_past()
+                else:
+                    start = store.load_campaign()[3]
+                    store.replace_initial_state(apply_recorded_delta(start, *deltas))
                 self._state = apply_recorded_delta(self._state, *deltas)
                 return
             turn = self._state.turn + 1

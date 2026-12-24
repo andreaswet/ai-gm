@@ -60,8 +60,8 @@ sections, Bonds and Portrait sit behind tabs, one at a time (D-168).
   all actions share, one HP bar per creature. What stands beside the mouse on the 3D fight
   board, or above the bar after a tap, may repeat a name and its HP (D-259, D-265).
 - A portrait of someone the player has met opens that person's profile, a
-  drawer of its own: the picture, name, role, last place, HP, relationship and
-  "What you know". It shows only what the People page shows. A companion who
+  drawer of its own: the picture, name, role, last place, HP, what they
+  remember and "What you know". It shows only what the People page shows. A companion who
   travels with the party has a profile too.
 - A hero's portrait picks who acts this turn: a thicker red frame marks the pick (D-203), and a
   note above the tool row names them ("Tamsin acts"). Tapping again goes back
@@ -174,8 +174,8 @@ characters.
 - Today's weather at sea stands last among the ship's stores ("Weather: Fog"). When a storm is
   coming the ship stops as the day begins with a line that says so and one that names both choices: shelter in a port, or sail on.
   The arrival on the course line follows the weather while the ship sails (D-251).
-- The People page starts with the setting's nations, if it has any: name, step and meter as for
-  a person, and one line on what a low or high standing does (D-256). They have no portrait and
+- The People page starts with the setting's nations, if it has any: name, one word for how
+  it stands with the party, and one line on what a low or high standing does (D-256). They have no portrait and
   no profile. Groups the story names are not listed. A ship's flag is part of its name.
 - The ship's crew and cannons stand first, each with its most ("Crew: 9 of 10", "Cannons: 5 of 8 ·
   weaker broadsides"), with a few words only when a broadside is weakened. A boat without cannons

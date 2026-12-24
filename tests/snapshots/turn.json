@@ -310,6 +310,10 @@
            "amends"
           ]
          },
+         "what": {
+          "description": "Only for real help, real harm, lie or theft found out, betrayal, defining act: the deed as they would say it to the player, at most 15 plain words, such as 'You left me in the water.'",
+          "type": "string"
+         },
          "witness": {
           "enum": [
            "seen",
@@ -1379,6 +1383,25 @@
          "area",
          "lead",
          "told"
+        ],
+        "type": "object"
+       },
+       "type": "array"
+      },
+      "repaid": {
+       "description": "People who this turn paid the player back for the deed the brief said they remember, with a quote of at most 30 words from the narration that shows it. Leave this out unless the message lists it under fields open this turn.",
+       "items": {
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "quote": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "quote"
         ],
         "type": "object"
        },

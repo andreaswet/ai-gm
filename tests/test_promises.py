@@ -94,7 +94,14 @@ def test_breaking_the_players_promise_counts_as_a_lie_found_out() -> None:
     broke = {"promises_broken": [{"person": "osk", "promise": 1, "reason": "Sold the pole"}]}
     deltas, acts, bad = _run(broke, state)
     assert bad == [] and deltas[0].value[0]["status"] == "broken"
-    assert acts == [{"id": "osk", "kind": "lie or theft found out", "witness": "seen"}]
+    assert acts == [
+        {
+            "id": "osk",
+            "kind": "lie or theft found out",
+            "witness": "seen",
+            "what": "You broke your promise: Bring his pole",
+        }
+    ]
     # The extractor's own act for that person stands.
     own = {"acts": [{"id": "osk", "kind": "real harm", "witness": "seen"}]}
     assert with_acts(own, acts) == own

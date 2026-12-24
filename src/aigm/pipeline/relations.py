@@ -44,6 +44,9 @@ ACTS = {
 """Points for each kind of act, seen with the character's own eyes. Harm is about double
 the same size of help."""
 HELP = ("small help", "real help")
+BIG = ("real help", "real harm", "lie or theft found out", "betrayal", "defining act")
+"""Acts that stay with someone as a memory of the deed itself (D-273)."""
+WHAT_WORDS = 15
 WITNESS = {"seen": 1.0, "their people": 0.5, "heard": 0.25}
 """How much of an act counts, by how the character knew of it."""
 DEPTH = {"Warm": 0.75, "Friendly": 0.5, "Close": 0.25}
@@ -63,6 +66,11 @@ ACTS_SCHEMA: JSON = {
             "id": {"type": "string"},
             "kind": {"enum": list(ACTS)},
             "witness": {"enum": list(WITNESS)},
+            "what": {
+                "type": "string",
+                "description": f"Only for {', '.join(BIG)}: the deed as they would say it to the "
+                f"player, at most {WHAT_WORDS} plain words, such as 'You left me in the water.'",
+            },
         },
     },
 }
@@ -113,6 +121,13 @@ def relation_deltas(
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
     """Code's relationship changes from the extractor's ``knows`` first meetings and its
     ``acts``, and the rejected entries with why (D-067)."""
+    return priced_acts(report, state, pcs)[:2]
+
+
+def priced_acts(
+    report: object, state: GameState, pcs: Collection[str]
+) -> tuple[list[StateDelta], list[tuple[object, str]], list[JSON]]:
+    """``relation_deltas``, and the acts that were accepted and changed a feeling (D-273)."""
     data = report if isinstance(report, dict) else {}
     rels: dict[str, JSON] = {}
     bad: list[tuple[object, str]] = []
@@ -139,6 +154,7 @@ def relation_deltas(
         bad.append((acts, "acts must be a list"))
         acts = []
     moved: set[str] = set()
+    counted: list[JSON] = []
     for row in acts:
         eid = row.get("id") if isinstance(row, dict) else None
         kind = row.get("kind") if isinstance(row, dict) else None
@@ -156,10 +172,12 @@ def relation_deltas(
         else:
             rel = rels.get(eid) or relationship(state, eid) or start("curious")
             assert rel is not None
-            _, rels[eid] = price(rel, kind, witness)
+            points, rels[eid] = price(rel, kind, witness)
             moved.add(eid)
+            if points:
+                counted.append(row)
     deltas = [StateDelta("set", eid, RELATIONSHIP, rel) for eid, rel in rels.items()]
-    return deltas, bad
+    return deltas, bad, counted
 
 
 def _group(state: GameState, eid: object) -> bool:

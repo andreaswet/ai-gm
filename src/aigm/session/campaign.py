@@ -66,13 +66,13 @@ from aigm.pipeline.bonds import LINE_WORDS, bonds_of, set_bond
 from aigm.pipeline.charts import AREA, AT, locate, vague
 from aigm.pipeline.companions import BOND, COMPANION
 from aigm.pipeline.deaths import dead
+from aigm.pipeline.deeds import memories
 from aigm.pipeline.details import FACTS, open_about
 from aigm.pipeline.extraction import LAST_PLACE, matters, shortened
 from aigm.pipeline.intent import START_FOE, place_foe_deltas
 from aigm.pipeline.items import ITEMS, carried
 from aigm.pipeline.jobs import OPEN, STATUSES, jobs, next_step
 from aigm.pipeline.prepared import heard_rumors, start_goal, start_rumors
-from aigm.pipeline.relations import relationship
 from aigm.pipeline.rounds import (
     is_telling,
     round_starts,
@@ -153,6 +153,7 @@ HIDDEN = (
     "sheet_tries",
     "more_tries",
     "relationship",
+    "remembers",
     "knows_player",
     "companionship",
     "creation",
@@ -163,8 +164,8 @@ HIDDEN = (
     "past_wants",
 )
 """Fields only the AI reads: hidden notes (D-032), the full people sheet (D-068), the raw
-relationship record (D-067; the People tab shows its step), what they know (D-070) and a
-companion's record (D-067)."""
+relationship record (D-067), what they know (D-070) and a companion's record (D-067). What
+they remember has its own place on the People tab (D-273)."""
 """A character's hidden text (D-032): the AI reads it, the player never sees it."""
 
 INTENT_ERROR_MESSAGE = "I couldn't resolve that action. Try rephrasing or naming your target."
@@ -426,14 +427,14 @@ class PersonView:
     id: str
     name: str
     place: str | None
-    step: str | None
-    score: int | None
     health: tuple[int, int] | None
     description: str
     role: str | None = None
     foe: bool = False
     """Fighting the party now, or placed as a start's foe (issue #453)."""
     dead: bool = False
+    remembers: tuple[tuple[str, str], ...] = ()
+    """What they remember the player for, newest first: the deed, and where and when (D-273)."""
 
 
 @dataclass(frozen=True)
@@ -442,7 +443,6 @@ class NationView:
 
     name: str
     step: str
-    score: int
     means: str
     """What that does now, in the rules' words, or empty."""
 
@@ -2065,7 +2065,6 @@ class CampaignSession:
                 continue
             seen = _for_player(entity.attrs)
             place = state.entities.get(place_id)
-            rel = relationship(state, eid)
             description = seen.get("description")
             role = seen.get("role")
             if isinstance(description, str) and not matters(entity.attrs):
@@ -2075,16 +2074,21 @@ class CampaignSession:
                     eid,
                     entity_title(seen) or eid,
                     entity_title(place.attrs) if place else None,
-                    step(rel["score"]) if rel else None,
-                    rel["score"] if rel else None,
                     self.ruleset.health(entity.to_json()),
                     description if isinstance(description, str) else "",
                     role.strip() if isinstance(role, str) and role.strip() else None,
                     _foe(state, eid, pcs),
                     dead(state, eid),
+                    tuple(self._memory(state, m) for m in reversed(memories(state, eid))),
                 )
             )
         return people[::-1]
+
+    def _memory(self, state: GameState, memory: JSON) -> tuple[str, str]:
+        place = state.entities.get(memory.get("place") or "")
+        day = clock_label(memory.get("at", 0), self.ruleset.clock_units()[-1:])
+        where = [entity_title(place.attrs) if place else None, day]
+        return memory["what"], " · ".join(filter(None, where))
 
     def nations(self) -> list[NationView]:
         """The setting's nations and how each stands with the party (D-256)."""
@@ -2095,7 +2099,6 @@ class CampaignSession:
             NationView(
                 str(nation["name"]),
                 step(group_score(nation)),
-                group_score(nation),
                 rules.nation_means(nation) if isinstance(rules, NationRules) else "",
             )
             for nation in found.values()

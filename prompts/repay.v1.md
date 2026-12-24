@@ -1,0 +1,1 @@
+$name ($id) has not forgotten $how the player did them: "$what". If this moment gives them a natural chance, let them pay it back in what they do or offer now, in their own way and in proportion. If it doesn't, leave it for another time.

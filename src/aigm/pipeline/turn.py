@@ -102,6 +102,14 @@ from aigm.pipeline.charts import here_on_map, map_brief, spot_names
 from aigm.pipeline.companions import bond, companion_deltas, travelling_companions
 from aigm.pipeline.crimes import crime_deltas, crimes_brief
 from aigm.pipeline.deaths import dead, death_deltas
+from aigm.pipeline.deeds import (
+    REPAID,
+    REPAID_SCHEMA,
+    due,
+    due_brief,
+    memory_deltas,
+    repaid_deltas,
+)
 from aigm.pipeline.details import (
     DETAIL_SCHEMA,
     answer_brief,
@@ -298,6 +306,7 @@ from aigm.pipeline.relations import (
     group_deltas,
     groups_brief,
     nations_brief,
+    priced_acts,
     relation_deltas,
     relationship,
     step,
@@ -604,6 +613,8 @@ class TurnPrompts:
     """The places still shut to the party, added to the narrator's brief (D-127)."""
     unread: str = field(default_factory=lambda: load_fragment("unread", 1))
     """Parts of the message nobody acted on, for the narrator's brief (D-270)."""
+    repay: str = field(default_factory=lambda: load_fragment("repay", 1))
+    """Someone present may pay the player back for what they did (D-273)."""
     undone: str = field(default_factory=lambda: load_fragment("undone", 1))
     """A failed roll last turn's story showed as a success, among what was refused (D-272)."""
     undone_report: str = field(default_factory=lambda: "\n\n" + load_fragment("undone_report", 1))
@@ -2497,6 +2508,8 @@ class TurnPipeline:
         )
         # Bonds between PCs, only while two share the scene (D-102, D-104).
         brief += bonds_brief(new_state, new_state.pcs(self.player_id))
+        owed = due(new_state, new_state.pcs(self.player_id), turn)  # a deed to repay (D-273)
+        brief += due_brief(new_state, owed, self.prompts.repay)
         session = None
         if isinstance(self.ruleset, Sessions):
             session = self.ruleset.session_of(acting, new_state.to_json())
@@ -2600,6 +2613,8 @@ class TurnPipeline:
             offered.update(errand_schema)
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.errand}
+        if owed is not None:
+            offered[REPAID] = REPAID_SCHEMA
         if roll_failed(resolution):  # was it told as a success all the same? (D-272)
             offered[UNDONE] = UNDONE_SCHEMA
             last = extractor_messages[-1]
@@ -2813,7 +2828,11 @@ class TurnPipeline:
             was_here=was_here,
         )
         acted = with_acts(output, broke)
-        felt, bad_acts = relation_deltas(acted, new_state, pcs)
+        felt, bad_acts, counted = priced_acts(acted, new_state, pcs)
+        # Big acts stay with them as memories, and one may be repaid once (D-273).
+        settled, bad_paid = repaid_deltas(output, new_state, owed, extractor_narration)
+        deeds, bad_deeds = memory_deltas(counted, apply_deltas(new_state, settled), turn)
+        bad_acts += [*bad_paid, *bad_deeds]
         # A group's standing moves with acts on it or its members (D-080).
         standing = group_deltas(acted, new_state, belonged, start)
         # Companions join by agreement and walk the reaction ladder (D-067).
@@ -2863,6 +2882,8 @@ class TurnPipeline:
             [
                 *learned,
                 *felt,
+                *settled,
+                *deeds,
                 *standing,
                 *bonds,
                 *moved,
@@ -3526,6 +3547,7 @@ OPTIONAL_FIELDS: JSON = {
     LORE_CHANGES: LORE_CHANGE_SCHEMA,
     BARRIERS: BARRIER_SCHEMA,
     UNDONE: UNDONE_SCHEMA,
+    REPAID: REPAID_SCHEMA,
 }
 EXTRACTOR_TOOL: JSON = {
     **EXTRACTOR_OUTPUT,

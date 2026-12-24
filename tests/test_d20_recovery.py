@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from aigm.core import CLOCK_TARGET, GameState
-from aigm.dice import Dice
+from aigm.dice import BACKGROUND, Dice, Roll
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPrompts, replay
@@ -29,6 +29,11 @@ REST = PACK.rest
 assert REST is not None
 USAGE = Usage(1, 1, 0)
 PROMPTS = TurnPrompts.load()
+
+
+def _shown(result: TurnResult) -> list[Roll]:
+    """The turn's dice without the ones rolled out of the player's sight, such as weather."""
+    return [r for r in result.event.rolls if not r.label.startswith(BACKGROUND)]
 
 
 def _state(*, in_fight: bool = False, clock: int = 0, **sheet: object) -> GameState:
@@ -118,7 +123,7 @@ def test_intent_advances_only_the_validated_time_and_names_the_shift(
     duration = STRETCH if unit == "stretch" else SHIFT
     assert result.state.clock == clock + duration
     assert result.event.resolution.deltas == [StateDelta("add", CLOCK_TARGET, "", duration)]
-    assert not result.event.rolls
+    assert not _shown(result)
     assert label in RULES.narration_brief(result.event.resolution)
 
 
@@ -163,7 +168,7 @@ def test_a_hazard_uses_the_same_fall_and_death_rules() -> None:
     result = _replayed(_state(hp=2), 2, intent={"kind": "hazard", "params": particulars})
     pc = result.state.entities["pc"].attrs
     assert pc["hp"] == 0 and pc["death"] == {"ok": 0, "fail": 0, "fresh": False}
-    assert [r.sides for r in result.event.rolls] == [5]
+    assert [r.sides for r in _shown(result)] == [5]
     assert result.state.clock == 0
     assert "starts making death rolls" in RULES.narration_brief(result.event.resolution)
     action = Action("hazard", "pc", particulars)
@@ -220,7 +225,7 @@ def test_stretch_rest_clears_one_condition_and_a_carer_rolls_for_extra_hp() -> N
     pc = result.state.entities["pc"].attrs
     assert pc["conditions"] == ["worn"] and pc["rested"] == {"stretch": 0}
     assert result.state.clock == STRETCH
-    rolls = result.event.rolls
+    rolls = _shown(result)
     assert [roll.sides for roll in rolls] == [20, REST.care_hp, REST.stretch_hp, REST.stretch_wp]
     assert pc["hp"] == min(pc["max_hp"], 1 + rolls[1].results[0] + rolls[2].results[0])
     assert pc["wp"] == min(pc["max_wp"], 1 + rolls[3].results[0])
@@ -236,7 +241,7 @@ def test_unsafe_or_interrupted_shift_rest_spends_no_full_interval(
     state = _state(hp=5, wp=2, conditions=["worn"])
     action = _rest("shift", safe=safe, safety_reason="the gate is open", interrupted=interrupted)
     result = _replayed(state, 2, action=action)
-    assert not result.event.resolution.success and not result.event.rolls
+    assert not result.event.resolution.success and not _shown(result)
     assert result.state.clock == 0 and result.state.entities == state.entities
 
 
@@ -246,7 +251,7 @@ def test_safe_shift_rest_restores_resources_to_maxima_and_clears_all_conditions(
     result = _replayed(state, 2, action=action)
     pc = result.state.entities["pc"].attrs
     assert (pc["hp"], pc["wp"], pc["conditions"]) == (7, 5, [])
-    assert not result.event.rolls and result.state.clock == SHIFT
+    assert not _shown(result) and result.state.clock == SHIFT
     prior_start = _state(rested={"shift": 0}, clock=STRETCH)
     with pytest.raises(IntentError, match="already took"):
         RULES.resolve(action, prior_start.to_json(), Dice(2))

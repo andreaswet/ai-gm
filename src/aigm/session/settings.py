@@ -37,6 +37,7 @@ from aigm.pipeline.plan import Clue, Move, Plan
 from aigm.pipeline.prep import KINDS
 from aigm.pipeline.prepared import RUMOR_LIMIT, Goal, Rumor
 from aigm.pipeline.sites import TYPES
+from aigm.pipeline.skies import CLIMATES
 from aigm.pipeline.tables import ROW_LIMIT, Asked, Row, Table
 from aigm.pipeline.threats import Threat
 from aigm.ruleset import (
@@ -247,6 +248,8 @@ class SettingPack:
     """The kinds of place code makes fight maps of, each from its own file (D-245)."""
     decks: Decks | None = None
     """The ships' deck plans, for boarding fights (D-261)."""
+    climate: str | None = None
+    """How warm its land is, for the seasons (D-285); ``None`` leaves them out."""
 
     @property
     def has_map_tab(self) -> bool:
@@ -569,6 +572,9 @@ def load_setting_pack(folder: Path) -> SettingPack:
     adventure_kinds = _adventure_kinds(data.get("adventure_kinds", {}), errors)
     secrets = _secrets(data.get("secrets", []), errors)
     sparks = _sparks(data.get("sparks"), tables, errors)
+    climate = data.get("climate")
+    if climate is not None and climate not in CLIMATES:
+        errors.append(f"climate must be one of {', '.join(CLIMATES)}")
     in_order = data.get("rumors_in_order", False)
     if not isinstance(in_order, bool):
         errors.append("rumors_in_order must be true or false")
@@ -622,6 +628,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
         place_kinds=place_kinds,
         decks=decks,
         nations=nations,
+        climate=climate,
     )
 
 

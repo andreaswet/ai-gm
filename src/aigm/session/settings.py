@@ -8,6 +8,7 @@ import zlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
+from itertools import combinations
 from pathlib import Path
 from threading import Lock
 
@@ -38,6 +39,7 @@ from aigm.pipeline.people import PERSONALITIES, Personality
 from aigm.pipeline.plan import Clue, Move, Plan
 from aigm.pipeline.prep import KINDS
 from aigm.pipeline.prepared import RUMOR_LIMIT, Goal, Rumor
+from aigm.pipeline.rooms import Way, rooms
 from aigm.pipeline.sites import TYPES
 from aigm.pipeline.skies import CLIMATES
 from aigm.pipeline.tables import ROW_LIMIT, Asked, Row, Table
@@ -239,6 +241,8 @@ class SettingPack:
     """Foes waiting at a place, met the first time the party is there (D-180)."""
     waypoints: dict[str, Waypoint] = field(default_factory=dict)
     """Mission waypoints the party must reach in order, by place ID (D-184)."""
+    sites: dict[str, tuple[Way, ...]] = field(default_factory=dict)
+    """The ways between the rooms of a site, by the site's place ID (D-339)."""
     asks: dict[str, tuple[Asked, ...]] = field(default_factory=dict)
     """Named tables the GM may ask for, by region place ID (D-186)."""
     adventure_kinds: dict[str, tuple[str, ...]] = field(default_factory=dict)
@@ -267,8 +271,9 @@ class SettingPack:
 
     @property
     def has_map_tab(self) -> bool:
-        """Whether the campaign shows a Map tab: a setting map or any site map."""
-        return self.picture is not None or bool(self.place_maps)
+        """Whether the campaign shows a Map tab: a setting map, any site map or a
+        site with rooms."""
+        return self.picture is not None or bool(self.place_maps or self.sites)
 
     def find_start(self, start_id: str) -> Start:
         """The start with this ID; ``KeyError`` when the pack has none."""
@@ -486,6 +491,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
     threats: dict[str, Threat] = {}
     place_foes: dict[str, tuple[StartFoe, ...]] = {}
     waypoints: dict[str, Waypoint] = {}
+    doors: dict[str, object] = {}
     rows = data.get("places")
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         errors.append("places must be a list of place tables")
@@ -523,6 +529,8 @@ def load_setting_pack(folder: Path) -> SettingPack:
             if place is not None and "path" in row:  # a mission waypoint (D-184)
                 if (point := _waypoint(row["path"], place.id, errors)) is not None:
                     waypoints[place.id] = point
+            if place is not None and "ways" in row:
+                doors[place.id] = row["ways"]
             if place is not None and "notes" in row:
                 note = _limited(row, "notes", f"{place.id} notes", PLACE_NOTES_LIMIT, errors)
                 if note is not None:
@@ -545,6 +553,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
         for pid, point in waypoints.items():
             if point.after not in state.entities:
                 errors.append(f"{pid} path: after must name a place, got {point.after!r}")
+    sites = {site: _ways(site, raw, state, errors) for site, raw in doors.items()}
     personalities = _personalities(data.get("personalities"), errors)
     names = _names(data.get("rarer_names", {}), errors)
     places = tuple(state.entities.values())
@@ -635,6 +644,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
         lore,
         place_foes=place_foes,
         waypoints=waypoints,
+        sites=sites,
         asks=asks,
         adventure_kinds=adventure_kinds,
         secrets=secrets,
@@ -1180,8 +1190,10 @@ def _by_region(
         always = entry.get("always", False)
         if not isinstance(always, bool):
             errors.append(f"{where}: always must be true or false")
-        if place is None or place.kind != "place" or place.scale != "region":
-            errors.append(f"{where}: region must name a region in the pack")
+        site = label == "encounters"  # a site may have encounters of its own (D-339)
+        if place is None or place.kind != "place" or not (site or place.scale == "region"):
+            what = "place" if site else "region"
+            errors.append(f"{where}: region must name a {what} in the pack")
             continue
         if region in out:
             errors.append(f"{where}: one table per region")
@@ -1984,6 +1996,58 @@ def _threat(table: object, place: str, errors: list[str]) -> Threat | None:
     text = _limited(table, "text", f"{place} threat text", THREAT_LIMIT, errors)
     strikes = _limited(table, "strikes", f"{place} threat strikes", THREAT_LIMIT, errors)
     return Threat(text, strikes) if text and strikes else None
+
+
+ROOM_GAP = (17, 10)
+"""How far apart two rooms of a site are drawn at least, in percent across and down."""
+
+
+def _ways(site: str, raw: object, state: GameState, errors: list[str]) -> tuple[Way, ...]:
+    """A site's ``ways``: the ``ends`` of each, two places in the site or the site itself for
+    the outside, ``by`` what they join, and ``after`` which task it is found (D-339)."""
+    if not isinstance(raw, list) or not raw or not all(isinstance(row, dict) for row in raw):
+        errors.append(f"{site}: ways must be a list of tables with ends and by")
+        return ()
+    inside = {
+        e.id: e for e in state.entities.values() if site in {p.id for p in state.place_chain(e.id)}
+    }
+    tasks = {t["id"] for e in inside.values() for t in e.attrs.get("tasks") or ()}
+    ways: list[Way] = []
+    for index, row in enumerate(raw, 1):
+        label, ends = f"{site} way {index}", row.get("ends")
+        if unknown := row.keys() - {"ends", "by", "after"}:
+            errors.append(f"{label}: unknown fields {', '.join(sorted(unknown))}")
+        if (
+            not isinstance(ends, list)
+            or not all(isinstance(end, str) and end in inside for end in ends)
+            or len(set(ends)) != 2
+        ):
+            errors.append(f"{label}: ends must name two places of the site")
+            continue
+        by, after = _text(row.get("by"), f"{label} by", errors), row.get("after")
+        if after is not None and after not in tasks:
+            errors.append(f"{label}: after must name a task in the site")
+        ways.append(Way((ends[0], ends[1]), " ".join((by or "").split()), after))
+    reached, grew = {site}, True
+    while grew:
+        ends = {end for way in ways if reached & {*way.ends} for end in way.ends}
+        grew = not ends <= reached
+        reached |= ends
+    if apart := [room for room in rooms(ways) if room not in reached]:
+        errors.append(f"{site}: no way leads from outside to {', '.join(apart)}")
+    spots = {r: place_position(inside[r].attrs.get("position")) for r in rooms(ways) if r != site}
+    if missing := [room for room, spot in spots.items() if spot is None]:
+        errors.append(f"{site}: each room needs a position: {', '.join(missing)}")
+    if edge := [r for r, s in spots.items() if s and not (8 <= s[0] <= 92 and 5 <= s[1] <= 95)]:
+        errors.append(f"{site}: rooms too near the edge of the plan: {', '.join(edge)}")
+    close = [
+        f"{a} and {b}"
+        for (a, one), (b, two) in combinations(spots.items(), 2)
+        if one and two and abs(one[0] - two[0]) < ROOM_GAP[0] and abs(one[1] - two[1]) < ROOM_GAP[1]
+    ]
+    if close:
+        errors.append(f"{site}: rooms drawn over each other: {'; '.join(close)}")
+    return tuple(ways)
 
 
 def _waypoint(table: object, place: str, errors: list[str]) -> Waypoint | None:

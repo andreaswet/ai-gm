@@ -142,7 +142,7 @@ def test_the_pack_reads_encounter_and_omen_tables(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("old", "new", "problem"),
     [
-        ('region = "mereward"', 'region = "alderbank"', "region must name a region"),
+        ('region = "mereward"', 'region = "nowhere"', "region must name a place"),
         ("weight = 2", "weight = 0", "weight must be a whole number"),
         ("weight = 2", 'when = "noon"', "when is one of day, night"),
         ('"The river runs red."', '"The river runs red."\nwhen = "day"', "unknown fields when"),

@@ -2,7 +2,7 @@
 {% set campaign_title = name|replace("-", " ") %}
 {% from "_torn_map.html" import torn_map %}
 {% block title %}Map · {{ campaign_title }} · AI Game Master{% endblock %}
-{% block body_attributes %} class="single-page reading-page map-page{% if sea %} sea-page{% endif %}"{% endblock %}
+{% block body_attributes %} class="single-page reading-page map-page{% if sea %} sea-page wide-map{% elif campaign_map.plan %} plan-page wide-map{% endif %}"{% endblock %}
 {% block content %}
 {% set aboard = sea and not sea.remedy %}
 {# The ship has its own marker and panel. #}
@@ -12,14 +12,17 @@
     {% if campaign_map.marker and not aboard %}
       <p class="map-location"><span class="map-pin" aria-hidden="true"></span>You are here · {{ campaign_map.marker.name }}</p>
     {% endif %}
+    {% for room in campaign_map.plan.rooms if room.here %}
+      <p class="map-location"><span class="map-pin" aria-hidden="true"></span>You are here · {{ room.name }}</p>
+    {% endfor %}
     {% if campaign_map.found %}
       <p class="map-location"><span class="map-pin" aria-hidden="true"></span>You are here · {{ campaign_map.found[0].name }}</p>
     {% endif %}
-    {% if campaign_map.jobs and not campaign_map.found %}
+    {% if campaign_map.jobs and not campaign_map.found and not campaign_map.plan %}
       <p class="map-location">A ringed dot is a place a job leads to.</p>
     {% endif %}
     {% if campaign_map.other %}
-      <p class="map-switch"><a href="{{ url_for('campaign_map', name=name).path }}{% if campaign_map.place or campaign_map.found %}?whole=true{% elif aboard %}?whole=false{% endif %}">Show the map of {{ campaign_map.other }}</a></p>
+      <p class="map-switch"><a href="{{ url_for('campaign_map', name=name).path }}{% if campaign_map.around %}{% elif campaign_map.place or campaign_map.found %}?whole=true{% elif aboard %}?whole=false{% endif %}">Show the map of {{ campaign_map.other }}</a></p>
     {% elif campaign_map.beyond %}
       <p class="map-switch"><a href="{{ url_for('campaign_map', name=name).path }}">Show the places beyond the map</a></p>
     {% endif %}
@@ -35,6 +38,38 @@
       </article>
     {% endfor %}
   </section>
+  {% elif campaign_map.plan %}
+  {# The rooms the party has found of the site it is in, and the ways between them (D-339). #}
+  {% set plan = campaign_map.plan %}
+  <figure class="campaign-map">
+    <div class="room-scroll">
+      <div class="map-picture room-plan">
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          {% for line in plan.lines %}<line x1="{{ line[0] }}" y1="{{ line[1] }}" x2="{{ line[2] }}" y2="{{ line[3] }}"/>{% endfor %}
+          {% for line in plan.stubs %}<line class="room-stub" x1="{{ line[0] }}" y1="{{ line[1] }}" x2="{{ line[2] }}" y2="{{ line[3] }}"/>{% endfor %}
+        </svg>
+        {% for line in plan.stubs %}<span class="room-end" aria-hidden="true" style="--x: {{ line[2] }}%; --y: {{ line[3] }}%"></span>{% endfor %}
+        <ul aria-label="Rooms found in {{ campaign_map.name }}">
+          {% for room in plan.rooms %}
+          <li><a class="map-room" href="#map-place-{{ room.id }}"{% if room.here %} aria-current="location"{% endif %} style="--x: {{ room.x }}%; --y: {{ room.y }}%">{% if room.here %}<span class="map-pin" aria-hidden="true"></span>{% endif %}<span>{{ room.name }}{% if room.here %}<span class="visually-hidden">, you are here</span>{% endif %}</span></a></li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+    <figcaption class="map-details">
+      {% for room in plan.rooms %}
+        <article class="map-place" id="map-place-{{ room.id }}" tabindex="-1"{% if room.here %} data-current{% endif %}>
+          <h2>{{ room.name }}</h2>
+          <p>{{ room.description }}</p>
+          {% for goal in campaign_map.jobs.get(room.id, ()) %}<p class="map-job-goal">Job: {{ goal }}</p>{% endfor %}
+          <h3>Ways</h3>
+          <ul class="room-ways">
+            {% for by, to, there in room.ways %}<li>{{ by }} · {% if to %}<a href="#map-place-{{ to }}">{{ there }}</a>{% else %}{{ there or "unexplored" }}{% endif %}</li>{% endfor %}
+          </ul>
+        </article>
+      {% endfor %}
+    </figcaption>
+  </figure>
   {% else %}
   <figure class="campaign-map">
     {% if sea %}
@@ -146,4 +181,5 @@
 {% endblock %}
 {% block scripts %}
   {% if sea %}<script src="{{ url_for('static', path='/sea.js').path }}?v={{ asset_version }}" defer></script>{% endif %}
+  {% if campaign_map.plan %}<script src="{{ url_for('static', path='/rooms.js').path }}?v={{ asset_version }}" defer></script>{% endif %}
 {% endblock %}

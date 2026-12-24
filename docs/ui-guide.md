@@ -156,6 +156,11 @@ characters.
 - On a sea fight's hexes land is one hatched mass, a reef a hollow dashed ring and a rock a solid
   hex, so none looks like a ship. North is up, and the line under the board says where the land
   lies (D-252).
+- In a site with rooms the Map tab shows its plan instead of a picture (D-339): a box per room
+  found, a line per way, and a dashed line ending in a ring for an unexplored way. The
+  party's room has a red frame and the pin, and the room being read about is dark. Its panel
+  lists the ways on. Rooms not found and hidden ways are not in the page at all. On a phone the
+  plan scrolls sideways in its frame and starts at the party's room.
 - On a map with a chart the Map tab is where the party sails its own ship (D-238). From 80rem the
   map and the ship's panel sit side by side, so the whole map and the main button show without
   scrolling. One main button changes its words (Set sail, Pause, Sail on, Back to the story) and

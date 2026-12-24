@@ -344,6 +344,7 @@ from aigm.pipeline.render import (
     fact_of,
 )
 from aigm.pipeline.returns import QUIET_SCHEMA, parted_deltas, return_deltas
+from aigm.pipeline.rooms import Sites, new_room, wall_refusal, ways_brief
 from aigm.pipeline.rounds import (
     actor_of,
     business_brief,
@@ -733,6 +734,8 @@ class TurnPrompts:
     risen: str = field(default_factory=lambda: load_fragment("risen", 1))
     """The dead of a cursed region getting up before the party (D-336)."""
     curse_lifted: str = field(default_factory=lambda: load_fragment("curse_lifted", 1))
+    rooms: str = field(default_factory=lambda: load_fragment("rooms", 1))
+    """The ways out of the room the party is in (D-339)."""
     bonds: str = field(default_factory=lambda: "\n\n" + load_fragment("bonds", 1))
     """How to report acts between player characters, added to the extractor's message on
     turns where one may have acted toward another (D-102)."""
@@ -961,6 +964,8 @@ class TurnPipeline:
     """The setting's hidden plan, moving on the game clock (D-144)."""
     curse: Curse | None = None
     """The setting's curse, under which the dead rise until it is lifted (D-336)."""
+    sites: Sites = field(default_factory=dict)
+    """The setting's sites with rooms, and the ways between those (D-339)."""
     endings: tuple[Ending, ...] = ()
     """The ways the setting's own adventure can end (D-337)."""
     secrets: Sequence[Secret] = ()
@@ -1094,6 +1099,8 @@ class TurnPipeline:
                 state, self.waypoints, self.pack_places, self.prompts.path
             ):  # D-184
                 messages[-1] = {**messages[-1], "content": messages[-1]["content"] + "\n" + path}
+            if doors := ways_brief(state, self.sites, self.prompts.rooms):  # D-339
+                messages[-1] = {**messages[-1], "content": messages[-1]["content"] + doors}
             if reading is None:
                 self._call(
                     "intent",
@@ -1949,6 +1956,7 @@ class TurnPipeline:
         shut = shut or barrier_refusal(start or state, state, moves[-1])  # D-192
         if shut is None and self.gates:
             shut = gate_refusal(state, self.gates, state.pcs(self.player_id), moves[-1])
+        shut = shut or wall_refusal(start or state, state, self.sites, moves[-1])  # D-339
         if shut is None and self.waypoints:  # a mission's waypoints in order (D-184)
             shut = path_refusal(state, self.waypoints, self.pack_places, moves[-1])
         if shut is None:
@@ -2599,6 +2607,7 @@ class TurnPipeline:
         brief += way_text
         path_text = path_brief(new_state, self.waypoints, self.pack_places, self.prompts.path)
         brief += path_text + aim_brief(new_state, path_text)
+        brief += ways_brief(new_state, self.sites, self.prompts.rooms)
         purposes, settled = foe_purposes_brief(
             start,
             new_state,
@@ -2662,12 +2671,15 @@ class TurnPipeline:
         if walk and ahead is not None:
             name = entity_title(new_state.entities[ahead].attrs) or ahead
             brief += walk_brief(self.prompts.walk, name, walk, new_state.clock, clock_units)
-            if isinstance(self.ruleset, Walks) and not (new_state.fight or met):
-                if region_table(new_state, self.encounters) and self.ruleset.meets_on_foot(dice):
-                    dark = self._dark(new_state)
-                    _, row, met = encounter(new_state, self.encounters, dice, self.tables, dark)
-                    brief += encounter_brief(row, self.prompts.encounter)
-                    brief += "" if row else f"\n{self.prompts.encounter_own}"
+        enters = None if shut or not new_room(new_state, self.sites, str(ahead)) else ahead
+        if (walk or enters) and isinstance(self.ruleset, Walks) and not (new_state.fight or met):
+            # A room entered for the first time may hold someone, from its own table (D-339).
+            table = region_table(new_state, self.encounters, enters)
+            if table is not None and self.ruleset.meets_on_foot(dice, room=enters is not None):
+                dark = self._dark(new_state)
+                _, row, met = encounter(new_state, self.encounters, dice, self.tables, dark, enters)
+                brief += encounter_brief(row, self.prompts.encounter)
+                brief += "" if row else f"\n{self.prompts.encounter_own}"
         acts_done = [(a.actor, a.kind) for a in (action, *(a for a, _ in also)) if a is not None]
         unread = unread_parts(intent_out, player_input, acts_done, new_state.pcs(self.player_id))
         brief += unread_brief(unread, self.prompts.unread)
@@ -2922,7 +2934,7 @@ class TurnPipeline:
 
         # Where the party stood so far this turn goes on the trail before the extractor's
         # move is checked against it (D-184).
-        if self.waypoints:
+        if self.waypoints or self.sites:
             walked = trail_deltas(new_state, start.scene.location, *ruled_arrivals)
             new_state = _apply_scene(self.ruleset, new_state, walked, turn, extracted, dropped)
         # Who was here before anyone left: a job can be offered by someone who then goes.
@@ -3017,7 +3029,7 @@ class TurnPipeline:
                 stay = watch_leaves(new_state)  # the watch doesn't follow them (D-279)
                 new_state = _apply_scene(self.ruleset, new_state, stay, turn, extracted, dropped)
         # Where the party now stands, on the trail too (D-184).
-        if self.waypoints:
+        if self.waypoints or self.sites:
             walked = trail_deltas(new_state)
             new_state = _apply_scene(self.ruleset, new_state, walked, turn, extracted, dropped)
         # 6b'. Deaths outside a fight (#305): checked by code, before the upkeep below.
@@ -3698,6 +3710,8 @@ class TurnPipeline:
             return why
         if self.waypoints and (why := path_refusal(state, self.waypoints, self.pack_places, to)):
             return why
+        if why := wall_refusal(before, state, self.sites, to):  # rooms and their ways (D-339)
+            return why
         if self.gates:
             return gate_refusal(gated or state, self.gates, state.pcs(self.player_id), to)
         return None
@@ -3712,7 +3726,7 @@ class TurnPipeline:
         (the trail with the places the rules reached this turn, ``arrivals``, D-184). For
         items that is not carrying enough of something that can't come to hand this turn;
         who is there to take it depends on the story's telling and stays with the net."""
-        if self.waypoints:
+        if self.waypoints or self.sites:
             walked = state.copy()
             for delta in trail_deltas(state, before.scene.location, *arrivals):
                 walked = apply_delta(walked, delta)

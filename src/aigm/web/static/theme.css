@@ -1670,9 +1670,46 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .sea-facts dt { flex: none; }
 .sea-facts dd { margin: 0; text-align: end; text-wrap: balance; }
 .map-details > .sea-panel { margin-block-end: var(--space-5); }
-.sea-page .map-place h2 { font-size: 1.4rem; }
+.wide-map .map-place h2 { font-size: 1.4rem; }
 .map-details[data-picked] .map-place:not([data-shown]) { display: none; }
 .map-details .map-place[data-shown] { display: block; }
+
+/* The rooms found of a site (D-339): each in its place, and the ways between them. */
+.room-scroll { overflow-x: auto; border: 1px solid var(--rule); }
+.room-plan { aspect-ratio: 1.4; min-inline-size: 40rem; }
+.room-plan svg { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; }
+.room-plan line { stroke: var(--muted); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+.room-plan .room-stub { stroke-dasharray: 5 4; }
+.room-end, .map-room { position: absolute; left: var(--x); top: var(--y); transform: translate(-50%, -50%); }
+.room-end { inline-size: .7rem; block-size: .7rem; border: 1.5px solid var(--muted); border-radius: 50%; background: var(--paper); }
+.room-plan ul { margin: 0; padding: 0; list-style: none; }
+.map-room {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  inline-size: min(7.5rem, 16%);
+  min-block-size: 2.75rem;
+  padding: .15rem .3rem;
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--muted);
+  font-size: .875rem;
+  line-height: 1.15;
+  text-align: center;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.map-room:hover { border-color: var(--red); }
+.map-room[aria-current] { border: 3px solid var(--red); }
+.map-room[data-picked] { background: var(--ink); color: var(--paper); }
+.map-room:focus-visible { z-index: 1; outline: 3px solid var(--red); outline-offset: 2px; }
+.map-room .map-pin { position: absolute; inset: -.45rem auto auto -.45rem; }
+.plan-page .map-place h3 { margin-block-start: var(--space-4); font-size: 1rem; }
+.room-ways { margin: 0; padding: 0; list-style: none; }
+.room-ways li { display: flex; flex-wrap: wrap; align-items: center; column-gap: .35ch; min-block-size: 2.75rem; }
+.room-ways a { padding-block: .7rem; }
+@media (max-width: 43rem) { .map-room { font-size: .8125rem; } }
 
 /* A stretch sailed after a turn, in the story. */
 .sailed { margin-block-start: var(--space-4); padding-inline-start: var(--space-4); border-inline-start: 2px solid var(--rule); }
@@ -1690,16 +1727,17 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   .sea-tools [data-zoom="out"]::before { content: "−"; }
 }
 @media (min-width: 80rem) {
-  .sea-page :is(.masthead-inner, .wrapper) { max-inline-size: 100rem; }
-  .sea-page .wrapper { padding-block: var(--space-4); }
-  .sea-page .folio { padding: var(--space-4) var(--space-5); }
-  .sea-page .map-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-5); padding-block-end: var(--space-2); margin-block-end: var(--space-3); }
-  .sea-page .map-heading h1 { font-size: 2rem; }
-  .sea-page .campaign-map { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; gap: 0 var(--space-5); align-items: start; }
-  .sea-page :is(.sea-tools, .map-picture) { grid-column: 1; }
+  .wide-map :is(.masthead-inner, .wrapper) { max-inline-size: 100rem; }
+  .wide-map .wrapper { padding-block: var(--space-4); }
+  .wide-map .folio { padding: var(--space-4) var(--space-5); }
+  .wide-map .map-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-5); padding-block-end: var(--space-2); margin-block-end: var(--space-3); }
+  .wide-map .map-heading h1 { font-size: 2rem; }
+  .wide-map .campaign-map { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; gap: 0 var(--space-5); align-items: start; }
+  .wide-map :is(.sea-tools, .map-picture) { grid-column: 1; }
   /* The whole map stays in view, whatever its shape. */
-  .sea-page .map-picture { inline-size: 100%; max-inline-size: calc((100dvh - 15rem) * var(--shape, 1.4)); }
-  .sea-page .map-details { grid-column: 2; grid-row: 1 / span 3; margin: 0; padding: 0; border: 0; }
+  .wide-map .map-picture { inline-size: 100%; max-inline-size: calc((100dvh - 15rem) * var(--shape, 1.4)); }
+  .wide-map .room-scroll { grid-column: 1; inline-size: 100%; max-inline-size: calc((100dvh - 15rem) * 1.4); }
+  .wide-map .map-details { grid-column: 2; grid-row: 1 / span 3; margin: 0; padding: 0; border: 0; }
 }
 
 /* The fight board (D-120): the grid drawn from the pack's text, or its artwork, with a

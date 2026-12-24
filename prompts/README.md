@@ -78,6 +78,7 @@ Only the version each role loads is kept; git has the history of earlier ones
 | `foes_near` v1 | `places` (the places where foes wait). A fragment: code adds it to the narrator's brief while a setting's foes wait unmet in a place next to the party's or inside it (D-196). |
 | `risen` v1 | `names` (who got up). A fragment: code adds it to the narrator's brief when the dead of a cursed region rise before the party (D-336). |
 | `curse_lifted` v1 | `what` (the setting's line for what is seen). A fragment: code adds it to the narrator's brief once, when a setting's curse ends (D-336). |
+| `rooms` v1 | none. A fragment: code adds it, with the known ways on from the party's room, to the intent message and the narrator's brief while the party is in or before a site with rooms (D-339). |
 | `cost` v1 | `what` (the rules' line for what a failed roll cost). A fragment: code adds it to the narrator's brief when the ruleset charged a cost for a failed roll outside a fight (D-197). |
 | `foe_purpose` v1 | none. A fragment: code adds it to the narrator's brief before the purpose lines of a setting's foes in the scene (D-198). |
 | `foe_purpose_end` v1 | none. A fragment: the same, on the turn a fight with those foes ends (D-198). |

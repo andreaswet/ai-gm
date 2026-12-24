@@ -165,3 +165,15 @@ def test_nothing_is_chosen_or_taken_from_the_shore(rs):
     state["fight"] = {"first": "pcs", "round": 1, "foes": ["thug"]}
     result = rs.resolve_attacks(Action("rest", "ann", {}, (Foe("thug"),)), None, state, Dice(1))
     assert not any(d.target == "raven" for d in result.deltas)  # a brawl ashore takes no ship
+
+
+def test_the_beaten_crew_takes_its_own_people_and_songs_along(rs):
+    songs = {"day": 0, "sung": 1}
+    theirs = {"specialists": ["gun_captain"], "shanties": ["heave"], "songs": songs}
+    after = _press(rs, _state(rs, theirs=theirs), "prize:command", "adrift")
+    new, old = _ship(rs, after, "raven"), _ship(rs, after, "gull")
+    assert not {"specialists", "shanties", "songs"} & new.keys()  # the party's crew had none
+    assert (old["specialists"], old["shanties"], old["songs"]) == (
+        *list(theirs.values())[:2],
+        songs,
+    )

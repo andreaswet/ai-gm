@@ -23,11 +23,11 @@ BUTTON = "prize:"
 WAYS = ("command", "cast_off", "scuttle")
 OLD = ("adrift", "scuttle")
 """What becomes of the party's old ship when it takes command of a prize."""
-_FOLLOWS = (
-    *STORES,
-    *("specialists", "shanties", "songs", "prize_at", "shared_at", "spirits"),
+_CREWS = (
+    *("specialists", "shanties", "songs", "boons", "luck", "morale"),
+    *("prize_at", "shared_at", "spirits"),
 )
-"""What goes with the party's crew to a new ship: stores, people, songs and spirits."""
+"""What a ship's block says of its crew, which goes with them to another ship."""
 
 
 @dataclass(frozen=True)
@@ -160,13 +160,16 @@ def take(
 ) -> None:
     """The party's crew mans the prize, and the prize's crew is put aboard the old ship."""
     mine, theirs = pair.block, pair.theirs
-    moved = {key: mine[key] for key in _FOLLOWS if key in mine}
-    old = {k: v for k, v in changes[pair.mine]["ship"].items() if k not in _FOLLOWS}
-    empty = {store: 0 for store in STORES if store in moved}
     crew = min(mine["crew"], theirs["crew_max"])
-    _set(changes, pair.other, **moved, broken=False, crew=crew)
+    blocks = [dict(changes[ship]["ship"]) for ship in (pair.mine, pair.other)]
+    crews = [{key: block.pop(key) for key in _CREWS if key in block} for block in blocks]
+    stores = {store: mine[store] for store in STORES if store in mine}
+    old, new = blocks
     crew_left = min(theirs["crew"], mine["crew_max"])
-    changes.set(pair.mine, "ship", {**old, **empty, "crew": crew_left})
+    left = {**old, **crews[1], **dict.fromkeys(stores, 0), "crew": crew_left}
+    changes.set(pair.mine, "ship", left)
+    manned = {**new, **crews[0], **stores, "crew": crew, "broken": False}
+    changes.set(pair.other, "ship", manned)
     here = changes[pair.mine]
     for key in (sailing.AT, "inside"):  # it lies where the ship it is lashed to does
         if key in here:

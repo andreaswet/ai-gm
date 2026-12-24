@@ -10,7 +10,17 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from aigm.core.names import entity_title
-from aigm.ruleset import JSON, Action, Bar, Button, Foe, IntentError, Panel, PanelRow
+from aigm.ruleset import (
+    JSON,
+    WALK_TO,
+    Action,
+    Bar,
+    Button,
+    Foe,
+    IntentError,
+    Panel,
+    PanelRow,
+)
 from aigm.rulesets.d20_dr import effects, fight, prizes, sheet
 from aigm.rulesets.d20_dr.ground import UNIT, Ground
 from aigm.rulesets.d20_dr.sheet import Changes
@@ -179,7 +189,7 @@ def buttons(
     if treat is not None:
         out.append(treat)
     if ground is not None:
-        out.append(Button("end_turn", "End turn"))
+        out.append(Button("end_turn", "End turn", group="end"))
     return tuple(out)
 
 
@@ -237,7 +247,9 @@ def panel(rules: D20DR, actor: str, state: JSON) -> Panel | None:
 
 def press(rules: D20DR, actor: str, button: str, option: str | None, state: JSON) -> Action:
     shown = panel(rules, actor, state)
-    pressed = next((b for b in shown.buttons if b.id == button), None) if shown else None
+    # A click on a square is allowed whenever the character may move at all (D-256).
+    wanted = "move_away" if button == WALK_TO else button
+    pressed = next((b for b in shown.buttons if b.id == wanted), None) if shown else None
     if pressed is None:
         raise IntentError(f"no button {button!r}")
     if not pressed.enabled:
@@ -248,6 +260,8 @@ def press(rules: D20DR, actor: str, button: str, option: str | None, state: JSON
     if button in ("attack", "attack_close"):
         params: JSON = {"target": option, "close": button == "attack_close"}
         return Action("attack", actor, params, foes)
+    if button == WALK_TO:
+        return Action("move", actor, {"to": option or ""}, foes)
     if button in ("move_in", "move_away"):
         return Action("move", actor, {"toward": option} if button == "move_in" else {}, foes)
     if button.startswith("rest_"):

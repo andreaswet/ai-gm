@@ -18,7 +18,7 @@ from aigm.pipeline.intent import FREEFORM
 from aigm.ruleset import JSON, Action, FightBoards, HitChances, Ruleset
 
 _GROUND = str.maketrans({PARTY: OPEN, FOES: OPEN})
-_NOT_MAP = ("starts", "picture", "party", "reach", "lying")
+_NOT_MAP = ("starts", "picture", "party", "reach", "left", "lying")
 """What a board holds besides the map. Where foes may start could give a hidden one away."""
 
 
@@ -52,13 +52,19 @@ def fight_data(
     if found is None:
         return out
     board, standing = found
-    walks = board.get("reach", {}).get(who, {})
+    walks, size = board.get("reach", {}).get(who, {}), int(board.get("size", 1))
+    left = board.get("left", {}).get(who, 0)
     out |= {
         "map": _map(board),
         "figures": _figures(ruleset, state, board, standing),
         "actor": who,
         "reach": [
-            {"at": square_name(sq), "steps": walk.steps, "path": [square_name(s) for s in walk.way]}
+            {
+                "at": square_name(sq),
+                "cost": walk.steps * size,
+                "left": left - walk.steps * size,
+                "path": [square_name(s) for s in walk.way],
+            }
             for sq, walk in walks.items()
         ],
         "targets": _targets(ruleset, who, raw) if who is not None else {},

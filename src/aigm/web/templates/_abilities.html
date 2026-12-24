@@ -1,0 +1,92 @@
+{# The Abilities drawer (D-093), on the Play page and the 3D fight. #}
+{% macro abilities_drawer(summary, name) %}
+{% if summary.abilities %}
+<dialog class="drawer" id="abilities" aria-labelledby="abilities-heading">
+  <header class="sheet-heading">
+    <h2 id="abilities-heading">Abilities</h2>
+    <form method="dialog"><button class="button secondary">Close</button></form>
+  </header>
+  {% macro ability_form(owner, use, value=none) %}
+  <form class="fight-button" method="post" action="{{ url_for('press', name=name).path }}" data-turn>
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    <input type="hidden" name="after" value="{{ summary.turn }}">
+    <input type="hidden" name="button" value="{{ use.id }}">
+    <input type="hidden" name="actor" value="{{ owner.id }}">
+    {% if value is not none %}<input type="hidden" name="option" value="{{ value }}">{% endif %}
+    <button class="button secondary" type="submit">{{ caller() }}</button>
+  </form>
+  {% endmacro %}
+  {# Use buttons first, then counted folds: used another way, why these rolls and not
+     possible now with the ruleset's reasons (#584). #}
+  {% for owner in summary.abilities %}
+  <section class="ability-owner" aria-labelledby="abilities-{{ owner.id }}">
+    <h3 id="abilities-{{ owner.id }}">{{ owner.name }}{% if owner.bar %} <span class="muted">· {{ owner.bar.current }} {{ owner.bar.label }}</span>{% endif %}</h3>
+    {% for group, rows in owner.groups %}
+    {% if group %}<h4 class="kicker ability-group">{{ group }}</h4>{% endif %}
+    <ul class="ability-list">
+      {% for row in rows %}
+      {% set use = row.use %}
+      <li class="ability">
+        <p class="ability-head"><strong>{{ row.name }}</strong>{% if row.cost %}<span class="ability-cost">{{ row.cost }}</span>{% endif %}</p>
+        {% if row.text %}<p class="ability-text">{{ row.text }}</p>{% endif %}
+        {% if use.options|length > 1 %}
+        <details class="fight-pick ability-pick">
+          <summary class="button secondary"><span>{{ use.label }}{% if use.roll %}<span class="fight-roll">{{ use.roll }}</span>{% endif %}</span></summary>
+          <div class="fight-targets" role="group" aria-label="{{ use.label }}: pick one">
+          {% for value, label in use.options %}
+          {% call ability_form(owner, use, value) %}{{ label }}{% if use.option_rolls[loop.index0] %}<span class="fight-roll">{{ use.option_rolls[loop.index0] }}</span>{% endif %}{% endcall %}
+          {% endfor %}
+          </div>
+        </details>
+        {% elif use.options %}
+        {% call ability_form(owner, use, use.options[0][0]) %}{{ use.label }}<span class="fight-target">{{ use.options[0][1] }}</span>{% if use.roll %}<span class="fight-roll">{{ use.roll }}</span>{% endif %}{% endcall %}
+        {% else %}
+        {% call ability_form(owner, use) %}{{ use.label }}{% if use.roll %}<span class="fight-roll">{{ use.roll }}</span>{% endif %}{% endcall %}
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% endfor %}
+    {% if owner.notes %}
+    <details class="fight-locked"{% if not owner.groups %} open{% endif %}>
+      <summary>Used another way ({{ owner.notes|length }})</summary>
+      <ul>
+      {% for row in owner.notes %}
+        <li><strong>{{ row.name }}</strong>{% if row.cost %} · {{ row.cost }}{% endif %}{% if row.text %}: {{ row.text }}{% endif %}{% if row.note %} <span class="fight-why">{{ row.note }}</span>{% endif %}</li>
+      {% endfor %}
+      </ul>
+    </details>
+    {% endif %}
+    {# Why each roll has its boons and banes, as in the fight panel (D-165). #}
+    {% set whys = namespace(rows={}) %}
+    {% for group, rows in owner.groups %}{% for row in rows %}
+    {% if row.use.why and whys.rows.setdefault(row.use.why, []).append(row.use.label) %}{% endif %}
+    {% for value, label in row.use.options %}{% set why = row.use.option_whys[loop.index0] %}
+    {% if why and whys.rows.setdefault(why, []).append(row.use.label ~ " " ~ label) %}{% endif %}
+    {% endfor %}
+    {% endfor %}{% endfor %}
+    {% if whys.rows %}
+    <details class="fight-locked">
+      <summary>Why these rolls ({{ whys.rows|length }})</summary>
+      <ul>
+      {% for why, labels in whys.rows.items() %}
+        <li><strong>{{ labels|join(", ") }}:</strong> <span class="fight-why">{{ why }}</span></li>
+      {% endfor %}
+      </ul>
+    </details>
+    {% endif %}
+    {% if owner.shut %}
+    <details class="fight-locked">
+      <summary>Not possible now ({{ owner.shut|length }})</summary>
+      <ul>
+      {% for row in owner.shut %}
+        <li><strong>{{ row.name }}</strong>{% if row.cost %} · {{ row.cost }}{% endif %}: <span class="fight-why">{{ row.use.reason }}</span></li>
+      {% endfor %}
+      </ul>
+    </details>
+    {% endif %}
+  </section>
+  {% endfor %}
+</dialog>
+{% endif %}
+{% endmacro %}

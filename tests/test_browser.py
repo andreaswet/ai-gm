@@ -17,7 +17,7 @@ import sqlite3
 import threading
 import time
 from collections.abc import Iterator
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 import pytest
@@ -72,9 +72,9 @@ def _data(folder: Path) -> Path:
     return folder
 
 
-@pytest.fixture(scope="module")
-def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
-    folder = _data(tmp_path_factory.mktemp("browser"))
+@contextmanager
+def serving(folder: Path) -> Iterator[str]:
+    """The web app on ``folder`` as its data directory, and its address."""
     # A fixed campaign seed, so every run plays the same fight (golden rule 3).
     patch = pytest.MonkeyPatch()
     patch.setattr(campaign.secrets, "randbits", lambda _bits: SEED)
@@ -109,6 +109,12 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
         os.environ.clear()
         os.environ.update(saved)
         patch.undo()
+
+
+@pytest.fixture(scope="module")
+def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+    with serving(_data(tmp_path_factory.mktemp("browser"))) as address:
+        yield address
 
 
 @pytest.fixture(scope="module")

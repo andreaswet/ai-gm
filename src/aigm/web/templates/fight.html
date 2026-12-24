@@ -1,0 +1,197 @@
+{# The 3D fight page (D-236, D-256). The canvas draws; every word and button is here, and
+   fight3d.js swaps #hud for the server's next one after each press. #}
+{% extends "base.html" %}
+{% from "_waiting.html" import waiting_panel with context %}
+{% from "_abilities.html" import abilities_drawer with context %}
+{% from "_dice_panel.html" import roll_card %}
+{% from "_story_turn.html" import story_turn %}
+{% block title %}Fight · {{ name|replace("-", " ") }}{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ url_for('static', path='/fight3d.css').path }}?v={{ asset_version }}">{% endblock %}
+{% block body_attributes %} class="fight-3d"{% endblock %}
+{% set home = url_for("campaigns").path if test else url_for("play", name=name).path %}
+{% macro way_out(words="Back to the story", kind="secondary") %}<a class="button {{ kind }}" data-way-out href="{{ home }}">{{ words }}</a>{% endmacro %}
+{# One press as a form: the same a click on the board sends. #}
+{% macro press_form(button, value=none, label="") %}
+{% set chance = chances.get((button.id, value)) %}
+{% set at = (button.options|map(attribute=0)|list).index(value) if value is not none else none %}
+{% set roll = (button.option_rolls[at] if button.option_rolls else "") if button.options|length > 1 else button.roll %}
+<form class="fight-button" method="post" action="{{ url_for('press', name=name).path }}" data-turn data-button="{{ button.id }}"{% if value is not none %} data-option="{{ value }}"{% endif %}>
+  <input type="hidden" name="csrf" value="{{ session.csrf }}">
+  <input type="hidden" name="after" value="{{ summary.turn }}">
+  <input type="hidden" name="button" value="{{ button.id }}">
+  <input type="hidden" name="actor" value="{{ actor or '' }}">
+  {% if value is not none %}<input type="hidden" name="option" value="{{ value }}">{% endif %}
+  <button class="button secondary" type="submit"><span>{{ label or button.label }}</span>
+    {%- if not label and value is not none or chance is defined and chance is not none or roll %}<span class="fight-roll">
+      {{- [button.options[0][1] if not label and value is not none else "", (chance ~ "% to hit") if chance is not none and chance is defined else roll]|select|join(" · ") -}}
+    </span>{% endif %}</button>
+</form>
+{% endmacro %}
+{% macro action(button) %}
+{% if button.options|length > 1 or button.confirm %}
+<details class="f3-pick" data-button="{{ button.id }}">
+  <summary class="button secondary"><span>{{ button.label }}{% if button.roll %}<span class="fight-roll">{{ button.roll }}</span>{% endif %}</span></summary>
+  <div class="f3-sheet" role="group" aria-label="{{ button.label }}: pick one">
+    {% if button.confirm %}<p>{{ button.confirm }}</p>{% endif %}
+    <div class="fight-actions">{% for value, label in button.options %}{{ press_form(button, value, label) }}{% endfor %}</div>
+  </div>
+</details>
+{% elif button.options %}{{ press_form(button, button.options[0][0]) }}
+{% else %}{{ press_form(button) }}{% endif %}
+{% endmacro %}
+{% block page %}
+<main id="fight3d" data-build="{{ url_for('fight_3d_file', version=fight3d_version, file='index').path if has_fight3d else '' }}"{% if test %} data-test{% endif %}>
+  <canvas id="fight-canvas" aria-hidden="true" tabindex="-1"></canvas>
+  <p class="visually-hidden" id="f3-said" role="status"></p>
+  <div id="hud">
+    <script type="application/json" id="fight-data">{{ data|tojson }}</script>
+    <header class="f3-head">
+      {{ way_out("Leave the test" if test else "Back to the story") }}
+      <h1>{% if test %}{{ name }}{% elif over %}Fight{% else %}Fight · {{ panel.heading if panel else data.map.name }}{% endif %}</h1>
+    </header>
+    {% if not test %}
+    {% if last or telling_due %}
+    {% set rolled = last.cards|selectattr("dice")|first if last else none %}
+    <section class="f3-result" id="f3-result" tabindex="-1" aria-label="What happened"{% if rolled %} data-die="{% for die in rolled.dice %}d{{ die.sides }}: {{ die.face }}{{ ", " if not loop.last }}{% endfor %}"{% endif %}>
+      {% if last %}
+      <p class="kicker">{{ last.actor_name or summary.player_name }} · Turn {{ last.turn }}{% if last.player_input %} · {{ last.player_input }}{% endif %}
+        {% if diced %}<button class="dice-link" type="button" data-opens="f3-dice" aria-haspopup="dialog">Show the dice</button>{% endif %}</p>
+      {% set result = last.result or ("" if waiting else last.outcome) %}
+      {% if result %}<p class="press-result">{{ result[:1]|upper }}{{ result[1:] }}{% if result[-1] not in ".!?" %}.{% endif %}</p>{% endif %}
+      {% endif %}
+      {% if panel and panel.log|length > 1 %}
+      <details class="f3-log"><summary>This round so far ({{ panel.log|length }})</summary><ol class="fight-log">{% for line in panel.log %}<li>{{ line }}</li>{% endfor %}</ol></details>
+      {% endif %}
+      {% if telling_due %}
+      {# Sent by fight3d.js itself, once, while the result is acted out (D-253). #}
+      <form id="tell" method="post" action="{{ url_for('tell', name=name).path }}" data-turn data-says="The GM tells what happened…"{% if not tell_error %} data-tell="{{ summary.turn }}"{% endif %}>
+        <p class="notice" role="alert"{% if not tell_error %} hidden{% endif %}>{{ tell_error or "The GM could not tell it. Your moves are saved." }}</p>
+        <input type="hidden" name="csrf" value="{{ session.csrf }}">
+        <input type="hidden" name="after" value="{{ summary.turn }}">
+        <button class="button" type="submit">Let the GM tell it</button>
+        <span class="thinking" role="status"></span>
+      </form>
+      {% endif %}
+    </section>
+    {% endif %}
+    {% if told %}
+    <details class="f3-told" id="f3-told"{% if told_new %} open{% endif %} data-turn-told="{{ told.turn }}">
+      <summary>The GM's telling</summary>
+      <div class="f3-passage" tabindex="0">{{ story_turn(told, summary.player_name) }}</div>
+    </details>
+    {% endif %}
+    {% if panel %}
+    <details class="f3-order" id="f3-order"{% if panel.rows|length <= 8 %} open{% endif %}>
+      {% set acting = panel.rows|selectattr("id", "equalto", turn_of)|first %}
+      <summary>{{ "Turn order" if turn_of else "Who is here" }} ({{ panel.rows|length }}){% if acting %}<span class="f3-acting"> · {{ acting.name }}</span>{% endif %}</summary>
+      <ol class="fight-order">
+        {% for row in panel.rows %}
+        {# A turn that waits isn't saved yet, but the board shows its blows (D-256). #}
+        {% set hp = data.figures|selectattr("id", "equalto", row.id)|map(attribute="hp")|first or row.hp %}
+        <li{% if row.id == turn_of %} class="is-actor" aria-current="true"{% endif %}>
+          <span class="fight-name">{% if row.id == turn_of %}<span class="visually-hidden">Acting now: </span>{% endif %}{{ row.name }}</span>
+          {% if hp %}<span class="fight-hp{% if hp[0] == 0 %} down{% endif %}">{% if row.detail == "dead" %}Dead{% else %}{{ hp[0] }} / {{ hp[1] }} HP{% endif %}</span>{% endif %}
+          {% if row.detail and row.detail != "dead" %}<span class="fight-detail">{{ row.detail }}</span>{% endif %}
+        </li>
+        {% endfor %}
+      </ol>
+    </details>
+    {% endif %}
+    <div class="f3-foot">
+      {% if error and not waiting %}<p class="notice f3-notice" role="alert">{{ error }}</p>{% endif %}
+      {% if waiting %}{{ waiting_panel(waiting, name, error) }}
+      {% elif ended %}
+      <section class="f3-bar f3-end"><h2>Your characters have fallen</h2><p>Go back to the story to play on.</p>{{ way_out(kind="") }}</section>
+      {% elif over %}
+      <section class="f3-bar f3-end"><h2>{{ "The fight is over" if last or told_new else "No fight is on" }}</h2>{{ way_out(kind="") }}</section>
+      {% elif panel %}
+      <section class="f3-bar" aria-label="What you can do">
+        <div class="f3-bar-head">
+          {% if turn_of or summary.party|length < 2 %}
+          {% set me = panel.rows|selectattr("id", "equalto", turn_of or actor)|first %}
+          <p>Your turn: <strong>{{ me.name if me else summary.player_name }}</strong>{% if me and me.hp %} · {{ me.hp[0] }} / {{ me.hp[1] }} HP{% endif %}</p>
+          {% else %}
+          <p class="f3-heroes">Buttons for:
+            {% for pc, pc_name, _ in summary.party %}<a class="chip" data-hero="{{ pc }}" href="{{ url_for('fight_3d', name=name).path }}?actor={{ pc|urlencode }}"{% if pc == actor %} aria-current="true"{% endif %}>{{ pc_name }}</a>{% endfor %}
+          </p>
+          {% endif %}
+          {% set whys = namespace(rows={}) %}
+          {% for button in panel.buttons if button.enabled %}
+          {% if button.why and whys.rows.setdefault(button.why, []).append(button.label) %}{% endif %}
+          {% for value, label in button.options %}{% set why = button.option_whys[loop.index0] if button.option_whys else "" %}
+          {% if why and whys.rows.setdefault(why, []).append(button.label ~ " " ~ label) %}{% endif %}
+          {% endfor %}{% endfor %}
+          {% if whys.rows %}
+          <details class="f3-pick f3-aside"><summary>Why these rolls ({{ whys.rows|length }})</summary>
+            <ul class="f3-sheet">{% for why, labels in whys.rows.items() %}<li><strong>{{ labels|join(", ") }}:</strong> <span class="fight-why">{{ why }}</span></li>{% endfor %}</ul></details>
+          {% endif %}
+          {% if locked %}
+          <details class="f3-pick f3-aside"><summary>Not possible now ({{ locked|length }})</summary>
+            <ul class="f3-sheet">{% for button in locked %}<li><strong>{{ button.label }}:</strong> <span class="fight-why">{{ button.reason }}</span></li>{% endfor %}</ul></details>
+          {% endif %}
+        </div>
+        <div class="f3-actions">
+          {% for group in groups %}
+          {% if group.title %}
+          <details class="f3-pick"><summary class="button secondary">{{ group.title }} ({{ group.buttons|length }})</summary>
+            <div class="f3-sheet f3-actions">{% for button in group.buttons %}{{ action(button) }}{% endfor %}</div></details>
+          {% else %}{% for button in group.buttons %}{{ action(button) }}{% endfor %}{% endif %}
+          {% endfor %}
+          {% if summary.abilities %}<button class="button secondary" type="button" data-opens="abilities" aria-haspopup="dialog">Abilities</button>{% endif %}
+          {% if data.reach %}
+          {# The keyboard's way to do what a click on the ground does. #}
+          <details class="f3-pick" id="f3-walk"><summary class="button secondary">Walk to a square</summary>
+            <form class="f3-sheet" id="walk" method="post" action="{{ url_for('press', name=name).path }}" data-turn>
+              <input type="hidden" name="csrf" value="{{ session.csrf }}">
+              <input type="hidden" name="after" value="{{ summary.turn }}">
+              <input type="hidden" name="button" value="walk_to">
+              <input type="hidden" name="actor" value="{{ actor or '' }}">
+              <label class="field-label" for="walk-square">Square</label>
+              <select id="walk-square" name="option">
+                {% for row in data.reach|sort(attribute="cost") %}<option value="{{ row.at }}">{{ row.at }} · {{ row.cost }} {{ data.map.unit }}</option>{% endfor %}
+              </select>
+              <button class="button" type="submit">Walk there</button>
+            </form></details>
+          {% endif %}
+        </div>
+      </section>
+      {% endif %}
+    </div>
+    {{ abilities_drawer(summary, name) }}
+    <dialog class="drawer" id="f3-dice" aria-labelledby="f3-dice-heading">
+      <header class="sheet-heading"><h2 id="f3-dice-heading">Dice</h2><form method="dialog"><button class="button secondary">Close</button></form></header>
+      {% for turn in diced|reverse %}
+      <section class="dice-turn"><h3 class="kicker">Turn {{ turn.turn }}</h3>
+        {% for card in turn.cards|reverse %}
+        <details class="roll-card"{% if loop.first and loop.length == 1 %} open{% endif %}><summary><span class="roll-die" aria-hidden="true"></span><span class="roll-title">{{ card.title }}</span>
+          <span class="roll-badge{% if card.good %} good{% elif card.good is false %} bad{% endif %}">{{ card.outcome }}</span></summary>{{ roll_card(card) }}</details>
+        {% endfor %}
+      </section>
+      {% endfor %}
+    </dialog>
+    {% endif %}
+  </div>
+  {# Shown while figures act, in the action bar's place. #}
+  <div class="f3-foot f3-acting-out" id="f3-acting" hidden>
+    <p class="f3-bar"><span id="f3-doing"></span><button class="button secondary" type="button" id="f3-skip">Skip to the result</button></p>
+  </div>
+  {# The low, close shot: only the die, the damage and the target's health. #}
+  <div class="f3-foot" id="f3-shot" hidden>
+    <div class="f3-bar f3-shot"><p class="f3-die"></p><p class="f3-damage"></p>
+      <p class="f3-target"><span></span><meter min="0"></meter></p>
+      <button class="button secondary" type="button">Skip</button></div>
+  </div>
+  <div class="f3-tip" id="f3-tip" hidden></div>
+  <p class="f3-rate" id="f3-rate" aria-hidden="true"></p>
+  <p class="f3-hint" aria-hidden="true">Right drag turns · wheel zooms</p>
+  <section class="f3-cover" id="f3-loading">
+    <h2>Loading the board…</h2><progress id="f3-progress" max="1"></progress>{{ way_out() }}
+  </section>
+  <section class="f3-cover" id="f3-cannot" hidden>
+    <h2>The 3D view can't run here</h2><p>The fight goes on, on the flat board.</p>{{ way_out(kind="") }}
+  </section>
+</main>
+{% endblock %}
+{% block scripts %}
+  <script src="{{ url_for('static', path='/fight3d.js').path }}?v={{ asset_version }}" defer></script>
+{% endblock %}

@@ -1,0 +1,167 @@
+"""The 3D fight page in a real browser (D-256, issue #918): a whole fight by clicks and by the
+keyboard, with a stand-in that answers for the Godot view, and the built view itself where one
+was made (``python fight3d/build.py``). Skipped as :mod:`test_browser` is."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator
+
+import pytest
+from fights3d import duel, stand_in
+from test_browser import PASSWORD, Watch, _shot, browser, serving  # noqa: F401
+
+from aigm.web import fight3d
+
+BUILT = fight3d.built()
+READY = "document.querySelector('#fight3d').dataset.state === 'ready'"
+IDLE = "!document.querySelector('#fight3d').matches('.busy, .acting')"
+
+
+@pytest.fixture(scope="module")
+def fights(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+    folder = tmp_path_factory.mktemp("fights")
+    for ruleset in ("d20", "d20_dr"):
+        duel(folder, f"{ruleset}-short", ruleset, hp=1)
+        duel(folder, f"{ruleset}-long", ruleset, foes=3, hp=40)
+    build = fight3d.built(stand_in(folder / "view"))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(fight3d, "built", lambda: build)
+        with serving(folder) as address:
+            yield address
+
+
+@pytest.fixture
+def page(fights: str, browser: object) -> Iterator[object]:  # noqa: F811
+    yield from _logged_in(fights, browser)
+
+
+def _logged_in(address: str, chromium: object) -> Iterator[object]:
+    context = chromium.new_context(viewport={"width": 1440, "height": 900}, base_url=address)
+    page = context.new_page()
+    page.set_default_timeout(10_000)
+    watch = Watch(page)
+    page.goto("/login")
+    page.get_by_label("Password").fill(PASSWORD)
+    page.get_by_role("button", name="Open").click()
+    yield page
+    context.close()
+    assert watch.problems == []
+
+
+def _open(page: object, name: str) -> dict:
+    page.goto(f"/campaigns/{name}/fight/3d")
+    page.wait_for_function(READY)
+    page.wait_for_function(IDLE)
+    return _fight(page)
+
+
+def _fight(page: object) -> dict:
+    return json.loads(page.locator("#fight-data").text_content())
+
+
+def _click(page: object, **on: str) -> None:
+    """What the view says when the player clicks a figure (``who``) or a square."""
+    page.evaluate("(on) => window.fightHost.press(JSON.stringify(on))", on)
+    page.wait_for_function(IDLE)
+
+
+def _played(page: object) -> list[str]:
+    """Everything the view was asked to act out."""
+    return page.evaluate("viewLog.filter(([what]) => what === 'play').flatMap(([, acts]) => acts)")
+
+
+@pytest.mark.parametrize("ruleset", ["d20", "d20_dr"])
+def test_a_fight_is_played_from_start_to_end_by_clicks(page: object, ruleset: str) -> None:
+    name = f"{ruleset}-short"
+    page.goto(f"/campaigns/{name}")
+    page.get_by_role("link", name="Fight in 3D").click()
+    page.wait_for_function(READY)
+    _click(page, square="B1")
+    assert _played(page) == ["move"] and "stands on B1" in page.locator("#f3-said").text_content()
+    for _ in range(60):
+        fight = _fight(page)
+        if fight["map"] is None:
+            break
+        if page.locator("#waiting").count():
+            page.locator("#waiting [data-go-on]").click()
+            page.wait_for_function(IDLE)
+        elif "orc" in fight["targets"]:
+            _click(page, who="orc")
+        else:
+            page.get_by_role("button", name="End").click()
+            page.wait_for_function(IDLE)
+    page.get_by_role("heading", name="The fight is over").wait_for()
+    assert "fall" in _played(page)
+    _shot(page, "desktop", f"fight3d-{ruleset}-over")
+    page.locator(".f3-end").get_by_role("link", name="Back to the story").click()
+    assert page.url.endswith(f"/campaigns/{name}")
+
+
+def test_what_the_mouse_points_at_is_explained(page: object) -> None:
+    fight = _open(page, "d20-long")
+    page.mouse.move(700, 420)
+    tip = page.locator("#f3-tip")
+    foe, rows = next(iter(fight["targets"].items()))
+    page.evaluate("(who) => fightHost.point(JSON.stringify({ who }))", foe)
+    assert f"{rows[0]['chance']}% to hit" in tip.text_content()
+    assert all(why in tip.text_content() for why in rows[0]["reasons"])
+    way = fight["reach"][0]
+    page.evaluate("(square) => fightHost.point(JSON.stringify({ square }))", way["at"])
+    assert (
+        tip.text_content() == f"{way['at']} · {way['cost']} m{way['left']} m left to move after it"
+    )
+    page.evaluate("fightHost.point(JSON.stringify({ square: 'B2' }))")
+    assert "out of reach" in tip.text_content()
+    page.evaluate("fightHost.point('')")
+    assert not tip.is_visible()
+    turn = fight["turn"]
+    _click(page, square="B2")  # a wall: nothing is sent
+    assert _fight(page)["turn"] == turn and not _played(page)
+
+
+def test_the_keyboard_does_what_a_click_does(page: object) -> None:
+    _open(page, "d20_dr-long")
+    page.get_by_text("Attack", exact=True).click()
+    marked = "viewLog.filter(([what]) => what === 'mark').at(-1)?.[1].targets"
+    assert page.wait_for_function(f"{marked}?.length")  # the rings go with the pick
+    page.keyboard.press("Escape")
+    assert page.locator(".f3-pick[open]").count() == 0
+    walk = page.get_by_text("Walk to a square")
+    walk.focus()
+    page.keyboard.press("Enter")
+    page.get_by_label("Square").select_option("B1")
+    _shot(page, "desktop", "fight3d-walk")
+    page.get_by_role("button", name="Walk there").press("Enter")
+    page.wait_for_function(IDLE)
+    assert _played(page) == ["move"]
+    assert page.evaluate("document.activeElement.matches('#f3-walk > summary')")
+
+
+def test_a_blow_is_acted_out_once_and_can_be_skipped(page: object) -> None:
+    fight = _open(page, "d20-long")
+    page.evaluate("window.slowView = 60000")
+    page.evaluate("(who) => fightHost.press(JSON.stringify({ who }))", next(iter(fight["targets"])))
+    page.get_by_role("button", name="Skip to the result").wait_for()
+    assert not page.locator("#hud .f3-foot").is_visible()  # nothing to press meanwhile
+    page.keyboard.press("Escape")
+    page.wait_for_function(IDLE)
+    assert page.locator("#waiting").is_visible() and _played(page) == ["move", "attack"]
+    assert page.evaluate("document.activeElement.id") == "f3-result"
+    page.evaluate("window.slowView = 0")
+    page.locator("#waiting [data-go-on]").click()
+    page.wait_for_function(IDLE)
+    if not page.locator("#waiting").count():
+        assert _played(page).count("move") == 1  # only what came after the choice
+        assert page.locator("#f3-told").is_visible()
+        assert page.evaluate("document.activeElement.id") == "f3-result"  # not on the telling
+
+
+def test_a_browser_without_3d_is_sent_to_the_flat_board(page: object) -> None:
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto("/campaigns/d20-long")
+    assert not page.get_by_role("link", name="Fight in 3D").is_visible()
+    page.goto("/campaigns/d20-long/fight/3d")
+    page.get_by_text("The fight goes on, on the flat board.").wait_for()
+    page.locator("#f3-cannot").get_by_role("link", name="Back to the story").click()
+    page.locator("#fight-board").wait_for()

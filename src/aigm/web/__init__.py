@@ -16,11 +16,11 @@ from math import ceil
 from pathlib import Path
 from threading import Lock
 from typing import Annotated, BinaryIO, Literal
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 import uvicorn
 from fastapi import FastAPI, Form, HTTPException, Request, Response
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from python_multipart.exceptions import MultipartParseError
@@ -94,6 +94,7 @@ from aigm.web.board import (
     plain_svg,
 )
 
+from . import fight3d
 from .auth import COOKIE_NAME, SESSION_SECONDS, Auth
 from .devnotes import (
     NOTE_LIMIT,
@@ -199,6 +200,9 @@ def create_app(
         # Again once uvicorn has set up its loggers, which drops their earlier handlers.
         app.router.on_startup.append(watch_errors)
     app.mount("/static", StaticFiles(directory=ASSETS / "static"), name="static")
+    view3d = fight3d.built()
+    templates.env.globals["has_fight3d"] = view3d is not None
+    templates.env.globals["fight3d_version"] = view3d.version if view3d is not None else ""
 
     @app.middleware("http")
     async def require_login(
@@ -212,7 +216,8 @@ def create_app(
                 headers={"Cache-Control": "no-store"},
             )
         response = await call_next(request)
-        if path.startswith("/static/") and response.status_code in (200, 206, 304):
+        lasting = path.startswith(("/static/", "/fight3d/"))
+        if lasting and response.status_code in (200, 206, 304):
             # SessionMiddleware can attach a session cookie even to an asset response.
             response.headers["Cache-Control"] = "private, max-age=86400"
         else:
@@ -566,6 +571,16 @@ def create_app(
                 raise HTTPException(409, "Could not open this campaign.") from exc
             yield session
 
+    def turn_notice(
+        session: CampaignSession, turn: int, intent_turn: int | None, rules_turn: int | None
+    ) -> str:
+        """Why the latest turn did nothing, when the address says it was refused."""
+        if turn and turn == rules_turn:
+            return RULES_ERROR_MESSAGE
+        if turn and turn == intent_turn:
+            return session.refusal(turn) or INTENT_ERROR_MESSAGE
+        return ""
+
     def play_page(
         request: Request,
         name: str,
@@ -587,11 +602,7 @@ def create_app(
             panel_actor = party_ids[0] if party_ids else None
         history = session.latest_turns(RECENT_TURNS)
         latest = history[-1] if history else None
-        notice = ""
-        if latest and latest.turn == rules_turn:
-            notice = RULES_ERROR_MESSAGE
-        elif latest and latest.turn == intent_turn:
-            notice = session.refusal(intent_turn) or INTENT_ERROR_MESSAGE
+        notice = turn_notice(session, summary.turn, intent_turn, rules_turn)
         scene = session.scene_snapshot()
         board = session.board_view()
         sea = session.hex_view()
@@ -846,6 +857,61 @@ def create_app(
         what ``actor`` can do now and what happened after turn ``since``."""
         with open_campaign(existing_campaign_path(name)) as session:
             return JSONResponse(session.fight_data(since, actor))
+
+    def fight_page(
+        request: Request,
+        name: str,
+        session: CampaignSession,
+        *,
+        status_code: int = 200,
+        error: str = "",
+        tell_error: str = "",
+        since: int | None = None,
+        actor: str | None = None,
+    ) -> Response:
+        """The 3D fight page (D-256), with what happened after turn ``since`` to act out."""
+        since = session.summary().turn if since is None else since
+        return render(
+            request,
+            "fight.html",
+            name=name,
+            error=error,
+            tell_error=tell_error,
+            status_code=status_code,
+            **fight3d.hud(session, since, actor),
+        )
+
+    @app.get("/campaigns/{name}/fight/3d")
+    def fight_3d(
+        request: Request,
+        name: str,
+        since: int | None = None,
+        actor: str | None = None,
+        intent_turn: int | None = None,
+        rules_turn: int | None = None,
+    ) -> Response:
+        with open_campaign(existing_campaign_path(name)) as session:
+            if session.creating() is not None:  # characters first (#223)
+                return RedirectResponse(request.url_for("play", name=name).path, status_code=303)
+            error = turn_notice(session, session.summary().turn, intent_turn, rules_turn)
+            return fight_page(request, name, session, error=error, since=since, actor=actor)
+
+    @app.get("/fight3d/test")
+    def fight_3d_test(request: Request, figures: int = 20) -> Response:
+        """A made-up fight of many figures, for measuring the 3D view on a computer (D-236)."""
+        scene = fight3d.test_scene(max(2, min(figures, 20)))
+        return render(request, "fight.html", name="Speed test", data=scene, test=True)
+
+    @app.get("/fight3d/{version}/{file}")
+    def fight_3d_file(version: str, file: str) -> Response:
+        """A file of the built 3D view. A new build has a new address."""
+        if view3d is None or version != view3d.version or file not in view3d.files:
+            raise HTTPException(404, "No such file.")
+        return FileResponse(
+            view3d.files[file],
+            media_type=fight3d.media_type(file),
+            headers={"Content-Encoding": "gzip"},
+        )
 
     @app.get("/campaigns/{name}/map")
     def campaign_map(request: Request, name: str, whole: bool | None = None) -> Response:
@@ -1203,14 +1269,31 @@ def create_app(
         )
 
     def after_turn(
-        request: Request, name: str, result: object, show: str = "latest-turn"
+        request: Request,
+        name: str,
+        result: object,
+        show: str = "latest-turn",
+        fought: dict[str, object] | None = None,
     ) -> Response:
-        location = request.url_for("play", name=name).path
+        """Back to the page the turn was sent from. ``fought`` is the 3D fight's: the turn it
+        shows already and who acts there."""
+        asked = {k: v for k, v in (fought or {}).items() if v not in (None, "")}
         if isinstance(result, TurnView) and result.intent_error == RULES_ERROR_MESSAGE:
-            location += f"?rules_turn={result.turn}"
+            asked["rules_turn"] = result.turn
         elif isinstance(result, TurnView) and result.intent_error:
-            location += f"?intent_turn={result.turn}"
+            asked["intent_turn"] = result.turn
+        page = "play" if fought is None else "fight_3d"
+        location = request.url_for(page, name=name).path + (f"?{urlencode(asked)}" if asked else "")
         return RedirectResponse(f"{location}#{show}", status_code=303)
+
+    def sent_from(
+        shown: str, actor: str
+    ) -> tuple[Callable[..., Response], dict[str, object] | None]:
+        """The page a press came from, to answer with: the Play page, or the 3D fight, which
+        names the turn it shows (D-256)."""
+        if not shown.isdigit():
+            return play_page, None
+        return partial(fight_page, actor=actor), {"since": shown, "actor": actor}
 
     def already_played(session: CampaignSession, after: str) -> bool:
         """A turn form names the turn its page showed (issue #800). Sent again once a turn
@@ -1418,16 +1501,18 @@ def create_app(
         option: Field = "",
         actor: Field = "",
         after: Field = "",
+        shown: Field = "",
         csrf: Field = "",
     ) -> Response:
         """Play a turn from a fight panel button; it goes straight to the ruleset (D-035)."""
         verify_form(request, csrf)
+        page, fought = sent_from(shown, actor)
         path = existing_campaign_path(name)
         if (refusal := storage_refusal(request, name)) is not None:
             return refusal
         with open_campaign(path) as session:
             if already_played(session, after):
-                return after_turn(request, name, None)
+                return after_turn(request, name, None, fought=fought)
             party = {pc for pc, _, _ in session.summary().party}
             before = session.board_view()
             try:
@@ -1435,14 +1520,14 @@ def create_app(
                     button, option or None, actor if actor in party else None
                 )
             except TurnWaitingError:
-                return play_page(request, name, session, status_code=409, error=WAITING_MESSAGE)
+                return page(request, name, session, status_code=409, error=WAITING_MESSAGE)
             except CampaignEndedError as exc:
-                return play_page(request, name, session, status_code=409, error=str(exc))
+                return page(request, name, session, status_code=409, error=str(exc))
             except IntentError as exc:
-                return play_page(request, name, session, status_code=400, error=str(exc))
+                return page(request, name, session, status_code=400, error=str(exc))
             except Exception as exc:
                 LOG.warning("Button turn failed for campaign %s: %s", name, exc)
-                return play_page(
+                return page(
                     request,
                     name,
                     session,
@@ -1455,29 +1540,36 @@ def create_app(
                 and not session.telling_due()
                 and _walked(before, session.board_view())
             )
-        return after_turn(request, name, result, "fight-board" if only_walked else "latest-turn")
+        show = "fight-board" if only_walked else "latest-turn"
+        return after_turn(request, name, result, show, fought)
 
     @app.post("/campaigns/{name}/tell")
-    def tell(request: Request, name: str, after: Field = "", csrf: Field = "") -> Response:
+    def tell(
+        request: Request,
+        name: str,
+        after: Field = "",
+        shown: Field = "",
+        actor: Field = "",
+        csrf: Field = "",
+    ) -> Response:
         """Let the GM tell the fight presses since the last telling (D-253). The play page
         sends this by itself as soon as a telling is due."""
         verify_form(request, csrf)
+        page, fought = sent_from(shown, actor)
         path = existing_campaign_path(name)
         if (refusal := storage_refusal(request, name)) is not None:
             return refusal
         with open_campaign(path) as session:
             if already_played(session, after):
-                return after_turn(request, name, None)
+                return after_turn(request, name, None, fought=fought)
             try:
                 result = session.tell()
-            except LookupError:
-                return after_turn(request, name, None)  # told already: show the page
+            except LookupError:  # told already: show the page
+                return after_turn(request, name, None, fought=fought)
             except Exception as exc:
                 LOG.warning("Telling failed for campaign %s: %s", name, exc)
-                return play_page(
-                    request, name, session, status_code=503, tell_error=TELL_ERROR_MESSAGE
-                )
-        return after_turn(request, name, result)
+                return page(request, name, session, status_code=503, tell_error=TELL_ERROR_MESSAGE)
+        return after_turn(request, name, result, fought=fought)
 
     def inventory_page(
         request: Request,
@@ -1581,30 +1673,33 @@ def create_app(
         choice: Field = "",
         option: Field = "",
         text: Field = "",
+        shown: Field = "",
+        actor: Field = "",
         csrf: Field = "",
     ) -> Response:
         """Go on from a waiting roll with a choice, or with none to take the roll (D-038)."""
         verify_form(request, csrf)
+        page, fought = sent_from(shown, actor)
         path = existing_campaign_path(name)
         if (refusal := storage_refusal(request, name)) is not None:
             return refusal
         with open_campaign(path) as session:
             try:
                 result = session.choose(choice or None, option or None, text)
-            except LookupError:
-                return after_turn(request, name, None)  # nothing waits: show the page
+            except LookupError:  # nothing waits: show the page
+                return after_turn(request, name, None, fought=fought)
             except IntentError:
-                return play_page(request, name, session, status_code=400, error=BAD_PICK_MESSAGE)
+                return page(request, name, session, status_code=400, error=BAD_PICK_MESSAGE)
             except Exception as exc:
                 LOG.warning("Waiting roll failed for campaign %s: %s", name, exc)
-                return play_page(
+                return page(
                     request,
                     name,
                     session,
                     status_code=503,
                     error="The turn could not be completed. Try again.",
                 )
-        return after_turn(request, name, result)
+        return after_turn(request, name, result, fought=fought)
 
     return app
 

@@ -256,8 +256,9 @@ class Button:
     option_whys: tuple[str, ...] = ()
     """What each option adds to ``why``, in the order of ``options`` (D-165)."""
     group: str = ""
-    """Where the fight panel lists it: ``"attack"``, ``"defend"`` or ``""`` for anything else
-    (D-200). The ruleset decides; the engine only sorts and styles by it."""
+    """Where the fight panel lists it: ``"attack"``, ``"defend"``, ``"end"`` for the one that
+    ends the turn (D-256) or ``""`` for anything else (D-200). The ruleset decides; the engine
+    only sorts and styles by it."""
     confirm: str = ""
     """What to know before pressing, for a choice hard to take back: its options then open
     below this line instead of one press doing it (D-255)."""
@@ -713,15 +714,22 @@ class HexBoards(Protocol):
     def hex_board(self, state: JSON) -> JSON | None: ...
 
 
+WALK_TO = "walk_to"
+"""The press that walks to a square of the board, named by its option (D-256). It is no button
+of the panel: the squares it takes are the board's ``reach``."""
+
+
 @runtime_checkable
 class FightBoards(Protocol):
     """Optional: the square-grid board of the fight in progress, for the AI and the play
     page (D-120): the board's JSON with ``size`` (a square's side), ``unit`` (``m`` when left
     out), ``party`` (the ids on the player's side), ``reach`` (by id, the squares the
     character whose turn it is may still walk to, each with its
-    :class:`aigm.core.board.Walk`) and ``lying`` (by id, the square and the word for each who
-    lies on the ground, D-254), and the square each fighter stands on; ``None`` without a
-    board fight. ``actor`` is who acts next, where the rules leave that to the player."""
+    :class:`aigm.core.board.Walk`), ``left`` (by id, how far that character may still walk, in
+    ``unit``) and ``lying`` (by id, the square and the word for each who lies on the ground,
+    D-254), and the square each fighter stands on; ``None`` without a board fight. ``actor``
+    is who acts next, where the rules leave that to the player. With a board, ``press`` takes
+    :data:`WALK_TO` too."""
 
     def fight_board(
         self, state: JSON, actor: str | None = None

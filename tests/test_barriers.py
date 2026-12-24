@@ -10,10 +10,12 @@ from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline.barriers import (
     BARRIERS,
+    NEW,
     OPEN_MAX,
     barrier_deltas,
     barrier_lines,
     barrier_refusal,
+    barrier_schema,
     claimed_deltas,
     gone_deltas,
     met_deltas,
@@ -76,29 +78,31 @@ def test_it_bars_the_place_it_names_and_all_inside_it() -> None:
     assert barrier_refusal(before, before, "vale") is None  # back out is always open
 
 
-def test_one_that_names_no_place_bars_the_way_on() -> None:
-    before = _kept(_state(), {"what": "a locked door", "past": "the key or a picked lock"})
-    assert barrier_refusal(before, before, "town") is not None  # a place beside this one
+def test_one_that_names_no_saved_place_bars_only_somewhere_new() -> None:
+    # D-301: in the d20 evening "no ferry crossing", with no place named, kept the hero from
+    # every house on her own bank.
+    before = _kept(_state(), {"what": "a locked door", "past": "the key", "bars": NEW})
+    assert "bars" not in open_barriers(before)[0][1]
+    assert barrier_refusal(before, before, "town") is None  # a saved place beside this one
+    assert barrier_refusal(before, before, "inn") is None
     assert barrier_refusal(before, before, "vale") is None
     now = before.copy()
     now.add(Entity("cellar", "place", {"name": "Cellar", "scale": "area", "inside": "vale"}))
     assert barrier_refusal(before, now, "cellar") is not None  # a place made this turn
 
 
-def test_the_way_back_stays_open_unless_an_obstacle_names_it() -> None:
-    # D-192: the party can always go back the way it came. In the d20 evening a crossing
-    # that was shut kept the hero on the dock for 45 turns, even from the forge she came from.
+def test_the_extractor_picks_what_is_barred_from_the_places_nearby() -> None:
     state = _state()
-    state.scene.location = "town"
-    state = apply_delta(state, StateDelta("set", "@scene", "location", "road"))
-    assert state.scene.came_from == "town"
-    assert state.to_json()["scene"]["came_from"] == "town"
-    assert GameState.from_json(state.to_json()).scene.came_from == "town"
-    before = _kept(state, {"what": "no ferry crossing", "past": "find the barge"})
-    assert barrier_refusal(before, before, "town") is None  # back the way it came
-    assert barrier_refusal(before, before, "inn") is not None  # still not on past it
-    named = _kept(state, {**GUARD, "bars": "town"})
-    assert barrier_refusal(named, named, "town") is not None
+    state.add(Entity("shed", "place", {"name": "Shed", "scale": "area", "inside": "road"}))
+    state.add(Entity("coast", "place", {"name": "Coast", "scale": "region"}))
+    item = barrier_schema(state)["items"]
+    # Inside the party's place, beside it, the regions, then inside those, such as a door in
+    # the town the party walks into this turn; never where the party is.
+    assert item["properties"]["bars"] == {"enum": ["shed", "town", "coast", "inn", NEW]}
+    assert "bars" in item["required"]
+    state = _kept(state, {**GUARD, "bars": "coast"})
+    assert barrier_refusal(state, state, "coast") is not None
+    assert barrier_refusal(state, state, "town") is None
 
 
 def test_bad_reports_are_refused_with_a_reason() -> None:

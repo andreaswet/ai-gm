@@ -73,14 +73,19 @@ def place(
     theirs = _facing(seen[1] if seen else where + 150)
     middle = (sea.width // 2, sea.height // 2)
     inner = list(product(range(1, sea.width - 1), range(1, sea.height - 1)))
-    lanes = [
-        ((_shut(board, at, foe), sea.start - far, -ahead, hexes.distance(at, middle)), at, foe)
-        for far in range(sea.start, sea.start // 2, -1)
-        for at in inner
-        if (foe := _toward(at, where, far)) in inner and foe != at
-        for ahead in [_room(board, at, ours) + _room(board, foe, theirs)]
-    ]
-    (shut, *_), at, foe = min(lanes)
+
+    def lanes(nearest: int, farthest: int) -> list[tuple[tuple[int, int, int, int], Hex, Hex]]:
+        return [
+            ((_shut(board, at, foe), sea.start - far, -ahead, hexes.distance(at, middle)), at, foe)
+            for far in range(nearest, farthest + 1)
+            for at in inner
+            if (foe := _toward(at, where, far)) in inner and foe != at
+            for ahead in [_room(board, at, ours) + _room(board, foe, theirs)]
+        ]
+
+    half = sea.start // 2 + 1
+    # Closer than half the usual distance only on a board too small for more.
+    (shut, *_), at, foe = min(lanes(half, sea.start) or lanes(1, half))
     if shut:
         board = _clear(board, at, foe)
     spots = {party: (at, ours), foes[0]: (foe, theirs)}

@@ -1,5 +1,7 @@
 """The sea round a fight, cut from the chart (D-252, issue #902)."""
 
+from dataclasses import replace
+from itertools import product
 from pathlib import Path
 
 import pytest
@@ -78,6 +80,17 @@ def test_the_ships_lie_as_on_the_chart_with_room_to_sail(sea: Sea, chart: dict) 
             assert at and board.is_open(hexes.neighbour(at, facing))
         if chart is OPEN_SEA and where == 90:  # else the board may be too small for it
             assert spots["gull"]["facing"] in (1, 2) and spots["raven"]["facing"] in (4, 5)
+
+
+@pytest.mark.parametrize(("width", "height"), [(14, 4), (4, 14), (4, 4)])
+def test_a_small_board_has_the_ships_closer_together(sea: Sea, width: int, height: int) -> None:
+    small = replace(sea, width=width, height=height, start=6)
+    for where, chart in product(range(0, 360, 5), (OPEN_SEA, SOUTH, CHANNEL)):
+        cut = waters.cut_board(small, chart, Dice(4))
+        lie = Lie(where, {"raven": (where, where)})
+        board, spots = waters.place(small, cut, "gull", ["raven"], lie, Dice(0))
+        at = {hexes.parse_hex(spot["at"]) for spot in spots.values()}
+        assert len(at) == 2 and all(h and board.is_open(h) for h in at)
 
 
 def test_an_unknown_bearing_is_rolled_and_a_second_foe_lies_near(sea: Sea) -> None:

@@ -13,6 +13,7 @@ from aigm.core import Entity, GameState, Scene, apply_delta
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
+from aigm.pipeline.companions import COMPANION
 from aigm.pipeline.extraction import HOME, LAST_PLACE
 from aigm.pipeline.plan import (
     PLAN,
@@ -27,6 +28,8 @@ from aigm.pipeline.plan import (
     plan_upkeep,
     plans_of,
 )
+from aigm.pipeline.stays import held_deltas
+from aigm.ruleset import STAYS
 from aigm.session.settings import SettingPackError, load_setting_pack
 
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
@@ -204,6 +207,17 @@ def test_a_move_the_party_misses_changes_the_people_it_names() -> None:
     state = _days(state, 6)
     assert state.entities["ada"].attrs["dead"] is True
     assert _record(state)["ended"] == {"pack": "came to a head"}
+
+
+def test_a_companion_who_waited_waits_where_a_move_takes_them() -> None:
+    state = _people("vale")
+    state.entities["ada"].attrs |= {COMPANION: True, STAYS: "mill"}
+    state = _days(state, 2, 3)
+    assert state.entities["ada"].attrs[STAYS] == "inn"
+    for place, there in (("mill", False), ("inn", True)):
+        state.scene = Scene(place, ["pc"])
+        joins = [d.value for d in held_deltas(state) if d.path == "present"]
+        assert ("ada" in joins) is there
 
 
 def test_the_story_decides_a_move_that_happens_before_the_party() -> None:

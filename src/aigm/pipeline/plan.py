@@ -39,7 +39,7 @@ from aigm.core import CAMPAIGN_TARGET, GameState, apply_delta, display_name, ent
 from aigm.pipeline.deaths import dead, died_deltas
 from aigm.pipeline.extraction import HOME, LAST_PLACE
 from aigm.pipeline.pace import FULL, OFF, held_days, pace
-from aigm.ruleset import JSON, ClockUnit, StateDelta
+from aigm.ruleset import JSON, STAYS, ClockUnit, StateDelta
 
 PLAN = "plan"
 PLANS = "plans"
@@ -270,7 +270,9 @@ def _changes(state: GameState, move: Move) -> list[StateDelta]:
             deltas += died_deltas(state, who, move.what, move.place)
     for who, place in move.goes:
         if who in away:
-            deltas += [StateDelta("set", who, key, place) for key in (HOME, LAST_PLACE)]
+            # A companion told to wait (D-282) waits there from now on, not where they were.
+            told = (STAYS,) if state.entities[who].attrs.get(STAYS) is not None else ()
+            deltas += [StateDelta("set", who, key, place) for key in (HOME, LAST_PLACE, *told)]
     return deltas
 
 

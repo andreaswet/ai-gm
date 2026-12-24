@@ -123,11 +123,15 @@ def test_the_session_puts_the_shared_roll_on_a_button_and_the_rest_on_a_target(
     session = CampaignSession.open(path, providers_factory=fake_providers, data_dir=data)
     buttons = {b.id: b for b in session.panel().buttons}
     attack, grapple, hold = buttons["attack"], buttons["grapple"], buttons["hold"]
-    assert re.fullmatch(r"\w+ \d+", attack.roll)
     extra = dict(zip([v for v, _ in attack.options], attack.option_rolls, strict=True))
-    assert extra == {"orc": "", "imp": "boon", "gob": "", "rat": ""}
+    # Each target shows the very chance the press rolls against (D-280).
+    state = json.loads(json.dumps(session._state.to_json()))
+    chances = {f: RS.hit_chance("player", "attack", f, state).percent for f in FOES}
+    assert chances["imp"] > chances["orc"]
+    assert extra == {f: f"{c}% to hit" + " · boon" * (f == "imp") for f, c in chances.items()}
     whys = dict(zip([v for v, _ in attack.options], attack.option_whys, strict=True))
-    assert whys == {"orc": "", "imp": "Boon: prone", "gob": "", "rat": ""} and not attack.why
+    assert whys == {"orc": "", "imp": "Boon: prone", "gob": "", "rat": ""}
+    assert re.fullmatch(r"\w+ \d+", attack.why)
     assert grapple.roll and grapple.option_rolls == ()  # the same roll at every foe
     assert hold.roll == "" and hold.option_rolls == ()
     assert all(not b.roll and not b.option_rolls for b in buttons.values() if not b.enabled)
@@ -153,12 +157,10 @@ def test_the_play_page_shows_the_roll_on_the_buttons(
     session = CampaignSession.open(path, providers_factory=fake_providers, data_dir=data)
     attack = next(b for b in session.panel().buttons if b.id == "attack")
     page = _page(tmp_path, monkeypatch, data)
-    summary = '<summary class="button secondary"><span>Attack<span class="fight-roll">'
-    assert f"{summary}{attack.roll}</span></span></summary>" in page
-    assert 'Imp<span class="fight-roll">boon</span>' in page
-    assert "<summary>Why these rolls (1)</summary>" in page
-    assert '<strong>Attack Imp:</strong> <span class="fight-why">Boon: prone</span>' in page
-    assert 'Orc<span class="fight-roll">' not in page  # nothing more than the shared roll
+    assert '<summary class="button secondary"><span>Attack</span></summary>' in page
+    for (_, label), shown in zip(attack.options, attack.option_rolls, strict=True):
+        assert f'{label}<span class="fight-roll">{shown}</span>' in page
+    assert '<strong>Attack · Imp:</strong> <span class="fight-why">Boon: prone</span>' in page
 
 
 def test_reasons_shared_by_several_buttons_fold_into_one_row(
@@ -166,11 +168,11 @@ def test_reasons_shared_by_several_buttons_fold_into_one_row(
 ) -> None:
     path, data = _campaign(tmp_path, prone=False, worn=True)
     session = CampaignSession.open(path, providers_factory=fake_providers, data_dir=data)
-    rolled = [b for b in session.panel().buttons if b.why]
+    rolled = [b for b in session.panel().buttons if b.why and b.id != "attack"]
     assert len(rolled) > 1 and len({b.why for b in rolled}) == 1
     assert all(b.roll.endswith(" · bane") and "worn" not in b.roll for b in rolled)
     page = _page(tmp_path, monkeypatch, data)
-    assert "<summary>Why these rolls (1)</summary>" in page
+    assert "<summary>Why these rolls (2)</summary>" in page
     labels = ", ".join(b.label for b in rolled)
     assert f'<strong>{labels}:</strong> <span class="fight-why">{rolled[0].why}</span>' in page
 

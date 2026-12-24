@@ -30,7 +30,8 @@
 {% macro action(button) %}
 {% if button.options|length > 1 or button.confirm %}
 <details class="f3-pick" data-button="{{ button.id }}">
-  <summary class="button secondary"><span>{{ button.label }}{% if button.roll %}<span class="fight-roll">{{ button.roll }}</span>{% endif %}</span></summary>
+  {# The chance to hit stands on each target, so not here too. #}
+  <summary class="button secondary"><span>{{ button.label }}{% if button.roll and chances.get((button.id, button.options[0][0])) is none %}<span class="fight-roll">{{ button.roll }}</span>{% endif %}</span></summary>
   <div class="f3-sheet" role="group" aria-label="{{ button.label }}: pick one">
     {% if button.confirm %}<p>{{ button.confirm }}</p>{% endif %}
     <div class="fight-actions">{% for value, label in button.options %}{{ press_form(button, value, label) }}{% endfor %}</div>
@@ -117,7 +118,7 @@
           {% for button in panel.buttons if button.enabled %}
           {% if button.why and whys.rows.setdefault(button.why, []).append(button.label) %}{% endif %}
           {% for value, label in button.options %}{% set why = button.option_whys[loop.index0] if button.option_whys else "" %}
-          {% if why and whys.rows.setdefault(why, []).append(button.label ~ " " ~ label) %}{% endif %}
+          {% if why and whys.rows.setdefault(why, []).append(button.label ~ " · " ~ label) %}{% endif %}
           {% endfor %}{% endfor %}
           {% if whys.rows %}
           <details class="f3-pick f3-aside"><summary>Why these rolls ({{ whys.rows|length }})</summary>

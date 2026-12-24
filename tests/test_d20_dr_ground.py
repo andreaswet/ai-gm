@@ -403,3 +403,25 @@ def test_the_pipeline_plays_a_board_fight_with_buttons(rs):
                 break
         assert result.state.fight["round"] == state.fight["round"]
     assert "14 by 6 squares of 4 feet" in story.calls[0].messages[-1]["content"]
+
+
+def test_each_attack_button_shows_the_odds_of_the_roll_it_makes(rs, tmp_path):
+    from aigm.session import CampaignSession, fake_providers
+
+    session = CampaignSession.create(
+        tmp_path / "c.db", "d20_dr", "Hero", 1, providers_factory=fake_providers,
+        rules_pack="d20_dr-sample", data_dir=SAMPLE.parents[1],
+    )  # fmt: skip
+    state = _state(rs, "A1", "B1")
+    del state["fight"]["board"]
+    button = _buttons(rs, state)["attack"]
+    shown = session._with_roll(button, "pc", state)
+    chance = rs.hit_chance("pc", "attack", "foe", state)
+    assert shown.roll == f"{chance.percent}% to hit" and shown.why
+    hits = 0
+    for d20 in range(1, 21):  # every face of the die, by the very rules the press uses
+        press = rs.press("pc", "attack", "foe", state)
+        hits += rs.resolve(press, state, Script(d20)).success
+    assert chance.percent == hits * 5
+    others = [b for b in rs.panel("pc", state).buttons if b.group != "attack"]
+    assert not any(session._with_roll(b, "pc", state).roll for b in others)

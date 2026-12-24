@@ -88,6 +88,7 @@ def test_mending_takes_days_and_is_told_at_once(data: Path) -> None:
     models = Models()
     session = _game(data, models)
     (mend,) = (b for b in session.panel().buttons if b.id == "port:mend")
+    assert mend.roll and any(mend.option_rolls)  # no chance to hit wipes the prices (D-280)
     view = session.press_turn("port:mend", mend.options[0][0])
     assert view.narration and not view.result
 

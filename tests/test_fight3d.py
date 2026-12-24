@@ -225,6 +225,14 @@ def test_the_page_offers_what_the_rules_offer(site: Site, ruleset: str) -> None:
         assert f'<option value="{row["at"]}">' in page
 
 
+def test_the_chance_to_hit_stands_on_each_target_only(site: Site) -> None:
+    duel(site.data, "duel", "d20_dr", foes=2)  # both the same, so they share one chance
+    page = site.page("/campaigns/duel/fight/3d")
+    (pick,) = re.findall(r'<details class="f3-pick" data-button="attack">.*?</details>', page, re.S)
+    opener, targets = pick.split("</summary>")
+    assert "to hit" not in opener and targets.count("% to hit") == 2
+
+
 @RULESETS
 def test_a_press_answers_with_what_happened_since(site: Site, ruleset: str) -> None:
     duel(site.data, "duel", ruleset, hp=40)

@@ -353,6 +353,9 @@ class D20DR:
         """The character sheet's layout (D-157)."""
         return sheet_view.view(self.pack, character, self.sheet_facts(character))
 
+    def terms(self) -> dict[str, str]:
+        return sheet_view.terms(self.pack)
+
     def sheet_facts(self, character: JSON) -> tuple[tuple[str, str], ...]:
         """An optional class with its kinds and main class, and spells with their ranks,
         in the words the rules use elsewhere."""

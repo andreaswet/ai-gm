@@ -6,6 +6,28 @@ from __future__ import annotations
 from aigm.ruleset import JSON, SheetBox, SheetRow, SheetSection, SheetView
 from aigm.rulesets.d20_dr.pack import ABILITIES, RulesPack
 
+TERMS = {
+    "strength": "Swinging a weapon, lifting, forcing a door. It also sets how much you can carry.",
+    "agility": "Dodging a blow, sneaking, climbing, keeping your balance.",
+    "presence": "Aiming a shot, winning people over, noticing things.",
+    "toughness": "Holding out against poison, sickness, cold and pain.",
+    "spirit": "Working magic, and standing up to it.",
+}
+
+
+def terms(pack: RulesPack) -> dict[str, str]:
+    """The sheet's words in plain ones, the abilities under the pack's names (D-281)."""
+    named = {
+        pack.abilities[a].name if a in pack.abilities else a.capitalize(): line
+        for a, line in TERMS.items()
+    }
+    return {
+        **named,
+        "HP": "How much harm you can take. At 0 you are down.",
+        "Luck": "Points you can spend after a roll, for example to roll again.",
+        "DR": "The number a roll has to reach. Higher is harder.",
+    }
+
 
 def view(pack: RulesPack, character: JSON, facts: tuple[tuple[str, str], ...]) -> SheetView:
     boxes = tuple(

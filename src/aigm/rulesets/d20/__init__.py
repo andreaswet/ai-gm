@@ -5141,6 +5141,9 @@ class D20:
         """The character sheet's layout (D-157), with each attribute's damage bonus."""
         return sheet_view.view(self.pack, character, lambda a: self._bonus_sides(character, a))
 
+    def terms(self) -> dict[str, str]:
+        return sheet_view.terms(self.pack)
+
     def _bonus_sides(self, char: JSON, attribute: str | None) -> int | None:
         """The sides of the damage bonus die an attribute gives (0 for none), or ``None`` when
         the character has no such attribute or it gives no bonus."""

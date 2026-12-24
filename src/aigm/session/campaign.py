@@ -21,7 +21,7 @@ import stat
 import tempfile
 import threading
 import tomllib
-from collections.abc import Callable, Collection, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -124,6 +124,7 @@ from aigm.ruleset import (
     SheetLayout,
     SheetView,
     StateDelta,
+    Terms,
     TreasureDeck,
 )
 from aigm.session.fight_data import fight_data
@@ -610,6 +611,8 @@ class SessionSummary:
     party: tuple[tuple[str, str, JSON], ...] = ()
     """``(id, name, sheet)`` of each player character when the player plays a party."""
     player_id: str = ""
+    terms: Mapping[str, str] = field(default_factory=dict)
+    """The rules' words, each with a line on what it means (D-281)."""
     item_hints: dict[str, str] = field(default_factory=dict)
     """How a player would use each carried item, where the ruleset says (issue #229)."""
     sheets: tuple[SheetCard, ...] = ()
@@ -2196,6 +2199,7 @@ class CampaignSession:
                         hints[item] = line
         return SessionSummary(
             item_hints=hints,
+            terms=self.ruleset.terms() if isinstance(self.ruleset, Terms) else {},
             sheets=tuple(self._sheet(state, pc) for pc in state.pcs(self._player_id)),
             ruleset_id=self.ruleset.id,
             ruleset_name=self.ruleset.name,

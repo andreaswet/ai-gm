@@ -269,7 +269,6 @@ summary { color: var(--red); }
   list-style: none;
 }
 .settings ul :focus-visible { outline-color: var(--red); }
-.settings-tip { inline-size: 0; min-inline-size: 100%; }
 .settings li + li { margin-block-start: var(--space-2); }
 .settings .button { inline-size: 100%; }
 .settings a.button { display: flex; justify-content: center; text-decoration: none; }
@@ -1057,6 +1056,43 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 }
 
 .drawer::backdrop { background: var(--shadow); }
+
+/* Help (D-281). The tour is the same dialog as a small card, with the page in view behind it. */
+#first-visit p, #tour [data-part] { margin-block: 0 var(--space-3); }
+#help-answers { margin-block-start: var(--space-3); }
+#help summary { display: flex; align-items: center; min-block-size: 2.75rem; cursor: pointer; }
+#help details p { margin: 0 0 var(--space-2); }
+.terms { margin: 0; }
+.terms div { margin-block-end: var(--space-2); }
+.terms dt { font-weight: 700; }
+.terms dd { margin: 0; }
+#help.touring {
+  inset: 0;
+  inline-size: min(90%, 22rem);
+  block-size: fit-content;
+  margin: auto;
+  border: 3px double var(--gold);
+  border-radius: var(--radius);
+}
+#help.touring::backdrop { background: none; }
+.tour-here { outline: 3px solid var(--red); outline-offset: 2px; }
+.masthead .tour-here { outline-color: var(--on-binding); outline-offset: -3px; }
+.term {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-decoration: underline dotted 1px;
+  text-underline-offset: .2em;
+  cursor: pointer;
+}
+.term::after { position: absolute; inset: -.9rem -.5rem; content: ""; }
+.sheet-box { position: relative; }
+.sheet-box .term { position: static; }
+.sheet-box .term::after { inset: 0; }
 
 /* A person's profile, opened from their portrait: the picture at full width, then what the
    player knows. The whole drawer is the one scroll area. */

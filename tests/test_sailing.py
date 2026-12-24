@@ -15,7 +15,7 @@ from charted import ROOT, charted_saltreach, sail_in_sight, sailing_saltreach
 from fastapi.testclient import TestClient
 from httpx import Response
 
-from aigm.core import Entity, GameState, apply_delta
+from aigm.core import Entity, Event, GameState, apply_delta
 from aigm.core.state import Scene
 from aigm.core.terrain import Terrain, distance
 from aigm.dice import Dice
@@ -38,7 +38,7 @@ from aigm.pipeline.passages import (
 from aigm.pipeline.render import _render_scene
 from aigm.pipeline.stays import held_deltas
 from aigm.pipeline.turn import Providers, TurnPipeline, TurnPrompts, replay
-from aigm.ruleset import Action, IntentError, StateDelta
+from aigm.ruleset import Action, IntentError, Resolution, StateDelta
 from aigm.rulesets.d20_dr import D20DR, weather, with_rules_pack
 from aigm.rulesets.d20_dr.sea import _meetings
 from aigm.rulesets.d20_dr.sheet import DAY, HOUR
@@ -1049,6 +1049,48 @@ def test_a_changed_plot_after_the_first_voyage_is_undone_with_it(
         again.undo_turn(0, legs=left)
     assert again._state.to_json() == start and held_days(again._state) == 0
     assert _open(game, tmp_path / "data")._state.to_json() == start
+
+
+def test_the_map_warns_of_a_dying_hero(game: CampaignSession) -> None:
+    pc, due = game._pcs()[0], game._state.clock + HOUR + 1
+    assert game.sea_view().warnings == ()
+    bleeding = StateDelta("set", pc, "bleeding", {"dies_at": due, "dr": 16, "last_dr": 18})
+    with game._open():
+        game._state = apply_delta(game._state, bleeding)
+        sea = game._sea()
+    assert sea is not None and sea.view().warnings == ("Ann bleeds to death in 2 hours.",)
+
+
+@pytest.mark.parametrize("heir", ["pc2", "mara"])
+def test_whoever_plays_on_has_the_ship(game: CampaignSession, tmp_path: Path, heir: str) -> None:
+    pc = game._pcs()[0]
+    mara = {"kind": "character", "name": "Mara", "hp": 5, "max_hp": 5, "companion": True}
+    fallen = [StateDelta("set", pc, "hp", 0), StateDelta("set", pc, "dead", True)]
+    if heir == "mara":
+        fallen += [
+            StateDelta("create", "mara", "", mara),
+            StateDelta("add", "@scene", "present", "mara"),
+        ]
+    with game._open() as store:
+        event = Event(game._state.turn + 1, 1, "", resolution=Resolution(True, "", fallen, {}))
+        store.save_turn(event, [])
+    game = _open(game, tmp_path / "data")
+    assert game.ended
+    if heir == "mara":
+        game.take_over("mara")
+    else:
+        assert game.start_new_character("Bess") == heir
+        game.create_step(heir, "roll_rest")
+        game.create_step(heir, "finish")
+    sheet = game._state.entities[heir].attrs
+    assert sheet["own_ship"] == "gull" and sheet["captain"] is True
+    assert game.history()[-1].narration.endswith(" is now captain of The Gull.")
+    assert game.history()[0].actor_name == "Ann"  # her turns keep her name
+    panel = game.panel()  # the ship's buttons are theirs, not only the Map tab
+    assert panel is not None and "port" in {b.id.split(":")[0] for b in panel.buttons}
+    game = _open(game, tmp_path / "data")
+    game.undo_turn()
+    assert game.ended and "own_ship" not in game._state.entities.get(heir, Entity("x", "x")).attrs
 
 
 def test_the_next_turn_hears_of_the_voyage(game: CampaignSession) -> None:

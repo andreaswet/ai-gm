@@ -1179,6 +1179,8 @@ class Helm:
     would do ("Go aboard The Gull"). Not empty exactly when the party isn't aboard."""
     sights: tuple[Sight, ...] = ()
     """The ships in sight that the party can close in on, nearest first."""
+    warnings: tuple[str, ...] = ()
+    """What the player must know before time passes at sea, one sentence each."""
 
 
 @dataclass(frozen=True)

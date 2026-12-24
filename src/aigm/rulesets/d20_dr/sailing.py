@@ -178,6 +178,22 @@ def ship_facts(
     return (*people, *voyage.stores_left(block), *hold.facts(block))
 
 
+def dying(changes: Changes) -> tuple[str, ...]:
+    """The party's own who bleed out while the ship sails, the soonest first."""
+    due = {
+        eid: when
+        for eid in changes.ids()
+        if "own_ship" in changes[eid] and (when := sheet.dies_at(changes[eid])) is not None
+    }
+    lines = []
+    for eid in sorted(due, key=lambda e: due[e]):
+        hours = max(1, -(-(due[eid] - changes.clock) // HOUR))
+        lines.append(
+            f"{changes.name(eid)} bleeds to death in {hours} hour{'' if hours == 1 else 's'}."
+        )
+    return tuple(lines)
+
+
 def leave_chart(changes: Changes, ship: str) -> None:
     """Forget the spot and the course: the ship sails by the day to a place off the chart."""
     if changes[ship].pop(AT, None) is not None:
@@ -463,7 +479,7 @@ class Voyage:
                 others.forget(changes, other.id, IN_SIGHT_OF, SIGHTED)
         else:
             spot = {"map": course["map"], "point": list(run.point), "heading": run.heading}
-            beside = {"beside": self.beside} if self.beside else {}
+            beside = {"beside": {k: list(v) for k, v in self.beside.items()}} if self.beside else {}
             changes.set(ship, AT, {**spot, **beside})
             for other in self.fleet:
                 changes.set(other.id, SIGHTED, other.to_json(run.clock, run.point))

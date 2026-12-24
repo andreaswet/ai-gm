@@ -90,6 +90,8 @@ class SeaView:
     stopped as the player asked (D-242)."""
     sights: tuple[SightView, ...] = ()
     """The ships in sight, nearest first. Empty until the GM has told of what is just met."""
+    warnings: tuple[str, ...] = ()
+    """What the player must know before sailing on (:attr:`aigm.ruleset.Helm.warnings`)."""
 
 
 @dataclass(frozen=True)
@@ -248,6 +250,7 @@ class Sea:
                 SightView(s.id, s.name, self.world.point_percent(s.point), s.off, s.does)
                 for s in self.helm.sights
             ),
+            self.helm.warnings,
         )
 
     def _lines(self) -> tuple[str, ...]:

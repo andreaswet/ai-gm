@@ -1717,6 +1717,7 @@ class D20DR:
             else self._cant_sail(changes, ship, block),
             "" if aboard else f"Go aboard {name}",
             sailing.sights(changes, ship, self.pack.ships) if spot else (),
+            sailing.dying(changes),
         )
 
     def give_ship(self, state: JSON, ship: str) -> list[StateDelta]:

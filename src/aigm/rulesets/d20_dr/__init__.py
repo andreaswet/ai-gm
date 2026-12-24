@@ -2441,6 +2441,12 @@ class D20DR:
                     changes, state, action.actor, self.pack, fight_now, fought
                 )
             beaten = standing and not going and defeat.lost(changes, state, here, self.pack)
+            if beaten:  # a foe on the run gets away and has no say in it (D-310)
+                for f in standing:
+                    if aims.running(fight_now, f.id):
+                        changes.set(f.id, "fled", True)
+                standing = [f for f in standing if self._standing(changes, f.id)]
+                beaten = bool(standing)
             if not standing or beaten:
                 if ground is not None:  # how the board ends, for the place to keep (D-249)
                     changes.deltas.append(StateDelta("set", "@fight", "", fight_now))

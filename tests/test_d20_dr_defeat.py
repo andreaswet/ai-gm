@@ -174,6 +174,15 @@ def test_the_dead_stay_dead_and_nothing_is_taken_twice(rs) -> None:
     assert twice["entities"]["foe"]["coins"] == {"silver": 30}
 
 
+def test_a_foe_on_the_run_robs_nobody(rs) -> None:
+    state = _beaten(rs, foe_purpose=PURPOSES[defeat.ROBBED])
+    state["fight"]["aims"] = {"foe": {"aim": "run", "ran": True}}
+    after, told = _round(rs, state, _seed_for(state, defeat.ROBBED))
+    assert after["fight"] is None and after["entities"]["foe"]["fled"] is True
+    assert after["entities"]["pc"]["items"] == state["entities"]["pc"]["items"]
+    assert not any("Nobody on the party's side" in n for n in told.details["notes"])
+
+
 def test_the_fight_goes_on_while_anyone_can(rs) -> None:
     for mate in ({"out_until": 0}, {"dead": True, "out_until": 0}):
         state = _beaten(rs, mate=mate)

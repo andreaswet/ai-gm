@@ -313,6 +313,7 @@ from aigm.pipeline.render import (
     fact_of,
 )
 from aigm.pipeline.returns import QUIET_SCHEMA, parted_deltas, return_deltas
+from aigm.pipeline.rounds import actor_of, is_telling, round_brief, told_and_untold, was_told
 from aigm.pipeline.sent_away import keep_away, sent_away_deltas
 from aigm.pipeline.sites import (
     LEARNED,
@@ -405,6 +406,7 @@ from aigm.ruleset import (
     Departures,
     FailureCosts,
     FightBoards,
+    FightTelling,
     Foe,
     FoeTurn,
     GMActionChoices,
@@ -573,6 +575,8 @@ class TurnPrompts:
     """What code stopped this turn before the narrator told it (D-222)."""
     """What code refused last turn that the story may have shown (#867)."""
     """The places still shut to the party, added to the narrator's brief (D-127)."""
+    round: str = field(default_factory=lambda: load_fragment("round", 1))
+    """The fight presses told with this turn, for the narrator's brief (D-253)."""
     find: str = field(default_factory=lambda: load_fragment("find", 1))
     """A special find here still waiting for its name and history (D-134)."""
     named: str = field(default_factory=lambda: load_fragment("named", 1))
@@ -823,6 +827,30 @@ class TurnPipeline:
     """The setting's own words for an adventure's kind, added to the general lists (D-195)."""
     atlas: Atlas | None = None
     """The setting's world maps that code reads its geography from (D-217)."""
+    round_start: GameState | None = None
+    """The state before the first fight press still to be told, if any (D-253)."""
+
+    def tell(self, state: GameState, seed: int) -> TurnResult:
+        """The GM tells the fight presses settled since the last telling, in one passage,
+        and the notes are taken from it (D-253). A turn with no action and no rules: only
+        what happened is told. Raises ``LookupError`` when there is nothing to tell."""
+        recent, untold = told_and_untold(self.memory, RECENT_TURNS)
+        if not untold:
+            raise LookupError("nothing is waiting to be told")
+        return self._finish(
+            "",
+            state,
+            seed,
+            None,
+            None,
+            (),
+            Dice(seed),
+            [],
+            recent,
+            acting=actor_of(untold[-1]) or state.pcs(self.player_id)[0],
+            acting_state=self.round_start,
+            telling=True,
+        )
 
     def run(
         self,
@@ -871,7 +899,7 @@ class TurnPipeline:
         dice = Dice(seed)
         calls: list[LLMCall] = []
         scene_text = _render_scene(state, self._board_text(state), opening=turn == 1)
-        recent = self.memory.recent_events(RECENT_TURNS)[::-1]
+        recent, untold = told_and_untold(self.memory, RECENT_TURNS)
 
         data: Any = None
         if pressed is None:
@@ -884,7 +912,10 @@ class TurnPipeline:
                 action_schema=json.dumps(self.ruleset.action_schema(), sort_keys=True),
                 entities=_render_intent_entities(state, known),
                 recent="\n".join(
-                    line for e in recent[-1:] for line in (_turn_line(e), *passage_lines(e))
+                    [
+                        *(line for e in recent[-1:] for line in (_turn_line(e), *passage_lines(e))),
+                        *(_settled_line(e) for e in untold),
+                    ]
                 )
                 or "\n".join(passage_lines(self.memory.opening()))
                 or "(none)",
@@ -1874,8 +1905,11 @@ class TurnPipeline:
         pending: Sequence[Action] = (),
         acting_state: GameState | None = None,
         board: JSON | None = None,
+        telling: bool = False,
     ) -> TurnResult:
-        """Steps 3 to 7: apply, the foes' attacks, narrate, extract and save."""
+        """Steps 3 to 7: apply, the foes' attacks, narrate, extract and save. A press in a
+        fight stops after the foes' attacks, untold; ``telling`` tells such presses and
+        plays nothing itself (D-253)."""
         turn = state.turn + 1
         if pending:  # the others act once the lead's own roll is settled (issue 164)
             also = self._resolve_also(
@@ -1892,13 +1926,15 @@ class TurnPipeline:
         # decided before upkeep, whose own resolution must not count as the action's.
         refused = (intent_error is not None or resolution_failed) and resolution is None
         # 3a. Rules that run every turn, such as death rolls (D-035)
-        new_state, resolution = self._upkeep(new_state, resolution, dice, turn)
+        if not telling:  # the presses it tells have had theirs
+            new_state, resolution = self._upkeep(new_state, resolution, dice, turn)
 
         # 3b. The foes' attacks, after the player's action (D-033)
         # Giving up to the law that came to stop the fight: no more blows (D-143).
         intent_data = next((_intent_data(c.text) for c in calls if c.role == "intent"), None)
         yielded = gives_up(intent_data, state, self.ruleset)
-        if (foes or new_state.fight) and not (refused and state.fight) and not yielded:
+        foes_act = not (telling or yielded or (refused and state.fight))
+        if (foes or new_state.fight) and foes_act:
             new_state, resolution = self._resolve_attacks(
                 action or Action(FREEFORM, defender, foes=foes, board=board),
                 resolution,
@@ -1922,23 +1958,6 @@ class TurnPipeline:
             details = {**resolution.details, ONWARD: kept}
             resolution = replace(resolution, deltas=deltas, details=details)
         rules_location = new_state.scene.location
-        ruled_arrivals = _ruled_arrivals((resolution, *parts))
-
-        # What was in the way and this action got past, opened by code (D-192); someone
-        # who held a way and died this turn holds it no more.
-        rolled = None
-        if resolution is not None and resolution.details.get(OBSTACLE_ROLLED) is True:
-            rolled = None if resolution.details.get("refused") else resolution.success
-        opened, way_text = met_deltas(intent_data, state, rolled)
-        laid: list[StateDelta] = []
-        # Who the rules sent away this turn, after the foes' attacks, stays away while the
-        # party is here; marks for a place the party has left are cleared (D-228).
-        marks = sent_away_deltas(state, new_state, state.pcs(self.player_id))
-        new_state = _apply_scene(self.ruleset, new_state, marks, turn, laid, dropped)
-        new_state = _apply_scene(self.ruleset, new_state, opened, turn, laid, dropped)
-        new_state = _apply_scene(
-            self.ruleset, new_state, gone_deltas(new_state), turn, laid, dropped
-        )
 
         if resolution is not None and len(state.pcs(self.player_id)) > 1:
             # The pipeline records who acted, so a replay picks the same character (D-035).
@@ -1949,6 +1968,52 @@ class TurnPipeline:
                 for (a, _), r in zip(also, parts, strict=True)
             ]
             resolution = replace(resolution, details={**resolution.details, "also": rows})
+
+        # A press in a fight is settled here, with no model call. The rest of the turn is
+        # played once, over all of them, when the GM tells them (D-253).
+        pressed = not telling and not any(call.role == "intent" for call in calls)
+        if pressed and state.fight and isinstance(self.ruleset, FightTelling):
+            event = Event(
+                turn=turn,
+                seed=seed,
+                player_input=player_input,
+                action=action,
+                resolution=resolution,
+                rolls=list(dice.log),
+                llm_calls=calls,
+            )
+            return self._saved(
+                state,
+                new_state,
+                event,
+                dropped,
+                intent_error=intent_error,
+                resolution_failed=resolution_failed,
+                action_rolls=action_rolls,
+                refusal=refusal,
+            )
+        untold = told_and_untold(self.memory, RECENT_TURNS)[1]
+        presses = [e.resolution for e in untold if e.resolution is not None]
+        # What this turn's telling covers began here: the turn itself, or the first press
+        # that is still to be told.
+        start = self.round_start if untold and self.round_start is not None else state
+        ruled_arrivals = _ruled_arrivals((*presses, resolution, *parts))
+
+        # What was in the way and this action got past, opened by code (D-192); someone
+        # who held a way and died this turn holds it no more.
+        rolled = None
+        if resolution is not None and resolution.details.get(OBSTACLE_ROLLED) is True:
+            rolled = None if resolution.details.get("refused") else resolution.success
+        opened, way_text = met_deltas(intent_data, state, rolled)
+        laid: list[StateDelta] = []
+        # Who the rules sent away this turn, after the foes' attacks, stays away while the
+        # party is here; marks for a place the party has left are cleared (D-228).
+        marks = sent_away_deltas(start, new_state, state.pcs(self.player_id))
+        new_state = _apply_scene(self.ruleset, new_state, marks, turn, laid, dropped)
+        new_state = _apply_scene(self.ruleset, new_state, opened, turn, laid, dropped)
+        new_state = _apply_scene(
+            self.ruleset, new_state, gone_deltas(new_state), turn, laid, dropped
+        )
 
         # 3c. Treasure cards at a place the party is at for the first time (D-134).
         # Saved with the turn's extracted deltas, so a reopened campaign keeps the draw.
@@ -1991,7 +2056,7 @@ class TurnPipeline:
         noise = max(
             (
                 r.details["noise"]
-                for r in (resolution, *parts)
+                for r in (*presses, resolution, *parts)
                 if r is not None and r.details.get("noise") in (1, 2)
             ),
             default=None,
@@ -2039,12 +2104,19 @@ class TurnPipeline:
 
         # 4. Retrieve memory for this scene
         mechanics = self.ruleset.narration_brief(resolution) if resolution else NO_MECHANICS
-        brief = mechanics
+        brief = "" if telling else mechanics
+        if untold:
+            rows = round_brief(untold, new_state, self.ruleset, self.prompts.round)
+            brief = rows if telling else f"{rows}\n\nThen, this turn: {brief}"
+            who = [*filter(None, map(actor_of, untold)), *([] if telling else [acting])]
+            if len(set(who)) > 1 and not parts:
+                brief += _acting_pcs(new_state, list(dict.fromkeys(who)))
         brief += "".join(
             "\n" + Template(self.prompts.trap).safe_substitute(what=line) for line in caught
         )
         if parts:
             names = [a.actor for a in (action, *(a for a, _ in also)) if a is not None]
+            names = list(dict.fromkeys([*filter(None, map(actor_of, untold)), *names]))
             brief = "\n\n".join([brief, *(self.ruleset.narration_brief(r) for r in parts)])
             if len(set(names)) > 1:  # one hero's flight and trip are both "you"
                 brief += _acting_pcs(new_state, names)
@@ -2074,7 +2146,7 @@ class TurnPipeline:
             not quiet
             and not talked
             and not own_roll
-            and not (foes or state.fight or new_state.fight)
+            and not (foes or start.fight or new_state.fight)
         )
         stall_count, move_due = stall_counted(state, calm)
         came_back, return_text = return_deltas(
@@ -2108,7 +2180,7 @@ class TurnPipeline:
         # with a failed roll (D-187).
         brief += cost_text
         grown, threat_text = threat_deltas(
-            state, new_state, self.threats, units, setback, self.prompts.threat_sign
+            start, new_state, self.threats, units, setback, self.prompts.threat_sign
         )
         new_state = _apply_scene(self.ruleset, new_state, grown, turn, laid, dropped)
         hastened = hasten_deltas(new_state, setback, units)  # the other side gains (#769)
@@ -2172,9 +2244,10 @@ class TurnPipeline:
             "\n" + Template(self.prompts.tell).safe_substitute(what=what) for what in tells
         )
         brief += foe_signs(new_state, self.place_foes, self.prompts.foes_near)
-        took_part = {acting, *(a.actor for a, _ in also)}
+        took_part = {acting, *(a.actor for a, _ in also), *filter(None, map(actor_of, untold))}
         pcs_then = state.pcs(self.player_id)
-        for done in (resolution, *parts):  # others the ruleset says took part (issue #201)
+        # Others the ruleset says took part (issue #201).
+        for done in (*presses, resolution, *parts):
             if done is not None:
                 took_part.update(str(e) for e in done.details.get("acting", []))
         brief += _passive_pcs(new_state, self.player_id, took_part)
@@ -2196,7 +2269,7 @@ class TurnPipeline:
         due_text = appointments_brief(new_state, self.ruleset.clock_units())
         brief += job_text + due_text
         if self.sparks is not None:  # a seed from the live world for new ideas (D-225)
-            lately = [f for e in self.memory.recent_events(RECENT_TURNS) if (f := fact_of(e))]
+            lately = [f for e in reversed(recent) if (f := fact_of(e))]
             brief += spark_brief(
                 new_state,
                 self.rumors,
@@ -2238,7 +2311,7 @@ class TurnPipeline:
         new_state = _apply_scene(self.ruleset, new_state, told, turn, laid, dropped)
         brief += changed_text
         if clock_units:  # the closing brief sees this turn's changes too (#767)
-            now = change_deltas(state, new_state, plans, plan_day(new_state, clock_units))
+            now = change_deltas(start, new_state, plans, plan_day(new_state, clock_units))
             preview = _apply_scene(self.ruleset, new_state, now, turn, [], [])
             brief += ending_brief(preview, plans, self.prompts.ending)
         stalled = move_due and new_state.scene.location == state.scene.location
@@ -2256,7 +2329,7 @@ class TurnPipeline:
         path_text = path_brief(new_state, self.waypoints, self.pack_places, self.prompts.path)
         brief += path_text + aim_brief(new_state, path_text)
         purposes, settled = foe_purposes_brief(
-            state,
+            start,
             new_state,
             self.prompts.foe_purpose,
             self.prompts.foe_purpose_end,
@@ -2297,7 +2370,7 @@ class TurnPipeline:
             new_state = _apply_scene(self.ruleset, new_state, answered, turn, laid, dropped)
             brief += answer_brief(new_state, answered)
         ask_about = None
-        quiet_now = not (own_roll or move_due or foes or state.fight or new_state.fight)
+        quiet_now = not (own_roll or move_due or foes or start.fight or new_state.fight)
         if new_state.scene.location == state.scene.location and question_due(
             new_state, turn, quiet_now
         ):
@@ -2318,7 +2391,10 @@ class TurnPipeline:
             session = self.ruleset.session_of(acting, new_state.to_json())
         scene_text, bond_marks = bond_scene(new_state, new_state.pcs(self.player_id), session, dice)
         brief += scene_text
-        query = " ".join([player_input, resolution.summary if resolution else ""])
+        # What the player did, for the models: the presses told, when there are no words.
+        did = player_input or "; ".join(e.player_input for e in untold)
+        done_now = [*presses, *([resolution] if resolution else [])]
+        query = " ".join([did, *(r.summary for r in done_now)])
         memory = _overlay(
             self.memory.retrieve(new_state.scene, query, self.retrieve_k), state, new_state
         )
@@ -2336,7 +2412,7 @@ class TurnPipeline:
         apart = "$sheets" in self.prompts.narrator.user
         pcs_now = new_state.pcs(self.player_id)
         narrator_slots = {
-            "player_input": player_input,
+            "player_input": did,
             "scene": _render_scene(
                 new_state, self._board_text(new_state), opening=new_state.turn == 1
             ),
@@ -2356,11 +2432,11 @@ class TurnPipeline:
         # 6. Extract new facts; each must validate and apply or it is dropped. The extractor
         # sees full records only for the scene and what memory search finds (D-032).
         found = self.memory.retrieve(
-            new_state.scene, " ".join([player_input, narration]), self.retrieve_k
+            new_state.scene, " ".join([did, narration]), self.retrieve_k
         ).hits
         hits = [h.entity.id for h in found if isinstance(h, EntityRecord)]
         extractor_messages = self.prompts.extractor.render(
-            player_input=player_input,
+            player_input=did,
             narration=narration,
             scene=_render_scene(new_state, opening=new_state.turn == 1),
             clock=clock_text(new_state.clock, self.ruleset.clock_units()),
@@ -2477,7 +2553,7 @@ class TurnPipeline:
         # Where the party stood so far this turn goes on the trail before the extractor's
         # move is checked against it (D-184).
         if self.waypoints:
-            walked = trail_deltas(new_state, state.scene.location, *ruled_arrivals)
+            walked = trail_deltas(new_state, start.scene.location, *ruled_arrivals)
             new_state = _apply_scene(self.ruleset, new_state, walked, turn, extracted, dropped)
         # Who was here before anyone left: a job can be offered by someone who then goes.
         was_here = list(new_state.scene.present)
@@ -2488,14 +2564,14 @@ class TurnPipeline:
             report = None
         # Where the rules left the party (a journey's arrival, #560): the extractor's move and
         # who comes along are measured from there, so code's travellers stay with the party.
-        ruled = replace(state.scene, location=rules_location)
+        ruled = replace(start.scene, location=rules_location)
         if report is not None:
             # The move goes first: who is left behind depends on whether it applied.
             moves = []
             if report.location and report.location != new_state.scene.location:
                 # Hidden pieces taken this turn count at a gate, as they come before the move.
-                gated = self._with_items(output, new_state, state.scene.location)
-                if why := self._move_refusal(state, new_state, report.location, gated):
+                gated = self._with_items(output, new_state, start.scene.location)
+                if why := self._move_refusal(start, new_state, report.location, gated):
                     dropped.append(DroppedDelta(report.raw, why))
                     if why not in stopped:  # told already, before the narration (D-222)
                         unseen.append(why)
@@ -2537,7 +2613,7 @@ class TurnPipeline:
             new_state = _apply_scene(self.ruleset, new_state, whole, turn, extracted, dropped)
         # The foes the setting keeps where the party now is, in the scene the first time
         # too (D-180), before code records where everyone present is (6c).
-        fresh = [e for e in new_state.entities if e not in state.entities]
+        fresh = [e for e in new_state.entities if e not in start.entities]
         waiting = place_foe_deltas(new_state, self.place_foes, fresh)
         new_state = _apply_scene(self.ruleset, new_state, waiting, turn, extracted, dropped)
         # Where the party now stands, on the trail too (D-184).
@@ -2553,7 +2629,7 @@ class TurnPipeline:
         units_now = self.ruleset.clock_units()  # who parted from the party today (D-147)
         # Everyone here at any point this turn, including those the rules moved off (a
         # journey leaves people behind before ``was_here`` is taken).
-        seen_here = list(dict.fromkeys([*state.scene.present, *was_here]))
+        seen_here = list(dict.fromkeys([*start.scene.present, *was_here]))
         here += parted_deltas(new_state, seen_here, new_state.pcs(self.player_id), units_now)
         # Who belonged to each group before the dead leave: killing a member still counts
         # toward their group's standing this turn (D-080).
@@ -2573,7 +2649,7 @@ class TurnPipeline:
         pcs = new_state.pcs(self.player_id)
         # A hidden piece is taken only where code put it (D-127); then it is an ordinary item.
         output, claims, bad_pieces = piece_rows(
-            output, new_state, self.goal, pcs, state.scene.location
+            output, new_state, self.goal, pcs, start.scene.location
         )
         dropped += [DroppedDelta(row, reason) for row, reason in bad_pieces]
         learned, bad = knowledge_deltas(output, new_state, pcs)
@@ -2612,9 +2688,9 @@ class TurnPipeline:
         bonds, bad_bonds = companion_deltas(output, apply_deltas(new_state, felt), pcs)
         # Items change hands only through code (D-055, issue #271).
         units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
-        spent = spent_by_rules(state, new_state, self._gear(state), self._gear(new_state))
-        earned = earned_by_rules(state, new_state, units)  # nor paid twice
-        got = got_by_rules(state, new_state, self._gear(state), self._gear(new_state))
+        spent = spent_by_rules(start, new_state, self._gear(start), self._gear(new_state))
+        earned = earned_by_rules(start, new_state, units)  # nor paid twice
+        got = got_by_rules(start, new_state, self._gear(start), self._gear(new_state))
         beaten, gear = self._beaten(new_state), self._gear(new_state)
         # Here at the start of the turn: died since, or left behind as the party moved on.
         bodies = [e for e in was_here if e not in new_state.scene.present]
@@ -2752,13 +2828,19 @@ class TurnPipeline:
         intents = intent_deltas(new_state, dice)
         new_state = _apply_scene(self.ruleset, new_state, intents, turn, extracted, dropped)
         # 6f. The story so far, rewritten every few turns (D-085).
-        if self.providers.summary is not None and story_due(turn):
-            self._story(story, turn, narration, calls)
+        if self.providers.summary is not None and story_due(turn, len(untold)):
+            self._story(story, story_turn, turn, narration, calls)
 
         # 6g. Groups' standing from deeds code keeps (#766), then the record of what
         # changed, from what code applied this turn (D-195).
         new_state = self._record_changes(
-            state, new_state, (resolution, *parts), clock_units, turn, extracted, dropped
+            start,
+            new_state,
+            (*presses, resolution, *parts),
+            clock_units,
+            turn,
+            extracted,
+            dropped,
         )
 
         # 7. Persist: entities from the validated state only, then the event
@@ -2774,26 +2856,47 @@ class TurnPipeline:
             extracted=extracted,
             refused=[line for r in unseen if (line := _readable(r, new_state))],
         )
-        usage = _total_usage(calls)
+        return self._saved(
+            state,
+            new_state,
+            event,
+            dropped,
+            intent_error=intent_error,
+            narrator_input=narrator_input,
+            resolution_failed=resolution_failed,
+            facts_saved=facts_saved,
+            action_rolls=action_rolls,
+            refusal=refusal,
+        )
+
+    def _saved(
+        self,
+        before: GameState,
+        state: GameState,
+        event: Event,
+        dropped: list[DroppedDelta],
+        *,
+        narrator_input: NarratorInput | None = None,
+        **result: Any,
+    ) -> TurnResult:
+        """Step 7: save the turn in one transaction, and its result."""
+        usage = _total_usage(event.llm_calls)
         self.memory.save_turn(
             event,
-            _changed_entities(state, new_state),
+            _changed_entities(before, state),
             tokens=usage.total_tokens,
             cost=usage.cost_usd,
             narrator_input=narrator_input,
         )
+        pre_rolls = event.resolution.details.get("pre_rolls", 0) if event.resolution else 0
         return TurnResult(
-            new_state,
+            state,
             event,
             usage,
             dropped,
-            intent_error,
-            narrator_input,
-            resolution_failed,
-            facts_saved,
-            action_rolls,
-            resolution.details.get("pre_rolls", 0) if resolution else 0,
-            refusal,
+            narrator_input=narrator_input,
+            pre_rolls=pre_rolls,
+            **result,
         )
 
     def answer(self, state: GameState, question: str, shown: Shown) -> str:
@@ -2924,11 +3027,14 @@ class TurnPipeline:
         dropped += [DroppedDelta(row, reason) for row, reason in bad]
         return _apply_scene(self.ruleset, state, deltas, turn, laid, dropped)
 
-    def _story(self, story: str, turn: int, narration: str, calls: list[LLMCall]) -> None:
+    def _story(
+        self, story: str, since: int, turn: int, narration: str, calls: list[LLMCall]
+    ) -> None:
         """Log a new story so far, capped by code, as a ``summary`` call (D-085). A failed
         call keeps the old one: the turn is worth more than its summary."""
         assert self.providers.summary is not None
-        earlier = self.memory.recent_events(STORY_EVERY - 1)[::-1]
+        limit = min(turn - since - 1, 3 * STORY_EVERY)
+        earlier = [e for e in self.memory.recent_events(limit)[::-1] if was_told(e)]
         messages = self.prompts.summary.render(
             story=story or "(none yet)", turns=story_turns(earlier, turn, narration)
         )
@@ -3314,6 +3420,7 @@ def replay(
     retrieve_k: int = 8,
     names: Mapping[str, tuple[str, ...]] | None = None,
     atlas: Atlas | None = None,
+    round_start: GameState | None = None,
 ) -> TurnResult:
     """Re-run a stored turn from the state before it, its seed and its logged LLM output.
 
@@ -3325,7 +3432,8 @@ def replay(
     order (D-038). Pass the setting's ``names``
     to swap overused names as the turn did (#232), and its ``atlas`` so an action bound
     for a place on the map takes the same way there (D-217); a pressed action keeps the
-    way it was stored with.
+    way it was stored with. A turn that told fight presses needs those presses in
+    ``memory`` and the state before the first of them as ``round_start`` (D-253).
     """
     scripted: dict[str, list[Completion]] = {role: [] for role in (*ROLES, "sheet", SUMMARY, PREP)}
     for call in event.llm_calls:
@@ -3344,6 +3452,9 @@ def replay(
     pipeline = TurnPipeline(ruleset, providers, memory, prompts, player_id, retrieve_k)
     pipeline.names = names or {}
     pipeline.atlas = atlas
+    pipeline.round_start = round_start
+    if is_telling(event):
+        return pipeline.tell(state, event.seed)
     actor = event.action.actor if event.action else None
     if event.resolution is not None:
         details = event.resolution.details
@@ -3371,6 +3482,12 @@ def replay(
     while not isinstance(result, TurnResult):
         result = pipeline.resume(result, None)
     return result
+
+
+def _settled_line(event: Event) -> str:
+    """A press not told yet, for the intent step."""
+    assert event.resolution is not None
+    return f"- turn {event.turn}: {event.resolution.summary or event.player_input}"
 
 
 def _felt(state: GameState, eid: str) -> str | None:

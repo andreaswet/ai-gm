@@ -240,8 +240,13 @@
           <p class="muted">This takes back the last stretch sailed: the ship goes back to where it was before it.{% if latest %} Turn {{ latest.turn }} stays.{% endif %}</p>
           <button class="button secondary" type="submit">Yes, take back the last stretch</button>
           {% else %}
+          {% if latest.telling %}
+          <p class="muted">This takes back turn {{ latest.turn }}, the GM's telling, and turn {{ latest.turn - 1 }} before it, with everything they changed. Played again, they roll the same dice.</p>
+          <button class="button secondary" type="submit">Yes, undo turns {{ latest.turn - 1 }} and {{ latest.turn }}</button>
+          {% else %}
           <p class="muted">This takes back turn {{ latest.turn }} and everything it changed. Played again, it rolls the same dice.</p>
           <button class="button secondary" type="submit">Yes, undo turn {{ latest.turn }}</button>
+          {% endif %}
           {% endif %}
         </form>
       </details>
@@ -368,12 +373,22 @@
             <p class="section-note">Earlier turns are in the <a href="{{ url_for('story', name=name).path }}">story so far</a>.</p>
           {% endif %}
           {% for turn in history %}
-            {% if not loop.first %}<div class="ornament" aria-hidden="true"><span class="imprint"></span></div>{% endif %}
+            {% if not loop.first and not (loop.previtem.result and turn.result) %}<div class="ornament" aria-hidden="true"><span class="imprint"></span></div>{% endif %}
             {% if loop.last and not waiting %}{{ last_time() }}{% endif %}
             <article class="turn" aria-label="Turn {{ turn.turn }}"{% if loop.last and not waiting %} id="latest-turn" tabindex="-1"{% endif %}>
               {{ story_turn(turn, summary.player_name, dice=true, open_question=loop.last and not waiting and summary.open_question) }}
             </article>
           {% endfor %}
+          {% if telling_due %}
+          {# play.js sends this by itself, once, while the result above can be read (D-253). #}
+          <form id="tell" class="choice" method="post" action="{{ url_for('tell', name=name).path }}" data-turn data-says="The GM tells what happened…"{% if not tell_error %} data-tell="{{ summary.turn }}"{% endif %}>
+            <p class="notice" role="alert"{% if not tell_error %} hidden{% endif %}>{{ tell_error or "The GM could not tell it. Your moves are saved." }}</p>
+            <input type="hidden" name="csrf" value="{{ session.csrf }}">
+            <input type="hidden" name="after" value="{{ summary.turn }}">
+            <button class="button" type="submit">Let the GM tell it</button>
+            <span class="thinking" role="status"></span>
+          </form>
+          {% endif %}
           {% if course and not waiting %}
           <p class="course-note">A course is set{% if course.bound %} for {{ course.bound }}{% endif %}. <a href="{{ url_for('campaign_map', name=name).path }}">Sail it on the map</a></p>
           {% endif %}
@@ -573,6 +588,7 @@
         </details>
         {% endif %}
       </section>
+      {% elif ended and telling_due and not tell_error %}
       {% elif ended %}
       <section class="play-on" aria-labelledby="play-on-heading">
         <h2 id="play-on-heading">Your characters have fallen</h2>
@@ -965,7 +981,8 @@
         {% endif %}
       </dialog>
       {% endif %}
-      {% set carded = ((history + [waiting.turn]) if waiting else history)|selectattr("cards")|list %}
+      {% set diced = (diced + [waiting.turn]) if waiting else diced %}
+      {% set carded = diced|selectattr("cards")|list %}
       {% if carded %}
       {% set last = carded[-1] %}
       <aside class="dice-dock" aria-labelledby="dice-dock-heading">
@@ -980,7 +997,7 @@
         </ul>
       </aside>
       {% endif %}
-      {{ dice_panel((history + [waiting.turn]) if waiting else history) }}
+      {{ dice_panel(diced) }}
       {% set newest = waiting.turn if waiting else (history|last) %}
       {% if newest and not (error or intent_error) %}{{ roll_show(newest) }}{% endif %}
       {% endif %}

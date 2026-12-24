@@ -102,7 +102,7 @@ def test_a_press_plays_a_turn_with_no_intent_call_and_replays(tmp_path: Path) ->
     assert view.player_input == "End turn"
     with MemoryStore(path) as store:
         (event,) = store.recent_events(1)
-    assert [call.role for call in event.llm_calls] == ["narrator", "extractor"]
+    assert event.llm_calls == [] and event.narration == ""  # told with its round (D-253)
     assert event.action is not None and event.action.kind == "hold"
     scratch = MemoryStore(tmp_path / "scratch.sqlite3")
     replayed = replay(

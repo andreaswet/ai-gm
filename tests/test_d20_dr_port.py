@@ -219,6 +219,16 @@ def test_the_port_is_there_ashore_too_but_not_at_sea(rs):
     assert rs.panel("ann", state) is None
 
 
+def test_a_ship_out_at_sea_is_not_reached_from_a_port_in_that_sea(rs):
+    state = _port(rs, hp=10)
+    assert state["entities"]["isle"]["inside"] == "sea"
+    state["scene"]["location"], state["entities"]["gull"]["inside"] = "isle", "sea"
+    with pytest.raises(IntentError, match="not aboard"):
+        _do(rs, state, "repair_ship", by="crew", days=1)
+    state["scene"]["location"] = "gull"  # her crew can still mend her out there
+    assert _ship(_apply(state, _do(rs, state, "repair_ship", by="crew", days=1)))["hp"] > 10
+
+
 def test_wounds_are_one_button_in_port(rs):
     state = _port(rs)
     state["entities"]["ann"]["hp"] = 1

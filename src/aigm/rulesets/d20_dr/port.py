@@ -28,9 +28,11 @@ def ship_here(state: JSON, actor: str) -> str | None:
     entities, ship = state["entities"], state["entities"][actor].get("own_ship")
     if not isinstance(ship, str) or ship not in entities:
         return None
+    # The sea she sails on is no place to meet her: only a port is.
+    berth = entities[ship].get("inside") if yard.in_port(Changes(state), ship) else None
     spot, seen = (state.get("scene") or {}).get("location"), set()
     while isinstance(spot, str) and spot in entities and spot not in seen:
-        if spot in (ship, entities[ship].get("inside")):
+        if spot in (ship, berth):
             return ship
         seen.add(spot)
         spot = entities[spot].get("inside")

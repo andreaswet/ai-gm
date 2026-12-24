@@ -38,6 +38,8 @@ class Changes:
         to them lasts one round more, so it still costs them a turn."""
         self.cards: list[JSON] = []
         """Rolls made on the way, such as a test as a fight starts, for the dice panel."""
+        self.struck_back: dict[str, str] = {}
+        """Foes hurt by the one they attacked, and by whom."""
         self.watch: Watch | None = None
         """What happens on the fight's board, act by act (D-254)."""
 

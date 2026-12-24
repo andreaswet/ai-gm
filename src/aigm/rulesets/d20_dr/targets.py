@@ -43,6 +43,13 @@ def remember(fight: JSON, action: Action, base: Resolution, foes: Sequence[str])
     return out
 
 
+def struck_back(fight: JSON, changes: Changes) -> JSON:
+    """The fight with whom a defender's free attack hurt."""
+    if not changes.struck_back:
+        return fight
+    return {**fight, "hurt": {**(fight.get("hurt") or {}), **changes.struck_back}}
+
+
 def ranked(
     changes: Changes, fight: JSON, ground: Ground | None, foe: str, actor: str, pcs: Sequence[str]
 ) -> list[tuple[str, str]]:

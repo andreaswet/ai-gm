@@ -5,10 +5,10 @@ from __future__ import annotations
 import copy
 
 import pytest
-from test_d20_dr_ground import SAMPLE, _state, _where
+from test_d20_dr_ground import SAMPLE, Script, _state, _where
 
 from aigm.dice import Dice
-from aigm.ruleset import Action, Foe, Resolution
+from aigm.ruleset import Action, Foe, Pick, Resolution
 from aigm.rulesets.d20_dr import D20DR, targets, with_rules_pack
 from aigm.rulesets.d20_dr.sheet import Changes, heal
 
@@ -120,3 +120,28 @@ def test_it_never_holds_out_for_someone_it_cannot_reach(rs):
 def test_the_same_seed_gives_the_same_targets(rs, board):
     state = _two(rs, board, hp=10)
     assert _struck(rs, copy.deepcopy(state)) == _struck(rs, copy.deepcopy(state))
+
+
+@both
+def test_striking_back_counts_as_hurting_it(rs, board):
+    state = _two(rs, board, hp=10, weapon="Club")
+    state["fight"]["hurt"] = {"foe": "pc"}
+    state["entities"]["pc"]["out_until"] = 600  # so it strikes Mate
+    for first, phase in (("pcs", "after"), ("foes", "before")):
+        fight = {**state["fight"], "first": first}
+        stub = Action("freeform", "pc", foes=FOES)
+        told = rs.resolve_attacks(
+            stub, Resolution(True, ""), {**state, "fight": fight}, Script(20, 15, 3), phase
+        )
+        assert "strikes back: hit" in " ".join(told.details["notes"])
+        assert [d for d in told.deltas if d.target == "@fight"][-1].value["hurt"] == {"foe": "mate"}
+
+
+def test_a_luck_reroll_that_misses_forgets_the_hit(rs):
+    state = _two(rs, False)
+    state["entities"]["pc"].update(weapon="Club", luck=2)
+    blow = Action("attack", "pc", {"target": "foe"}, FOES)
+    hit = rs.resolve(blow, state, Script(15, 3))
+    assert hit.details["hurt"] == ["foe"]
+    again = rs.choose(blow, hit, Pick("luck", "reroll"), state, Script(2))
+    assert not again.success and "hurt" not in again.details

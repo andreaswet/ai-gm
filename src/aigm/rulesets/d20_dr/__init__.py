@@ -2200,6 +2200,7 @@ class D20DR:
                 )
                 if pending:
                     return changes, attacks, pending
+                fight_now = targets.struck_back(fight_now, changes)
                 if ground is not None:
                     fight_now = {**fight_now, "foes_done": True}
         if ground is not None:
@@ -2228,7 +2229,11 @@ class D20DR:
                 changes.deltas.append(
                     StateDelta("set", "@fight", "", {**fight_now, "round": round_, "foes": roster})
                 )
-        elif phase == "before" and ground is not None and fight_now != state.get("fight"):
+        elif (
+            phase == "before"
+            and (ground is not None or changes.struck_back)
+            and fight_now != state.get("fight")
+        ):
             changes.deltas.append(StateDelta("set", "@fight", "", fight_now))
         self._see(changes, ground)  # what the end of the round brings is in it too
         return changes, attacks, []
@@ -2401,6 +2406,7 @@ class D20DR:
                         changes.watch.attack(foe.id, defender, row["hit"], row["damage"], how)
                     if strike.crit:
                         self._strike_back(changes, defender, foe.id, dice, ground)
+                        fight_now = targets.struck_back(fight_now, changes)
                     self._see(changes, ground)
         return rows, []
 
@@ -2485,6 +2491,8 @@ class D20DR:
             self.pack, changes, defender, foe, dice, target_is_pc=False, close=close
         )
         self._blow(changes, defender, foe, free)
+        if free.damage:
+            changes.struck_back[foe] = defender
         changes.notes.append(
             f"{changes.name(defender)} turns the blow and strikes back: "
             + (f"hit for {free.damage}." if free.hit else "miss.")
@@ -2580,7 +2588,7 @@ class D20DR:
         kept = list(resolution.deltas[: len(resolution.deltas) - own])
         mine = [*again.deltas, StateDelta("set", action.actor, "luck", max(0, luck))]
         details = {
-            **resolution.details,
+            **{k: v for k, v in resolution.details.items() if k != targets.HURT_NOW},
             **again.details,
             "luck_spent": spent,
             "own": len(mine),

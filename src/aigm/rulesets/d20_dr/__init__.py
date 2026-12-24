@@ -1098,7 +1098,9 @@ class D20DR:
             changes.watch = acts.Watch(ground.ways, self._look(changes, ground))
 
     def _acted(self, done: Resolution, state: JSON, changes: Changes, actor: str) -> Resolution:
-        """``done`` with what the action did since :meth:`_watch`."""
+        """``done`` with what the action did since :meth:`_watch`, and whom it hurt."""
+        if hurt := targets.hurt(state, changes, done):
+            done = replace(done, details={**done.details, targets.HURT_NOW: hurt})
         if changes.watch is None:
             return done
         fights = [d.value for d in done.deltas if d.target == "@fight" and d.value]

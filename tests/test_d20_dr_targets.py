@@ -8,8 +8,9 @@ import pytest
 from test_d20_dr_ground import SAMPLE, _state, _where
 
 from aigm.dice import Dice
-from aigm.ruleset import Action, Foe, Resolution, StateDelta
-from aigm.rulesets.d20_dr import D20DR, with_rules_pack
+from aigm.ruleset import Action, Foe, Resolution
+from aigm.rulesets.d20_dr import D20DR, targets, with_rules_pack
+from aigm.rulesets.d20_dr.sheet import Changes, heal
 
 FOES = (Foe("foe"),)
 GRID = "P" + "." * 13 + "F"
@@ -56,12 +57,25 @@ def test_with_nothing_to_choose_by_it_strikes_who_acts(rs, board):
 @both
 def test_it_turns_on_whoever_hurt_it_last(rs, board):
     state = _two(rs, board)
-    hit = Resolution(True, "", deltas=[StateDelta("set", "foe", "hp", 15)])
+    hit = Resolution(True, "", details={"hurt": ["foe"]})
     _, told = _struck(rs, state, Action("attack", "mate", {"target": "foe"}, FOES), hit)
     state["fight"] = [d for d in told.deltas if d.target == "@fight"][-1].value
     struck, told = _struck(rs, state)  # the next turn is Hero's
     assert struck == ["Mate"]
     assert "Thug goes for Mate, who hurt it last." in told.details["notes"]
+
+
+def test_an_action_says_whom_it_hurt_and_healing_a_foe_does_not_count(rs):
+    state = _two(rs, False)
+    state["entities"]["pc"]["weapon"] = "Club"
+    blow = Action("attack", "pc", {"target": "foe"}, FOES)
+    hits = [rs.resolve(blow, state, Dice(seed)) for seed in range(12)]
+    assert all((r.details.get("hurt") == ["foe"]) is r.success for r in hits)
+    assert len({r.success for r in hits}) == 2
+    state["entities"]["foe"]["hp"] = 10
+    changes = Changes(state)
+    heal(changes, "foe", 6)
+    assert targets.hurt(state, changes, Resolution(True, "", changes.deltas)) == []
 
 
 @both

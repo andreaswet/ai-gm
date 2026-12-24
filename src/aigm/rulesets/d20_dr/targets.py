@@ -16,15 +16,30 @@ HURT, CAST, WOUNDED, BESIDE, ACTING = 4, 3, 2, 2, 1
 """What each reason weighs. Reasons add up, and a tie keeps the order asked in."""
 
 
+HURT_NOW = "hurt"
+"""Whom an action cost HP, in its details."""
+
+
+def hurt(state: JSON, changes: Changes, done: Resolution) -> list[str]:
+    """Those outside the party with fewer HP than before the action; healing doesn't count."""
+    party = state.get("party") or ()
+    found = []
+    for eid in dict.fromkeys(d.target for d in done.deltas if d.path == "hp"):
+        before = sheet.hp(state["entities"].get(eid) or {})
+        if before is None:  # a foe whose HP were rolled as the fight began
+            before = sheet.max_hp(changes[eid]) or 0
+        if eid not in party and (sheet.hp(changes[eid]) or 0) < before:
+            found.append(eid)
+    return found
+
+
 def remember(fight: JSON, action: Action, base: Resolution, foes: Sequence[str]) -> JSON:
     """The fight with whom the action hurt, and who used magic just now."""
     out = {k: v for k, v in fight.items() if k != "cast"}
     if action.kind in MAGIC and base.success:
         out["cast"] = action.actor
-    if action.kind == "attack" or action.kind in MAGIC:
-        hurt = {d.target: action.actor for d in base.deltas if d.path == "hp" and d.target in foes}
-        if hurt:
-            out["hurt"] = {**(fight.get("hurt") or {}), **hurt}
+    if now := {eid: action.actor for eid in base.details.get(HURT_NOW, ()) if eid in foes}:
+        out["hurt"] = {**(fight.get("hurt") or {}), **now}
     return out
 
 

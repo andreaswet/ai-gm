@@ -12,22 +12,23 @@ from collections.abc import Collection, Mapping
 
 from aigm.core import GameState
 from aigm.core.names import entity_title
-from aigm.core.standing import NEUTRAL, RELATIONSHIP
-from aigm.pipeline.deaths import dead
-from aigm.pipeline.extraction import STANDING, world_faction
-from aigm.ruleset import JSON, StateDelta
-
-LOW, HIGH = -100, 100
-STEPS = (
-    ("Hostile", -70),
-    ("Unfriendly", -40),
-    ("Wary", -20),
-    ("Neutral", 19),
-    ("Warm", 39),
-    ("Friendly", 69),
-    ("Close", HIGH),
+from aigm.core.standing import (
+    FLAG,
+    HIGH,
+    LOW,
+    NEUTRAL,
+    RELATIONSHIP,
+    STANDING,
+    group_score,
+    holder,
+    nations,
+    shut,
+    step,
 )
-"""Each step and the highest score in it (the first takes everything up to -70)."""
+from aigm.core.state import IN_SIGHT_OF
+from aigm.pipeline.deaths import dead
+from aigm.pipeline.extraction import world_faction
+from aigm.ruleset import JSON, StateDelta
 
 FIRST_MEETINGS = {"afraid": -35, "hostile": -55, "wary": -15, "curious": 0, "welcoming": 10}
 """Where a score starts, by how the character first meets the player (D-067)."""
@@ -66,11 +67,6 @@ ACTS_SCHEMA: JSON = {
         },
     },
 }
-
-
-def step(score: int) -> str:
-    """The step a score falls in."""
-    return next(name for name, top in STEPS if score <= top)
 
 
 def relationship(state: GameState, eid: str) -> JSON | None:
@@ -173,15 +169,25 @@ def _group(state: GameState, eid: object) -> bool:
 
 
 def group_deltas(
-    report: object, state: GameState, belonged: Mapping[str, list[str]] | None = None
+    report: object,
+    state: GameState,
+    belonged: Mapping[str, list[str]] | None = None,
+    before: GameState | None = None,
 ) -> list[StateDelta]:
     """Groups' standing with the player, from the same ``acts`` (D-080). An act on the
     group itself counts in full; an act on a member counts ``MEMBER_SHARE``. ``belonged``
     gives each group's members from before this turn's dead left. Each group changes once
-    a turn, by its first act. Bad rows are reported by ``relation_deltas``."""
+    a turn, by its first act, and not when the rules have moved it since ``before`` (D-256).
+    Bad rows are reported by ``relation_deltas``."""
     data = report if isinstance(report, dict) else {}
     acts = data.get("acts")
-    groups = {eid: e for eid, e in sorted(state.entities.items()) if world_faction(e)}
+    old = before.entities if before is not None else {}
+    groups = {
+        eid: e
+        for eid, e in sorted(state.entities.items())
+        if world_faction(e)
+        and (eid not in old or old[eid].attrs.get(STANDING) == e.attrs.get(STANDING))
+    }
     after: dict[str, JSON] = {}
     for row in acts if isinstance(acts, list) else []:
         eid = row.get("id") if isinstance(row, dict) else None
@@ -233,4 +239,38 @@ def groups_brief(state: GameState) -> str:
     return (
         "\nGroups here. A member acts on their own feelings, works toward what their group "
         "wants, and treats the player by its standing:\n" + "\n".join(lines)
+    )
+
+
+def nations_brief(state: GameState) -> str:
+    """Narrator context: the nations that hold the place the player is at or fly their flag on
+    a ship here or in sight, and their standing with the player (D-256)."""
+    entities = {eid: e.attrs for eid, e in state.entities.items()}
+    held = nations(entities)
+    chain = [place.id for place in state.place_chain(state.scene.location)]
+    port = holder(entities, chain[0]) if chain else None
+    near = [e for e in entities.values() if e.get(IN_SIGHT_OF) in chain]
+    ships = [e for e in (*(entities[p] for p in chain), *near) if FLAG in e]
+    lines = []
+    for nid, nation in held.items():
+        flying = [entity_title(e) or "a ship" for e in ships if e[FLAG] == nid]
+        if nid != port and not flying:
+            continue
+        line = f"- {nation['name']}, {step(group_score(nation))} toward the player"
+        if nid == port:
+            line += ", holds this place" + (
+                " and shuts its ports to the player's ship" if shut(nation) else ""
+            )
+        if flying:
+            line += f"; its flag flies on: {', '.join(flying)}"
+        if nation.get("goal"):
+            line += f"; wants: {nation['goal']}"
+        if nation.get("description"):
+            line += f": {nation['description']}"
+        lines.append(line)
+    if not lines:
+        return ""
+    return (
+        "\nNations here. Their officials, soldiers and ships treat the player by this standing, "
+        "which code keeps:\n" + "\n".join(lines)
     )

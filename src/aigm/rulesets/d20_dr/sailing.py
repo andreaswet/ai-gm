@@ -17,14 +17,15 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from itertools import accumulate, pairwise
 
+from aigm.core.standing import FLAG, friendly
 from aigm.core.state import IN_SIGHT_OF, SIGHTED
 from aigm.core.terrain import Point, Terrain, along, bearing, distance
 from aigm.dice import Dice, Roll
 from aigm.ruleset import JSON, IntentError, Passage, Resolution, Sight, StateDelta
-from aigm.rulesets.d20_dr import others, sheet, voyage, weather, yard
+from aigm.rulesets.d20_dr import nations, others, sheet, voyage, weather, yard
 from aigm.rulesets.d20_dr.others import Other, in_sight
 from aigm.rulesets.d20_dr.pets import free_id
-from aigm.rulesets.d20_dr.sea import Sea
+from aigm.rulesets.d20_dr.sea import Meeting, Sea
 from aigm.rulesets.d20_dr.sheet import DAY, HOUR, Changes
 from aigm.rulesets.d20_dr.ships import ShipType
 from aigm.rulesets.d20_dr.waters import Lie
@@ -410,26 +411,41 @@ class Voyage:
                 changes.set(other.id, SIGHTED, other.to_json(run.clock, run.point))
         return summary
 
+    def _pick(self, dice: Dice, had: set[str]) -> Meeting | None:
+        """The meeting the day's dice pick, or ``None`` for one the GM makes up. Each comes once a
+        campaign, but ships under a nation's flag come again (D-256). With only those left,
+        half of what is met is the GM's."""
+        world = nations.any_here(self.changes)
+        rows = [m for m in self.sea.meetings if m.id not in had or (m.flag and world)]
+        if not rows:
+            return None
+        most = sum(m.weight for m in rows)
+        if all(m.id in had for m in rows):
+            most *= 2
+        (n,) = dice.roll(1, most, label="what is met")
+        reach = accumulate(m.weight for m in rows)
+        return next((m for m, top in zip(rows, reach, strict=True) if n <= top), None)
+
     def _meet(self, dice: Dice) -> str:
         """What is met (D-246): a meeting of the pack's that the party hasn't had, in words
         for the game master, or "" when none is left. Its ships become places in sight, some
         way off on the chart unless they are near at once (D-248)."""
-        sea, types, changes, held = self.sea, self.types, self.changes, self.held
+        types, changes, held = self.types, self.changes, self.held
         fleet = [changes[eid].get("ship") for eid in changes.ids()]  # any ship the party has had
         had = {m for block in fleet if isinstance(block, dict) for m in block.get("met", [])}
-        rows = [m for m in sea.meetings if m.id not in had]
         seen = False
         words = ""
-        if rows:
-            (n,) = dice.roll(1, sum(m.weight for m in rows), label="what is met")
-            reach = accumulate(m.weight for m in rows)
-            row = next(m for m, top in zip(rows, reach, strict=True) if n <= top)
-            held["met"] = [*held.get("met", []), row.id]
+        if (row := self._pick(dice, had)) is not None:
+            if row.id not in had:
+                held["met"] = [*held.get("met", []), row.id]
+            flag = nations.flag(changes, dice) if row.flag else None
             spot, mind, heading = None, row.mind, 0
             if row.ships and mind != "near":
                 beast = any("monster" in types[kind].traits for kind, _ in row.ships)
                 minds = [mind] if mind else ["hunts"] if beast else list(others.DOES)
                 mind = minds[dice.roll(1, len(minds), label="what they want")[0] - 1]
+                if mind == "hunts" and flag is not None and friendly(changes[flag]):
+                    mind = "holds"
                 miles = sum(dice.roll(2, 6, label="how far off"))
                 (where,) = dice.roll(1, 360, label="where")
                 (heading,) = dice.roll(1, 360, label="their heading")
@@ -439,11 +455,15 @@ class Voyage:
             made = []
             for kind, number in row.ships:
                 count = max(1, sheet.roll(dice, number, f"number of {types[kind].name}"))
+                called = types[kind].name
+                called = nations.named(changes[flag], called) if flag is not None else called
                 for i in range(count):
                     eid = free_id(changes, kind)
-                    label = types[kind].name + (f" {i + 1}" if count > 1 else "")
+                    label = called + (f" {i + 1}" if count > 1 else "")
                     place = {"kind": "place", "scale": "area", "label": label}
                     place |= {IN_SIGHT_OF: self.ship, "ship": {"type": kind}}
+                    if flag is not None:
+                        place[FLAG] = flag
                     if spot is not None:
                         speed, now = types[kind].speed, self.run.clock
                         unit = tuple(self.course["unit"])

@@ -27,7 +27,9 @@ The pack's ``[sea]`` table:
   of each ship type, such as ``{ cog = 1, skiff = "d4" }``). With none left, the GM makes
   something up. ``mind`` is what its ships do (D-248): ``hunts`` the party, ``runs`` from it,
   ``holds`` its own course, or ``near`` for what is beside the ship before anyone sees it.
-  Left out, a ``monster`` hunts and dice decide for the rest.
+  Left out, a ``monster`` hunts and dice decide for the rest. With ``flag = true`` its ships fly
+  a nation's flag, picked by dice, and it may be met again under another (D-256).
+- ``[sea.nations]``: what beating a nation's ship does, see ``nations`` (D-256).
 - ``hex``: how long one hex of a ship's speed is, in the setting map's unit, for sailing
   freely on a map with a chart (D-238). Left out, ships sail by the day on every map.
 - Repairs, careening, upgrades and the crew's spirits: see ``yard``.
@@ -47,6 +49,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from aigm.core import hexes
+from aigm.rulesets.d20_dr.nations import Nations
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
 
 GUNS = ("broadsides", "small_arms", "ram")
@@ -242,6 +245,7 @@ def _yard(sea: Mapping[str, Any], where: str) -> dict[str, Any]:
         "upgrades": upgrades,
         "specialists": _specialists(sea, where),
         "shanties": _shanties(sea, where),
+        "nations": _numbers(Nations, sea.get("nations", {}), f"{where}.nations"),
     }
 
 
@@ -276,6 +280,8 @@ class Meeting:
     ships: tuple[tuple[str, Roll], ...] = ()
     """How many ships of each type it brings."""
     mind: str = ""
+    flag: bool = False
+    """Whether its ships fly a nation's flag (D-256)."""
 
 
 @dataclass(frozen=True)
@@ -305,6 +311,7 @@ class Sea:
     upgrades: Mapping[str, Upgrade] = field(default_factory=dict)
     specialists: Mapping[str, Specialist] = field(default_factory=dict)
     shanties: Mapping[str, Shanty] = field(default_factory=dict)
+    nations: Nations = Nations()
 
     def aboard(self, block: Mapping[str, Any]) -> list[Specialist]:
         """The specialists a ship block lists that the pack knows."""
@@ -406,7 +413,11 @@ def _meetings(sea: Mapping[str, Any], types: Mapping[str, Any]) -> tuple[Meeting
         mind = row.get("mind", "")
         if mind and mind not in MINDS:
             raise ValueError(f"{at}.mind must be one of {', '.join(MINDS)}")
-        out.append(Meeting(mid, str(row["text"]), _int(row, "weight", at, 1, 1), ships, mind))
+        flag = row.get("flag", False)
+        if type(flag) is not bool or (flag and not ships):
+            raise ValueError(f"{at}.flag is true or false, for a meeting with ships")
+        weight = _int(row, "weight", at, 1, 1)
+        out.append(Meeting(mid, str(row["text"]), weight, ships, mind, flag))
     return tuple(out)
 
 

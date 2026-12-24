@@ -38,6 +38,25 @@ window.addEventListener("pageshow", () => {
   if (status) status.textContent = "";
 });
 
+// A line with more acts than one turn plays: asked in the middle of the screen (D-270).
+// Edit goes back to the text box, with the line still in it.
+const askFirst = document.querySelector("#ask-first");
+if (askFirst) {
+  askFirst.removeAttribute("open"); // shown without scripts; now as a real pop-up
+  // After load: the address ends in #latest-turn, and the browser's move there takes the focus.
+  const ask = () => askFirst.showModal();
+  if (document.readyState === "complete") ask();
+  else window.addEventListener("load", () => setTimeout(ask));
+  askFirst.querySelector("form[data-turn]").addEventListener("submit", () => {
+    askFirst.querySelector('[data-edit]').disabled = true;
+  });
+  askFirst.addEventListener("close", () => {
+    window.history.replaceState(null, "", window.location.pathname); // asked once
+    action?.focus();
+    action?.setSelectionRange(action.value.length, action.value.length);
+  });
+}
+
 // A fight's round is over, or something big happened: the GM tells it, with no button to
 // press (D-253). Sent in the background, so the roll card and the result can be read
 // meanwhile. Sent once for each telling: after a failure or a reload the button is there.

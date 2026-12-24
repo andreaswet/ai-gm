@@ -859,9 +859,29 @@
         </ul>
       </aside>
       {% endif %}
+      {# More acts than one turn plays: asked before anything is rolled (D-270). Edit leaves
+         the line in the text box. #}
+      {% if overfull %}
+      <dialog class="ask-first" id="ask-first" aria-labelledby="ask-first-title" open>
+        <h2 id="ask-first-title">One thing at a time</h2>
+        {% if overfull.plays %}<p>This turn: <q>{{ overfull.plays }}</q></p>{% endif %}
+        <p>Left out: {% for part in overfull.later %}<q class="skipped-words">{{ part }}</q>{% if not loop.last %}, {% endif %}{% endfor %}</p>
+        <div class="ask-first-foot">
+          <form method="post" action="{{ url_for('turn', name=name).path }}" data-turn>
+            <input type="hidden" name="csrf" value="{{ session.csrf }}">
+            <input type="hidden" name="after" value="{{ summary.turn }}">
+            <input type="hidden" name="action" value="{{ overfull.player_input }}">
+            <input type="hidden" name="anyway" value="1">
+            <input type="hidden" name="actor" value="{{ overfull.actor or '' }}">
+            <button class="button" type="submit">Play this turn</button>
+          </form>
+          <form method="dialog"><button class="button secondary" data-edit>Edit my words</button></form>
+        </div>
+      </dialog>
+      {% endif %}
       {{ dice_panel(diced) }}
       {% set newest = waiting.turn if waiting else (history|last) %}
-      {% if newest and not (error or intent_error) %}{{ roll_show(newest) }}{% endif %}
+      {% if newest and not (error or intent_error or overfull) %}{{ roll_show(newest) }}{% endif %}
       {% endif %}
     </div>
   </div>

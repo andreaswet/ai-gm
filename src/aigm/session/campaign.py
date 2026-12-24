@@ -83,6 +83,7 @@ from aigm.pipeline.rounds import (
 from aigm.pipeline.sites import made_rumors, piece_count, torn_map
 from aigm.pipeline.story import latest_story
 from aigm.pipeline.threats import threat_line
+from aigm.pipeline.unread import Overfull, marked, unread_in
 from aigm.ruleset import (
     JSON,
     ONWARD,
@@ -244,6 +245,14 @@ class TurnView:
     """Who acted this turn, for the story's turn heading (#565)."""
     entered: EntityView | None = None
     """The place this turn moved the party to, with its description then (D-177)."""
+    unread: tuple[str, ...] = ()
+    """Parts of the player's message that were not acted on, in their own words (D-270)."""
+
+    @property
+    def said(self) -> tuple[tuple[str, bool], ...]:
+        """The player's message in pieces, each with whether it was left out (D-270)."""
+        return marked(self.player_input, self.unread)
+
     pressed: bool = False
     """The turn came from a button, not from the player's own words."""
     result: str = ""
@@ -874,6 +883,9 @@ def new_pack_entities(setting: SettingPack, known: dict[str, bool]) -> list[Enti
 _locks: dict[Path, threading.RLock] = {}
 _locks_guard = threading.Lock()
 _waiting: dict[Path, Waiting] = {}
+_overfull: dict[Path, Overfull] = {}
+"""Typed messages with more acts than one turn plays, by campaign file, while the player
+decides. In memory only, like a waiting roll: nothing has happened yet (D-270)."""
 _refusals: dict[Path, tuple[int, str]] = {}
 _answers: dict[Path, tuple[int, str, str]] = {}
 """The latest question to the GM per campaign: ``(turn, question, answer)``, shown until the
@@ -946,6 +958,7 @@ def delete_campaign(path: Path) -> None:
             raise
         shutil.rmtree(staging)
         _waiting.pop(path.resolve(), None)
+        _overfull.pop(path.resolve(), None)
         _refusals.pop(path.resolve(), None)
     finally:
         lock.release()
@@ -1299,9 +1312,23 @@ class CampaignSession:
         assert isinstance(view, TurnView)
         return view
 
-    def start_turn(self, text: str, actor: str | None = None) -> TurnView | WaitingView:
-        """Like :meth:`play_turn`, but stop when the player's roll offers choices (D-038)."""
-        return self._play(text, wait=True, actor=actor)
+    def start_turn(
+        self, text: str, actor: str | None = None, *, ask: bool = False
+    ) -> TurnView | WaitingView | Overfull:
+        """Like :meth:`play_turn`, but stop when the player's roll offers choices (D-038).
+
+        With ``ask``, a message with more acts than one turn plays comes back unplayed
+        (D-270). Sent again without it, it is played from the same reading."""
+        return self._play(text, wait=True, actor=actor, ask=ask)
+
+    def overfull(self) -> Overfull | None:
+        """The message the player is asked about, while nothing was played since (D-270)."""
+        with self._open():
+            return self._asked_about()
+
+    def _asked_about(self) -> Overfull | None:
+        asked = _overfull.get(self.path.resolve())
+        return asked if asked and asked.state.to_json() == self._state.to_json() else None
 
     def _play(
         self,
@@ -1310,7 +1337,8 @@ class CampaignSession:
         wait: bool,
         actor: str | None,
         pressed: tuple[str, str | None] | None = None,
-    ) -> TurnView | WaitingView:
+        ask: bool = False,
+    ) -> TurnView | WaitingView | Overfull:
         with self._open() as store:
             if self._ended():
                 raise CampaignEndedError
@@ -1331,8 +1359,20 @@ class CampaignSession:
                     action = None  # the GM judges the scene via the ordinary intent step
             pipeline = self._pipeline(store, text)
             seed = turn_seed(self._campaign_seed, self._state.turn + 1)
-            run = pipeline.start if wait else pipeline.run
-            return self._after(run(text, self._state, seed, actor, action))
+            if not wait:
+                return self._after(pipeline.run(text, self._state, seed, actor, action))
+            key = self.path.resolve()
+            asked = self._asked_about()
+            same = asked is not None and (asked.player_input, asked.actor) == (text, actor)
+            reading = asked.reading if asked and same else None
+            result = pipeline.start(
+                text, self._state, seed, actor, action, ask=ask, reading=reading
+            )
+            if isinstance(result, Overfull):
+                _overfull[key] = result
+                return result
+            _overfull.pop(key, None)
+            return self._after(result)
 
     def telling_due(self) -> bool:
         """Whether a round has ended, or something big happened, that the GM has still to
@@ -1549,7 +1589,8 @@ class CampaignSession:
             rolls=list(waiting.dice.log),
             llm_calls=waiting.calls,
         )
-        seen = self._view(so_far)
+        # What was left out is known once the turn is played.
+        seen = replace(self._view(so_far), unread=())
         if not resolution.summary:  # the turn itself is still to come: nothing to report yet
             seen = replace(seen, result="")
         return WaitingView(seen, waiting.choices, defence=waiting.defence)
@@ -2435,6 +2476,7 @@ class CampaignSession:
             else (),
             item_changes=self._item_changes.get(event.turn, ()),
             sailed=_sailed(event),
+            unread=tuple(unread_in(event, self._state.pcs(self._player_id))),
             pressed=(event.action is not None or untold(event))
             and not any(call.role == "intent" for call in event.llm_calls),
             # No summary: the foes who went first left the hero unable to do it.

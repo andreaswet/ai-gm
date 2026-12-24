@@ -401,6 +401,14 @@ from aigm.pipeline.treasure import (
     trap_deltas,
     used_up,
 )
+from aigm.pipeline.unread import (
+    LATER,
+    NOT_READ_SCHEMA,
+    Overfull,
+    played_words,
+    unread_brief,
+    unread_parts,
+)
 from aigm.pipeline.wants import want_deltas
 from aigm.ruleset import (
     JSON,
@@ -587,6 +595,8 @@ class TurnPrompts:
     """What code stopped this turn before the narrator told it (D-222)."""
     """What code refused last turn that the story may have shown (#867)."""
     """The places still shut to the party, added to the narrator's brief (D-127)."""
+    unread: str = field(default_factory=lambda: load_fragment("unread", 1))
+    """Parts of the message nobody acted on, for the narrator's brief (D-270)."""
     habit: str = field(default_factory=lambda: load_fragment("habit", 1))
     """The narrator's worst habit in the last tellings, one a turn (D-269)."""
     round: str = field(default_factory=lambda: load_fragment("round", 1))
@@ -902,12 +912,16 @@ class TurnPipeline:
         seed: int,
         actor: str | None = None,
         pressed: Action | None = None,
-    ) -> TurnResult | Waiting:
+        ask: bool = False,
+        reading: LLMCall | None = None,
+    ) -> TurnResult | Waiting | Overfull:
         """Play one turn, or stop after the player's roll when the ruleset offers choices.
 
         ``actor`` is the player character the player chose to act, if they chose one;
         otherwise the intent model names who acts, and the first character is the default.
         ``pressed`` is the action a ruleset button meant (no intent step, no intent call).
+        With ``ask``, a message with more acts than one turn plays stops before anything is
+        rolled (D-270); ``reading`` is the intent answer to go on with after that.
         """
         pcs = state.pcs(self.player_id)
         if pressed is not None:
@@ -963,44 +977,53 @@ class TurnPipeline:
                 state, self.waypoints, self.pack_places, self.prompts.path
             ):  # D-184
                 messages[-1] = {**messages[-1], "content": messages[-1]["content"] + "\n" + path}
-            intent = self._call(
-                "intent",
-                messages,
-                calls,
-                json_schema=_intent_schema(
-                    self._environments(state),
-                    OMEN_SCHEMA
-                    if omen_open(state, self.omens, self.goal, self.ruleset.clock_units())
-                    else None,
-                    {
-                        **(tasks or {}),
-                        **(barred or {}),
-                        **QUIET_SCHEMA,  # every turn: a stall is not a quiet turn (D-193)
-                        **TALKING_SCHEMA,  # nor a turn of talk with someone here
-                        # The player may answer last turn's question with a detail (D-201).
-                        **(DETAIL_SCHEMA if open_about(state, turn) else {}),
-                        **(YIELD_SCHEMA if state.fight and law_here(state, self.ruleset) else {}),
-                        # A move and coins or items, ruled before the telling (D-222).
-                        **TRIES_SCHEMA,
-                        # Running from a fight takes the rules' own way out (#837).
-                        **(LEAVES_SCHEMA if self._flees_offered(state) else {}),
-                        **(ignored_schema(state) or {}),
-                        **(
-                            {"new_place": NEW_PLACE_SCHEMA}
-                            if region_table(state, self.new_places)
-                            else {}
-                        ),
-                        **(asked_schema(asked_here(state, self.asks)) or {}),
-                        # Who comes into the scene, cast before it is told (D-191).
-                        **({} if state.fight else {ARRIVALS: ARRIVALS_SCHEMA}),
-                        # A trap whose tell was shown springs when the find is touched (D-196).
-                        **touches_schema(state),
-                    },
-                    ask_schema(kinds) if (kinds := self._kinds(state)) else None,
-                    list(kept_maps(state)),
-                ),
-            )
-            data = _intent_data(intent.text)
+            if reading is None:
+                self._call(
+                    "intent",
+                    messages,
+                    calls,
+                    json_schema=_intent_schema(
+                        self._environments(state),
+                        OMEN_SCHEMA
+                        if omen_open(state, self.omens, self.goal, self.ruleset.clock_units())
+                        else None,
+                        {
+                            **(tasks or {}),
+                            **(barred or {}),
+                            **QUIET_SCHEMA,  # every turn: a stall is not a quiet turn (D-193)
+                            **TALKING_SCHEMA,  # nor a turn of talk with someone here
+                            # The player may answer last turn's question with a detail (D-201).
+                            **(DETAIL_SCHEMA if open_about(state, turn) else {}),
+                            **(
+                                YIELD_SCHEMA
+                                if state.fight and law_here(state, self.ruleset)
+                                else {}
+                            ),
+                            # A move and coins or items, ruled before the telling (D-222).
+                            **TRIES_SCHEMA,
+                            **NOT_READ_SCHEMA,  # what the answer leaves out (D-270)
+                            # Running from a fight takes the rules' own way out (#837).
+                            **(LEAVES_SCHEMA if self._flees_offered(state) else {}),
+                            **(ignored_schema(state) or {}),
+                            **(
+                                {"new_place": NEW_PLACE_SCHEMA}
+                                if region_table(state, self.new_places)
+                                else {}
+                            ),
+                            **(asked_schema(asked_here(state, self.asks)) or {}),
+                            # Who comes into the scene, cast before it is told (D-191).
+                            **({} if state.fight else {ARRIVALS: ARRIVALS_SCHEMA}),
+                            # A trap whose tell was shown springs when the find is touched (D-196).
+                            **touches_schema(state),
+                        },
+                        ask_schema(kinds) if (kinds := self._kinds(state)) else None,
+                        list(kept_maps(state)),
+                    ),
+                )
+                reading = calls[-1]
+            else:
+                calls.append(reading)
+            data = _intent_data(reading.text)
             # Who acts: the player's choice, else the model's pick if it is a PC, else the first PC.
             named = data.get("actor") if isinstance(data, dict) else None
             acting = actor or (named if named in pcs else pcs[0])
@@ -1027,6 +1050,15 @@ class TurnPipeline:
             surprise = guarded_surprise(
                 state, self.ruleset.clock_units(), surprise, [f.id for f in foes], pcs
             )
+            if ask:
+                fights = bool(foes or state.fight)
+                lead = [] if action is None else [(action.actor, action.kind)]
+                rest = [] if fights else _parse_also(data, pcs, {a for a, _ in lead}, turn)
+                done = [*lead, *((a.actor, a.kind) for a in rest)]
+                later = unread_parts(data, player_input, done, pcs, (LATER,))
+                if later:
+                    plays = played_words(data, player_input)
+                    return Overfull(player_input, state, actor, reading, plays, tuple(later))
             if action is not None:
                 action = replace(action, foes=foes, surprise=surprise)
         else:
@@ -2441,6 +2473,9 @@ class TurnPipeline:
         brief += ruled_brief(
             [r for why in stopped if (r := _readable(why, new_state))], self.prompts.ruled
         )
+        acts_done = [(a.actor, a.kind) for a in (action, *(a for a, _ in also)) if a is not None]
+        unread = unread_parts(intent_out, player_input, acts_done, new_state.pcs(self.player_id))
+        brief += unread_brief(unread, self.prompts.unread)
         brief += habit_brief(
             latest_events(self.memory),
             new_state,

@@ -18,6 +18,8 @@ Then fix this guide in the same PR.
   roll card with the spinning dice opens over the story. It shows one roll,
   closes on one tap or key, never opens with reduced motion and never opens on
   a plain page load.
+- The pop-up about a line with several acts (section 6, D-270) covers the story too. It opens
+  once, as the answer to a sent line, never on a plain page load.
 - The 3D fight page has no story column: there the board takes its place, and the words
   stand on panels at its edges (section 6, D-259).
 - After a result, the player reads what happened first and acts second.
@@ -201,6 +203,10 @@ characters.
 - A line that starts with "?" asks the GM a question instead of playing a turn. The
   answer shows under the latest turn as "You asked the GM", in the story column, until
   the next turn; the composer's hint says so (D-223).
+- Words of the player's that were not played stand faded with a dotted underline in their
+  own line; a tap opens one line that says why. No list and no notice (D-270).
+- A typed line with more acts than one turn plays opens a small pop-up before anything is
+  rolled: what is played, what is left out, "Play this turn" and "Edit my words" (D-270).
 - A campaign's pages show the tabs Play, Sheet, Inventory (when the ruleset has one, D-250)
   and Map (when there is a map) and a
   cogwheel in the top bar, not the campaign's name. The cogwheel opens the settings
@@ -249,7 +255,8 @@ characters.
 
 - Contrast (WCAG 2.1 AA): text 4.5:1, large text, field borders and icons 3:1,
   in both themes.
-- Tap targets at least 44 px tall (`2.75rem`).
+- Tap targets at least 44 px tall (`2.75rem`). Words tapped inside a sentence are as tall as
+  their line (D-270).
 - Smallest text 13 px (`0.8125rem`) on a phone.
 - Every control works with the keyboard and has a label. After a button
   press, focus goes to the latest turn, so its result is read out first.

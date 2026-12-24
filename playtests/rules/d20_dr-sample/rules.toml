@@ -744,6 +744,22 @@ beaten = -20
 rivals = 8
 shipwright = 80
 
+[sea.notoriety]
+beaten = 10
+bribe = 20
+
+[sea.hunters.seeker]
+text = "A captain who has asked after the party in every harbour."
+from = 10
+weight = 2
+ships = { cog = 1 }
+
+[sea.hunters.crown]
+text = "Two ships sent to bring the party in."
+from = 40
+ships = { cog = 2 }
+flag = true
+
 [sea.meetings.wreckage]
 text = "Broken planks and a floating chest."
 

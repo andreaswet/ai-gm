@@ -22,7 +22,7 @@ from aigm.core.state import IN_SIGHT_OF, SIGHTED
 from aigm.core.terrain import Point, Terrain, along, bearing, distance
 from aigm.dice import Dice, Roll
 from aigm.ruleset import JSON, IntentError, Passage, Resolution, Sight, StateDelta
-from aigm.rulesets.d20_dr import nations, others, sheet, voyage, weather, yard
+from aigm.rulesets.d20_dr import nations, notoriety, others, sheet, voyage, weather, yard
 from aigm.rulesets.d20_dr.others import Other, in_sight
 from aigm.rulesets.d20_dr.pets import free_id
 from aigm.rulesets.d20_dr.sea import Meeting, Sea
@@ -218,7 +218,8 @@ class Voyage:
         weather."""
         clock = self.run.clock
         sky = (("Weather", self._sky(clock).words(clock)),) if self.sea.weather else ()
-        return (*voyage.stores_left(self.held), *sky)
+        known = notoriety.facts(self.sea, self.changes)
+        return (*voyage.stores_left(self.held), *known, *sky)
 
     def _arrival(self) -> int:
         """When the ship gets there if only today's weather is known."""
@@ -422,23 +423,34 @@ class Voyage:
         most = sum(m.weight for m in rows)
         if all(m.id in had for m in rows):
             most *= 2
+        return self._draw(dice, rows, most)
+
+    def _draw(self, dice: Dice, rows: Sequence[Meeting], most: int) -> Meeting | None:
         (n,) = dice.roll(1, most, label="what is met")
         reach = accumulate(m.weight for m in rows)
         return next((m for m, top in zip(rows, reach, strict=True) if n <= top), None)
 
     def _meet(self, dice: Dice) -> str:
         """What is met (D-246): a meeting of the pack's that the party hasn't had, in words
-        for the game master, or "" when none is left. Its ships become places in sight, some
-        way off on the chart unless they are near at once (D-248)."""
+        for the game master, or "" when none is left. A notorious party may meet hunters
+        instead, who sail for the nation that likes it least (D-258). Its ships become places
+        in sight, some way off on the chart unless they are near at once (D-248)."""
         types, changes, held = self.types, self.changes, self.held
         fleet = [changes[eid].get("ship") for eid in changes.ids()]  # any ship the party has had
         had = {m for block in fleet if isinstance(block, dict) for m in block.get("met", [])}
         seen = False
         words = ""
-        if (row := self._pick(dice, had)) is not None:
-            if row.id not in had:
+        after_us = notoriety.hunters(self.sea, changes, dice)
+        if after_us:
+            row = self._draw(dice, after_us, sum(h.weight for h in after_us))
+        else:
+            row = self._pick(dice, had)
+        if row is not None:
+            if row.id not in had and not after_us:
                 held["met"] = [*held.get("met", []), row.id]
-            flag = nations.flag(changes, dice) if row.flag else None
+            flag = None
+            if row.flag:
+                flag = nations.coldest(changes) if after_us else nations.flag(changes, dice)
             spot, mind, heading = None, row.mind, 0
             if row.ships and mind != "near":
                 beast = any("monster" in types[kind].traits for kind, _ in row.ships)

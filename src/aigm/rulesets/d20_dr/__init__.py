@@ -171,6 +171,7 @@ CODE_ONLY = (
     notoriety.NOTORIETY,
     loot.CABINS,
     spoils.KEEPSAKE,
+    fight.WEARS,
 )
 """Sheet entries a model may not create; the rules set them (issue #315)."""
 NOT_FIGHTERS = ("place", "item")

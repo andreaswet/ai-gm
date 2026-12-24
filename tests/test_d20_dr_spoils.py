@@ -17,7 +17,7 @@ from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.pipeline.items import item_deltas
 from aigm.ruleset import Foe, IntentError
-from aigm.rulesets.d20_dr import D20DR, fight, with_rules_pack
+from aigm.rulesets.d20_dr import D20DR, fight, with_rules_pack, worn
 from aigm.rulesets.d20_dr.sheet import Changes
 from aigm.session.loot import loot_view
 
@@ -78,6 +78,31 @@ def test_a_foe_leaves_the_weapons_it_fought_with(rs):
         assert foe["items"] == {blade: 1, "Hand cannon": 1, "Padded coat": 1}
         carried.add(blade)
     assert carried == {"Club", "Spear"}  # one or the other, by the dice
+
+
+def test_a_foes_armor_is_no_better_when_it_is_taken(rs):
+    state = _met(rs)
+    foe = state["entities"]["foe"]
+    assert fight.tier(foe) == 1 and foe["wears"] == "Padded coat"
+    bare = {**state, "entities": {**state["entities"], "foe": {**foe, "surrendered": True}}}
+    after, _ = _take(rs, bare, {"item": "Padded coat"})
+    assert fight.tier(after["entities"]["foe"]) == 0  # and he is no longer protected by it
+    changes = Changes(copy.deepcopy(state))
+    fight.drop_tier(changes, "foe")
+    assert fight.tier(changes["foe"]) == 0 and "Padded coat" not in changes["foe"]["items"]
+
+    foe |= {"armor": 2, "wears": "Ring vest", "items": {"Ring vest": 1}}
+    changes = Changes(copy.deepcopy(state))
+    fight.drop_tier(changes, "foe")
+    changes.set("foe", "dead", True)
+    now = GameState.from_json(copy.deepcopy(state))
+    for delta in changes.deltas:
+        assert rs.validate_delta(delta, now.to_json()), delta
+        now = apply_delta(now, delta)
+    after, _ = _take(rs, now.to_json(), {"item": "Ring vest"})
+    changes = Changes(after)
+    assert worn.wear(rs, changes, "ann", "Ring vest").success
+    assert fight.tier(changes["ann"]) == 1  # still as damaged as on him
 
 
 def test_natural_attacks_and_beasts_leave_nothing(rs):

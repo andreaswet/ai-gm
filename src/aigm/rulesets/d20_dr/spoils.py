@@ -22,6 +22,7 @@ from aigm.dice import BACKGROUND, Dice
 from aigm.goods import ITEMS, carried
 from aigm.ruleset import JSON, IntentError, StateDelta
 from aigm.rulesets.d20_dr import hold, sheet
+from aigm.rulesets.d20_dr.fight import WEARS
 from aigm.rulesets.d20_dr.rolls import roll
 
 if TYPE_CHECKING:
@@ -55,6 +56,8 @@ def equip(
         held[key] = max(1, held.get(key, 0))
     if held != carried(char):
         changes.set(eid, ITEMS, held)
+    if kind and kind.wears:
+        changes.set(eid, WEARS, kind.wears)
     if pack.gear.spoils is None or not person or (kind is not None and kind.penniless):
         return
     leader = changes[eid].get("leader") is True or entity_name(char) is not None

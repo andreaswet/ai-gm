@@ -7,7 +7,7 @@
 **Decision:**
 - **Real gear.** Andreas chose "Real gear, silver, one GM item" on 2026-12-24. What a foe carries is settled by code when it first fights. Its weapons are the attacks on its sheet that name a weapon in the rules pack; claws and bites leave nothing. The pack may say which armor a kind wears.
 - **One hand weapon and one gun.** When a kind's sheet offers several weapons and one attack a round, dice pick one of each for this foe, and it fights with those alone. So what it leaves is what it used. A foe with several attacks a round keeps them all.
-- **A weapon that was taken is gone** from the fight as well.
+- **A weapon that was taken is gone** from the fight as well. So is armor, and what a hit did to it stays: ruined armor is nothing to take, and damaged armor is still damaged on whoever puts it on.
 - **A little silver,** rolled once for each foe with the pack's dice, more for a leader or someone with a name. Animals, monsters and kinds the pack calls penniless have none.
 - **Rarely one personal item.** Andreas asked for a percentage chance, and for special things to be rarer across the board. Code rolls it: 5 percent for an ordinary enemy, 25 for a leader or someone with a name. Only then does the GM name one ordinary thing, once the fight is over. Code refuses money, weapons, armor, relics, trade goods, powers and people.
 - **Who can be looted:** the dead, those who lie beaten, and those who surrendered. Someone still fighting can't be.

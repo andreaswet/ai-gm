@@ -26,6 +26,7 @@ from aigm.core.worldmap import (
     parse_terrain,
     parse_world_map,
 )
+from aigm.pipeline.curses import Curse
 from aigm.pipeline.extraction import FACTION, FACTION_LIMIT, GOAL_LIMIT
 from aigm.pipeline.free_secrets import Secret
 from aigm.pipeline.intent import START_FOE
@@ -41,6 +42,7 @@ from aigm.pipeline.skies import CLIMATES
 from aigm.pipeline.tables import ROW_LIMIT, Asked, Row, Table
 from aigm.pipeline.threats import Threat
 from aigm.pipeline.walks import BY_BOAT, SIZE_MILES
+from aigm.pipeline.when import When
 from aigm.ruleset import (
     BREAK_POINTS,
     DAY_OR_NIGHT,
@@ -256,6 +258,8 @@ class SettingPack:
     """The ships' deck plans, for boarding fights (D-261)."""
     climate: str | None = None
     """How warm its land is, for the seasons (D-285); ``None`` leaves them out."""
+    curse: Curse | None = None
+    """What makes the dead of a region rise, until it is lifted (D-336)."""
 
     @property
     def has_map_tab(self) -> bool:
@@ -575,6 +579,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
     _no_stray_treasure([*encounters.values(), *new_places.values()], tables, errors)
     omens = _rows(data.get("omens", []), "omens", errors)
     plan = _plan(data["plan"], state, errors) if "plan" in data else None
+    curse = _curse(data["curse"], plan, state, errors) if "curse" in data else None
     adventure_kinds = _adventure_kinds(data.get("adventure_kinds", {}), errors)
     secrets = _secrets(data.get("secrets", []), errors)
     sparks = _sparks(data.get("sparks"), tables, errors)
@@ -635,6 +640,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
         decks=decks,
         nations=nations,
         climate=climate,
+        curse=curse,
     )
 
 
@@ -849,6 +855,64 @@ def _warnings(
     for line in found:
         log.warning("setting pack: %s", line)
     return tuple(found)
+
+
+def _curse(table: object, plan: Plan | None, state: GameState, errors: list[str]) -> Curse | None:
+    """The optional ``[curse]``: its ``region``, ``rises_as`` a foe sheet, ``lifted`` what is
+    seen when it ends, ``returns`` people and the places they come back at, and ``ends``: any
+    of ``dead`` people, plan ``moves`` and ``tasks`` (D-336)."""
+    keys = {"region", "rises_as", "lifted", "returns", "ends"}
+    if not isinstance(table, dict) or not table.keys() <= keys:
+        errors.append(f"curse must be a table with only {', '.join(sorted(keys))}")
+        return None
+    start = len(errors)
+    region = table.get("region")
+    place = state.entities.get(region) if isinstance(region, str) else None
+    if place is None or place.kind != "place":
+        errors.append("curse region must be a place ID in the pack")
+    rises_as = _text(table.get("rises_as"), "curse rises_as", errors)
+    lifted = _text(table.get("lifted"), "curse lifted", errors)
+    returns = table.get("returns", {})
+    if not _placed(returns, state):
+        errors.append("curse returns must give people in the pack a place each")
+    ends = _ends_on(table.get("ends"), "curse ends", plan, state, errors)
+    if len(errors) > start:
+        return None
+    return Curse(str(region), str(rises_as), str(lifted), returns, ends)
+
+
+def _ends_on(
+    table: object, label: str, plan: Plan | None, state: GameState, errors: list[str]
+) -> When:
+    """What code waits for: any of ``dead`` people, plan ``moves``, ``tasks``, and people
+    ``at`` a place (D-336)."""
+    known: dict[str, set[str]] = {
+        "dead": {e.id for e in state.entities.values() if e.kind == "character"},
+        "moves": {m.id for m in plan.moves} if plan else set(),
+        "tasks": {t["id"] for e in state.entities.values() for t in e.attrs.get("tasks") or ()},
+    }
+    if not isinstance(table, dict) or not table or not table.keys() <= {*known, "at"}:
+        errors.append(f"{label} needs at least one of dead, moves, tasks and at")
+        return When()
+    ids = {k: v for k, v in table.items() if k != "at"}
+    for key, value in ids.items():
+        if not isinstance(value, list) or not value or not {str(i) for i in value} <= known[key]:
+            errors.append(f"{label} {key} must list IDs in the pack")
+            return When()
+    at = table.get("at", {})
+    if not _placed(at, state):
+        errors.append(f"{label} at must give people in the pack a place each")
+        return When()
+    return When(**{key: tuple(value) for key, value in ids.items()}, at=at)
+
+
+def _placed(table: object, state: GameState) -> bool:
+    """Whether a table gives people in the pack a place each."""
+    kinds = {eid: e.kind for eid, e in state.entities.items()}
+    return isinstance(table, dict) and all(
+        kinds.get(who) == "character" and isinstance(at, str) and kinds.get(at) == "place"
+        for who, at in table.items()
+    )
 
 
 def _adventure_kinds(table: object, errors: list[str]) -> dict[str, tuple[str, ...]]:

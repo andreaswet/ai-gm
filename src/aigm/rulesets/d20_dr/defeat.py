@@ -39,10 +39,13 @@ _DEAD = re.compile(
 
 def _takes_prisoners(char: JSON) -> bool:
     """People do; beasts and the dead don't. A foe the pack doesn't know goes by its words."""
-    if char.get("creature", "humanoid") != "humanoid":
-        return False
+    return char.get("creature", "humanoid") == "humanoid" and not undead(char)
+
+
+def undead(char: JSON) -> bool:
+    """Whether it was dead before the fight, as far as its words tell."""
     words = " ".join(str(char.get(k) or "") for k in ("name", "label", "role", "foe_kind"))
-    return not _DEAD.search(words)
+    return _DEAD.search(words) is not None
 
 
 def lost(changes: Changes, state: JSON, here: Sequence[str], pack: RulesPack) -> bool:

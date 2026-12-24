@@ -246,6 +246,25 @@ def kill(changes: Changes, eid: str) -> None:
         changes.set(eid, "returns_at", None)
 
 
+HURTS = (
+    "bleeding",
+    "broken_weapons",
+    "captive",
+    "conditions",
+    "died_at",
+    "effects",
+    "fled",
+    "injuries",
+    "morale_tested",
+    "out_until",
+    "reloading",
+    "returns_at",
+    "surrendered",
+    "temp_hp",
+)
+"""What a fight leaves on someone, gone when a curse puts them back on their feet (D-336)."""
+
+
 def _rises(changes: Changes, eid: str, dice: Dice) -> bool:
     """A foe whose sheet says it may rise again rolls for it when brought down."""
     rise = changes[eid].get("rise")

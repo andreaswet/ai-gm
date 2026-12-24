@@ -1608,6 +1608,7 @@ class CampaignSession:
             pipeline.asks = self.setting.asks
             pipeline.omens = self.setting.omens
             pipeline.hidden_plan = self.setting.plan
+            pipeline.curse = self.setting.curse
             pipeline.adventure_kinds = self.setting.adventure_kinds
             pipeline.secrets = self.setting.secrets
             pipeline.threats = self.setting.threats

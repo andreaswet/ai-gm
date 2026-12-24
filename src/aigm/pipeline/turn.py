@@ -103,6 +103,7 @@ from aigm.pipeline.changes import change_deltas, ending_brief, return_brief
 from aigm.pipeline.charts import here_on_map, map_brief, spot_names
 from aigm.pipeline.companions import bond, companion_deltas, travelling_companions
 from aigm.pipeline.crimes import crime_deltas, crimes_brief
+from aigm.pipeline.curses import Curse, curse_deltas, curse_told, death_notes
 from aigm.pipeline.deaths import dead, death_deltas
 from aigm.pipeline.deeds import (
     REPAID,
@@ -715,6 +716,9 @@ class TurnPrompts:
     """The sign a threat shows one step before it strikes (D-196)."""
     foes_near: str = field(default_factory=lambda: load_fragment("foes_near", 1))
     """Waiting foes in a place next to the party's, to be seen or heard first (D-196)."""
+    risen: str = field(default_factory=lambda: load_fragment("risen", 1))
+    """The dead of a cursed region getting up before the party (D-336)."""
+    curse_lifted: str = field(default_factory=lambda: load_fragment("curse_lifted", 1))
     bonds: str = field(default_factory=lambda: "\n\n" + load_fragment("bonds", 1))
     """How to report acts between player characters, added to the extractor's message on
     turns where one may have acted toward another (D-102)."""
@@ -941,6 +945,8 @@ class TurnPipeline:
     """The setting's own place IDs: any other place is one made in play (D-184)."""
     hidden_plan: Plan | None = None
     """The setting's hidden plan, moving on the game clock (D-144)."""
+    curse: Curse | None = None
+    """The setting's curse, under which the dead rise until it is lifted (D-336)."""
     secrets: Sequence[Secret] = ()
     """The setting's free secrets, not tied to a place (D-195)."""
     adventure_kinds: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
@@ -2276,6 +2282,10 @@ class TurnPipeline:
             moved_on = plan_upkeep(new_state, plans_of(new_state, self.hidden_plan), clock_units)
             new_state = _apply_scene(self.ruleset, new_state, moved_on, turn, laid, dropped)
         plans = plans_of(new_state, self.hidden_plan)
+        # The dead of a cursed land get up at sunset, or the curse ends (D-336).
+        pcs_now = new_state.pcs(self.player_id)
+        cursed, risen = curse_deltas(new_state, self.curse, self.ruleset, clock_units, pcs_now)
+        new_state = _apply_scene(self.ruleset, new_state, cursed, turn, laid, dropped)
         # Companions told to stay are where they were told to be, whatever moved the party (D-282).
         kept = held_deltas(new_state)
         new_state = _apply_scene(self.ruleset, new_state, kept, turn, laid, dropped)
@@ -2445,6 +2455,13 @@ class TurnPipeline:
         brief += "".join(
             "\n" + Template(self.prompts.tell).safe_substitute(what=what) for what in tells
         )
+        if risen:
+            names = ", ".join(risen)
+            brief += "\n" + Template(self.prompts.risen).safe_substitute(names=names)
+        if self.curse is not None and (ended := curse_told(new_state)):
+            new_state = _apply_scene(self.ruleset, new_state, ended, turn, laid, dropped)
+            what = self.curse.lifted
+            brief += "\n" + Template(self.prompts.curse_lifted).safe_substitute(what=what)
         brief += foe_signs(
             new_state, self.place_foes, self.prompts.foes_near, self._dark(new_state)
         )
@@ -2984,6 +3001,10 @@ class TurnPipeline:
         }
         here += faction_upkeep(new_state)  # the dead leave factions (D-059, D-080)
         new_state = _apply_scene(self.ruleset, new_state, here, turn, extracted, dropped)
+        # On cursed land code notes by which sunset they died; they rise on a later turn (D-336).
+        pcs_now = new_state.pcs(self.player_id)
+        fell = death_notes(new_state, self.curse, self.ruleset, units_now, pcs_now)
+        new_state = _apply_scene(self.ruleset, new_state, fell, turn, extracted, dropped)
         # A place the narration just moved the party to lays out its treasure now (D-134),
         # so it is there before the items below and in the next turn's brief.
         drawn = draw_deltas(new_state, self.ruleset, dice)

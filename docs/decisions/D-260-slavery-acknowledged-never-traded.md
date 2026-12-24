@@ -1,4 +1,4 @@
-# D-259 · Slavery is acknowledged in the Caribbean, and never traded
+# D-260 · Slavery is acknowledged in the Caribbean, and never traded
 
 **Date:** 2026-12-24
 

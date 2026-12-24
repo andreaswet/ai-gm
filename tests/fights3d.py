@@ -19,8 +19,11 @@ GRID = "P......\n.#..r..\n......F"
 RULESETS = {"d20": (DRAGONS, "sample"), "d20_dr": (BORG, "d20_dr-sample")}
 
 
-def duel(data: Path, name: str, ruleset: str, foes: int = 1, hp: int = 4) -> Path:
-    """A campaign in the middle of a fight on a small board: Wren against orcs."""
+def duel(
+    data: Path, name: str, ruleset: str, foes: int = 1, hp: int = 4, mate: bool = False
+) -> Path:
+    """A campaign in the middle of a fight on a small board: Wren, with Tam as her ``mate`` or
+    alone, against orcs."""
     rs, pack = RULESETS[ruleset]
     shutil.copytree(RULES / pack, data / "rules" / pack, dirs_exist_ok=True)
     path = data / f"{name}.sqlite3"
@@ -48,6 +51,12 @@ def duel(data: Path, name: str, ruleset: str, foes: int = 1, hp: int = 4) -> Pat
                 fight["fighters"].append(foe)
             else:
                 fight["foes"].append(foe)
+        if mate:
+            state["entities"]["tam"] = {**hero, "name": "Tam", "hp": 20}
+            state["party"] = ["player", "tam"]
+            state["scene"]["present"].append("tam")
+            fight["board"]["at"]["tam"] = [0, 2]
+            fight["board"]["party"] = ["player", "tam"]
         state["fight"] = fight
         db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
     return path

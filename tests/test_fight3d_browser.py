@@ -24,6 +24,7 @@ def fights(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     for ruleset in ("d20", "d20_dr"):
         duel(folder, f"{ruleset}-short", ruleset, hp=1)
         duel(folder, f"{ruleset}-long", ruleset, foes=3, hp=40)
+    duel(folder, "pair", "d20_dr", hp=40, mate=True)
     build = fight3d.built(stand_in(folder / "view"))
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(fight3d, "built", lambda: build)
@@ -136,6 +137,21 @@ def test_the_keyboard_does_what_a_click_does(page: object) -> None:
     page.wait_for_function(IDLE)
     assert _played(page) == ["move"]
     assert page.evaluate("document.activeElement.matches('#f3-walk > summary')")
+
+
+def test_a_click_on_another_hero_picks_who_acts(page: object) -> None:
+    fight = _open(page, "pair")
+    assert fight["actor"] == "player" and page.get_by_role("link", name="Tam").is_visible()
+    _click(page, who="tam")
+    page.wait_for_function("JSON.parse(document.querySelector('#fight-data').text).actor === 'tam'")
+    page.wait_for_function(IDLE)
+    assert page.locator("[data-hero=tam]").get_attribute("aria-current") == "true"
+    square = _fight(page)["reach"][0]["at"]
+    _click(page, square=square)
+    fight = _fight(page)
+    at = {figure["name"]: figure["at"] for figure in fight["figures"]}
+    assert at["Tam"] == square and at["Wren"] == "A1" and fight["actor"] == "tam"
+    _shot(page, "desktop", "fight3d-pair")
 
 
 def test_a_blow_is_acted_out_once_and_can_be_skipped(page: object) -> None:

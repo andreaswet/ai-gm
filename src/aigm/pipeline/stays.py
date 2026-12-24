@@ -7,12 +7,13 @@ nowhere else, whatever a report says, until the player tells them to come along.
 from __future__ import annotations
 
 from collections.abc import Collection
+from dataclasses import replace
 
 from aigm.core import SCENE_TARGET, GameState
-from aigm.pipeline.companions import STAYS, _travels, stays_at
+from aigm.pipeline.companions import STAYS, _travels, stays_at, travelling_companions
 from aigm.pipeline.extraction import HOME, LAST_PLACE
 from aigm.pipeline.jobs import _said
-from aigm.ruleset import JSON, StateDelta
+from aigm.ruleset import JSON, Ruleset, StateDelta
 
 TOLD = "companions_told"
 ORDERS = ("wait", "home", "come")
@@ -70,9 +71,22 @@ def order_deltas(
     return deltas, bad
 
 
-def held_deltas(state: GameState, moved: bool) -> list[StateDelta]:
+def called_deltas(
+    ruleset: Ruleset, state: GameState, orders: Collection[StateDelta], report: object
+) -> list[StateDelta]:
+    """Those told to come along this turn, back with the party when the move left them
+    behind: they still stayed when it was worked out. ``state`` is after ``orders``. Not
+    someone who can't walk, as on any move."""
+    came = [d.target for d in orders if d.path == STAYS and d.value is None]
+    absent = [eid for eid in came if eid not in state.scene.present]
+    there = replace(state, scene=replace(state.scene, present=[*state.scene.present, *absent]))
+    follow = travelling_companions(ruleset, there, report)
+    return [StateDelta("add", SCENE_TARGET, "present", eid) for eid in absent if eid in follow]
+
+
+def held_deltas(state: GameState) -> list[StateDelta]:
     """Everyone with an order where it says: out of the scene when the party is elsewhere,
-    and back in it when the party has ``moved`` to where they stay. Never during a fight.
+    and in it when the party is where they stay. Never during a fight.
     An order ends when the companion leaves for good, dies or goes on an errand."""
     if state.fight:
         return []
@@ -86,6 +100,6 @@ def held_deltas(state: GameState, moved: bool) -> list[StateDelta]:
             continue
         if eid in state.scene.present and place != here:
             deltas.append(StateDelta("remove", SCENE_TARGET, "present", eid))
-        elif eid not in state.scene.present and place == here and moved:
+        elif eid not in state.scene.present and place == here:
             deltas.append(StateDelta("add", SCENE_TARGET, "present", eid))
     return deltas

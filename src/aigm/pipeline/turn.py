@@ -377,7 +377,14 @@ from aigm.pipeline.stalls import (
     want_lines,
 )
 from aigm.pipeline.stalls import counted as stall_counted
-from aigm.pipeline.stays import STAYS_SCHEMA, TOLD, held_deltas, order_deltas, stays_open
+from aigm.pipeline.stays import (
+    STAYS_SCHEMA,
+    TOLD,
+    called_deltas,
+    held_deltas,
+    order_deltas,
+    stays_open,
+)
 from aigm.pipeline.story import ROLE as SUMMARY
 from aigm.pipeline.story import (
     STORY_EVERY,
@@ -2245,7 +2252,7 @@ class TurnPipeline:
             new_state = _apply_scene(self.ruleset, new_state, moved_on, turn, laid, dropped)
         plans = plans_of(new_state, self.hidden_plan)
         # Companions told to stay are where they were told to be, whatever moved the party (D-282).
-        kept = held_deltas(new_state, new_state.scene.location != state.scene.location)
+        kept = held_deltas(new_state)
         new_state = _apply_scene(self.ruleset, new_state, kept, turn, laid, dropped)
         # Errands whose time has come, rolled by the ruleset (D-149).
         came_home, errand_text = errand_upkeep(
@@ -2861,7 +2868,9 @@ class TurnPipeline:
         )
         dropped += [DroppedDelta(row, reason) for row, reason in bad_orders]
         new_state = _apply_scene(self.ruleset, new_state, orders, turn, extracted, dropped)
-        kept = held_deltas(new_state, new_state.scene.location != rules_location)
+        called = called_deltas(self.ruleset, new_state, orders, output)
+        new_state = _apply_scene(self.ruleset, new_state, called, turn, extracted, dropped)
+        kept = held_deltas(new_state)
         new_state = _apply_scene(self.ruleset, new_state, kept, turn, extracted, dropped)
         # The foes the setting keeps where the party now is, in the scene the first time
         # too (D-180), before code records where everyone present is (6c).

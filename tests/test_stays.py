@@ -55,6 +55,19 @@ def test_a_companion_told_to_wait_waits_until_told_to_come() -> None:
     assert "mara" in state.scene.present and stays_at(state, "mara") is None
 
 
+def test_they_wait_and_come_along_whatever_the_report_leaves_out() -> None:
+    waiting = _state()
+    waiting.entities["mara"].attrs[STAYS] = "inn"
+    state, _ = _play(waiting, "I sit down.", came_along=[], left=["mara"])
+    assert "mara" in state.scene.present  # the party is still where she waits
+    come = (_order("come", "Come along"),)
+    state, _ = _play(waiting, "Come along, Mara.", "dock", come, came_along=[])
+    assert "mara" in state.scene.present and stays_at(state, "mara") is None
+    waiting.entities["mara"].attrs["dead"] = True
+    state, _ = _play(waiting, "Come along, Mara.", "dock", come, came_along=[])
+    assert "mara" not in state.scene.present
+
+
 def test_go_home_sends_them_home_and_without_a_home_they_wait() -> None:
     state, _ = _play(_state(), "Go home, Mara.", None, (_order("home", "Go home"),))
     assert "mara" not in state.scene.present

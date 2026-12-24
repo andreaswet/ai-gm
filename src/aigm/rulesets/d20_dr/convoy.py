@@ -126,11 +126,6 @@ def _moor(changes: Changes, mine: str, other: str) -> None:
             changes.set(other, key, changes[mine][key])
 
 
-def pace(speed: int, prize: Prize | None) -> int:
-    """Two ships that keep company sail as fast as the slower one."""
-    return speed if prize is None else min(speed, max(1, prize[1]["speed"]))
-
-
 def rescue(
     changes: Changes, state: JSON, mine: str, pcs: Sequence[str], types: Mapping[str, ShipType]
 ) -> None:

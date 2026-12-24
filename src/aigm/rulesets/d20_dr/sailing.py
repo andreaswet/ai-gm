@@ -216,13 +216,16 @@ class Voyage:
         stretch = self.sea.hex * self.course["unit"][1]
         prize = convoy.brought(self.changes, self.held, self.types)
 
+        def alone(held: JSON, block: JSON, heading: str, now: int) -> int:
+            speed = max(1, voyage.speed_on(self.sea, held, block, heading, now)[0])
+            windless = self.types[block["type"]].wind == "none"
+            return speed if windless else self._sky(now).hexes(speed)
+
         def pace(heading: str, now: int) -> int:
-            block = {**self.block, **self.held}
-            speed = voyage.speed_on(self.sea, self.held, block, heading, now)[0]
-            speed = convoy.pace(max(1, speed), prize)
-            if self.types[self.block["type"]].wind != "none":
-                speed = self._sky(now).hexes(speed)
-            return round(speed * stretch)
+            """The slower of the party's ship and the prize that sails with it."""
+            ours = alone(self.held, {**self.block, **self.held}, heading, now)
+            theirs = alone(prize[1], prize[1], heading, now) if prize else ours
+            return round(min(ours, theirs) * stretch)
 
         way: list[Point] = [(x, y) for x, y in self.course["way"]]
         done, chases = self.course["done"], self.quarry is not None

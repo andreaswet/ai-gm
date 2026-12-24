@@ -93,15 +93,20 @@ def test_some_of_the_crew_sail_her_along(rs):
 
 
 def test_both_sail_at_the_pace_of_the_slower(rs):
-    slow = _brought(rs, None, {"speed": 1})
-    assert convoy.pace(3, None) == 3
-    changes = Changes(slow)
-    prize = convoy.brought(changes, _ship(rs, slow, "gull"), rs.pack.ships)
-    assert convoy.pace(3, prize) == 1 and convoy.pace(1, ("raven", {"speed": 5})) == 1
+    # In the sample pack a ship is a hex slower to the east, and each feels that itself.
+    slow = _brought(rs, {"speed": 5}, {"speed": 3})
     slow["entities"]["isle"] = {"kind": "place", "name": "Far Isle", "scale": "location"}
-    sail = Action("sail", "ann", {"to": "Far Isle", "hexes": 9, "heading": "south"})
-    day = rs.resolve(sail, slow, Dice(3))
-    assert any("sails 1 hex(es)" in note for note in day.details["notes"])
+    for heading, ours, theirs, hexes in (
+        ("south", 5, 3, 3),
+        ("east", 5, 3, 2),
+        ("east", 3, 5, 2),
+        ("east", 5, 1, 1),
+    ):
+        for ship, speed in (("gull", ours), ("raven", theirs)):
+            slow["entities"][ship]["ship"]["speed"] = speed
+        sail = Action("sail", "ann", {"to": "Far Isle", "hexes": 9, "heading": heading})
+        day = rs.resolve(sail, slow, Dice(3))
+        assert any(f"sails {hexes} hex(es)" in note for note in day.details["notes"])
 
 
 def test_bringing_another_leaves_the_first_adrift(rs):

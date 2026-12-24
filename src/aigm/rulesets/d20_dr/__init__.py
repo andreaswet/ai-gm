@@ -1496,7 +1496,7 @@ class D20DR:
         prize = convoy.brought(changes, block, self.pack.ships)
         voyage.sail_day(
             *(self.pack.sea, changes, here, block, action.params, dice, action.route),
-            pace=lambda speed: convoy.pace(speed, prize),
+            beside=prize[1] if prize else None,
         )
         summary = f"{changes.name(here)} sails for a day"
         return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})

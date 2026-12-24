@@ -195,6 +195,13 @@ def test_the_gm_has_a_limit_on_what_prisoners_bring(rs):
     assert done.details["pays_most"] == 30 and "at most 30 silver" in done.details["notes"][-1]
 
 
+def test_silver_the_story_paid_is_shared_when_the_player_says_how_much(rs):
+    state = _port(rs, silver=60, unshared=0)
+    assert "port:share" not in _buttons(rs, state)
+    shared = _do(rs, state, "share_plunder", crew="half", silver=36)  # a ransom, say
+    assert _silver(_apply(state, shared)) == 60 - 18
+
+
 def test_no_one_adds_more_coins_to_a_deal_than_the_rules_allow(rs):
     state = _port(rs)
     state["entities"]["olla"] = {"kind": "character", "name": "Olla"}

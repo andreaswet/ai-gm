@@ -21,6 +21,7 @@ from aigm.core.terrain import Terrain, distance
 from aigm.dice import Dice
 from aigm.llm.fake import FakeProvider
 from aigm.llm.prompts import load_fragment
+from aigm.memory import MemoryStore
 from aigm.pipeline.apply import _apply_checked
 from aigm.pipeline.charts import here_on_map, map_brief
 from aigm.pipeline.pace import held_days
@@ -35,7 +36,8 @@ from aigm.pipeline.passages import (
     with_way,
 )
 from aigm.pipeline.render import _render_scene
-from aigm.pipeline.turn import Providers
+from aigm.pipeline.stays import held_deltas
+from aigm.pipeline.turn import Providers, TurnPipeline, TurnPrompts, replay
 from aigm.ruleset import Action, IntentError, StateDelta
 from aigm.rulesets.d20_dr import D20DR, weather, with_rules_pack
 from aigm.rulesets.d20_dr.sheet import DAY, HOUR
@@ -448,6 +450,32 @@ def test_the_days_weather_changes_a_ships_speed(pack: SettingPack, rules: D20DR)
     assert taken["Dead calm"] == 0
     assert taken["Light wind"] < taken["Fair wind"] < taken["Strong wind"]
     assert rules.weather(_state(pack, rules).to_json(), 1) == ""  # the pack has none
+
+
+def test_a_replay_tells_the_narrator_the_ships_own_weather(
+    pack: SettingPack, rules: D20DR, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    told: list[str] = []
+    monkeypatch.setattr("aigm.pipeline.turn.sky_brief", lambda words: told.append(words) or "")
+    under, seed = _under(rules, "Dead calm")
+    state, prompts = _state(pack, under), TurnPrompts.load()
+    providers = fake_providers("I watch the sails.")
+    with MemoryStore(":memory:") as memory:
+        pipeline = TurnPipeline(under, providers, memory, prompts, "ann")
+        pipeline.atlas, pipeline.campaign_seed = pack.atlas, seed
+        played = pipeline.run("I watch the sails.", state, 1)
+    with MemoryStore(":memory:") as memory:
+        replay(
+            played.event,
+            state,
+            ruleset=under,
+            memory=memory,
+            prompts=prompts,
+            player_id="ann",
+            atlas=pack.atlas,
+            campaign_seed=seed,
+        )
+    assert told == ["Dead calm", "Dead calm"]
 
 
 def test_a_ship_that_needs_no_wind_sails_in_a_calm_and_fog_hides_ships(
@@ -1022,7 +1050,9 @@ def test_the_map_tab_asks_and_answers_over_the_web(
 
 
 def test_the_player_says_who_sails_along(game: CampaignSession, tmp_path: Path) -> None:
-    people = {"tom": {"name": "the wet sailor"}, "liv": {}, "rex": {"companion": True}}
+    people = {"tom": {"name": "the wet sailor"}, "liv": {}}
+    people["rex"] = {"companion": True, "stays": "gullhaven"}  # told to wait here (D-282)
+    people["kit"] = {"companion": True, "stays": "gull"}  # told to wait aboard
     for eid, attrs in people.items():
         person = {"kind": "character", "name": eid.title(), **attrs}
         game._state = apply_delta(game._state, StateDelta("create", eid, "", person))
@@ -1035,13 +1065,23 @@ def test_the_player_says_who_sails_along(game: CampaignSession, tmp_path: Path) 
             "UPDATE campaign SET initial_state = ?", (json.dumps(start.to_json()),)
         )
     before, view = game._state.to_json(), game.sea_view()
-    assert view is not None and view.others == (("tom", "the wet sailor"), ("liv", "Liv"))
-    order = Order("thorn_landing", along=("liv",))
+    assert view is not None and view.others == (
+        ("tom", "the wet sailor"),
+        ("liv", "Liv"),
+        ("rex", "Rex"),
+        ("kit", "Kit"),
+    )
+    order = Order("thorn_landing", along=("liv", "rex"))
     assert "The wet sailor was left behind at Gullhaven." in game.voyage(order, 0).lines
     lines = game.stop_ship(order, 0, 5 * HOUR)
-    assert lines[1:] == ("The wet sailor was left behind at Gullhaven.", "Liv sailed along.")
+    left = "The wet sailor was left behind at Gullhaven."
+    ashore = "Kit was left behind at Gullhaven."
+    assert lines[1:] == (left, "Liv sailed along.", "Rex sailed along.", ashore)
     state = game._state
     assert "tom" not in state.scene.present and {"liv", "rex"} <= set(state.scene.present)
+    assert state.entities["rex"].attrs["stays"] is None  # asked aboard after all
+    assert state.entities["kit"].attrs["stays"] == "gullhaven"  # not on the ship any more
+    assert held_deltas(state) == []  # so the next turn brings nobody back aboard
     assert state.entities["tom"].attrs["last_place"] == "gullhaven"
     assert game.sea_view().others == ()  # type: ignore[union-attr]
     game.stop_ship(Order(), 5 * HOUR, 6 * HOUR)  # nobody is asked about again

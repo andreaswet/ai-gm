@@ -17,7 +17,16 @@ from typing import TYPE_CHECKING
 
 from aigm.core.delta import SCENE_TARGET
 from aigm.core.names import entity_title
-from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta, StoryOnly
+from aigm.ruleset import (
+    JSON,
+    STAYS,
+    TRAVELLERS,
+    Action,
+    IntentError,
+    Resolution,
+    StateDelta,
+    StoryOnly,
+)
 from aigm.rulesets.d20 import treasure
 
 if TYPE_CHECKING:
@@ -294,6 +303,18 @@ def action_specs(rules: D20) -> list[JSON]:
                             "type": "boolean",
                             "description": "A long stop on the road this shift.",
                         },
+                        "called": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "IDs of companions who stay here as they were told "
+                            "(stays) and whom the player now tells to come along.",
+                        },
+                        "staying": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "IDs of companions the player now tells to wait "
+                            "here or go home instead of making this journey.",
+                        },
                     },
                     "required": ["terrain"],
                 },
@@ -329,8 +350,20 @@ def _short_walk(
         True,
         f"{name} walks to {there}, inside {town}: no journey",
         changes.deltas,
-        {"km": 0, "slip": []},
+        {"km": 0, "slip": [], TRAVELLERS: party},
     )
+
+
+def _keep_orders(changes: _Changes, state: JSON, party: list[str], staying: object) -> None:
+    """Whoever sets out is no longer told to stay, and those told so now wait here (D-282)."""
+    for eid in party:
+        if changes[eid].get(STAYS) is not None:
+            changes.set(eid, STAYS, None)
+    here = (state.get("scene") or {}).get("location")
+    for eid in state["scene"].get("present", []) if here else []:
+        told = isinstance(staying, list) and eid in staying and eid not in party
+        if told and changes[eid].get("companion") is True:
+            changes.set(eid, STAYS, here)
 
 
 def _arrive(changes: _Changes, state: JSON, place: str, party: list[str]) -> None:
@@ -341,10 +374,20 @@ def _arrive(changes: _Changes, state: JSON, place: str, party: list[str]) -> Non
             changes.deltas.append(StateDelta("remove", SCENE_TARGET, "present", eid))
 
 
-def travellers(state: JSON, actor: str) -> list[str]:
+def travellers(state: JSON, actor: str, called: object = None, staying: object = None) -> list[str]:
+    """Who makes the journey (D-282): not a companion told to stay, unless ``called`` along,
+    nor one told just now, in ``staying``."""
     chars, here = state["entities"], state.get("scene", {}).get("present", [])
     party = [*(state.get("party") or [actor])]
-    party += [e for e in here if chars[e].get("companion") is True]
+    along = called if isinstance(called, list) else []
+    behind = staying if isinstance(staying, list) else []
+    party += [
+        e
+        for e in here
+        if chars[e].get("companion") is True
+        and e not in behind
+        and (e in along or not chars[e].get(STAYS))
+    ]
     return [
         e
         for e in dict.fromkeys([actor, *party])
@@ -361,7 +404,7 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     rules._outside_fight(action, state)
     params, actor = action.params, action.actor
     changes = _Changes(state)
-    party = travellers(state, actor)
+    party = travellers(state, actor, params.get("called"), params.get("staying"))
     names = {e: changes.name(e) for e in party}
     for eid in party:
         if changes[eid].get("hp", 1) <= 0:
@@ -381,6 +424,7 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
             for eid in party:  # a load too heavy still holds them (Codex on PR 894)
                 if (stuck := rules._laden(eid, state, dice)) is not None:
                     return stuck
+            _keep_orders(changes, state, party, params.get("staying"))
             return walk
         trip = {"to": changes.name(place) if place else to, "km": km, "done": 0, "lost": False}
         if place:
@@ -413,6 +457,7 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     for eid in party:
         if (stuck := rules._laden(eid, state, dice)) is not None:
             return stuck
+    _keep_orders(changes, state, party, params.get("staying"))
     lines = [start]
     slip: list[list[str]] = []
     for eid in party:  # nobody marches with a weapon drawn
@@ -460,7 +505,7 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
                 rules, changes, party, guide, mishap, km, trip, dice, lines, slip, mapped
             )
     trip = {**trip, "done": trip["done"] + km}
-    details: JSON = {"slip": slip, "km": km}
+    details: JSON = {"slip": slip, "km": km, TRAVELLERS: party}
     if guided is not None:  # the dice panel's card for the pathfinding roll
         details.update(
             skill=rule.skill,

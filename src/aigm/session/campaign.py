@@ -162,6 +162,7 @@ HIDDEN = (
     "remembers",
     "knows_player",
     "companionship",
+    "stays",
     "creation",
     "promises",
     "standing",
@@ -1604,6 +1605,8 @@ class CampaignSession:
             pipeline.waypoints = self.setting.waypoints
             pipeline.pack_places = frozenset(p.id for p in self.setting.places)
             pipeline.atlas = self.setting.atlas
+            pipeline.climate = self.setting.climate
+        pipeline.campaign_seed = self._campaign_seed
         pipeline.round_start = self._round_start
         return pipeline
 

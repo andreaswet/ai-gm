@@ -233,8 +233,9 @@ def fill_holds(
                 slots = min(slots, most - aboard.get(what, 0))
                 if slots < 1:
                     raise IntentError(f"a ship carries at most {hold.slots(most)} of {what}")
-            if slots > room:
-                raise IntentError(f"{slots} slots of {what} don't fit: {room} are left")
+            if room < 1:
+                raise IntentError(f"{waiting[ship].name} has no slot left for {what}")
+            slots = min(slots, room)
         except IntentError as why:
             refused.append(str(why))
         else:
@@ -400,6 +401,18 @@ def _cargo_button(pair: Lashed, why: str, pack: RulesPack) -> Button:
     )
 
 
+def _join_button(
+    changes: Changes, pair: Lashed, why: str, types: Mapping[str, ShipType]
+) -> tuple[Button, ...]:
+    """Take the prisoners who would sign on into the crew, while there are any."""
+    if not (willing := pair.block.get(captives.WILLING, 0)):
+        return ()
+    fits = captives.joining(pair.block, convoy.away(convoy.brought(changes, pair.block, types)))
+    why = why or ("" if fits else "No room for more crew")
+    says = _fit(willing, fits) if fits < willing else f"{willing} would join"
+    return (Button(BUTTON + "join", "Let prisoners join", not why, why, roll=says),)
+
+
 def _capital(what: str) -> str:
     return what[0].upper() + what[1:]
 
@@ -487,6 +500,8 @@ def panel(state: JSON, actor: str, pack: RulesPack) -> Panel | None:
             if survivors
             else ()
         ),
+        # Not beside "Capture crew", so the panel keeps to six buttons.
+        *(_join_button(changes, pair, why, pack.ships) if kept or not survivors else ()),
         *((Button(BUTTON + "cabin", "Search cabin", not why, why),) if not searched else ()),
         Button(
             BUTTON + "command",

@@ -9,7 +9,7 @@ import pytest
 
 from aigm.core import GameState
 from aigm.core.delta import apply_delta
-from aigm.dice import Dice
+from aigm.dice import BACKGROUND, Dice, Roll
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPrompts, replay
@@ -24,6 +24,11 @@ RULES = D20(load_rules_pack(SAMPLE))
 PROMPTS = TurnPrompts.load()
 USAGE = Usage(1, 1, 0)
 SEEDS = [10, 6, 7, 58, 12, 9, 0, 11]
+
+
+def _shown(result: TurnResult) -> list[Roll]:
+    """The turn's dice without the ones rolled out of the player's sight, such as weather."""
+    return [r for r in result.event.rolls if not r.label.startswith(BACKGROUND)]
 
 
 def _state(*, in_fight: bool = False, party: bool = False) -> GameState:
@@ -213,7 +218,7 @@ def test_compelled_freeform_turn_replays_without_the_player_cooperating() -> Non
         result = loop.run("I step back.", state, 2)
     assert result.event.resolution is not None
     assert result.event.resolution.details["fear_turn"]
-    assert not result.event.rolls
+    assert not _shown(result)
     _replay(state, result)
 
 

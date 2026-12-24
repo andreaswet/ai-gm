@@ -171,6 +171,7 @@ from aigm.pipeline.free_secrets import (
     Secret,
     offered_secrets,
     secret_deltas,
+    secret_rows,
     secrets_brief,
     secrets_schema,
 )
@@ -257,7 +258,7 @@ from aigm.pipeline.orders import (
     unmarked,
 )
 from aigm.pipeline.pace import pace_upkeep
-from aigm.pipeline.passages import passage_lines, passages_brief, with_waters, with_way
+from aigm.pipeline.passages import helm_of, passage_lines, passages_brief, with_waters, with_way
 from aigm.pipeline.paths import Waypoint, path_brief, path_refusal, trail_deltas
 from aigm.pipeline.people import (
     MORE_SCHEMA,
@@ -368,6 +369,7 @@ from aigm.pipeline.sites import (
     told_deltas,
     vague_sites,
 )
+from aigm.pipeline.skies import sky_brief, sky_deltas, sky_words
 from aigm.pipeline.sparks import spark_brief
 from aigm.pipeline.stalls import (
     TALKING_SCHEMA,
@@ -377,6 +379,15 @@ from aigm.pipeline.stalls import (
     want_lines,
 )
 from aigm.pipeline.stalls import counted as stall_counted
+from aigm.pipeline.stays import (
+    STAYS_SCHEMA,
+    TOLD,
+    called_deltas,
+    held_deltas,
+    journeyed,
+    order_deltas,
+    stays_open,
+)
 from aigm.pipeline.story import ROLE as SUMMARY
 from aigm.pipeline.story import (
     STORY_EVERY,
@@ -479,6 +490,7 @@ from aigm.ruleset import (
     RelatedActions,
     Resolution,
     Ruleset,
+    Sails,
     Sessions,
     StateDelta,
     StoryOnly,
@@ -597,7 +609,7 @@ class TurnPrompts:
     """Answers a question to the GM, outside the story (D-223)."""
     secrets: str = field(default_factory=lambda: load_fragment("secrets", 1))
     """Unfound secrets that fit the scene, in the narrator's brief (#768)."""
-    secrets_report: str = field(default_factory=lambda: "\n\n" + load_fragment("secrets_report", 1))
+    secrets_report: str = field(default_factory=lambda: "\n\n" + load_fragment("secrets_report", 2))
     """How to report a secret the narration revealed, for the extractor (#768)."""
     ending: str = field(default_factory=lambda: load_fragment("ending", 1))
     """An adventure that ended this turn and what changed, in the narrator's brief (#767)."""
@@ -921,6 +933,10 @@ class TurnPipeline:
     """The setting's free secrets, not tied to a place (D-195)."""
     adventure_kinds: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     """The setting's own words for an adventure's kind, added to the general lists (D-195)."""
+    climate: str | None = None
+    """The setting's climate, for the seasons (D-285)."""
+    campaign_seed: int = 0
+    """For the weather a ruleset gives a ship."""
     atlas: Atlas | None = None
     """The setting's world maps that code reads its geography from (D-217)."""
     round_start: GameState | None = None
@@ -2243,6 +2259,9 @@ class TurnPipeline:
             moved_on = plan_upkeep(new_state, plans_of(new_state, self.hidden_plan), clock_units)
             new_state = _apply_scene(self.ruleset, new_state, moved_on, turn, laid, dropped)
         plans = plans_of(new_state, self.hidden_plan)
+        # Companions told to stay are where they were told to be, whatever moved the party (D-282).
+        kept = held_deltas(new_state)
+        new_state = _apply_scene(self.ruleset, new_state, kept, turn, laid, dropped)
         # Errands whose time has come, rolled by the ruleset (D-149).
         came_home, errand_text = errand_upkeep(
             new_state, self.ruleset, dice, self.ruleset.clock_units(), self.prompts.errand_twists
@@ -2605,6 +2624,15 @@ class TurnPipeline:
             new_state, player_input, still, turn, dice, self.prompts.voices, silent
         )
         brief += voices
+        # The weather: the ship's own when the party has one at sea, else the land's (D-285).
+        words = ""
+        if isinstance(self.ruleset, Sails) and helm_of(self.ruleset, new_state, self.atlas):
+            words = self.ruleset.weather(new_state.to_json(), self.campaign_seed)
+        if not words:
+            turned = sky_deltas(new_state, clock_units, dice)
+            new_state = _apply_scene(self.ruleset, new_state, turned, turn, laid, dropped)
+            words = sky_words(new_state, clock_units, self.climate)
+        brief += sky_brief(words)
         # What the player did, for the models: the presses told, when there are no words.
         did = player_input or "; ".join(e.player_input for e in untold)
         done_now = [*presses, *([resolution] if resolution else [])]
@@ -2707,6 +2735,8 @@ class TurnPipeline:
             offered.update(errand_schema)
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.errand}
+        if stays_open(new_state, start.scene.present):
+            offered[TOLD] = STAYS_SCHEMA
         if owed is not None:
             offered[REPAID] = REPAID_SCHEMA
         if roll_failed(resolution):  # was it told as a success all the same? (D-272)
@@ -2848,6 +2878,22 @@ class TurnPipeline:
             new_state = _apply_scene(self.ruleset, new_state, shown, turn, extracted, dropped)
             whole = keep_away(together_deltas(cast, new_state, report.left), new_state, dropped)
             new_state = _apply_scene(self.ruleset, new_state, whole, turn, extracted, dropped)
+        # Who was told to wait, go home or come along, held to it after every report (D-282).
+        heard = {*start.scene.present, *was_here}
+        orders, bad_orders = order_deltas(
+            output,
+            new_state,
+            heard,
+            start.scene.location,
+            player_input,
+            journeyed((*presses, resolution, *parts)),
+        )
+        dropped += [DroppedDelta(row, reason) for row, reason in bad_orders]
+        new_state = _apply_scene(self.ruleset, new_state, orders, turn, extracted, dropped)
+        called = called_deltas(self.ruleset, new_state, orders, output)
+        new_state = _apply_scene(self.ruleset, new_state, called, turn, extracted, dropped)
+        kept = held_deltas(new_state)
+        new_state = _apply_scene(self.ruleset, new_state, kept, turn, extracted, dropped)
         # The foes the setting keeps where the party now is, in the scene the first time
         # too (D-180), before code records where everyone present is (6c).
         fresh = [e for e in new_state.entities if e not in start.entities]
@@ -3024,7 +3070,9 @@ class TurnPipeline:
         seen_plan, bad_plan = plan_deltas(output, new_state, plan_offer)
         dropped += [DroppedDelta(row, reason) for row, reason in bad_plan]
         new_state = _apply_scene(self.ruleset, new_state, seen_plan, turn, extracted, dropped)
-        told, bad_told = secret_deltas(output, new_state, [x.id for x in secret_offer])
+        told, bad_told = secret_deltas(
+            output, new_state, [x.id for x in secret_offer], extractor_narration
+        )
         dropped += [DroppedDelta(row, reason) for row, reason in bad_told]
         new_state = _apply_scene(self.ruleset, new_state, told, turn, extracted, dropped)
         # Lore changed for good, on its own after the rest so the campaign record is current.
@@ -3650,7 +3698,7 @@ OPTIONAL_FIELDS: JSON = {
     "law": LAW_SCHEMA,
     "plan_shown": _ID_LIST,
     "plan_heard": _ID_LIST,
-    SECRETS_FIELD: _ID_LIST,
+    SECRETS_FIELD: secret_rows({"type": "string"}),
     FOCUS: FOCUS_SCHEMA,
     "errands": ERRAND_SCHEMA,
     "freed": FREED_SCHEMA,
@@ -3663,6 +3711,7 @@ OPTIONAL_FIELDS: JSON = {
     BARRIERS: BARRIER_SCHEMA,
     UNDONE: UNDONE_SCHEMA,
     REPAID: REPAID_SCHEMA,
+    TOLD: STAYS_SCHEMA,
 }
 EXTRACTOR_TOOL: JSON = {
     **EXTRACTOR_OUTPUT,
@@ -3704,6 +3753,8 @@ def replay(
     names: Mapping[str, tuple[str, ...]] | None = None,
     atlas: Atlas | None = None,
     round_start: GameState | None = None,
+    campaign_seed: int = 0,
+    climate: str | None = None,
 ) -> TurnResult:
     """Re-run a stored turn from the state before it, its seed and its logged LLM output.
 
@@ -3717,6 +3768,8 @@ def replay(
     for a place on the map takes the same way there (D-217); a pressed action keeps the
     way it was stored with. A turn that told fight presses needs those presses in
     ``memory`` and the state before the first of them as ``round_start`` (D-253).
+    Pass the ``campaign_seed`` and the setting's ``climate`` for the narrator to be told the
+    same weather (D-285).
     """
     scripted: dict[str, list[Completion]] = {role: [] for role in (*ROLES, "sheet", SUMMARY, PREP)}
     for call in event.llm_calls:
@@ -3736,6 +3789,8 @@ def replay(
     pipeline.names = names or {}
     pipeline.atlas = atlas
     pipeline.round_start = round_start
+    pipeline.campaign_seed = campaign_seed
+    pipeline.climate = climate
     if is_telling(event):
         return pipeline.tell(state, event.seed)
     actor = event.action.actor if event.action else None

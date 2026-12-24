@@ -238,8 +238,8 @@ characters.
   as in a fight. A choice there that is hard to take back opens below its button, with
   one line on what it does and a "Yes, ..." button (D-255).
 - A captured ship's panel is as short as it can be (D-290). Its buttons are "Take cargo",
-  "Capture crew", "Search cabin", "Take command", "Cast off" and "Scuttle". Only the first two
-  have a second line, a number that helps the choice ("Room for 2 of 3 slots"). A button goes once its
+  "Capture crew", "Let prisoners join", "Search cabin", "Take command", "Cast off" and "Scuttle".
+  Only the first three have a second line, a number that helps the choice ("Room for 2 of 3 slots"). A button goes once its
   thing is taken. "Take cargo" opens one row per kind of goods with its slots and what they are
   worth, the dearest first (D-264, D-268). Above them is "Take everything", or "Take the most
   valuable" when not all fits; it opens a pop-up that lists what the player gets and the total,
@@ -254,7 +254,9 @@ characters.
 - While the party's ship lies in port the tool row has "Port" instead of "Wounds" (D-292). Its
   drawer opens with one line, "Silver: 1,240", and a button for each thing the ship can use
   now, six at most: "Sell cargo" ("Sell prize", or "Sell" when there are both; D-293), "Mend ship" (hull, armor and cleaning), "Take on stores",
-  "Upgrade ship", "Share silver" and "Wounds". A button with nothing to do is not there; one that costs too much
+  "Upgrade ship", "Crew" and "Wounds". "Crew" ("8 of 10 · low spirits") holds "Let prisoners join",
+  "Hire hands", "Shore leave" and the two ways to share the silver, only those of use now
+  (D-297). A button with nothing to do is not there; one that costs too much
   is under "Not possible now" with its price. Every row to pick says what it costs or brings. A
   pop-up lists the goods, an upgrade's effects or who gets what before it happens, its last row
   is the sum, and its button says "Sell", "Buy" or "Share". After a press the turn shows a strip with what the
@@ -271,6 +273,9 @@ characters.
   her cannons and only when there are any (D-290). A prize that sails along has the next line
   ("Prize: The Raven · damaged · 150 silver"; D-293). Selling her opens a pop-up with her state, her
   cargo if there is any, and one price.
+- While some prisoners would join, a captured ship's panel has "Let prisoners join" once
+  "Capture crew" is done or not possible, never both, so it keeps to six buttons. Its second line
+  is "3 would join" or "Room for 2 of 3" (D-297).
 - On a phone, the Play page's top shows the party as portrait cards (portrait,
   HP bar, the ruleset's first other bar such as WP, name). The story then opens
   with one small line with the time and place, above the place's description,

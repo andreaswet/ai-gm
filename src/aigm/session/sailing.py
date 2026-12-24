@@ -15,12 +15,13 @@ from aigm.core.clock import clock_label
 from aigm.core.terrain import Point, Terrain, distance
 from aigm.core.worldmap import Atlas, WorldMap
 from aigm.pipeline.charts import places_on, unheard, vague
-from aigm.pipeline.companions import travelling_companions
+from aigm.pipeline.companions import stays_at, travelling_companions
 from aigm.pipeline.deaths import dead
 from aigm.pipeline.extraction import LAST_PLACE
 from aigm.pipeline.passages import berth, chase, course, helm_of, ship_spot
 from aigm.ruleset import (
     JSON,
+    STAYS,
     Helm,
     IntentError,
     Passage,
@@ -346,12 +347,16 @@ class Sea:
             name = name[:1].upper() + name[1:]
             if eid not in behind:
                 notes.append(f"{name} sailed along.")
+                if stays_at(self.state, eid) is not None:  # asked aboard after all (D-282)
+                    deltas.append(StateDelta("set", eid, STAYS, None))
                 continue
             deltas.append(StateDelta("remove", SCENE_TARGET, "present", eid))
             if port is not None:  # the ship was their last place, and it is gone (D-032)
                 deltas.append(StateDelta("set", eid, LAST_PLACE, port))
             elif self.state.entities[eid].attrs.get(LAST_PLACE) is not None:
                 deltas.append(StateDelta("remove", eid, LAST_PLACE))
+            if stays_at(self.state, eid) not in (None, port):  # told to wait aboard (D-282)
+                deltas.append(StateDelta("set", eid, STAYS, port))
             notes.append(f"{name} was left behind at {self._name(port) if port else 'sea'}.")
         return deltas, notes
 

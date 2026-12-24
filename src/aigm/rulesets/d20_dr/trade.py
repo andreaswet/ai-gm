@@ -88,6 +88,34 @@ def stores_cost(sea: Sea, block: JSON, days: Mapping[str, Any]) -> int:
     return -(-tenths * max(1, block["crew"]) // 10)
 
 
+# --- new hands ---
+
+
+def hands(sea: Sea, room: int, silver: int) -> int:
+    """How many the party can hire: as many as there is room and silver for."""
+    return min(room, silver // sea.hire) if sea.hire else 0
+
+
+def hire(sea: Sea, block: JSON, room: int, count: object, purse: Purse) -> int:
+    """Hire ``count`` hands, or as many as the party can. Returns how many."""
+    name = purse.changes.name(purse.ship)
+    if not sea.hire:
+        raise IntentError("nobody can be hired by these rules; the GM says who joins")
+    if not room:
+        raise IntentError(f"{name} has no room for more crew")
+    count = max(1, hands(sea, room, purse.silver())) if count is None else count
+    if type(count) is not int or not 1 <= count <= room:
+        raise IntentError(f"count is a whole number from 1 to {room}")
+    purse.pay(cost := count * sea.hire, "hiring them" if count > 1 else "a hand")
+    held = purse.changes[purse.ship]["ship"]
+    purse.changes.set(purse.ship, "ship", {**held, "crew": (now := block["crew"] + count)})
+    purse.changes.notes.append(
+        f"{count} new hand{'' if count == 1 else 's'} for {cost} silver, paid. "
+        f"The crew of {name} is now {now} of {block['crew_max']}."
+    )
+    return count
+
+
 # --- the plunder ---
 
 

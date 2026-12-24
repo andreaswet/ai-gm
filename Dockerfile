@@ -1,4 +1,4 @@
-# The 3D fight view (D-256): Godot stays in this stage, only the built files go on.
+# The 3D fight view (D-259): Godot stays in this stage, only the built files go on.
 FROM python:3.12-slim AS view
 COPY fight3d/ /fight3d/
 RUN python /fight3d/build.py --out /built

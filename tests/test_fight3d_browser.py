@@ -1,4 +1,4 @@
-"""The 3D fight page in a real browser (D-256, issue #918): a whole fight by clicks and by the
+"""The 3D fight page in a real browser (D-259, issue #918): a whole fight by clicks and by the
 keyboard, with a stand-in that answers for the Godot view, and the built view itself where one
 was made (``python fight3d/build.py``). Skipped as :mod:`test_browser` is."""
 

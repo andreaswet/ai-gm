@@ -1,4 +1,4 @@
-// The 3D fight page (D-256). The Godot view draws the fight data and says what the mouse
+// The 3D fight page (D-259). The Godot view draws the fight data and says what the mouse
 // points at. This file shows the words, sends a click as the button that does the same, lets
 // the view act out what the rules answered, and then puts the server's next page in place.
 const page = document.querySelector("#fight3d");
@@ -127,7 +127,7 @@ async function told(telling) {
   lock(false);
 }
 
-// What happened, less what was acted out while the same turn waited for a choice (D-256).
+// What happened, less what was acted out while the same turn waited for a choice (D-259).
 function unseen({ turn, events }) {
   const all = events.map((one) => JSON.stringify(one));
   let same = 0;

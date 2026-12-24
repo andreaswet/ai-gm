@@ -1,5 +1,5 @@
 extends Node3D
-## The 3D fight view (D-236, D-256). It draws the fight data it is given (D-254), acts out what
+## The 3D fight view (D-236, D-259). It draws the fight data it is given (D-254), acts out what
 ## happened, and tells the page what the mouse points at and what was clicked. It decides
 ## nothing and holds no words: the page around it is fight.html and fight3d.js.
 

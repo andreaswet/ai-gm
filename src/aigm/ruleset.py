@@ -257,7 +257,7 @@ class Button:
     """What each option adds to ``why``, in the order of ``options`` (D-165)."""
     group: str = ""
     """Where the fight panel lists it: ``"attack"``, ``"defend"``, ``"end"`` for the one that
-    ends the turn (D-256) or ``""`` for anything else (D-200). The ruleset decides; the engine
+    ends the turn (D-259) or ``""`` for anything else (D-200). The ruleset decides; the engine
     only sorts and styles by it."""
     confirm: str = ""
     """What to know before pressing, for a choice hard to take back: its options then open
@@ -715,7 +715,7 @@ class HexBoards(Protocol):
 
 
 WALK_TO = "walk_to"
-"""The press that walks to a square of the board, named by its option (D-256). It is no button
+"""The press that walks to a square of the board, named by its option (D-259). It is no button
 of the panel: the squares it takes are the board's ``reach``."""
 
 

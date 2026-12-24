@@ -1,4 +1,4 @@
-"""Builds the 3D fight view for the web app (D-256): fetches Godot, exports the project in this
+"""Builds the 3D fight view for the web app (D-259): fetches Godot, exports the project in this
 folder and packs the files where the web app looks for them. See README.md.
 
 usage: python fight3d/build.py [--out folder]

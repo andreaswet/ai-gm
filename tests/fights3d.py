@@ -1,4 +1,4 @@
-"""Fights for the 3D page's tests (D-256): a saved duel in either ruleset, and a stand-in for the
+"""Fights for the 3D page's tests (D-259): a saved duel in either ruleset, and a stand-in for the
 built Godot view that answers the page at once."""
 
 from __future__ import annotations

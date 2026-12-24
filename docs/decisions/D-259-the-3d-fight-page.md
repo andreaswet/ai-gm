@@ -1,4 +1,4 @@
-# D-256 · The 3D fight is a page of its own: Godot draws, the page holds the words
+# D-259 · The 3D fight is a page of its own: Godot draws, the page holds the words
 
 **Date:** 2026-12-24
 

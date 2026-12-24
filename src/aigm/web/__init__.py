@@ -869,7 +869,7 @@ def create_app(
         since: int | None = None,
         actor: str | None = None,
     ) -> Response:
-        """The 3D fight page (D-256), with what happened after turn ``since`` to act out."""
+        """The 3D fight page (D-259), with what happened after turn ``since`` to act out."""
         since = session.summary().turn if since is None else since
         return render(
             request,
@@ -1290,7 +1290,7 @@ def create_app(
         shown: str, actor: str
     ) -> tuple[Callable[..., Response], dict[str, object] | None]:
         """The page a press came from, to answer with: the Play page, or the 3D fight, which
-        names the turn it shows (D-256)."""
+        names the turn it shows (D-259)."""
         if not shown.isdigit():
             return play_page, None
         return partial(fight_page, actor=actor), {"since": shown, "actor": actor}

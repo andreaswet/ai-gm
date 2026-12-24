@@ -8396,7 +8396,7 @@ class D20:
             return Action(kind, actor, params, foes)
         panel = self.panel(actor, state)
         offered = {b.id: b for b in panel.buttons} if panel else {}
-        # A click on a square is allowed whenever the character may move at all (D-256).
+        # A click on a square is allowed whenever the character may move at all (D-259).
         pressed = offered.get("move_away" if button == WALK_TO else button)
         if pressed is None:
             raise IntentError(f"there is no button {button!r} now")

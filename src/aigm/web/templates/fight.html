@@ -1,4 +1,4 @@
-{# The 3D fight page (D-236, D-256). The canvas draws; every word and button is here, and
+{# The 3D fight page (D-236, D-259). The canvas draws; every word and button is here, and
    fight3d.js swaps #hud for the server's next one after each press. #}
 {% extends "base.html" %}
 {% from "_waiting.html" import waiting_panel with context %}
@@ -146,7 +146,7 @@
       <summary>{{ "Turn order" if turn_of else "Who is here" }} ({{ panel.rows|length }}){% if acting %}<span class="f3-acting"> · {{ acting.name }}</span>{% endif %}</summary>
       <ol class="fight-order">
         {% for row in panel.rows %}
-        {# A turn that waits isn't saved yet, but the board shows its blows (D-256). #}
+        {# A turn that waits isn't saved yet, but the board shows its blows (D-259). #}
         {% set hp = data.figures|selectattr("id", "equalto", row.id)|map(attribute="hp")|first or row.hp %}
         <li{% if row.id == turn_of %} class="is-actor" aria-current="true"{% endif %}>
           <span class="fight-name">{% if row.id == turn_of %}<span class="visually-hidden">Acting now: </span>{% endif %}{{ row.name }}</span>

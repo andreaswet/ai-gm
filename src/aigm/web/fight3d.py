@@ -1,4 +1,4 @@
-"""The 3D fight page (D-236, D-256): what it shows, the built view's files and its test scene.
+"""The 3D fight page (D-236, D-259): what it shows, the built view's files and its test scene.
 
 The view itself is the Godot project in ``fight3d/``. It draws the fight data (D-254) and says
 what the mouse points at; every word and every button is HTML made here, and every click ends

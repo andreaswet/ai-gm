@@ -13,7 +13,7 @@ rulesets_private/
 # In-game developer notes stay out of the repo (D-188)
 .devnotes/
 
-# The 3D fight view is built, never committed (D-256); so are finished models
+# The 3D fight view is built, never committed (D-259); so are finished models
 src/aigm/web/fight3d/
 fight3d/.godot/
 fight3d/models/

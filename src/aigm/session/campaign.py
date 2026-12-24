@@ -1404,7 +1404,7 @@ class CampaignSession:
             label = f"I cast {button.removeprefix('cast:')}"
         elif button.startswith("gear:"):  # Take in hand or Put away in the Items drawer (#582)
             label = self._gear_label(button, actor)
-        elif button == WALK_TO:  # a click on a square of the board (D-256)
+        elif button == WALK_TO:  # a click on a square of the board (D-259)
             label = f"Walk to {option}"
         return self._play(label, wait=True, actor=actor, pressed=(button, option))
 
@@ -1764,7 +1764,7 @@ class CampaignSession:
     def fight_data(self, since: int | None = None, actor: str | None = None) -> JSON:
         """The fight on a square board as data for a 3D view, with what happened after turn
         ``since``, or on the last turn (D-254). A turn that waits for the player's choice is
-        shown as far as it has come, and nothing can be pressed meanwhile (D-256). See
+        shown as far as it has come, and nothing can be pressed meanwhile (D-259). See
         :mod:`aigm.session.fight_data`."""
         with self._open() as store:
             state = self._state

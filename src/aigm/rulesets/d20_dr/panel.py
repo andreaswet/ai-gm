@@ -247,7 +247,7 @@ def panel(rules: D20DR, actor: str, state: JSON) -> Panel | None:
 
 def press(rules: D20DR, actor: str, button: str, option: str | None, state: JSON) -> Action:
     shown = panel(rules, actor, state)
-    # A click on a square is allowed whenever the character may move at all (D-256).
+    # A click on a square is allowed whenever the character may move at all (D-259).
     wanted = "move_away" if button == WALK_TO else button
     pressed = next((b for b in shown.buttons if b.id == wanted), None) if shown else None
     if pressed is None:

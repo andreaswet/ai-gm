@@ -25,7 +25,7 @@ jobs:
           python-version: "3.12"
       - run: pip install -e ".[dev,browser]"
       - run: playwright install --with-deps chromium
-      # The 3D fight view (D-256): Godot is fetched once and kept until build.py changes.
+      # The 3D fight view (D-259): Godot is fetched once and kept until build.py changes.
       - uses: actions/cache@v4
         with:
           path: ~/.cache/aigm-godot

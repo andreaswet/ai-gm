@@ -1,4 +1,4 @@
-/* The 3D fight page (D-256): the board fills the window and the words stand on panels at its
+/* The 3D fight page (D-259): the board fills the window and the words stand on panels at its
    edges. The look is the theme's own tokens until the play screen's design is chosen. */
 .fight-3d { overflow: hidden; background: var(--leather-2); }
 .fight-3d .masthead { display: none; }

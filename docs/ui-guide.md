@@ -19,7 +19,7 @@ Then fix this guide in the same PR.
   closes on one tap or key, never opens with reduced motion and never opens on
   a plain page load.
 - The 3D fight page has no story column: there the board takes its place, and the words
-  stand on panels at its edges (section 6, D-256).
+  stand on panels at its edges (section 6, D-259).
 - After a result, the player reads what happened first and acts second.
 
 ## 2. Order of information
@@ -56,7 +56,7 @@ sections, Bonds and Portrait sit behind tabs, one at a time (D-168).
   reopen it every turn. Say which in the PR.
 - One thing in one place. Show a value once per screen: one target picker that
   all actions share, one HP bar per creature. What stands beside the mouse on the 3D fight
-  board may repeat a name and its HP (D-256).
+  board may repeat a name and its HP (D-259).
 - A portrait of someone the player has met opens that person's profile, a
   drawer of its own: the picture, name, role, last place, HP, relationship and
   "What you know". It shows only what the People page shows. A companion who
@@ -140,7 +140,7 @@ characters.
   board has, and "On this map (N)" lists objects, ladders and
   the bodies of an earlier fight with their squares (#933, D-249).
 - A fight on a square board can open as a 3D page of its own from the Board fold, on a desktop
-  only; the flat board is the fallback (D-236, D-256). There the board takes the story's place:
+  only; the flat board is the fallback (D-236, D-259). There the board takes the story's place:
   words stand on opaque panels at the edges (the result top centre, the GM's telling left, the
   turn order right, the actions at the bottom), and the spinning roll card does not open. While
   a result is acted out, the action bar gives way to "Skip to the result". Every click on the
@@ -237,7 +237,7 @@ characters.
   Two exceptions: a press that only walked, with the hero still to act and no dice rolled,
   goes to the fight board (D-244), or on the 3D fight page keeps the focus where it was; and a change on the Inventory page needs no turn, so focus
   stays on the thing and a status line says what changed (D-250). A telling that arrives by
-  itself takes no focus on the 3D fight page (D-256).
+  itself takes no focus on the 3D fight page (D-259).
 - Headings sit outside clickable fold summaries.
 - Respect reduced motion.
 

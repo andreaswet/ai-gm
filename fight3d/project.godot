@@ -1,4 +1,4 @@
-; The 3D fight view (D-236, D-256). Built by build.py; see README.md.
+; The 3D fight view (D-236, D-259). Built by build.py; see README.md.
 config_version=5
 
 [application]

@@ -1,4 +1,4 @@
-"""The 3D fight page (D-256, issue #918): a click on a square, the action bar, the page a press
+"""The 3D fight page (D-259, issue #918): a click on a square, the action bar, the page a press
 answers with, the built view's files and the scene that measures it. The page itself is played
 in a browser in ``test_fight3d_browser.py``."""
 

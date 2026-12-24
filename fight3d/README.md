@@ -1,7 +1,7 @@
 # The 3D fight view
 
 The Godot 4.6 project that draws a fight in the browser (issue #918; why it is built this way
-is in `docs/decisions/D-256-the-3d-fight-page.md`).
+is in `docs/decisions/D-259-the-3d-fight-page.md`).
 
 - **It only draws.** The page around it, `src/aigm/web/templates/fight.html` with
   `static/fight3d.js`, holds every word and button, gives the view the fight data and sends

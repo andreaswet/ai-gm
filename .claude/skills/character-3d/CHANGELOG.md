@@ -2,6 +2,10 @@
 
 Versions follow `major.minor.patch`: major when old recipes stop working, minor for a new method, look or limit (Andreas approves these first), patch for bug fixes. One pull request per version. To go back, revert that pull request; the approved models of every version stay in the project files under `3d-characters/benchmark/`.
 
+## 1.0.2 · 2026-12-24
+
+- New standing rule from Andreas: "Every model should be compared and contrasted by you with previously made models." `lineup.py` makes the sheet for it, in colour and in plain grey, and `references/quality.md` says how to read it.
+
 ## 1.0.1 · 2026-12-24
 
 - Godot 4.6.3 with the known fingerprint may be fetched and run in every thread without asking first. Andreas said yes to this on 24 December 2026. Any other downloaded program, and any other version of Godot, still needs his yes.

@@ -33,9 +33,9 @@ STAYS_SCHEMA: JSON = {
 }
 
 
-def stays_open(state: GameState) -> bool:
-    """Whether a companion is here to be told."""
-    return any(_travels(state, eid) for eid in state.scene.present)
+def stays_open(state: GameState, before: Collection[str]) -> bool:
+    """Whether a companion is here to be told, or was ``before`` the rules moved the party."""
+    return any(_travels(state, eid) for eid in {*before, *state.scene.present})
 
 
 def order_deltas(

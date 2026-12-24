@@ -2718,7 +2718,7 @@ class TurnPipeline:
             offered.update(errand_schema)
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.errand}
-        if stays_open(new_state):
+        if stays_open(new_state, start.scene.present):
             offered[TOLD] = STAYS_SCHEMA
         if owed is not None:
             offered[REPAID] = REPAID_SCHEMA

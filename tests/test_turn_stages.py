@@ -13,7 +13,10 @@ from aigm.dice import Dice
 from aigm.llm import FakeProvider
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
+from aigm.pipeline.deaths import dead
+from aigm.pipeline.extraction import SceneReport
 from aigm.pipeline.intent import FREEFORM
+from aigm.pipeline.tables import Asked, Row, Table
 from aigm.pipeline.turn import DroppedDelta, TurnError, _ruled_arrivals
 from aigm.ruleset import Action, Foe, Resolution, StateDelta
 
@@ -86,6 +89,75 @@ def test_ruled_arrivals_keeps_only_scene_moves_in_order() -> None:
         {},
     )
     assert _ruled_arrivals((None, first, second)) == ["a", "b"]
+
+
+def test_asked_rolls_an_omen_a_place_and_a_table_in_that_order(pipeline) -> None:  # type: ignore[no-untyped-def]
+    pipeline.omens = [Row("a red moon")]
+    pipeline.new_places = {"inn": Table((Row("a dry well"),))}
+    pipeline.tables = {"cargo": Table((Row("ten casks"),))}
+    pipeline.asks = {"inn": [Asked("cargo", "when a hold is opened", on_success=True)]}
+    state, dice = _state(), Dice(1)
+    ask = {"omen": {}, "new_place": {}, "table": "cargo"}
+    deed = Action("work", "pc")
+
+    def rolled(intent: object, resolution: Resolution | None):  # type: ignore[no-untyped-def]
+        return pipeline._asked_rolls(intent, state, state, deed, resolution, 4, dice, [], [])
+
+    new, text, omen, asked, tells = rolled(ask, Resolution(True, ""))
+    assert new is state and (omen, asked, tells) == ("a red moon", True, [])
+    assert text.index("red moon") < text.index("dry well") < text.index("ten casks")
+    # A failed action gets the party no new place, nor a table that needs a success.
+    _, text, omen, asked, _ = rolled(ask, Resolution(False, ""))
+    assert omen == "a red moon" and asked is False
+    assert "dry well" not in text and "ten casks" not in text
+    assert rolled(None, None) == (state, "", None, False, [])
+
+
+def test_scene_changes_moves_first_then_checks_who_came_along(pipeline) -> None:  # type: ignore[no-untyped-def]
+    start = _state()
+    start.add(Entity("bo", "character", {"name": "Bo", "dead": True}))
+    raw = {"location": "yard", "arrived": ["bo"], "left": [], "came_along": ["mo"]}
+    report = SceneReport(raw, "yard", ["bo"], [], ["mo"])
+    unseen: list[str] = []
+    extracted: list[StateDelta] = []
+    dropped: list[DroppedDelta] = []
+    new = pipeline._scene_changes(
+        *(start, start.scene, start, report, {"scene": raw}, ["pc"]),
+        *([], set(start.entities), [], unseen, 4, extracted, dropped),
+    )
+    assert new.scene.location == "yard" and set(new.scene.present) == {"pc", "mo"}
+    assert extracted[0] == StateDelta("set", SCENE_TARGET, "location", "yard")
+    assert dropped == [DroppedDelta({"arrived": "bo"}, "the dead don't arrive")]
+    assert unseen == []
+
+
+def test_scene_changes_keeps_a_refused_move_that_was_told(pipeline, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setattr(pipeline, "_move_refusal", lambda *_args: "the gate is shut")
+    start = _state()
+    raw = {"location": "yard", "arrived": [], "left": [], "came_along": []}
+    report = SceneReport(raw, "yard", [], [], [])
+    for stopped, told in (([], ["the gate is shut"]), (["the gate is shut"], [])):
+        unseen: list[str] = []
+        dropped: list[DroppedDelta] = []
+        new = pipeline._scene_changes(
+            *(start, start.scene, start, report, {"scene": raw}, ["pc"]),
+            *([], set(start.entities), stopped, unseen, 4, [], dropped),
+        )
+        assert new.scene.location == "inn" and unseen == told
+        assert dropped == [DroppedDelta(raw, "the gate is shut")]
+
+
+def test_deaths_and_places_keeps_who_the_dead_belonged_to(pipeline) -> None:  # type: ignore[no-untyped-def]
+    state = _state()
+    state.add(Entity("guild", "faction", {"name": "Guild", "standing": 0, "members": ["mo"]}))
+    extracted: list[StateDelta] = []
+    dropped: list[DroppedDelta] = []
+    new, belonged = pipeline._deaths_and_places(
+        {"deaths": [{"id": "mo", "cause": "drowned"}]}, state, ["pc", "mo"], 4, extracted, dropped
+    )
+    assert belonged == {"guild": ["mo"]}
+    assert dead(new, "mo") and not new.entities["guild"].attrs.get("members")
+    assert dropped == []
 
 
 def test_record_changes_drops_a_stale_goal_day_and_leaves_a_quiet_turn_alone(pipeline) -> None:  # type: ignore[no-untyped-def]

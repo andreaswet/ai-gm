@@ -139,6 +139,7 @@ from aigm.pipeline.errands import (
 from aigm.pipeline.extraction import (
     MISSING_CAME_ALONG,
     DroppedDelta,
+    SceneReport,
     _apply_extracted,
     _apply_scene,
     _extractor_output,
@@ -2377,7 +2378,6 @@ class TurnPipeline:
             if resolution is not None:
                 details = {**resolution.details, "encounter_source": source}
                 resolution = replace(resolution, details=details)
-        # 3d. An omen the GM asked for, at most once a game day (D-128).
         units = self.ruleset.clock_units()
         intent_out = next((_intent_data(c.text) for c in calls if c.role == "intent"), None)
         # Someone the player knows may come back, once a game day (D-147).
@@ -2470,53 +2470,13 @@ class TurnPipeline:
         )
         new_state = _apply_scene(self.ruleset, new_state, help_deltas, turn, laid, dropped)
         brief += threat_text + alert_text + arrivals_brief(arrival_lines) + help_text
-        omen = asked_for = None
-        if isinstance(intent_out, dict) and isinstance(intent_out.get("omen"), dict):
-            if omen_open(state, self.omens, self.goal, units):
-                omen = roll_row(self.omens, dice, "omen")
-                brief += "\n" + Template(self.prompts.omen).safe_substitute(text=omen)
-            else:
-                log.warning("turn %d: refused an omen: none is due today", turn)
-        # 3e. A new place the GM asked for, rolled on the region's table (D-167). The
-        # narrator names and writes it from the roll; the extractor saves it as any place.
-        # A failed roll for the action means the party doesn't get there this turn.
-        if isinstance(intent_out, dict) and isinstance(intent_out.get("new_place"), dict):
-            if resolution is not None and not resolution.success:
-                log.info("turn %d: no new place: the action failed", turn)
-            elif (place_table := region_table(state, self.new_places)) is not None:
-                asked_for = rolled = roll_table(place_table, self.tables, dice, "new place")
-                brief += "\n" + Template(self.prompts.new_place).safe_substitute(text=rolled)
-            else:
-                log.warning("turn %d: refused a new place: no table here", turn)
-        # 3e'. A table the GM asked for, rolled by code; treasure it gives lies here (D-186).
-        if isinstance(intent_out, dict) and "table" in intent_out:
-            # Only the action's own roll counts: a freeform turn, or upkeep the pipeline
-            # adds, succeeds at nothing.
-            rolled_action = action is not None and action.kind != FREEFORM
-            success = resolution.success if resolution is not None and rolled_action else None
-            offered = asked_here(state, self.asks)
-            rolled_ask = roll_asked(intent_out["table"], offered, self.tables, success, dice)
-            if rolled_ask is None:
-                log.info("turn %d: no table roll for %r", turn, intent_out["table"])
-            else:
-                asked_for = rolled_ask
-                text, cards = rolled_ask
-                here = new_state.scene.location
-                if cards and here in new_state.entities:
-                    laid_here = [StateDelta("set", here, TREASURE, cards)]
-                    new_state = _apply_scene(
-                        self.ruleset, new_state, laid_here, turn, laid, dropped
-                    )
-                    drawn_here = draw_deltas(new_state, self.ruleset, dice)
-                    new_state = _apply_scene(
-                        self.ruleset, new_state, drawn_here, turn, laid, dropped
-                    )
-                    # A trap among the cards shows its tell first, as on a first visit (D-196).
-                    told, more = tell_deltas(new_state, new_state.pcs(self.player_id))
-                    new_state = _apply_scene(self.ruleset, new_state, told, turn, laid, dropped)
-                    tells += more
-                name = str(intent_out["table"]).replace("_", " ")
-                brief += "\n" + Template(self.prompts.asked).safe_substitute(name=name, text=text)
+        # 3d to 3e'. What the GM asked for: an omen, a new place, a table.
+        asked = (action, resolution, turn, dice, laid, dropped)
+        new_state, asked_text, omen, asked_for, more = self._asked_rolls(
+            intent_out, state, new_state, *asked
+        )
+        brief += asked_text
+        tells += more
         brief += "".join(
             "\n" + Template(self.prompts.tell).safe_substitute(what=what) for what in tells
         )
@@ -2971,51 +2931,10 @@ class TurnPipeline:
         # who comes along are measured from there, so code's travellers stay with the party.
         ruled = replace(start.scene, location=rules_location)
         if report is not None:
-            # The move goes first: who is left behind depends on whether it applied.
-            moves = []
-            if report.location and report.location != new_state.scene.location:
-                # Hidden pieces taken this turn count at a gate, as they come before the move.
-                gated = self._with_items(output, new_state, start.scene.location)
-                if why := self._move_refusal(start, new_state, report.location, gated):
-                    dropped.append(DroppedDelta(report.raw, why))
-                    if why not in stopped:  # told already, before the narration (D-222)
-                        unseen.append(why)
-                else:
-                    moves.append(StateDelta("set", SCENE_TARGET, "location", report.location))
-            new_state = _apply_scene(self.ruleset, new_state, moves, turn, extracted, dropped)
-            if new_state.scene.location != ruled.location and report.came_along is None:
-                # Missing or invalid on a move: fall back to D-019's rule. See D-021.
-                log.warning("turn %d: move without a valid came_along list", turn)
-                dropped.append(DroppedDelta(report.raw, MISSING_CAME_ALONG))
-            for eid in [e for e in report.arrived if dead(new_state, e)]:
-                dropped.append(DroppedDelta({"arrived": eid}, "the dead don't arrive"))
-            for eid in [e for e in report.came_along or [] if dead(new_state, e)]:
-                dropped.append(DroppedDelta({"came_along": eid}, "a body stays where it fell"))
-            report = replace(
-                report,
-                arrived=[e for e in report.arrived if not dead(new_state, e)],
-                came_along=None
-                if report.came_along is None
-                else [e for e in report.came_along if not dead(new_state, e)],
+            new_state = self._scene_changes(
+                *(start, ruled, new_state, report, output, state.pcs(self.player_id)),
+                *(cast, told, stopped, unseen, turn, extracted, dropped),
             )
-            presence = _presence_deltas(
-                ruled,
-                new_state.scene,
-                report,
-                state.pcs(self.player_id),
-                travelling_companions(self.ruleset, new_state, output),
-            )
-            presence = keep_away(presence, new_state, dropped)  # D-228
-            new_state = _apply_scene(self.ruleset, new_state, presence, turn, extracted, dropped)
-            # Everyone the narration shows is in the scene, made by code if need be (#725).
-            # Only beings the extractor made: a group code cast is whole already (D-191).
-            made = [e for e in new_state.entities if e not in told]
-            shown, bad_shown = shown_deltas(report.raw, new_state, state.pcs(self.player_id), made)
-            dropped += bad_shown
-            shown = keep_away(shown, new_state, dropped)
-            new_state = _apply_scene(self.ruleset, new_state, shown, turn, extracted, dropped)
-            whole = keep_away(together_deltas(cast, new_state, report.left), new_state, dropped)
-            new_state = _apply_scene(self.ruleset, new_state, whole, turn, extracted, dropped)
         # Who was told to wait, go home or come along, held to it after every report (D-282).
         heard = {*start.scene.present, *was_here}
         orders, bad_orders = order_deltas(
@@ -3055,30 +2974,11 @@ class TurnPipeline:
         if self.waypoints or self.sites:
             walked = trail_deltas(new_state)
             new_state = _apply_scene(self.ruleset, new_state, walked, turn, extracted, dropped)
-        # 6b'. Deaths outside a fight (#305): checked by code, before the upkeep below.
-        died, bad_deaths = death_deltas(output, new_state, new_state.pcs(self.player_id))
-        dropped += [DroppedDelta(row, reason) for row, reason in bad_deaths]
-        new_state = _apply_scene(self.ruleset, new_state, died, turn, extracted, dropped)
-        # 6c. Code keeps where each character was last seen (D-032, golden rule 7).
-        here = last_place_deltas(new_state, new_state.pcs(self.player_id))
-        units_now = self.ruleset.clock_units()  # who parted from the party today (D-147)
-        # Everyone here at any point this turn, including those the rules moved off (a
-        # journey leaves people behind before ``was_here`` is taken).
+        # 6b' and 6c. Deaths outside a fight, and where everyone was last seen.
         seen_here = list(dict.fromkeys([*start.scene.present, *was_here]))
-        here += parted_deltas(new_state, seen_here, new_state.pcs(self.player_id), units_now)
-        # Who belonged to each group before the dead leave: killing a member still counts
-        # toward their group's standing this turn (D-080).
-        belonged = {
-            eid: list(e.attrs.get("members") or [])
-            for eid, e in new_state.entities.items()
-            if world_faction(e)
-        }
-        here += faction_upkeep(new_state)  # the dead leave factions (D-059, D-080)
-        new_state = _apply_scene(self.ruleset, new_state, here, turn, extracted, dropped)
-        # On cursed land code notes by which sunset they died; they rise on a later turn (D-336).
-        pcs_now = new_state.pcs(self.player_id)
-        fell = death_notes(new_state, self.curse, self.ruleset, units_now, pcs_now)
-        new_state = _apply_scene(self.ruleset, new_state, fell, turn, extracted, dropped)
+        new_state, belonged = self._deaths_and_places(
+            output, new_state, seen_here, turn, extracted, dropped
+        )
         # A place the narration just moved the party to lays out its treasure now (D-134),
         # so it is there before the items below and in the next turn's brief.
         drawn = draw_deltas(new_state, self.ruleset, dice)
@@ -3598,6 +3498,166 @@ class TurnPipeline:
             details = {**resolution.details, "also": _also_rows(also, parts)}
             resolution = replace(resolution, deltas=deltas, details=details)
         return new_state, resolution, parts
+
+    def _asked_rolls(
+        self,
+        intent: object,
+        before: GameState,
+        state: GameState,
+        action: Action | None,
+        resolution: Resolution | None,
+        turn: int,
+        dice: Dice,
+        laid: list[StateDelta],
+        dropped: list[DroppedDelta],
+    ) -> tuple[GameState, str, str | None, bool, list[str]]:
+        """Steps 3d to 3e': what the GM asked for in the intent call, rolled by code: an
+        omen, a new place and a table. ``before`` is the state the turn began with. Returns
+        the state, what the narrator is told, the omen, whether a place or a table was
+        rolled, and the tells of traps among treasure a table gave."""
+        text, omen, asked, tells = "", None, False, []
+        if not isinstance(intent, dict):
+            return state, text, omen, asked, tells
+        # An omen, at most once a game day (D-128).
+        if isinstance(intent.get("omen"), dict):
+            if omen_open(before, self.omens, self.goal, self.ruleset.clock_units()):
+                omen = roll_row(self.omens, dice, "omen")
+                text += "\n" + Template(self.prompts.omen).safe_substitute(text=omen)
+            else:
+                log.warning("turn %d: refused an omen: none is due today", turn)
+        # A new place, rolled on the region's table (D-167). The narrator names and writes
+        # it from the roll; the extractor saves it as any place. A failed roll for the
+        # action means the party doesn't get there this turn.
+        if isinstance(intent.get("new_place"), dict):
+            if resolution is not None and not resolution.success:
+                log.info("turn %d: no new place: the action failed", turn)
+            elif (table := region_table(before, self.new_places)) is not None:
+                asked, row = True, roll_table(table, self.tables, dice, "new place")
+                text += "\n" + Template(self.prompts.new_place).safe_substitute(text=row)
+            else:
+                log.warning("turn %d: refused a new place: no table here", turn)
+        # A table; treasure it gives lies here (D-186).
+        if "table" in intent:
+            # Only the action's own roll counts: a freeform turn, or upkeep the pipeline
+            # adds, succeeds at nothing.
+            rolled = action is not None and action.kind != FREEFORM
+            success = resolution.success if resolution is not None and rolled else None
+            found = roll_asked(
+                intent["table"], asked_here(before, self.asks), self.tables, success, dice
+            )
+            if found is None:
+                log.info("turn %d: no table roll for %r", turn, intent["table"])
+            else:
+                asked, (row, cards), here = True, found, state.scene.location
+                if cards and here in state.entities:
+                    lies = [StateDelta("set", here, TREASURE, cards)]
+                    state = _apply_scene(self.ruleset, state, lies, turn, laid, dropped)
+                    drawn = draw_deltas(state, self.ruleset, dice)
+                    state = _apply_scene(self.ruleset, state, drawn, turn, laid, dropped)
+                    # A trap among the cards shows its tell first, as on a first visit (D-196).
+                    told, tells = tell_deltas(state, state.pcs(self.player_id))
+                    state = _apply_scene(self.ruleset, state, told, turn, laid, dropped)
+                name = str(intent["table"]).replace("_", " ")
+                text += "\n" + Template(self.prompts.asked).safe_substitute(name=name, text=row)
+        return state, text, omen, asked, tells
+
+    def _scene_changes(
+        self,
+        start: GameState,
+        ruled: Scene,
+        state: GameState,
+        report: SceneReport,
+        output: object,
+        pcs: Sequence[str],
+        cast: Sequence[StateDelta],
+        told: set[str],
+        stopped: Sequence[str],
+        unseen: list[str],
+        turn: int,
+        extracted: list[StateDelta],
+        dropped: list[DroppedDelta],
+    ) -> GameState:
+        """Step 6b: the extractor's report of who came, left and moved on, checked against
+        ``start`` and ``ruled``, the scene as the rules left it. ``cast`` and ``told`` are who
+        code made before the telling. A refused move that wasn't ``stopped`` before the
+        narration goes on ``unseen``."""
+        # The move goes first: who is left behind depends on whether it applied.
+        moves = []
+        if report.location and report.location != state.scene.location:
+            # Hidden pieces taken this turn count at a gate, as they come before the move.
+            gated = self._with_items(output, state, start.scene.location)
+            if why := self._move_refusal(start, state, report.location, gated):
+                dropped.append(DroppedDelta(report.raw, why))
+                if why not in stopped:  # told already, before the narration (D-222)
+                    unseen.append(why)
+            else:
+                moves.append(StateDelta("set", SCENE_TARGET, "location", report.location))
+        state = _apply_scene(self.ruleset, state, moves, turn, extracted, dropped)
+        if state.scene.location != ruled.location and report.came_along is None:
+            # Missing or invalid on a move: fall back to D-019's rule. See D-021.
+            log.warning("turn %d: move without a valid came_along list", turn)
+            dropped.append(DroppedDelta(report.raw, MISSING_CAME_ALONG))
+        for eid in [e for e in report.arrived if dead(state, e)]:
+            dropped.append(DroppedDelta({"arrived": eid}, "the dead don't arrive"))
+        for eid in [e for e in report.came_along or [] if dead(state, e)]:
+            dropped.append(DroppedDelta({"came_along": eid}, "a body stays where it fell"))
+        report = replace(
+            report,
+            arrived=[e for e in report.arrived if not dead(state, e)],
+            came_along=None
+            if report.came_along is None
+            else [e for e in report.came_along if not dead(state, e)],
+        )
+        presence = _presence_deltas(
+            ruled,
+            state.scene,
+            report,
+            pcs,
+            travelling_companions(self.ruleset, state, output),
+        )
+        presence = keep_away(presence, state, dropped)  # D-228
+        state = _apply_scene(self.ruleset, state, presence, turn, extracted, dropped)
+        # Everyone the narration shows is in the scene, made by code if need be (#725).
+        # Only beings the extractor made: a group code cast is whole already (D-191).
+        made = [e for e in state.entities if e not in told]
+        shown, bad_shown = shown_deltas(report.raw, state, pcs, made)
+        dropped += bad_shown
+        shown = keep_away(shown, state, dropped)
+        state = _apply_scene(self.ruleset, state, shown, turn, extracted, dropped)
+        whole = keep_away(together_deltas(cast, state, report.left), state, dropped)
+        state = _apply_scene(self.ruleset, state, whole, turn, extracted, dropped)
+        return state
+
+    def _deaths_and_places(
+        self,
+        output: object,
+        state: GameState,
+        seen_here: Sequence[str],
+        turn: int,
+        extracted: list[StateDelta],
+        dropped: list[DroppedDelta],
+    ) -> tuple[GameState, dict[str, list[str]]]:
+        """Steps 6b' and 6c: deaths outside a fight (#305), checked by code, then where each
+        character was last seen (D-032, golden rule 7). ``seen_here`` is everyone here at any
+        point this turn, those the rules moved off too. Also returns who belonged to each
+        group before the dead leave it: killing a member still counts toward their group's
+        standing this turn (D-080)."""
+        pcs, units = state.pcs(self.player_id), self.ruleset.clock_units()
+        died, bad_deaths = death_deltas(output, state, pcs)
+        dropped += [DroppedDelta(row, reason) for row, reason in bad_deaths]
+        state = _apply_scene(self.ruleset, state, died, turn, extracted, dropped)
+        here = last_place_deltas(state, pcs)
+        here += parted_deltas(state, seen_here, pcs, units)  # who parted today (D-147)
+        belonged = {
+            eid: list(e.attrs.get("members") or [])
+            for eid, e in state.entities.items()
+            if world_faction(e)
+        }
+        here += faction_upkeep(state)  # the dead leave factions (D-059, D-080)
+        state = _apply_scene(self.ruleset, state, here, turn, extracted, dropped)
+        # On cursed land code notes by which sunset they died; they rise on a later turn (D-336).
+        fell = death_notes(state, self.curse, self.ruleset, units, pcs)
+        return _apply_scene(self.ruleset, state, fell, turn, extracted, dropped), belonged
 
     def _record_changes(
         self,

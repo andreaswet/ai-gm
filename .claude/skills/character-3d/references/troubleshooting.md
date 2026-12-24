@@ -24,6 +24,7 @@
 | Dark band between hair and forehead | Base paint between locks is dark on top | `human.under_locks` |
 | Specks along the lip line | Mouth lining read by nearness | `portrait.on_skin` reads it exactly |
 | Folds vanish | Drawn as a tilt only | `Folds` marks them in the surface map; shader's `fold_shade` above 0 |
+| Folds sharp on a still figure, blotchy once it has a skeleton | Godot's Compatibility renderer loses the tangents of meshes that move | `toon.gdshader` works them out itself; any other shader or material needs the same |
 | Specks of a strange colour in small builds | Islands too close at 1024 | Judge colours on a full build |
 
 ## Moves

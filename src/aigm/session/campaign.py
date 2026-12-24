@@ -1881,7 +1881,10 @@ class CampaignSession:
             if eid not in names:
                 continue
             mark = initial(names[eid]) or "?"
-            if eid not in party and firsts.count(mark) > 1:
+            number = names[eid].rsplit(" ", 1)[-1]
+            if number.isdecimal():  # "Sailor 4" keeps its 4 when Sailor 3 is gone
+                mark = number
+            elif eid not in party and firsts.count(mark) > 1:
                 counts[mark] += 1
                 mark = str(counts[mark])
             markers.append(BoardMarker(eid, names[eid], mark, eid in party, square, eid in reach))

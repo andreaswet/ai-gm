@@ -15,6 +15,7 @@ from aigm import registry
 from aigm.core import GameState
 from aigm.core.board import Board, BoardError, floor_of, parse_board, path, square_name
 from aigm.core.decks import PLANK, Decks, Lashed, Ship, lash, man, on_theirs, parse_decks
+from aigm.core.delta import apply_delta
 from aigm.core.hexes import hex_name, neighbour
 from aigm.core.mapmaker import squares, walked
 from aigm.dice import Dice
@@ -23,7 +24,7 @@ from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, TurnResult
 from aigm.pipeline.battlefields import FIGHT_MAPS, kept_maps
 from aigm.ruleset import Action, Foe
-from aigm.rulesets.d20_dr import defeat, seafight
+from aigm.rulesets.d20_dr import defeat, hands, seafight
 from aigm.session.settings import SettingPackError, load_setting_pack
 
 PLAYTESTS = Path(__file__).parents[1] / "playtests"
@@ -374,3 +375,101 @@ def test_prisoners_are_held_on_the_ship_they_fell_on(monkeypatch):
     assert after["fight"] is None and after["scene"]["location"] == "raven"
     assert after["entities"]["ann"][defeat.CAPTIVE] == {"by": "hand0", "at": "raven"}
     assert "The party is aboard The Raven." in notes
+
+
+# --- the party's own crew on deck (D-296) ----------------------------------------------------
+
+
+def _hands(state: GameState) -> dict[str, dict]:
+    return {e: v.attrs for e, v in state.entities.items() if v.attrs.get(hands.HAND_OF)}
+
+
+def _crew(state: GameState) -> int:
+    block = state.entities["gull"].attrs["ship"]
+    return block.get("crew", RS.pack.ships[block["type"]].crew_max)
+
+
+def _tough(state: dict) -> GameState:
+    """Foes nobody brings down in a round."""
+    for n in range(3):
+        state["entities"][f"hand{n}"].update(hp=500, max_hp=500)
+    return GameState.from_json(state)
+
+
+@pytest.mark.parametrize("decks", [True, False])
+def test_some_of_the_crew_board_with_the_party(decks):
+    before = _tough(_begin(_boarded()).to_json())
+    result = _play(before, REST, 3, decks=decks)
+    crew = _hands(result.state)
+    assert list(crew) == [f"deckhand-{n}" for n in range(1, 5)]  # one more than the foes
+    assert not set(crew) & set(result.state.scene.present)  # nobody the GM has to play
+    raw = result.state.to_json()
+    row = next(r for r in RS.panel("ann", raw).rows if r.id == "hands")
+    assert row.name == hands.CREW and row.detail.endswith("of 4 fighting")
+    assert any("crew fight beside the party" in n for n in result.event.resolution.details["notes"])
+    if decks:
+        board, at = RS.fight_board(raw)
+        up = [e for e, char in crew.items() if char["hp"] > 0]
+        assert set(up) <= set(at) and set(up) <= set(board["party"])
+
+
+def test_never_more_of_them_than_the_ship_has():
+    state = _begin(_boarded()).to_json()
+    state["entities"]["gull"]["ship"]["crew"] = 1
+    assert len(_hands(_play(_tough(state), REST, 3).state)) == 1
+    state["entities"]["gull"]["ship"]["crew"] = 0
+    assert not _hands(_play(_tough(state), REST, 3).state)
+
+
+def test_foes_strike_at_the_crew_and_the_dead_are_off_the_ship():
+    state = _tough(_begin(_boarded()).to_json())
+    crew = _crew(state)
+    fallen, hurt = 0, False
+    for seed in range(40):
+        state = _play(state, REST, seed).state
+        told = _hands(state)
+        fallen = sum(1 for char in told.values() if char.get("dead"))
+        hurt = hurt or any(0 < c["hp"] < c["max_hp"] for c in told.values())
+        assert _crew(state) == crew  # counted at the end
+        if fallen:
+            break
+    assert fallen and hurt
+    raw = state.to_json()
+    raw["scene"]["location"] = "sea"  # the party gets away from the fight
+    raw["scene"]["present"] = ["ann", "bo"]
+    gone = RS.fight_left(raw)
+    after = state
+    for delta in gone.deltas:
+        after = apply_delta(after, delta)
+    assert not _hands(after) and after.fight is None
+    assert _crew(after) == crew - fallen
+
+
+def test_they_go_back_to_work_when_the_ship_is_taken():
+    before = _begin(_boarded())
+    crew = _crew(before)
+    state = before
+    for seed in range(40):
+        state = _play(state, REST, seed).state
+        if not state.fight:
+            break
+    assert state.fight is None and not _hands(state)
+    assert state.entities["raven"].attrs["ship"]["broken"] is True  # by the crew alone
+    assert crew - 4 <= _crew(state) <= crew
+
+
+def test_nobody_comes_along_to_a_fight_ashore():
+    state = _begin(_boarded()).to_json()
+    state["scene"]["location"] = "sea"
+    assert not _hands(_play(_tough(state), REST, 3).state)
+
+
+def test_the_result_has_one_row_for_each_foe_they_struck_at():
+    assert hands.rows([("Rook", 3), ("Rook", 1), ("Rook", 0), ("Finch", 0)]) == [
+        {"name": "Your crew", "target": "Rook", "hit": True, "damage": 4},
+        {"name": "Your crew", "target": "Finch", "hit": False, "damage": 0},
+    ]
+    result = _play(_tough(_begin(_boarded()).to_json()), REST, 3, decks=False)
+    mine = [a for a in result.event.resolution.foe_attacks if a.attacker == hands.CREW]
+    assert mine and all(a.target.startswith("Hand ") for a in mine)
+    assert not any(hands.CREW in card.title for card in RS.roll_cards(result.event.resolution))

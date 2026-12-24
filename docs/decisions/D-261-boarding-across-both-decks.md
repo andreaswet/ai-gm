@@ -18,7 +18,7 @@
 **Not in this:**
 - A fight on a single ship's deck, such as a beast that climbs aboard. The plans could serve for it later.
 - Swimming between the ships, and swinging over on a rope. Neither has a rule yet.
-- More foes on deck than the GM names. The crew's number is told to the GM when the ship is boarded, and code doesn't turn it into fighters.
+- More foes on deck than the GM names. The crew's number is told to the GM when the ship is boarded, and code doesn't turn it into fighters. (The party's own crew does join, D-296.)
 
 **Why:** Boarding is what pirates do, and until now it had no map. This rules out one ready board for each pair of ships, deck plans drawn by a model, and the narrator keeping count of a crew.
 

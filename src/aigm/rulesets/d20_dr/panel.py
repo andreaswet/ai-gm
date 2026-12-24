@@ -22,7 +22,7 @@ from aigm.ruleset import (
     Panel,
     PanelRow,
 )
-from aigm.rulesets.d20_dr import aims, captain, effects, fight, port, prizes, sheet
+from aigm.rulesets.d20_dr import aims, captain, effects, fight, hands, port, prizes, sheet
 from aigm.rulesets.d20_dr.ground import UNIT, Ground
 from aigm.rulesets.d20_dr.sheet import Changes
 
@@ -239,6 +239,10 @@ def panel(rules: D20DR, actor: str, state: JSON) -> Panel | None:
         for eid in dict.fromkeys(ids)
         if isinstance(chars.get(eid), dict)
     )
+    if ours := [chars[e] for e in hands.aboard(Changes(state))]:  # one row for them all
+        left = sum(1 for c in ours if sheet.can_fight(c, clock))
+        row = PanelRow("hands", hands.CREW, f"{left} of {len(ours)} fighting")
+        rows = (*rows[: len(party)], row, *rows[len(party) :])
     if fight_now:
         return Panel(
             f"Round {fight_now.get('round', 1)}", rows, buttons(rules, actor, state, ground)

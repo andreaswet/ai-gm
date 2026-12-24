@@ -46,7 +46,7 @@ class Changes:
         """What happens on the fight's board, act by act (D-254)."""
 
     def __contains__(self, entity_id: str) -> bool:
-        return entity_id in self._entities
+        return self.taken(entity_id)
 
     def __getitem__(self, entity_id: str) -> JSON:
         if entity_id not in self._copies:
@@ -63,7 +63,8 @@ class Changes:
         return entity_id in self._entities or entity_id in self._copies
 
     def ids(self) -> list[str]:
-        return [eid for eid, value in self._entities.items() if isinstance(value, dict)]
+        made = {e: v for e, v in self._copies.items() if e not in self._entities}
+        return [e for e, v in {**self._entities, **made}.items() if isinstance(v, dict)]
 
     def name(self, entity_id: str) -> str:
         return entity_title(self[entity_id]) or entity_id

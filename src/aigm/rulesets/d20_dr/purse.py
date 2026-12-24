@@ -34,8 +34,8 @@ class Purse:
     def pay(self, cost: int, what: str) -> None:
         if cost > self.silver():
             raise IntentError(f"{what} costs {cost} silver; you have {self.silver()}")
+        self._count(-cost)  # also what was handed over before: the ship cost it
         due = max(0, cost - self.paid)
-        self._count(-due)
         for pc in self.who:
             part = min(due, _coins(self.changes, pc))
             add_silver(self.changes, pc, -part)

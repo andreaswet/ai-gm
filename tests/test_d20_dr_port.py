@@ -116,9 +116,10 @@ def test_armor_and_a_foul_hull_are_mended_with_the_same_button(rs):
 
 
 def test_silver_paid_before_counts_and_is_not_taken_again(rs):
-    state = _port(rs, silver=100, hp=30)
+    state = _port(rs, silver=100, hp=30, unshared=800)
     done = _apply(state, _do(rs, state, "repair_ship", by="shipwright", days=9, paid=450))
     assert _ship(done)["hp"] == 40 and _silver(done) == 50
+    assert _ship(done)["unshared"] == 800 - 500  # the ship cost all of it, whenever it was paid
 
 
 def test_stores_are_paid_for_by_the_size_of_the_crew(rs):

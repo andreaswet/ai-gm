@@ -229,6 +229,7 @@
      }
     ],
     "hits": 1,
+    "own_dice": true,
     "rolled": [
      3,
      6,
@@ -673,6 +674,10 @@
         "type": "object"
        },
        "type": "array"
+      },
+      "failed_shown_done": {
+       "description": "The narration's own words, at most 30, that show the failed action achieved. Leave this out unless the message lists it under fields open this turn.",
+       "type": "string"
       },
       "focus": {
        "description": "Leave this out unless the message lists it under fields open this turn.",

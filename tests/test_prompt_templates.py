@@ -203,6 +203,8 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "ruled.v1.md",
         "habit.v1.md",
         "unread.v1.md",
+        "undone.v1.md",
+        "undone_report.v1.md",
     }
     assert loaded == TurnPrompts(
         *(load_prompt(name, version) for name, version, _ in SNAPSHOT_CASES)

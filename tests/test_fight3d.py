@@ -195,6 +195,10 @@ def test_the_built_files_go_out_packed_and_only_to_who_is_logged_in(site: Site) 
     assert site.client.get(f"{base}.wasm", follow_redirects=False).status_code != 200
 
 
+def test_the_owners_page_leads_to_the_speed_test(site: Site) -> None:
+    assert 'href="/fight3d/test"' in site.client.get("/admin").text
+
+
 def test_without_a_build_the_flat_board_is_all(flat: Site) -> None:
     duel(flat.data, "duel", "d20")
     assert "Fight in 3D" not in flat.page("/campaigns/duel")

@@ -30,6 +30,8 @@ var _mouse := Vector2.ZERO
 var _moved := true  # the mouse, since it was last looked at
 var _held := false
 var _slid := 0.0  # how far the mouse has gone with the button down
+var _fingers := {}  # where each finger on the window is
+var _touch := false  # whether a finger or a mouse was used last
 
 var _acting := false
 var _skip := false  # to the end
@@ -124,6 +126,8 @@ func _on_fit(args: Array) -> void:
 
 func _settle(now: Dictionary) -> void:
 	_watch = []
+	if _touch:
+		_point({})
 	if now.map == null:
 		_finish(now.events)
 		fight.actor = null
@@ -429,15 +433,26 @@ func _wait(seconds: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion:
+	if event is InputEventScreenTouch:
+		_on_finger(event)
+	elif event is InputEventScreenDrag:
+		if _fingers.size() == 1:
+			_drag(event.relative)
+		elif _fingers.size() == 2 and _fingers.has(event.index):
+			for index: int in _fingers:
+				if index != event.index:
+					camera.pinch(_fingers[event.index] - _fingers[index], event.position - _fingers[index])
+		_fingers[event.index] = event.position
+	elif _fingers:
+		pass  # a browser tells of a finger as a mouse that moves too
+	elif event is InputEventMouseMotion:
+		_touch = false
 		_mouse = event.position
 		_moved = true
 		if event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
 			camera.turn(event.relative.x)
 		elif _held:
-			_slid += event.relative.length()
-			if _slid > 6.0:
-				camera.slide(event.relative)
+			_drag(event.relative)
 	elif event is InputEventMouseButton:
 		match event.button_index:
 			MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
@@ -448,24 +463,62 @@ func _input(event: InputEvent) -> void:
 				if event.pressed:
 					_mouse = event.position
 					_slid = 0.0
-				elif _held and _slid <= 6.0 and not _acting:
+				elif _held and _is_tap() and not _acting:
 					var on := _under_mouse()
 					if on:
 						_host.press(JSON.stringify(on))
 				_held = event.pressed
 
 
+## A finger can't point without a touch, so the first tap on something points at it and the
+## second one acts.
+func _on_finger(event: InputEventScreenTouch) -> void:
+	if not _touch:
+		_touch = true
+		_point({})
+	if event.pressed:
+		_slid = INF if _fingers else 0.0  # two fingers never tap
+		_fingers[event.index] = event.position
+		return
+	_fingers.erase(event.index)
+	if _fingers or not _is_tap() or _acting:
+		return
+	_mouse = event.position
+	var on := _under_mouse()
+	if on != _pointed:
+		_point(on)
+	elif on:
+		_host.press(JSON.stringify(on))
+
+
+func _drag(by: Vector2) -> void:
+	_slid += by.length()
+	if not _is_tap():
+		camera.slide(by)
+
+
+## Whether the button or finger that is down has stayed where it was put, near enough.
+func _is_tap() -> bool:
+	return _slid <= (10.0 if _touch else 6.0) * DisplayServer.screen_get_scale()
+
+
 func _process(_delta: float) -> void:
 	if fight.is_empty() or not (_moved or camera.moving()):
 		return
 	_moved = false
-	var on := {} if _acting else _under_mouse()
+	var on := {} if _acting else _pointed if _touch else _under_mouse()
 	if on != _pointed:
-		_pointed = on
-		_host.point(JSON.stringify(on) if on else "")
-		_draw_marks()
-		var live: bool = on.has("who") and fight.targets.has(on.who) or on.has("square") and not _way(on.square).is_empty()
-		Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if live else Input.CURSOR_ARROW)
+		_point(on)
+
+
+func _point(on: Dictionary) -> void:
+	_pointed = on
+	_host.point(JSON.stringify(on) if on else "")
+	_draw_marks()
+	if _touch:
+		return  # setting the cursor would come back as a mouse that moved
+	var live: bool = on.has("who") and fight.targets.has(on.who) or on.has("square") and not _way(on.square).is_empty()
+	Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if live else Input.CURSOR_ARROW)
 
 
 ## Who or which square is under the mouse: {"who": id}, {"square": "D8"} or nothing.

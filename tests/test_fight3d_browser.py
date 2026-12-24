@@ -41,6 +41,8 @@ def fights(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     for ruleset in ("d20", "d20_dr"):
         duel(folder, f"{ruleset}-short", ruleset, hp=1)
         duel(folder, f"{ruleset}-long", ruleset, foes=3, hp=40)
+        duel(folder, f"{ruleset}-phone", ruleset, foes=3, hp=40)
+    duel(folder, "d20-tap", "d20", foes=3, hp=40)
     duel(folder, "d20-foes-first", "d20", foes=3, hp=40)
     duel(folder, "d20_dr-tell", "d20_dr", hp=40)
     duel(folder, "pair", "d20_dr", hp=40, mate=True)
@@ -55,6 +57,7 @@ def real_fights(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     for ruleset in ("d20", "d20_dr"):
         duel(folder, ruleset, ruleset, hp=1)
     duel(folder, "d20_dr-still", "d20_dr", hp=1)
+    duel(folder, "d20_dr-touch", "d20_dr", hp=40)
     with _server(folder, BUILT) as address:
         yield address
 
@@ -65,14 +68,28 @@ def real_page(real_fights: str, browser: object) -> Iterator[object]:  # noqa: F
     yield from _logged_in(real_fights, browser, device_scale_factor=0.4)
 
 
+PHONE = {"viewport": {"width": 390, "height": 664}, "has_touch": True, "is_mobile": True}
+SIDEWAYS = {"width": 750, "height": 342}
+
+
+@pytest.fixture
+def real_phone(real_fights: str, browser: object) -> Iterator[object]:  # noqa: F811
+    yield from _logged_in(real_fights, browser, device_scale_factor=1, **PHONE)
+
+
+@pytest.fixture
+def phone(fights: str, browser: object) -> Iterator[object]:  # noqa: F811
+    yield from _logged_in(fights, browser, **PHONE)
+
+
 @pytest.fixture
 def page(fights: str, browser: object) -> Iterator[object]:  # noqa: F811
     yield from _logged_in(fights, browser)
 
 
 def _logged_in(address: str, chromium: object, **more: object) -> Iterator[object]:
-    size = {"width": 1440, "height": 900}
-    context = chromium.new_context(viewport=size, base_url=address, **more)
+    size = {"viewport": {"width": 1440, "height": 900}}
+    context = chromium.new_context(base_url=address, **size | more)
     page = context.new_page()
     page.set_default_timeout(10_000)
     watch = Watch(page)
@@ -292,13 +309,92 @@ def test_a_telling_that_fails_waits_for_its_button(
 
 
 def test_a_browser_without_3d_is_sent_to_the_flat_board(page: object) -> None:
-    page.set_viewport_size({"width": 390, "height": 844})
+    page.add_init_script("HTMLCanvasElement.prototype.getContext = () => null")
     page.goto("/campaigns/d20-long")
     assert not page.get_by_role("link", name="Fight in 3D").is_visible()
     page.goto("/campaigns/d20-long/fight/3d")
     page.get_by_text("The fight goes on, on the flat board.").wait_for()
     page.locator("#f3-cannot").get_by_role("link", name="Back to the story").click()
     page.locator("#fight-board").wait_for()
+
+
+_BOX = "(one) => { const b = one.getBoundingClientRect(); return [b.x, b.y, b.right, b.bottom]; }"
+
+
+def _apart(page: object, *panels: str) -> None:
+    """The panels are all inside the window and none lies over another."""
+    size = page.viewport_size
+    boxes = {css: page.locator(css).evaluate(_BOX) for css in panels}
+    for css, (left, top, right, bottom) in boxes.items():
+        assert left >= 0 and top >= 0, css
+        assert right <= size["width"] and bottom <= size["height"], css
+        for other, (x, y, x2, y2) in boxes.items():
+            clear = right <= x or x2 <= left or bottom <= y or y2 <= top
+            assert css == other or clear, (css, other)
+
+
+@pytest.mark.parametrize("ruleset", ["d20", "d20_dr"])
+def test_a_phone_keeps_the_board_free(phone: object, ruleset: str) -> None:
+    page = phone
+    _open(page, f"{ruleset}-phone")
+    assert not page.locator("#f3-order[open]").count()  # shut, however few there are
+    panels = [".f3-head", "#f3-order", "#hud .f3-foot"]
+    _apart(page, *panels)
+    _click(page, square="A2")
+    for way, size in (("upright", PHONE["viewport"]), ("sideways", SIDEWAYS)):
+        page.set_viewport_size(size)
+        page.evaluate(FRAMES)
+        _apart(page, *panels, "#f3-result")
+        left, top, right, bottom = page.evaluate("viewLog.findLast(([what]) => what === 'fit')[1]")
+        assert (right - left) * (bottom - top) > 0.33
+        _shot(page, "phone", f"fight3d-{ruleset}-{way}")
+        # What a fold of the bar opens is whole, also one inside another.
+        for fold in page.locator("#hud .f3-bar > .f3-actions > .f3-pick > summary").all():
+            fold.click()
+            _apart(page, "#hud .f3-pick[open] > .f3-sheet")
+        page.keyboard.press("Escape")
+        walk = page.locator("#f3-walk")
+        if walk.locator("xpath=ancestor::details").count():
+            page.locator(".f3-pick:has(#f3-walk) > summary").click()
+        walk.locator(":scope > summary").click()
+        page.wait_for_function(
+            """() => {
+              const box = (css) => document.querySelector(css).getBoundingClientRect();
+              const sheet = box(".f3-pick[open] > .f3-sheet:is(#walk, :has(#walk))");
+              const button = box("#f3-walk > summary");
+              return box("#walk button").bottom <= sheet.bottom && button.height < 90;
+            }"""
+        )
+        for _ in range(2):
+            page.keyboard.press("Escape")
+        page.locator("#f3-order > summary").click()
+        _apart(page, "#f3-order .fight-order")
+        # A touch on the board shuts what lies over it.
+        touched = {"pointerType": "touch", "bubbles": True}
+        page.locator("#fight-canvas").dispatch_event("pointerdown", touched)
+        page.wait_for_function("!document.querySelector('#f3-order').open")
+
+
+def test_a_tapped_things_words_stand_above_the_bar(phone: object) -> None:
+    page = phone
+    fight = _open(page, "d20-tap")
+    page.locator(".f3-hint.touch").wait_for()
+    page.touchscreen.tap(195, 300)
+    tip = page.locator("#f3-tip")
+    page.evaluate("(who) => fightHost.point(JSON.stringify({ who }))", next(iter(fight["targets"])))
+    assert "% to hit" in tip.text_content() and "Tap again to do it" in tip.text_content()
+    page.evaluate(
+        "(at) => fightHost.point(JSON.stringify(at))", {"square": fight["reach"][0]["at"]}
+    )
+    assert tip.text_content().endswith("Tap again to walk there")
+    page.evaluate("fightHost.point(JSON.stringify({ square: 'B2' }))")
+    assert "Tap again" not in tip.text_content()  # a wall
+    _apart(page, "#f3-tip", "#hud .f3-bar", ".f3-head", "#f3-order")
+    page.mouse.move(195, 300)  # a mouse needs no second press
+    page.evaluate(
+        "(at) => fightHost.point(JSON.stringify(at))", {"square": fight["reach"][0]["at"]}
+    )
+    assert "Tap again" not in tip.text_content()
 
 
 # --- the view itself -----------------------------------------------------------------------
@@ -317,23 +413,28 @@ def _look(page: object, x: float, y: float) -> dict[str, str]:
 
 
 def _find(
-    page: object, square: str, who: str = "", stands: dict[str, str] | None = None
+    page: object,
+    square: str,
+    who: str = "",
+    stands: dict[str, str] | None = None,
+    start: tuple[float, float] = (550.0, 380.0),
+    step: tuple[float, float] = (70, 45),
 ) -> tuple[float, float]:
     """Where in the window a square lies, or who stands on it. The mouse feels its way: the view
     says what it points at, and the next try is that many squares nearer."""
     column, row = parse_square(square)
     stands = stands or {figure["id"]: figure["at"] for figure in _fight(page)["figures"]}
-    x, y = 550.0, 380.0
+    x, y = start
     for _ in range(25):
         at = _look(page, x, y)
         here = at.get("square") or stands.get(at.get("who"))
         if here == square:
             break
         if here is None:  # past the board's edge
-            x, y = (x + 550) / 2, (y + 380) / 2
+            x, y = (x + start[0]) / 2, (y + start[1]) / 2
             continue
-        x += (column - parse_square(here)[0]) * 70
-        y += (row - parse_square(here)[1]) * 45
+        x += (column - parse_square(here)[0]) * step[0]
+        y += (row - parse_square(here)[1]) * step[1]
     # Whoever stands there stands up from the middle of the square.
     for up in range(0, 140, 20):
         for side in (0, 25, -25, 50, -50):
@@ -376,6 +477,64 @@ def test_the_real_view_is_played_with_the_mouse(real_page: object, ruleset: str)
         page.wait_for_function(IDLE)
     page.get_by_role("heading", name="The fight is over").wait_for()
     _shot(page, "desktop", f"fight3d-real-{ruleset}")
+
+
+def _fingers(page: object, *ways: tuple[tuple[float, float], tuple[float, float]]) -> None:
+    """One or two fingers that go from one place to another, and are lifted."""
+    cdp = page.context.new_cdp_session(page)
+    for part in range(6):
+        at = [
+            {"id": n, "x": x + (x2 - x) * part / 5, "y": y + (y2 - y) * part / 5}
+            for n, ((x, y), (x2, y2)) in enumerate(ways)
+        ]
+        if not part:
+            for n in range(len(at)):
+                cdp.send(
+                    "Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": at[: n + 1]}
+                )
+        else:
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": at})
+        page.evaluate(FRAMES)
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    page.evaluate(FRAMES)
+
+
+@real
+def test_the_real_view_is_played_with_fingers(real_phone: object) -> None:
+    page = real_phone
+    _open(page, "d20_dr-touch")
+    small = {"start": (195.0, 300.0), "step": (45, 14)}
+    way, tip = _find(page, "C3", **small), page.locator("#f3-tip")
+    page.touchscreen.tap(*way)
+    tip.get_by_text("Tap again to walk there").wait_for()
+    assert _fight(page)["turn"] == 0  # the first tap only points
+    page.touchscreen.tap(*way)
+    page.wait_for_function("document.querySelector('#f3-said').textContent.includes('on C3')")
+    page.wait_for_function(IDLE)
+    assert not tip.is_visible()
+
+    # Neither a drag nor two fingers count as a tap.
+    x, y = _find(page, "D3", **small)
+    _fingers(page, ((x, y), (x, y + 60)))
+    assert not tip.is_visible() and _look(page, x, y) != {"square": "D3"}
+    assert _look(page, x, y + 60) == {"square": "D3"}
+    near = {json.dumps(_look(page, at, y + 60)) for at in range(20, 380, 30)}
+    page.touchscreen.tap(195, 180)  # past the board: what the mouse pointed at is forgotten
+    _fingers(page, ((x - 20, y + 60), (x - 60, y + 60)), ((x + 20, y + 60), (x + 60, y + 60)))
+    page.wait_for_timeout(500)
+    assert not tip.is_visible() and _fight(page)["turn"] == 1
+    assert len({json.dumps(_look(page, at, y + 60)) for at in range(20, 380, 30)}) < len(near)
+
+
+@real
+def test_the_speed_test_runs_on_a_phone(real_phone: object) -> None:
+    page = real_phone
+    page.goto("/admin")
+    page.get_by_role("link", name="Run the speed test").click()
+    page.wait_for_function(READY, timeout=60_000)
+    page.locator("#f3-rate").get_by_text("slowest").wait_for()
+    _apart(page, ".f3-head", "#f3-rate")
+    _shot(page, "phone", "fight3d-real-speed")
 
 
 @real

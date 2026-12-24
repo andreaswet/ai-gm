@@ -1,5 +1,5 @@
 extends Camera3D
-## The planning camera: it looks down at 45 to 55 degrees, is turned and moved by the mouse,
+## The planning camera: it looks down at 45 to 55 degrees, is turned and moved by hand,
 ## keeps its angle between turns, and slides only when what happens would be out of sight.
 ## For a kill or a big blow it goes low and close, and comes back.
 
@@ -111,6 +111,14 @@ func slide(by: Vector2) -> void:
 
 func zoom(steps: float) -> void:
 	_far = clampf(_far * pow(1.12, steps), NEAREST, FARTHEST)
+
+
+## Two fingers: the board turns and grows with them. Each is the way from one to the other.
+func pinch(was: Vector2, now: Vector2) -> void:
+	if was.length() < 1.0 or now.length() < 1.0:
+		return
+	_yaw += was.angle_to(now)
+	_far = clampf(_far * was.length() / now.length(), NEAREST, FARTHEST)
 
 
 ## Whether it still moves by itself.

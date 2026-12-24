@@ -338,7 +338,7 @@
         {% if board_floors %}
         <details class="fight-board" id="fight-board" tabindex="-1" open>
           <summary>Board · {{ board.board.name }}</summary>
-          {# Shown by play.js where the browser can draw it, on a wide screen only (D-259). #}
+          {# Shown by play.js where the browser can draw it (D-259, D-265). #}
           {% if has_fight3d %}<p class="board-3d" data-needs-3d hidden><a class="button secondary" href="{{ url_for('fight_3d', name=name).path }}">Fight in 3D</a></p>{% endif %}
           <figure class="board-figure">
             {% if board_floors|length == 1 %}

@@ -5,7 +5,9 @@ const page = document.querySelector("#fight3d");
 const canvas = document.querySelector("#fight-canvas");
 const get = (css) => page.querySelector(css);
 const still = window.matchMedia("(prefers-reduced-motion: reduce)");
-const wide = window.matchMedia("(min-width: 80rem)");
+// A phone: the layout in fight3d.css, upright or on its side (D-265).
+const small = window.matchMedia("(max-width: 79.99rem)");
+const sideways = window.matchMedia("(max-width: 79.99rem) and (orientation: landscape) and (max-height: 34rem)");
 const FAILED = "The turn could not be completed. Try again.";
 const read = (root) => JSON.parse(root.querySelector("#fight-data").textContent);
 
@@ -13,8 +15,9 @@ let view = null; // the Godot view, once it runs
 let data = read(document); // the fight as it is shown
 let busy = false; // a press is on its way or being acted out
 let chosen = null; // the attack picked in the bar, by its button
-let pointed = null; // what the mouse points at
+let pointed = null; // what the mouse points at, or what a finger tapped
 let mouse = { x: 0, y: 0, over: false };
+let touch = false; // whether a finger or a mouse was used last
 let acted = null; // called when the view has acted everything out
 let acting = []; // what is being acted out
 let hp = {}; // health while it is acted out
@@ -55,12 +58,13 @@ function lock(on) {
 
 function notice(words) {
   get("#hud .f3-notice")?.remove();
-  if (!words) return;
+  if (!words) return void edges();
   const line = document.createElement("p");
   line.className = "notice f3-notice";
   line.setAttribute("role", "alert");
   get("#hud .f3-foot").prepend(line);
   line.textContent = words;
+  edges();
 }
 
 async function send(form) {
@@ -153,6 +157,7 @@ function place(hud, next) {
   const order = old.querySelector("#f3-order");
   const now = document.adoptNode(hud);
   if (order && now.querySelector("#f3-order")) now.querySelector("#f3-order").open = order.open;
+  if (small.matches) shut(now, "#f3-told");
   old.replaceWith(now);
   data = next;
   view?.settle(JSON.stringify(next));
@@ -276,11 +281,22 @@ function line(words, kind) {
   return out;
 }
 
-// What stands beside the pointer: a square's way and what it leaves, or a foe's chances.
+// What a second tap on the same thing does.
+function again(one) {
+  if (get("#waiting")) return "";
+  if (!one) return "Tap again to walk there";
+  if (one.party) return heroLink(one.id) ? `Tap again for ${one.name}'s buttons` : "";
+  return rowsFor(one.id).length ? "Tap again to do it" : "";
+}
+
+const heroLink = (id) => get(`#hud [data-hero="${CSS.escape(id)}"]:not([aria-current])`);
+
+// What stands beside the mouse, or above the bar for a finger, which would hide it: a square's
+// way and what it leaves, or a foe's chances.
 function tip() {
   const box = get("#f3-tip");
   const lines = [];
-  if (pointed && mouse.over && !busy) {
+  if (pointed && (touch || mouse.over) && !busy) {
     const one = pointed.who && figure(pointed.who);
     if (one) {
       const [now, most] = one.hp ?? [];
@@ -292,16 +308,20 @@ function tip() {
         const more = others.filter((row) => row.button !== first.button);
         lines.push(...more.map((row) => line(`${row.label} · ${row.chance}% to hit`, "muted")));
       }
+      if (touch && again(one)) lines.push(line(again(one), "muted"));
     } else if (pointed.square && data.actor) {
       const row = data.reach.find((way) => way.at === pointed.square);
       const { unit } = data.map;
       lines.push(line(row ? `${row.at} · ${row.cost} ${unit}` : `${pointed.square} · out of reach this turn`));
       if (row) lines.push(line(`${row.left} ${unit} left to move after it`));
+      if (row && touch && again()) lines.push(line(again(), "muted"));
     }
   }
   box.hidden = !lines.length;
   box.replaceChildren(...lines);
-  if (!lines.length) return;
+  box.classList.toggle("touch", touch);
+  box.style.translate = "";
+  if (!lines.length || touch) return;
   const { offsetWidth: w, offsetHeight: h } = box;
   const foot = get("#hud .f3-foot")?.getBoundingClientRect().top ?? innerHeight;
   const x = mouse.x + 12 + w > innerWidth ? mouse.x - 12 - w : mouse.x + 12;
@@ -311,10 +331,11 @@ function tip() {
 
 function press({ who, square }) {
   if (busy) return;
+  page.classList.add("used");
   if (get("#waiting")) return void notice("Choose below first.");
   const one = who && figure(who);
   if (one?.party) {
-    get(`#hud [data-hero="${CSS.escape(who)}"]:not([aria-current])`)?.click();
+    heroLink(who)?.click();
   } else if (one) {
     const [row] = rowsFor(who);
     const forms = [...page.querySelectorAll("#hud form[data-button]")];
@@ -335,23 +356,48 @@ function mark() {
   tip();
 }
 
-// The part of the window no panel covers, so the camera keeps the fight in it.
-function fit() {
-  const box = (css) => get(css)?.getBoundingClientRect();
-  const order = box("#f3-order");
-  const story = get("#f3-told")?.open ? box("#f3-told") : null;
-  view?.fit(
-    story ? story.right / innerWidth : 0,
-    (box("#f3-result")?.bottom ?? 0) / innerHeight,
-    order && get("#f3-order").open ? order.left / innerWidth : 1,
-    (box("#hud .f3-foot")?.top ?? innerHeight) / innerHeight,
-  );
+// On a phone the turn order and the telling lie over the board when open.
+function shut(root, folds = "#f3-told, #f3-order") {
+  for (const fold of root.querySelectorAll(folds)) fold.open = false;
 }
 
-page.addEventListener("pointermove", (event) => {
-  mouse = { x: event.clientX, y: event.clientY, over: event.target === canvas };
-  tip();
-});
+// The part of the window no panel covers: left, top, right and bottom.
+function edges() {
+  const box = (css) => get(css)?.getBoundingClientRect();
+  const foot = box("#hud .f3-foot");
+  const order = box("#f3-order");
+  const story = get("#f3-told")?.open ? box("#f3-told") : null;
+  let free = [
+    story?.right ?? 0,
+    box("#f3-result")?.bottom ?? 0,
+    order && get("#f3-order").open ? order.left : innerWidth,
+    foot?.top ?? innerHeight,
+  ];
+  if (sideways.matches) {
+    free = [Math.max(box(".f3-head").right, box("#f3-result")?.right ?? 0), 0, foot?.left ?? innerWidth, innerHeight];
+  } else if (small.matches) {
+    const rows = [".f3-head", "#f3-result", "#f3-told > summary", "#f3-order > summary"];
+    free = [0, Math.max(...rows.map((css) => box(css)?.bottom ?? 0)), innerWidth, foot?.top ?? innerHeight];
+  }
+  page.style.setProperty("--f3-top", `${free[1]}px`);
+  page.style.setProperty("--f3-bottom", `${innerHeight - free[3]}px`);
+  return free;
+}
+
+// The camera keeps the fight in that part.
+function fit() {
+  const [left, top, right, bottom] = edges();
+  view?.fit(left / innerWidth, top / innerHeight, right / innerWidth, bottom / innerHeight);
+}
+
+for (const kind of ["pointerdown", "pointermove"]) {
+  page.addEventListener(kind, (event) => {
+    touch = event.pointerType === "touch";
+    mouse = { x: event.clientX, y: event.clientY, over: event.target === canvas };
+    if (kind === "pointerdown" && mouse.over && small.matches) shut(page);
+    tip();
+  });
+}
 // Godot takes every key while the canvas has the focus, Tab too: it never keeps it.
 canvas.addEventListener("focus", () => canvas.blur());
 page.addEventListener("submit", (event) => {
@@ -384,6 +430,10 @@ page.addEventListener("change", (event) => {
 });
 // A fold of the bar opens above the bar, over its own button.
 function above(fold) {
+  if (small.matches) { // fight3d.css places it; one inside another opens below its button
+    if (fold.closest(".f3-sheet")) fold.scrollIntoView({ block: "nearest" });
+    return;
+  }
   const sheet = fold.querySelector(":scope > .f3-sheet");
   const room = Math.max(0, sheet.offsetParent.clientWidth - sheet.offsetWidth);
   sheet.style.insetInlineStart = `${Math.min(fold.offsetLeft, room)}px`;
@@ -397,7 +447,10 @@ page.addEventListener("toggle", (event) => {
     if (fold.open) chosen = fold.dataset.button;
     else if (chosen === fold.dataset.button) chosen = null;
   }
-  if (fold.matches?.("#f3-told, #f3-order")) fit();
+  if (fold.matches?.("#f3-told, #f3-order")) {
+    if (small.matches && fold.open) shut(page, fold.id === "f3-told" ? "#f3-order" : "#f3-told");
+    fit();
+  }
   mark();
 }, true);
 document.addEventListener("keydown", (event) => {
@@ -474,7 +527,7 @@ function begin() {
     return;
   }
   const build = page.dataset.build;
-  if (!build || !wide.matches || !document.createElement("canvas").getContext("webgl2")) return cannot();
+  if (!build || !document.createElement("canvas").getContext("webgl2")) return cannot();
   canvas.addEventListener("webglcontextlost", cannot);
   const script = document.createElement("script");
   script.src = `${build}.js`;
@@ -494,4 +547,5 @@ function begin() {
   });
   document.head.append(script);
 }
+if (small.matches) shut(page);
 begin();

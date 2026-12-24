@@ -358,14 +358,13 @@ def _upkeep(state: GameState, plans: Sequence[Plan], now: int) -> list[StateDelt
             record["ended"][plan.id] = WON if plan.id != PACK else HEAD
             unseen.append(final)
     was = _record(state)["ended"]
-    for plan in plans:  # an adventure that ended this turn is a finished goal (D-159)
-        if plan.layer == ADVENTURE and plan.id in record["ended"] and plan.id not in was:
+    for plan in [p for p in plans if p.id in record["ended"] and p.id not in was]:
+        if plan.layer == ADVENTURE:  # one that ended this turn is a finished goal (D-159)
             record["finished"][plan.id] = state.turn
-            last = next((m.id for m in plan.moves if m.final), None)
-            beaten = record["ended"][plan.id] == BEATEN
-            if beaten and last in record["live"] and last not in record["shown"]:
-                record["done"].remove(last)  # beaten before it played out: it leaves no trace
-                record["stopped"].append(last)
+        for move in plan.moves if record["ended"][plan.id] == BEATEN else ():
+            if move.id in record["live"] and move.id not in record["shown"]:
+                record["done"].remove(move.id)  # still open and unseen: it never happened,
+                record["stopped"].append(move.id)  # so it leaves no trace
     over = {m.id for plan in plans if plan.id in record["ended"] for m in plan.moves}
     record["live"] = [mid for mid in record["live"] if mid not in over]  # traces stay
     moved = written != [p.to_json() for p in written_plans(state)]

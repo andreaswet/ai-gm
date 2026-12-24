@@ -240,7 +240,8 @@ def test_a_beaten_plan_moves_no_further_and_offers_nothing_live() -> None:
     state.clock = 6 * DAY  # every later move's day has come
     state = _apply(state, plan_upkeep(state, plans_of(state, None), UNITS))
     assert ended(state) == {"p1": BEATEN}
-    assert state.campaign[PLAN]["done"] == ["p1-open"] and state.campaign[PLAN]["live"] == []
+    record = state.campaign[PLAN]  # nobody saw the open move, so it never happened (D-332)
+    assert (record["done"], record["live"], record["stopped"]) == ([], [], ["p1-open"])
 
 
 def test_ids_of_the_wrong_type_are_refused_not_raised() -> None:

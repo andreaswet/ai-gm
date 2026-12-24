@@ -333,8 +333,9 @@ def test_a_final_move_that_lost_someone_it_needs_never_plays_out() -> None:
     assert (record["done"], record["stopped"]) == ([], ["end"])  # so its trace is never news
 
 
-def test_a_foe_killed_while_the_final_move_is_open_leaves_no_trace_of_it() -> None:
-    state, plan = _people("inn"), Plan("A lord.", (END,), (), foe="miller")
+@pytest.mark.parametrize("move", [END, replace(END, final=False, place="inn")])
+def test_a_foe_killed_while_a_move_is_open_and_unseen_leaves_no_trace_of_it(move: Move) -> None:
+    state, plan = _people("inn"), Plan("A lord.", (move,), (), foe="miller")
     for day in (9, 9, 10):
         state.clock = (day - 1) * DAY
         for delta in plan_upkeep(state, [plan], UNITS):

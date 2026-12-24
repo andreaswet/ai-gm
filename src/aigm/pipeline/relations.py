@@ -22,13 +22,12 @@ from aigm.core.standing import (
     group_score,
     holder,
     nations,
-    shut,
     step,
 )
 from aigm.core.state import IN_SIGHT_OF
 from aigm.pipeline.deaths import dead
 from aigm.pipeline.extraction import world_faction
-from aigm.ruleset import JSON, StateDelta
+from aigm.ruleset import JSON, NationRules, StateDelta
 
 FIRST_MEETINGS = {"afraid": -35, "hostile": -55, "wary": -15, "curious": 0, "welcoming": 10}
 """Where a score starts, by how the character first meets the player (D-067)."""
@@ -242,9 +241,10 @@ def groups_brief(state: GameState) -> str:
     )
 
 
-def nations_brief(state: GameState) -> str:
+def nations_brief(state: GameState, ruleset: object = None) -> str:
     """Narrator context: the nations that hold the place the player is at or fly their flag on
-    a ship here or in sight, and their standing with the player (D-256)."""
+    a ship here or in sight, and their standing with the player (D-256).
+    What that does is the ruleset's to say."""
     entities = {eid: e.attrs for eid, e in state.entities.items()}
     held = nations(entities)
     chain = [place.id for place in state.place_chain(state.scene.location)]
@@ -258,11 +258,11 @@ def nations_brief(state: GameState) -> str:
             continue
         line = f"- {nation['name']}, {step(group_score(nation))} toward the player"
         if nid == port:
-            line += ", holds this place" + (
-                " and shuts its ports to the player's ship" if shut(nation) else ""
-            )
+            line += ", holds this place"
         if flying:
             line += f"; its flag flies on: {', '.join(flying)}"
+        if isinstance(ruleset, NationRules) and (means := ruleset.nation_means(nation)):
+            line += f" ({means})"
         if nation.get("goal"):
             line += f"; wants: {nation['goal']}"
         if nation.get("description"):

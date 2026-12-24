@@ -161,6 +161,15 @@ def test_a_friendly_nations_ships_do_not_hunt(pack, rules):  # noqa: F811
     assert minds == {"holds"}
 
 
+def test_a_hunter_in_sight_gives_up_when_its_nation_becomes_a_friend(pack, rules):  # noqa: F811
+    after = next(a for a, _ in _met(pack, rules, 39) if a.places_in_sight(a.place_chain("gull")))
+    (ship,) = after.places_in_sight(after.place_chain("gull"))
+
+    assert rules.helm(after.to_json()).sights[0].does == "steers for you"
+    after.entities[ship.attrs["nation_flag"]].attrs["standing"] = {"score": 40}
+    assert rules.helm(after.to_json()).sights[0].does == "holds her course"
+
+
 def test_who_holds_a_place():
     entities = {
         "north": NORTH,
@@ -194,8 +203,9 @@ def test_the_narrator_hears_of_a_shut_port():
     assert nations_brief(state) == ""
     north = {k: v for k, v in NORTH.items() if k != "kind"}
     state.add(Entity("north", "faction", {**north, "standing": {"score": -50}}))
-    text = nations_brief(state)
-    assert "Unfriendly toward the player" in text and "shuts its ports" in text
+    text = nations_brief(state, with_rules_pack(SAMPLE))
+    assert "Unfriendly toward the player" in text and "ports are shut" in text
+    assert "shut" not in nations_brief(state)  # other rules shut nothing
 
 
 NATIONS = """

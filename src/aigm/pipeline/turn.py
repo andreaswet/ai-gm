@@ -2268,7 +2268,7 @@ class TurnPipeline:
         marks = order_marks(state, [a.actor for a, _ in also if a.actor not in pcs_then])
         new_state = _apply_scene(self.ruleset, new_state, marks, turn, laid, dropped)
         brief += player_factions(new_state) + groups_brief(new_state)
-        brief += nations_brief(new_state) + crimes_brief(new_state)
+        brief += nations_brief(new_state, self.ruleset) + crimes_brief(new_state)
         coins = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else {}
         brief += law_brief(new_state, self.ruleset, self.ruleset.clock_units(), coins)
         law_at = new_state.scene.location  # where the law met the player (D-143)

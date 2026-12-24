@@ -258,7 +258,7 @@ from aigm.pipeline.orders import (
     unmarked,
 )
 from aigm.pipeline.pace import pace_upkeep
-from aigm.pipeline.passages import passage_lines, passages_brief, with_waters, with_way
+from aigm.pipeline.passages import helm_of, passage_lines, passages_brief, with_waters, with_way
 from aigm.pipeline.paths import Waypoint, path_brief, path_refusal, trail_deltas
 from aigm.pipeline.people import (
     MORE_SCHEMA,
@@ -369,6 +369,7 @@ from aigm.pipeline.sites import (
     told_deltas,
     vague_sites,
 )
+from aigm.pipeline.skies import sky_brief, sky_deltas, sky_words
 from aigm.pipeline.sparks import spark_brief
 from aigm.pipeline.stalls import (
     TALKING_SCHEMA,
@@ -489,6 +490,7 @@ from aigm.ruleset import (
     RelatedActions,
     Resolution,
     Ruleset,
+    Sails,
     Sessions,
     StateDelta,
     StoryOnly,
@@ -931,6 +933,10 @@ class TurnPipeline:
     """The setting's free secrets, not tied to a place (D-195)."""
     adventure_kinds: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     """The setting's own words for an adventure's kind, added to the general lists (D-195)."""
+    climate: str | None = None
+    """The setting's climate, for the seasons (D-285)."""
+    campaign_seed: int = 0
+    """For the weather a ruleset gives a ship."""
     atlas: Atlas | None = None
     """The setting's world maps that code reads its geography from (D-217)."""
     round_start: GameState | None = None
@@ -2618,6 +2624,15 @@ class TurnPipeline:
             new_state, player_input, still, turn, dice, self.prompts.voices, silent
         )
         brief += voices
+        # The weather: the ship's own when the party has one at sea, else the land's (D-285).
+        words = ""
+        if isinstance(self.ruleset, Sails) and helm_of(self.ruleset, new_state, self.atlas):
+            words = self.ruleset.weather(new_state.to_json(), self.campaign_seed)
+        if not words:
+            turned = sky_deltas(new_state, clock_units, dice)
+            new_state = _apply_scene(self.ruleset, new_state, turned, turn, laid, dropped)
+            words = sky_words(new_state, clock_units, self.climate)
+        brief += sky_brief(words)
         # What the player did, for the models: the presses told, when there are no words.
         did = player_input or "; ".join(e.player_input for e in untold)
         done_now = [*presses, *([resolution] if resolution else [])]

@@ -106,6 +106,10 @@ notes = "Goblins sleep in the loft by day. A loose stone by the wheel hides a si
   series of missions handed out one after another. Code doesn't shuffle them;
   one is open at a time, and the next opens once the one before has been told
   and the party has then reached its site (D-156).
+- **Climate** is optional: `climate = "temperate"`, `"warm"` or `"cold"`, near the top
+  before the first `[[places]]` block. The seasons then follow the campaign's calendar, 90 days
+  each, and say how warm it is and whether snow falls. Without it the narrator gets only the sky,
+  such as light rain (D-285).
 
 ```toml
 [[rumors]]

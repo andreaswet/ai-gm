@@ -197,7 +197,7 @@ def test_the_gm_may_ask_for_one_omen_and_a_second_is_refused() -> None:
     sent, result = _turn(1, ask, _state(), omens=OMENS)
     assert "A dark omen happens now" in sent
     assert any(text in sent for text in (r.text for r in OMENS))
-    assert result.state.campaign == {"omen_day": 0}
+    assert result.state.campaign["omen_day"] == 0
     sent, _ = _turn(2, ask, result.state, omens=OMENS)  # no clock: one day, one omen
     assert "A dark omen happens now" not in sent
 
@@ -206,7 +206,7 @@ def test_an_omen_under_a_ruleset_with_coins_marks_the_clock_day() -> None:
     ask = {"kind": "freeform", "omen": {"reason": "the mood darkens"}}
     sent, result = _turn(1, ask, _state(), _Coined(), omens=OMENS)
     assert "A dark omen happens now" in sent
-    assert result.state.campaign == {"omen_day": 0}
+    assert result.state.campaign["omen_day"] == 0
 
 
 PLACES = {

@@ -22,6 +22,11 @@ ITEM_NAMES = "item_names"
 """The attribute holding what the story calls items kept under a rules name: the item's
 name to the story's, such as rations bought as a bag of apples (#923)."""
 
+ITEM_WEAR = "item_wear"
+"""The attribute holding how worn or ready carried things are, in the ruleset's own terms: by
+name, a list with one number for each thing that isn't as new. Each goes where its thing goes,
+so dropping and picking up repairs nothing (D-250)."""
+
 START_FOE = "start_foe"
 """The attribute holding a start foe's kind from the rules pack (D-129)."""
 
@@ -574,6 +579,69 @@ class GearSlots(Protocol):
     """Optional: the Items drawer as slots. Without it the drawer lists the items."""
 
     def gear_view(self, actor: str, state: JSON) -> GearView: ...
+
+
+@dataclass(frozen=True)
+class GearFact:
+    """One number of a thing on the Inventory page. ``better`` compares it with ``than``, the
+    same number of what is worn or held in its place now: 1 better, -1 worse."""
+
+    label: str
+    value: str
+    better: int = 0
+    than: str = ""
+
+
+@dataclass(frozen=True)
+class GearItem:
+    """One thing on the Inventory page (D-250): its ``group`` in the pack, one number or word
+    for its tile (``stat``), a ``state`` such as broken, and what may be done with it now."""
+
+    name: str
+    count: int = 1
+    group: str = ""
+    kind: str = ""
+    stat: str = ""
+    state: str = ""
+    facts: tuple[GearFact, ...] = ()
+    text: str = ""
+    moves: tuple[Button, ...] = ()
+    """The main move first. A button's id goes to :meth:`Ruleset.press`; its options are who
+    a thing can be given to."""
+
+
+@dataclass(frozen=True)
+class GearPlace:
+    """A place on the body, such as the head: what is there, or the words for nothing."""
+
+    id: str
+    item: GearItem | None
+    empty: str
+
+
+@dataclass(frozen=True)
+class GearPage:
+    """Everything a character wears, holds and carries, for the Inventory page (D-250)."""
+
+    body: tuple[GearPlace, ...]
+    pack: tuple[GearItem, ...]
+    load: Bar | None = None
+    """How many things they carry, of the most they can. ``ease`` is how many cost nothing,
+    and ``note`` says so, or what carrying more costs them now."""
+    ease: int = 0
+    note: str = ""
+
+    @property
+    def over(self) -> bool:
+        return self.load is not None and self.load.current > self.ease
+
+
+@runtime_checkable
+class Inventory(Protocol):
+    """Optional: an Inventory page of its own, for a ruleset that knows what sits where on
+    the body (D-250). Its buttons are the ones ``press`` knows as ``gear:...``."""
+
+    def gear_page(self, actor: str, state: JSON) -> GearPage: ...
 
 
 @dataclass(frozen=True)

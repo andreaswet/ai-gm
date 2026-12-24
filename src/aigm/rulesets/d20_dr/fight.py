@@ -143,10 +143,22 @@ def dr_for(
     return dr
 
 
-def over_carry(pack: RulesPack, char: JSON, clock: int) -> bool:
+def load(pack: RulesPack, char: JSON, clock: int) -> tuple[int, int]:
+    """How many things weigh the character down, and how many they carry with ease. Hats,
+    clothing and a gun's shot weigh nothing (D-250)."""
     held = char.get("items")
-    count = sum(v for v in held.values() if type(v) is int) if isinstance(held, dict) else 0
-    return count > pack.carry.base + sheet.ability(char, "strength", clock)
+    free = {n.lower() for n in (*pack.gear.hats, *pack.gear.armor, pack.gear.shot)}
+    count = sum(
+        n
+        for item, n in (held.items() if isinstance(held, dict) else ())
+        if type(n) is int and item.lower() not in free
+    )
+    return count, max(0, pack.carry.base + sheet.ability(char, "strength", clock))
+
+
+def over_carry(pack: RulesPack, char: JSON, clock: int) -> bool:
+    count, ease = load(pack, char, clock)
+    return count > ease
 
 
 def _now(pack: RulesPack, char: JSON, clock: int) -> list[Condition]:

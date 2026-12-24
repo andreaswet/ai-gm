@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime
+from functools import partial
 from hashlib import sha256
 from math import ceil
 from pathlib import Path
@@ -97,6 +98,7 @@ from .devnotes import (
     store_from_env,
     watch_errors,
 )
+from .item_art import art_of, layers, short_names
 from .markup import narration_blocks
 from .storage import StorageLimits, StorageMonitor, storage_entries
 
@@ -176,8 +178,10 @@ def create_app(
     templates = Jinja2Templates(directory=ASSETS / "templates")
     templates.env.filters["narration_blocks"] = narration_blocks
     templates.env.filters["initial"] = initial
+    templates.env.globals["art_of"] = art_of
     # Browsers keep static files for a day; a changed file gets a new address.
-    assets = sorted((ASSETS / "static").glob("*.*"))
+    static = ASSETS / "static"
+    assets = sorted([*static.glob("*.*"), *static.glob("items/*")])
     templates.env.globals["asset_version"] = sha256(
         b"".join(asset.read_bytes() for asset in assets)
     ).hexdigest()[:8]
@@ -562,6 +566,7 @@ def create_app(
         status_code: int = 200,
         error: str = "",
         action: str = "",
+        speaker: str = "",
         intent_turn: int | None = None,
         rules_turn: int | None = None,
         tell_error: str = "",
@@ -621,6 +626,7 @@ def create_app(
             # Nothing to rest from before turn 1; a start in a fight keeps its panel (#452).
             panel=session.panel(panel_actor) if history or session.turn_of() else None,
             panel_actor=panel_actor,
+            speaker=speaker if speaker in party_ids else "",
             first_moves=not history and summary.scene == OPENING_SCENE,
             turn_of=session.turn_of(),
             in_fight=session.in_fight(),
@@ -644,6 +650,7 @@ def create_app(
             profiles={p.id: p for p in session.people() if p.id in {e.id for e in scene.present}},
             scene_now=scene.display(),
             has_map=session.map_view() is not None,
+            has_inventory=session.has_inventory,
             course=ship.held if ship is not None else None,
             portraits=portraits,
             error=error,
@@ -679,14 +686,29 @@ def create_app(
 
     @app.get("/campaigns/{name}")
     def play(
-        request: Request, name: str, intent_turn: int | None = None, rules_turn: int | None = None
+        request: Request,
+        name: str,
+        intent_turn: int | None = None,
+        rules_turn: int | None = None,
+        say: str = "",
+        actor: str = "",
     ) -> Response:
+        """The play page. ``say`` is a line to start the text box with and ``actor`` who says
+        it, such as a hero using a thing from the Inventory page (D-250)."""
         with open_campaign(existing_campaign_path(name)) as session:
             if (pc := session.creating()) is not None:  # characters first (#223)
                 return RedirectResponse(
                     request.url_for("creator", name=name, pc=pc).path, status_code=303
                 )
-            return play_page(request, name, session, intent_turn=intent_turn, rules_turn=rules_turn)
+            return play_page(
+                request,
+                name,
+                session,
+                action=say[:200],
+                speaker=actor if say else "",
+                intent_turn=intent_turn,
+                rules_turn=rules_turn,
+            )
 
     def creator_page(
         request: Request,
@@ -826,6 +848,7 @@ def create_app(
             campaign_map=view,
             active_tab="map",
             has_map=True,
+            has_inventory=session.has_inventory,
             # The chart lines up with the setting's own map only.
             sea=sea if view.place is None and not view.found else None,
             sea_data=asdict(sea) if sea is not None else None,
@@ -888,6 +911,7 @@ def create_app(
             people=session.people(),
             active_tab="people",
             has_map=session.map_view() is not None,
+            has_inventory=session.has_inventory,
             portraits=portrait_ids(data_dir, name),
             error=error,
             error_for=error_for,
@@ -1130,6 +1154,7 @@ def create_app(
             if story.page > story.pages:
                 story = session.story(story.pages, STORY_PAGE_SIZE)
             has_map = session.map_view() is not None
+            has_inventory = session.has_inventory
             return render(
                 request,
                 "story.html",
@@ -1137,6 +1162,7 @@ def create_app(
                 story=story,
                 summary=session.summary(),
                 has_map=has_map,
+                has_inventory=has_inventory,
             )
 
     def storage_refusal(request: Request, name: str, action: str = "") -> Response | None:
@@ -1436,6 +1462,101 @@ def create_app(
                     request, name, session, status_code=503, tell_error=TELL_ERROR_MESSAGE
                 )
         return after_turn(request, name, result)
+
+    def inventory_page(
+        request: Request,
+        name: str,
+        session: CampaignSession,
+        *,
+        hero: str = "",
+        item: str = "",
+        said: str = "",
+        error: str = "",
+        status_code: int = 200,
+    ) -> Response:
+        """One hero's Inventory page (D-250). ``item`` is the thing chosen: a place on the
+        body, or the name of a thing in the pack."""
+        view = session.inventory()
+        if view is None:
+            raise HTTPException(404, "These rules have no inventory page.")
+        shown = next((h for h in view.heroes if h.id == hero), view.heroes[0])
+        worn = [p.id for p in shown.page.body if p.item]
+        keys = [*worn, *(i.name for i in shown.page.pack)]
+        if item not in keys:  # just put on, it is chosen where it sits now
+            item = next((p.id for p in shown.page.body if p.item and p.item.name == item), "")
+        chosen = item or next(iter([*worn[-1:], *keys]), "")
+        return render(
+            request,
+            "inventory.html",
+            status_code=status_code,
+            name=name,
+            view=view,
+            hero=shown,
+            chosen=chosen,
+            said=said,
+            error=error,
+            turn=session.summary().turn,
+            layers=layers(shown),
+            short=short_names({h.id: h.name for h in view.heroes}),
+            portraits=portrait_ids(data_dir, name),
+            has_map=session.map_view() is not None,
+            has_inventory=True,
+        )
+
+    @app.get("/campaigns/{name}/inventory")
+    def inventory(request: Request, name: str, hero: str = "", item: str = "") -> Response:
+        with open_campaign(existing_campaign_path(name)) as session:
+            if (pc := session.creating()) is not None:  # characters first (#223)
+                return RedirectResponse(
+                    request.url_for("creator", name=name, pc=pc).path, status_code=303
+                )
+            said = request.session.pop("moved", "")
+            return inventory_page(request, name, session, hero=hero, item=item, said=said)
+
+    @app.post("/campaigns/{name}/inventory")
+    def move_gear(
+        request: Request,
+        name: str,
+        hero: Field = "",
+        move: Field = "",
+        count: Field = "1",
+        item: Field = "",
+        after: Field = "",
+        csrf: Field = "",
+    ) -> Response:
+        """Do what a button on the Inventory page says. ``move`` is who it is given to, if
+        anyone, then ``|`` and the button's id; ``undo|`` and a number takes back the last
+        thing moved."""
+        verify_form(request, csrf)
+        path = existing_campaign_path(name)
+        if (refusal := storage_refusal(request, name)) is not None:
+            return refusal
+        to, _, button = move.partition("|")
+        with open_campaign(path) as session:
+            if already_played(session, after):
+                return after_turn(request, name, None)
+            show = partial(inventory_page, request, name, session, hero=hero, item=item)
+            try:
+                if to == "undo":
+                    session.undo_gear(int(button) if button.isdigit() else -1)
+                    done: object = "Undone."
+                else:
+                    number = int(count) if count.isdigit() else 1
+                    done = session.move_gear(hero, button, to or None, number)
+            except TurnWaitingError:
+                return show(status_code=409, error=WAITING_MESSAGE)
+            except (CampaignEndedError, LookupError) as exc:
+                return show(status_code=409, error=str(exc))
+            except IntentError as exc:
+                return show(status_code=400, error=f"{str(exc).rstrip('.')}.")
+            except Exception as exc:  # in a fight it plays a turn, which can fail
+                LOG.warning("Gear turn failed for campaign %s: %s", name, exc)
+                return show(status_code=503, error="The turn could not be completed. Try again.")
+        if not isinstance(done, str):
+            return after_turn(request, name, done)
+        request.session["moved"] = done
+        where = request.url_for("inventory", name=name).include_query_params(hero=hero, item=item)
+        return RedirectResponse(f"{where.path}?{where.query}", status_code=303)
 
     @app.post("/campaigns/{name}/choose")
     def choose(

@@ -578,3 +578,71 @@ def test_sailing_on_the_map(server: str, browser: object, size: str) -> None:
     _shot(page, size, "8-arrived")
     assert watch.problems == []
     page.close()
+
+
+@pytest.mark.parametrize("size", list(SIZES))
+def test_the_inventory_page(server: str, browser: object, size: str) -> None:
+    """Choose, wear, undo, drag and drop some of a stack without leaving the page (D-250)."""
+    data = Path(os.environ["AIGM_DATA_DIR"])
+    session = CampaignSession.create(
+        data / f"gear-{size}.sqlite3",
+        "d20_dr",
+        "Ann",
+        SEED,
+        providers_factory=fake_providers,
+        setting_id="saltreach",
+        rules_pack="sea",
+        data_dir=data,
+        start="own_ship",
+        more_names=["Bo"],
+    )
+    with session._open() as store:
+        session._state.entities["pc2"].attrs["items"] = {"lantern": 1}
+        hero = session._state.entities["player"].attrs
+        hero.update(weapon="Club", armor_item=None, armor=0, hat=None)
+        hero["items"] = {"Spear": 1, "Ring vest": 1, "Iron cap": 1, "ration": 3}
+        store.replace_initial_state(session._state)
+    width, height = SIZES[size]
+    page = browser.new_page(viewport={"width": width, "height": height})
+    watch = Watch(page)
+    expect = sync_api.expect
+    page.goto(f"{server}/login")
+    page.fill("input[name=password]", PASSWORD)
+    page.locator("form button[type=submit]").click()
+    page.goto(f"{server}/campaigns/gear-{size}/inventory")
+    chosen, said = page.locator(".regard:not([hidden]) h2"), page.locator(".said p")
+    main = page.locator(".regard:not([hidden]) [data-main]")
+    expect(chosen).to_have_text("Club")
+    page.locator('a.thing[data-key="Spear"]').click()
+    expect(chosen).to_have_text("Spear")
+    main.click()
+    expect(said).to_have_text("Spear in hand. Club put away.")
+    expect(page.locator('a.thing[data-key="hand"]')).to_have_attribute("aria-current", "true")
+    assert page.locator('.figure img[src*="held-pike"]').count() == 1
+    _shot(page, size, "inventory")
+    page.locator(".said button").click()
+    expect(said).to_have_text("Undone.")
+    expect(page.locator('a.thing[data-key="Spear"]')).to_be_visible()
+    if size == "desktop":
+        page.locator('a.thing[data-key="Ring vest"]').drag_to(page.locator(".figure"))
+        expect(said).to_have_text("Ring vest on.")
+        page.locator('a.thing[data-key="Iron cap"]').click()
+        page.keyboard.press("Enter")  # the chosen thing's main move
+        expect(said).to_have_text("Iron cap on.")
+    page.locator('a.thing[data-key="ration"]').click()
+    page.locator(".regard:not([hidden]) input[type=number]").fill("2")
+    page.locator('.regard:not([hidden]) button:has-text("Drop")').click()
+    expect(said).to_have_text("Dropped: 2 ration.")
+    expect(chosen).to_have_text("Ration")
+    assert page.evaluate(
+        "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
+    )
+    main.click()  # a thing the rules have no button for is used in the story
+    expect(page.locator("textarea[name=action]")).to_have_value("I use the ration ")
+    page.goto(f"{server}/campaigns/gear-{size}/inventory?hero=pc2&item=lantern")
+    main.click()  # and by the hero who carries it
+    expect(page.locator("textarea[name=action]")).to_have_value("I use the lantern ")
+    expect(page.locator("#actor")).to_have_value("pc2")
+    expect(page.locator("#acts-note")).to_have_text("Bo acts")
+    assert watch.problems == []
+    page.close()

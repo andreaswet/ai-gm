@@ -27,22 +27,26 @@ class LLMCall:
 
 @dataclass(frozen=True)
 class Leg:
-    """One stretch travelled between two turns, resolved by the ruleset alone (D-238)."""
+    """What the ruleset alone resolved between two turns: a stretch travelled (D-238), or
+    with ``gear`` a thing moved on the Inventory page (D-250)."""
 
     resolution: Resolution
     rolls: tuple[Roll, ...] = ()
+    gear: bool = False
 
     def to_json(self) -> JSON:
-        return {
+        data: JSON = {
             "resolution": resolution_to_json(self.resolution),
             "rolls": [roll_to_json(r) for r in self.rolls],
         }
+        return {**data, "gear": True} if self.gear else data
 
     @classmethod
     def from_json(cls, data: JSON) -> Leg:
         return cls(
             resolution_from_json(data["resolution"]),
             tuple(roll_from_json(r) for r in data.get("rolls", [])),
+            data.get("gear") is True,
         )
 
 
@@ -60,7 +64,13 @@ class Event:
     refused: list[str] = field(default_factory=list)
     """What code refused that the story may have shown, for the next turn (#867)."""
     legs: list[Leg] = field(default_factory=list)
-    """What the party travelled after this turn and before the next one, in order (D-238)."""
+    """What the party travelled, and the gear they moved, after this turn and before the
+    next one, in order (D-238, D-250)."""
+
+    @property
+    def sailed(self) -> list[Leg]:
+        """The stretches travelled, without the gear moved."""
+        return [leg for leg in self.legs if not leg.gear]
 
     def to_json(self) -> JSON:
         data: JSON = {

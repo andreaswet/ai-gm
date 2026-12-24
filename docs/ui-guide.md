@@ -31,7 +31,9 @@ Each panel, card and sheet uses the same order, top to bottom:
 Within a sheet, the fixed order is: health (HP, WP, conditions), attributes in
 one row, skills, abilities, weapons, then anything else. Settings and
 uploads go last. Items and coins are the sheet's Items tab (D-175). Where the ruleset
-gives slots (issue #582), the tab shows one line per item under its slot in the ruleset's words (such as worn, in hand, at hand, pack), then
+says what sits on the body, they have a page of their own instead, Inventory (D-250): what
+is worn on the left, the pack in the middle, the chosen thing and its buttons on the
+right. Where the ruleset gives slots (issue #582), the tab shows one line per item under its slot in the ruleset's words (such as worn, in hand, at hand, pack), then
 coins; the load is in the sheet's top band. A weapon in hand or at hand carries its Take in hand or Put away button
 on its row; a pack weapon row carries Take in hand behind a tap, inside the row's
 details, so a long pack shows no row of buttons. In a fight pack rows have no
@@ -79,6 +81,9 @@ breaks between words unless one word is wider than the column.
 | Choice explanation | One line per choice. |
 | Button sub-line | One line; reasons go in a fold (D-165). |
 | Cut-off content | Never. If something can overflow, it scrolls with a visible edge, or it folds. |
+
+On the Inventory page a tile's name keeps three lines and may then end in "…": the full name
+is beside it, with the chosen thing.
 
 Always check the **worst case**, not the usual one: 4 or more foes, 20 or more
 actions, 14 skills, long names and long item notes, a party of several
@@ -168,7 +173,8 @@ characters.
 - A line that starts with "?" asks the GM a question instead of playing a turn. The
   answer shows under the latest turn as "You asked the GM", in the story column, until
   the next turn; the composer's hint says so (D-223).
-- A campaign's pages show the tabs Play, Sheet and Map (when there is a map) and a
+- A campaign's pages show the tabs Play, Sheet, Inventory (when the ruleset has one, D-250)
+  and Map (when there is a map) and a
   cogwheel in the top bar, not the campaign's name. The cogwheel opens the settings
   menu: "All campaigns", then People and Story, then the settings (D-175).
 - When the server has a developer notes store, the settings menu also has "Write a
@@ -199,6 +205,9 @@ characters.
 - The play page is an open book on leather (D-190): grain and a gilt double
   rule on the pages, the player's words as a red rubric, rolls as a tinted slip,
   framed upright portraits in one gilt frame (D-203). Words that sit on the leather use `--on-leather`.
+- The Inventory page is a sail hung on a ship's wall (D-250). Its surfaces, brass and cloth
+  are tokens of their own at the top of `theme.css`, and its item and figure pictures are in
+  one folder, `static/items/`, so either can be replaced without touching the page.
 - Check every changed screen in both themes.
 
 ## 8. Readable and reachable
@@ -209,8 +218,9 @@ characters.
 - Smallest text 13 px (`0.8125rem`) on a phone.
 - Every control works with the keyboard and has a label. After a button
   press, focus goes to the latest turn, so its result is read out first.
-  One exception (D-244): a press that only walked, with the hero still to act and
-  no dice rolled, goes to the fight board.
+  Two exceptions: a press that only walked, with the hero still to act and no dice rolled,
+  goes to the fight board (D-244); and a change on the Inventory page needs no turn, so focus
+  stays on the thing and a status line says what changed (D-250).
 - Headings sit outside clickable fold summaries.
 - Respect reduced motion.
 

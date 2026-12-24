@@ -928,7 +928,9 @@
       {% endif %}
       {{ dice_panel(diced) }}
       {% set newest = waiting.turn if waiting else (history|last) %}
-      {% if newest and not (error or intent_error or overfull) %}{{ roll_show(newest) }}{% endif %}
+      {# Settled without a test: the strip shows it all, and the next press is beside it (D-305). #}
+      {% set strip_only = newest and newest.result and newest.combat_test == "" and newest.slip %}
+      {% if newest and not (error or intent_error or overfull or strip_only) %}{{ roll_show(newest) }}{% endif %}
       {% endif %}
     </div>
   </div>

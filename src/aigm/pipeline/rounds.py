@@ -63,21 +63,28 @@ def settles(ruleset: Ruleset, before: GameState, done: Resolution | None) -> boo
     a fight (D-253), and outside one what the ruleset calls ``settled`` (D-294)."""
     if before.fight:
         return isinstance(ruleset, FightTelling)
-    return is_business(done)
+    return _settled(done)
+
+
+def _settled(done: Resolution | None) -> bool:
+    return done is not None and done.success and done.details.get("settled") is True
 
 
 def is_business(done: Resolution | None) -> bool:
     """Whether the ruleset calls ``done`` plain business that needs no words of the GM's own.
-    The next told turn only mentions it: nothing else of that turn looks back at it (D-294)."""
-    return done is not None and done.success and done.details.get("settled") is True
+    The next told turn only mentions it: nothing else of that turn looks back at it (D-294).
+    What is settled but ``to_tell`` is told in full by that turn, as a fight's presses are,
+    and asks for no telling of its own (D-305)."""
+    return done is not None and _settled(done) and done.details.get("to_tell") is not True
 
 
 def tells_now(
     ruleset: Ruleset, before: GameState, now: GameState, results: Sequence[Resolution]
 ) -> bool:
     """Whether the GM tells the presses since ``before`` now: the ruleset says when a round
-    has ended or something big happened. A fight that is over is always told."""
-    if not results:
+    has ended or something big happened. A fight that is over is always told; what was
+    settled outside one waits for the next told turn (D-305)."""
+    if not results or before.fight is None and all(map(_settled, results)):
         return False
     if now.fight is None or not isinstance(ruleset, FightTelling):
         return True

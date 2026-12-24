@@ -909,6 +909,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 /* Focus lands on the new turn after a send so it is read out first; that is not a keyboard
    move, so no ring is drawn around the story (phones showed one after every turn). */
 #latest-turn:focus, #asked:focus, #done:focus { outline: none; }
+#latest-turn { scroll-margin-block-end: var(--space-4); }
 .turn + .ornament { margin-block: var(--space-4); }
 .turn p, .single-page .journal-entry, .prose.drop-cap { font-size: 1rem; line-height: 1.6; }
 /* The place a turn arrived at, in reading order before the narration (D-177). */

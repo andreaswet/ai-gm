@@ -184,6 +184,7 @@ DEFAULT_HP = 6
 NO_SHIPWRIGHT = "lets no shipwright work on"
 REST_KINDS = ("short", "long")
 SETTLED: JSON = {"settled": True, "test_label": ""}
+LOOTED: JSON = {**SETTLED, "to_tell": True}
 """Business in port that takes no time: the GM need not tell each piece of it (D-294)."""
 
 
@@ -1442,19 +1443,19 @@ class D20DR:
         if way == "cargo":
             what = action.params.get("what")
             summary, taken = prizes.plunder(changes, state, action.actor, what, self.pack)
-            told = {"notes": changes.notes, "test_label": "", "slip": [["Taken", taken]]}
+            told = {**LOOTED, "notes": changes.notes, "slip": [["Taken", taken]]}
             return Resolution(True, summary, deltas=changes.deltas, details=told)
         pcs = self._pcs(state, action.actor)
         if way == "cabin":
             summary, found = prizes.search(changes, state, action.actor, pcs, self.pack, dice)
             slip = [["Found", ", ".join(found)]]
-            told = {"notes": changes.notes, "papers": True, "test_label": "", "slip": slip}
+            told = {**LOOTED, "notes": changes.notes, "papers": True, "slip": slip}
             return Resolution(True, summary, deltas=changes.deltas, details=told)
         if way == "crew":
             summary, count = prizes.capture(changes, state, action.actor, self.pack, dice)
-            slip = {"test_label": "", "slip": [["Captured", f"{count} crew"]]}
-            notes = {"notes": changes.notes, "captured": True, **slip}
-            return Resolution(True, summary, deltas=changes.deltas, details=notes)
+            slip = [["Captured", f"{count} crew"]]
+            told = {**LOOTED, "notes": changes.notes, "captured": True, "slip": slip}
+            return Resolution(True, summary, deltas=changes.deltas, details=told)
         summary = prizes.settle(
             changes, state, action.actor, pcs, way, old, self.pack.ships, self.pack.sea
         )

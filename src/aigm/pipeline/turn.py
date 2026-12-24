@@ -650,7 +650,7 @@ class TurnPrompts:
     """What an errand that didn't go well turned into, a line each (D-275)."""
     habit: str = field(default_factory=lambda: load_fragment("habit", 1))
     """The narrator's worst habit in the last tellings, one a turn (D-269)."""
-    round: str = field(default_factory=lambda: load_fragment("round", 1))
+    round: str = field(default_factory=lambda: load_fragment("round", 2))
     business: str = field(default_factory=lambda: load_fragment("business", 1))
     """The fight presses told with this turn, for the narrator's brief (D-253)."""
     find: str = field(default_factory=lambda: load_fragment("find", 1))
@@ -2449,9 +2449,10 @@ class TurnPipeline:
         brief += false_brief(new_state, false_leads(new_state), self.prompts.false_leads)
         looks = (self.prompts.hold_seen, self.prompts.hold_aboard, self.prompts.hold)
         brief += holds_brief(new_state, self.ruleset, *looks)
-        if resolution is not None and resolution.details.get("papers") is True:  # D-268
+        told_now = [r.details for r in (*presses, resolution) if r is not None]
+        if any(d.get("papers") is True for d in told_now):  # D-268
             brief += f"\n{self.prompts.papers}"
-        if resolution is not None and resolution.details.get("captured") is True:  # D-290
+        if any(d.get("captured") is True for d in told_now):  # D-290
             brief += f"\n{self.prompts.captured}"
         brief += keepsakes_text(new_state, self.ruleset, self.prompts.keepsakes)
         if torn := map_lines(new_state):

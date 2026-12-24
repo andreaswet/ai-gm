@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import shutil
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,7 @@ from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPrompts, replay
 from aigm.pipeline.names import rarer_names
 from aigm.session import CampaignSession
+from aigm.session.campaign import use_setting
 from aigm.session.settings import SettingPackError, load_setting_pack
 
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "settings" / "brackenreach"
@@ -115,7 +117,7 @@ def test_a_campaign_saves_and_shows_the_swapped_name(tmp_path: Path) -> None:
                 memory=scratch,
                 prompts=TurnPrompts.load(),
                 player_id=game._player_id,
-                names=game.setting.names,
+                prepare=partial(use_setting, setting=game.setting, state=before),
             )
         assert again.event.narration == event.narration
         assert again.state.entities["healer"].attrs["name"] == name

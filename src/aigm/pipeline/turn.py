@@ -21,7 +21,7 @@ import hashlib
 import json
 import logging
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from string import Template
 from typing import Any, Protocol
@@ -3930,11 +3930,9 @@ def replay(
     prompts: TurnPrompts,
     player_id: str,
     retrieve_k: int = 8,
-    names: Mapping[str, tuple[str, ...]] | None = None,
-    atlas: Atlas | None = None,
+    prepare: Callable[[TurnPipeline], None] | None = None,
     round_start: GameState | None = None,
     campaign_seed: int = 0,
-    climate: str | None = None,
 ) -> TurnResult:
     """Re-run a stored turn from the state before it, its seed and its logged LLM output.
 
@@ -3943,13 +3941,12 @@ def replay(
 
     ``memory`` receives the replayed writes; pass a scratch store to leave the
     campaign untouched. The player's picks at a waiting roll are made again in
-    order (D-038). Pass the setting's ``names``
-    to swap overused names as the turn did (#232), and its ``atlas`` so an action bound
-    for a place on the map takes the same way there (D-217); a pressed action keeps the
-    way it was stored with. A turn that told fight presses needs those presses in
-    ``memory`` and the state before the first of them as ``round_start`` (D-253).
-    Pass the ``campaign_seed`` and the setting's ``climate`` for the narrator to be told the
-    same weather (D-285).
+    order (D-038). ``prepare`` gives the pipeline the setting's content as the turn had it
+    (:func:`aigm.session.campaign.use_setting`): without it a turn that rolled the setting's
+    tables or met its foes rolls otherwise (#786). A pressed action keeps the way it was stored
+    with (D-217). A turn that told fight presses needs those presses in ``memory`` and the
+    state before the first of them as ``round_start`` (D-253). Pass the ``campaign_seed`` for
+    the narrator to be told the same weather (D-285).
     """
     scripted: dict[str, list[Completion]] = {role: [] for role in (*ROLES, "sheet", SUMMARY, PREP)}
     for call in event.llm_calls:
@@ -3966,11 +3963,10 @@ def replay(
     if scripted[PREP]:
         providers = replace(providers, prep=FakeProvider(scripted[PREP]))
     pipeline = TurnPipeline(ruleset, providers, memory, prompts, player_id, retrieve_k)
-    pipeline.names = names or {}
-    pipeline.atlas = atlas
+    if prepare is not None:
+        prepare(pipeline)
     pipeline.round_start = round_start
     pipeline.campaign_seed = campaign_seed
-    pipeline.climate = climate
     if is_telling(event):
         return pipeline.tell(state, event.seed)
     actor = event.action.actor if event.action else None

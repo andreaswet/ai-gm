@@ -1600,39 +1600,8 @@ class CampaignSession:
     def _pipeline(self, store: MemoryStore, text: str) -> TurnPipeline:
         providers = self._providers_factory(text)
         pipeline = TurnPipeline(self.ruleset, providers, store, self._prompts, self._player_id)
-        if self.setting is not None and self.setting.personalities:
-            pipeline.personalities = self.setting.personalities
         if self.setting is not None:
-            pipeline.names = self.setting.names
-            pipeline.job_examples = self.setting.job_examples
-            pipeline.sparks = self.setting.sparks
-            pipeline.boards = self.setting.boards
-            pipeline.place_kinds = self.setting.place_kinds
-            pipeline.decks = self.setting.decks
-            pipeline.place_notes = self.setting.place_notes
-            party = len(self._state.pcs(self._player_id))
-            pipeline.place_foes = _waiting_foes(self.setting, party)
-            pipeline.background = self.setting.background
-            pipeline.lore = self.setting.lore
-            pipeline.rumors = self.setting.rumors
-            pipeline.goal = self.setting.goal
-            pipeline.gates = self.setting.gates
-            pipeline.encounters = self.setting.encounters
-            pipeline.new_places = self.setting.new_places
-            pipeline.tables = self.setting.tables
-            pipeline.asks = self.setting.asks
-            pipeline.omens = self.setting.omens
-            pipeline.hidden_plan = self.setting.plan
-            pipeline.curse = self.setting.curse
-            pipeline.endings = self.setting.endings
-            pipeline.adventure_kinds = self.setting.adventure_kinds
-            pipeline.secrets = self.setting.secrets
-            pipeline.threats = self.setting.threats
-            pipeline.waypoints = self.setting.waypoints
-            pipeline.sites = self.setting.sites
-            pipeline.pack_places = frozenset(p.id for p in self.setting.places)
-            pipeline.atlas = self.setting.atlas
-            pipeline.climate = self.setting.climate
+            use_setting(pipeline, self.setting, self._state)
         pipeline.campaign_seed = self._campaign_seed
         pipeline.round_start = self._round_start
         return pipeline
@@ -2666,6 +2635,42 @@ def _sailed(event: Event) -> tuple[str, ...]:
 def _done(moved: Resolution) -> str:
     """What moving a thing did, in the ruleset's own line for the player."""
     return str(moved.details.get("done", f"{moved.summary}."))
+
+
+def use_setting(pipeline: TurnPipeline, setting: SettingPack, state: GameState) -> None:
+    """Give ``pipeline`` the setting's content for a turn from ``state``: a live turn and its
+    :func:`~aigm.pipeline.replay` read the same tables, plan and foes, so they roll the same."""
+    if setting.personalities:
+        pipeline.personalities = setting.personalities
+    pipeline.names = setting.names
+    pipeline.job_examples = setting.job_examples
+    pipeline.sparks = setting.sparks
+    pipeline.boards = setting.boards
+    pipeline.place_kinds = setting.place_kinds
+    pipeline.decks = setting.decks
+    pipeline.place_notes = setting.place_notes
+    pipeline.place_foes = _waiting_foes(setting, len(state.pcs(pipeline.player_id)))
+    pipeline.background = setting.background
+    pipeline.lore = setting.lore
+    pipeline.rumors = setting.rumors
+    pipeline.goal = setting.goal
+    pipeline.gates = setting.gates
+    pipeline.encounters = setting.encounters
+    pipeline.new_places = setting.new_places
+    pipeline.tables = setting.tables
+    pipeline.asks = setting.asks
+    pipeline.omens = setting.omens
+    pipeline.hidden_plan = setting.plan
+    pipeline.curse = setting.curse
+    pipeline.endings = setting.endings
+    pipeline.adventure_kinds = setting.adventure_kinds
+    pipeline.secrets = setting.secrets
+    pipeline.threats = setting.threats
+    pipeline.waypoints = setting.waypoints
+    pipeline.sites = setting.sites
+    pipeline.pack_places = frozenset(p.id for p in setting.places)
+    pipeline.atlas = setting.atlas
+    pipeline.climate = setting.climate
 
 
 def _waiting_foes(setting: SettingPack, party: int) -> dict[str, list[Entity]]:

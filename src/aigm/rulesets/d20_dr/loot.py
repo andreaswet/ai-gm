@@ -105,8 +105,8 @@ def read(sea: Mapping[str, Any]) -> dict[str, Any]:
         carries = row.get("goods", [])
         if not isinstance(carries, list) or any(what not in goods for what in carries):
             raise ValueError(f"{at}.goods lists names from sea.goods")
-        if carries and all(goods[what].most for what in carries):
-            raise ValueError(f"{at}.goods needs one of the goods without a most")
+        if goods and all(goods[what].most for what in carries or goods):
+            raise ValueError(f"{at} must be able to carry one of the goods without a most")
         rolls = ("silver", "stores", "timber", "join")
         kinds[name] = Kind(
             (full[0], full[1]),

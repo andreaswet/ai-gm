@@ -219,6 +219,10 @@ def test_the_pack_is_checked(rs):
         ({"loot": {"a": {"full": [50, 10]}}}, "in percent"),
         ({"loot": {"a": {"full": [0, 10], "goods": ["Rope"]}}}, "names from"),
         ({**good, "goods": {"Rope": {"price": 5, "most": 1}}}, "without a most"),
+        (  # the same when the ship may carry anything on the list
+            {"goods": {"Rope": {"price": 5, "most": 1}}, "loot": {"a": {"full": [0, 10]}}},
+            "without a most",
+        ),
         ({"loot": {"a": {"full": [0, 10], "relic": 0.25}}}, "one decimal"),
     ):
         with pytest.raises(ValueError, match=why):

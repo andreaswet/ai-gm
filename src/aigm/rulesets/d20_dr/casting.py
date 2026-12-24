@@ -661,16 +661,21 @@ def use_power(
     return _work(pack, changes, eid, name, power, targets, dice, party, over, "It fails.")
 
 
-def dawn(pack: RulesPack, changes: Changes, party: list[str], dice: Dice) -> None:
+def dawn(
+    pack: RulesPack, changes: Changes, party: list[str], dice: Dice, harmless: bool = False
+) -> None:
     """At each dawn: the hungry who did not feed the day before lose HP, luck that is
     rolled daily is rolled anew, and a ritual left unused costs HP before the spirits bring
-    a new one. A character's first check notes the day and brings the first ritual."""
+    a new one. A character's first check notes the day and brings the first ritual. A
+    ``harmless`` dawn passes over those whom one may hurt (D-341)."""
     today = changes.clock // DAY
     for eid in party:
         if eid not in changes:
             continue
         char = changes[eid]
         held = [f for f, _ in features.held(pack.features, char)]
+        if harmless and any(f.hunger or f.dawn_ritual or f.dries_out for f in held):
+            continue
         if sheet.is_dead(char):
             if any(f.dries_out for f in held) and type(char.get(SOAKED)) is int:
                 if char[SOAKED] < today:  # days spent dead are not dry days

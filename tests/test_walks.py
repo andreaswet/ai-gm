@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from aigm.core.clock import clock_label
+from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.pipeline import Providers
 from aigm.pipeline.walks import walk_miles, walk_time
@@ -173,3 +174,43 @@ def test_a_size_needs_a_map(tmp_path: Path) -> None:
     toml.write_text(toml.read_text().replace('map = "map.png"\n', "", 1))
     with pytest.raises(SettingPackError, match="needs a map"):
         load_setting_pack(pack)
+
+
+def test_the_rules_catch_up_with_the_hour(tmp_path: Path) -> None:
+    """A dawn on the way ends summons and renews luck before the next
+    action, and the narrator hears of it (D-341)."""
+    data = _data(tmp_path)
+    path = tmp_path / "c.sqlite3"
+    game = _game(tmp_path, data)
+    state = game._state
+    state.clock = DAY - HOUR
+    state.entities["player"].attrs |= {"features": ["cat luck"], "_dawn": 0, "luck": 0}
+    hand = {"name": "Grave hand", "companion": True, "_summoned": {"by": "player", "until": DAY}}
+    state.entities["hand"] = type(state.entities["player"])("hand", "character", hand)
+    state.scene.present.append("hand")
+    with game._open() as store:
+        store.replace_initial_state(state)
+    game, _ = _go(path, data, GOES, "reedcross")
+    now = game._state
+    assert now.clock > DAY and "hand" not in now.scene.present
+    luck = now.entities["player"].attrs["luck"]
+    assert luck >= 1
+    notes = ["Grave hand is gone with the dawn.", f"Ann has {luck} luck today."]
+    with game._open() as store:
+        (event,) = store.recent_events(1)
+    assert event.resolution is not None and event.resolution.details["hour_brought"] == notes
+    again, sent = _go(path, data, '{"kind":"freeform"}', now.scene.location or "")
+    assert f"heard of it yet: {' '.join(notes)}" in sent
+    assert again._state.entities["player"].attrs["luck"] == luck  # rolled once a day
+
+
+def test_what_hurts_waits_for_the_upkeep() -> None:
+    hero = {"kind": "character", "name": "Ann", "hp": 5, "_dawn": 0}
+    state = {
+        "entities": {"player": {**hero, "features": ["cat luck", "rot"]}},
+        "scene": {"present": ["player"]},
+        "clock": DAY,
+    }
+    assert DR.catch_up(state, Dice(1)) is None
+    later = DR.upkeep(state, Dice(1))
+    assert later is not None and "did not feed" in later.details["notes"][0]

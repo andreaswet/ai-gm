@@ -207,6 +207,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "focus.v1.md",
         "errand.v1.md",
         "question.v1.md",
+        "later.v1.md",
         "refused.v1.md",
         "sailed.v4.md",
         "ruled.v1.md",

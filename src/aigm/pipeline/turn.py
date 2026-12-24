@@ -473,6 +473,7 @@ from aigm.ruleset import (
     TYPED,
     Action,
     Boardings,
+    CatchesUp,
     Choice,
     ClockUnit,
     Coins,
@@ -522,6 +523,9 @@ GM_ROLES = ("foe",)
 """Roles the intent model plays as the GM after the intent step (D-045)."""
 
 
+HOUR_BROUGHT = "hour_brought"
+"""In a resolution's details: what the hour changed after the story was told (D-341)."""
+
 _SHAPE_WORDS = re.compile(r"\b(IDs?|lists?|objects?|must be|whole number)\b", re.IGNORECASE)
 
 
@@ -531,6 +535,12 @@ def refused_brief(last: Event | None, template: str) -> str:
     if last is None or not last.refused:
         return ""
     return "\n" + Template(template).safe_substitute(lines="; ".join(last.refused))
+
+
+def later_brief(last: Event | None, template: str) -> str:
+    """The narrator's line for what the hour changed after last turn's story (D-341)."""
+    lines = last.resolution.details.get(HOUR_BROUGHT) if last and last.resolution else None
+    return "\n" + Template(template).safe_substitute(lines=" ".join(lines)) if lines else ""
 
 
 def ruled_brief(lines: Sequence[str], template: str) -> str:
@@ -654,6 +664,8 @@ class TurnPrompts:
     piece: str = field(default_factory=lambda: load_fragment("piece", 1))
     """How to handle a hidden piece at its site, added to the narrator's brief (D-127)."""
     shut: str = field(default_factory=lambda: load_fragment("shut", 1))
+    later: str = field(default_factory=lambda: load_fragment("later", 1))
+    """What the hour changed after last turn's story (D-341)."""
     refused: str = field(default_factory=lambda: load_fragment("refused", 1))
     sailed: str = field(default_factory=lambda: load_fragment("sailed", 4))
     ruled: str = field(default_factory=lambda: load_fragment("ruled", 1))
@@ -2111,6 +2123,7 @@ class TurnPipeline:
         # 3a. Rules that run every turn, such as death rolls (D-035)
         if not telling:  # the presses it tells have had theirs
             new_state, resolution = self._upkeep(new_state, resolution, dice, turn)
+        upkept = new_state.clock  # the hour the rules last looked at
 
         # 3b. The foes' attacks, after the player's action (D-033)
         # Giving up to the law that came to stop the fight: no more blows (D-143).
@@ -2321,6 +2334,7 @@ class TurnPipeline:
             if len(set(names)) > 1:  # one hero's flight and trip are both "you"
                 brief += _acting_pcs(new_state, names)
         brief += refused_brief(recent[-1] if recent else None, self.prompts.refused)
+        brief += later_brief(recent[-1] if recent else None, self.prompts.later)
         sailed = recent[-1] if recent else self.memory.opening()
         brief += passages_brief(sailed, self.prompts.sailed)
         # 3c. An encounter the ruleset rolled: from the setting's table or made up (D-128).
@@ -3236,6 +3250,10 @@ class TurnPipeline:
         if self.providers.summary is not None and story_due(turn, len(untold)):
             self._story(story, story_turn, turn, narration, calls)
 
+        # 6f'. Time that passed since, as on a walk: what the hour ends or renews (D-341).
+        if new_state.clock > upkept:
+            new_state, resolution = self._catch_up(new_state, resolution, dice, extracted)
+
         # 6g. Groups' standing from deeds code keeps (#766), then the record of what
         # changed, from what code applied this turn (D-195).
         new_state = self._record_changes(
@@ -3471,6 +3489,28 @@ class TurnPipeline:
         if notes:  # the action's notes and upkeep's both reach the narrator
             merged["notes"] = notes
         return state, replace(resolution, deltas=[*resolution.deltas, *committed], details=merged)
+
+    def _catch_up(
+        self,
+        state: GameState,
+        resolution: Resolution | None,
+        dice: Dice,
+        extracted: list[StateDelta],
+    ) -> tuple[GameState, Resolution | None]:
+        """Let the rules catch up with a clock that moved after the upkeep, so the player's
+        next action meets the hour as it is. The narrator tells it on the next turn."""
+        if not isinstance(self.ruleset, CatchesUp):
+            return state, resolution
+        done = self.ruleset.catch_up(state.to_json(), dice)
+        if done is None:
+            return state, resolution
+        state, committed = self._apply_resolution(state, done.deltas, state.turn)
+        extracted += committed
+        if notes := done.details.get("notes"):
+            resolution = resolution or Resolution(True, "")
+            details = {**resolution.details, HOUR_BROUGHT: notes}
+            resolution = replace(resolution, details=details)
+        return state, resolution
 
     def _apply_results(
         self,

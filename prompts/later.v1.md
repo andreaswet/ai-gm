@@ -1,0 +1,1 @@
+After last turn's story the hour brought this, and the player hasn't heard of it yet: $lines Show it in passing where it can be seen, as something that has already happened, then go on with this turn.

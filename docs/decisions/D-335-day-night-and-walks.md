@@ -13,7 +13,7 @@
 - **A place's foes and an encounter row can be for `day` or `night` only.** Such foes leave the scene when their hours are over and come back when they return, unless dead, with the party, or in a fight. On a clock that doesn't tell day from night they are always there.
 - **The Map tab says "2 hours on foot"** in a place's panel, and the turn that arrives there says it too. No text names an hour of the clock.
 
-**Why:** an island whose dead walk at night needs a night, and a night that comes by itself needs walks that take time. The time of a trip was the extractor's guess, so it often took none (golden rule 7).
+**Why:** an island whose dead walk at night needs a night, and a night that comes by itself needs walks that take time. Until now a trip on foot took no time on the clock at all.
 
 **Not in this decision:** routes along roads, travel by night being slower, and rest. Straight lines are short by a little, and the slow pace makes up for it.
 

@@ -3312,6 +3312,16 @@ class D20DR:
                 details[acts.UPKEEP] = changes.watch.acts
         return Resolution(True, " ".join(changes.notes), changes.deltas, details)
 
+    def catch_up(self, state: JSON, dice: Dice) -> Resolution | None:
+        """Summoned creatures leave at dawn, and luck rolled daily is rolled anew (D-341)."""
+        changes = Changes(state)
+        present = (state.get("scene") or {}).get("present") or []
+        casting.dismiss(changes, _party(state), list(present))
+        casting.dawn(self.pack, changes, _heroes(state), dice, harmless=True)
+        if not changes.deltas:
+            return None
+        return Resolution(True, "", changes.deltas, {"notes": changes.notes})
+
     def campaign_over(self, state: JSON, pcs: list[str]) -> bool:
         entities = state["entities"]
         gone = [entities.get(pc) or {} for pc in pcs]

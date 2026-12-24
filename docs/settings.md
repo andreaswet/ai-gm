@@ -136,7 +136,7 @@ site = "old_mill"
   `goes = { <person> = "<place>" }`; code makes it so when the move happens without the
   party. When the party is there, the story decides, and while one of these people is with
   the party elsewhere the move waits. `needs = ["<person>"]` names who else must be alive
-  for it, and `after = "<move>"` the earlier move it follows from. A move that needs the
+  for it, and `after = "<move>"` the earlier move it follows from, on the same day or before. A move that needs the
   dead never happens, nor does what follows from it; a final move stopped so ends the plan.
 
 ```toml

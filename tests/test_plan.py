@@ -251,6 +251,43 @@ def test_a_beaten_plans_unseen_move_changes_nobody() -> None:
     assert "dead" not in state.entities["miller"].attrs
 
 
+def _run(moves: tuple[Move, ...], state: GameState, *days: int) -> GameState:
+    for day in days:
+        state.clock = (day - 1) * DAY
+        for delta in plan_upkeep(state, (Plan("The bailiff wants the mill.", moves),), UNITS):
+            state = apply_delta(state, delta)
+    return state
+
+
+END = Move("end", 9, "mill", "He takes the mill.", "New locks.", True, needs=("ada",))
+
+
+def test_an_unseen_move_that_lost_someone_it_needs_changes_nobody() -> None:
+    duel = Move("duel", 2, "ford", "Ada ambushes Hob.", "x", dies=("miller",), needs=("ada",))
+    state = _run((duel, END), _people("ford"), 2)
+    assert _record(state)["live"] == ["duel"]
+    state.entities["ada"].attrs["dead"] = True
+    state.scene = Scene("inn", ["pc"])
+    state = _run((duel, END), state, 2)
+    assert (_record(state)["done"], _record(state)["stopped"]) == ([], ["duel"])
+    assert "dead" not in state.entities["miller"].attrs
+
+
+def test_moves_happen_in_the_order_of_their_days_however_far_the_clock_jumps() -> None:
+    death = Move("death", 3, "ford", "Hob dies.", "x", dies=("miller",))
+    wedding = Move("wed", 2, "mill", "Hob weds.", "y", needs=("miller",))
+    for days in ((4,), (2, 3, 4)):
+        state = _run((death, wedding, END), _people("inn"), *days)
+        assert _record(state)["done"] == ["wed", "death"]
+
+
+def test_a_final_move_that_lost_someone_it_needs_never_plays_out() -> None:
+    state = _run((END,), _people("inn"), 9)
+    assert _record(state)["live"] == ["end"]
+    state.entities["ada"].attrs["dead"] = True
+    assert _record(_run((END,), state, 10))["ended"] == {"pack": "beaten"}
+
+
 def test_a_move_does_not_move_someone_who_died_before_it_was_left() -> None:
     state = _days(_people("ford"), 2)
     state.entities["miller"].attrs |= {"dead": True, LAST_PLACE: "mill"}
@@ -347,6 +384,7 @@ def test_a_pack_plan_loads_and_bad_ones_are_refused(tmp_path: Path) -> None:
     for good, wrong in (
         ('foe = "hob"', 'foe = "nobody"'),
         ('after = "fire"', 'after = "flight"'),
+        ("day = 3", "day = 1"),  # before the move it follows
         ('dies = ["hob"]', 'dies = ["mill"]'),
         ('ada = "mill"', 'ada = "ada"'),
         ('ada = "mill"', 'nobody = "mill"'),

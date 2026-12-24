@@ -292,32 +292,24 @@ def plan_upkeep(
         if move.final or move.place in here or pace(state) == OFF:
             continue
         record["live"].remove(move.id)
-        if move.id in record["shown"] or any(
-            move in plan.moves and plan.id in record["ended"] for plan in plans
-        ):
-            continue
-        if any(who in state.scene.present for who in move.changed):
-            record["done"].remove(move.id)  # the party took them along, so it waits
-        else:
-            unseen.append(move)
+        if move.id not in record["shown"]:
+            record["done"].remove(move.id)  # left before it played out: settled below
     record["live"] = [mid for mid in record["live"] if mid in by_id]
-    for plan in plans:
-        if plan.id in record["ended"]:
+    due = [(plan, m) for plan in plans if plan.id not in record["ended"] for m in plan.moves]
+    for plan, move in sorted(due, key=lambda pair: pair[1].day):  # as the days went by
+        if move.id in (*record["done"], *record["stopped"]) or move.day > now:
             continue
-        for move in plan.moves:
-            if move.id in (*record["done"], *record["stopped"]) or move.day > now:
-                continue
-            met = move.final or move.place in here
-            if _stopped(state, move, record, unseen):
-                record["stopped"].append(move.id)
-                if move.final:
-                    record["ended"][plan.id] = BEATEN
-            elif met or not any(who in state.scene.present for who in move.changed):
-                record["done"].append(move.id)
-                if met:
-                    record["live"].append(move.id)
-                else:
-                    unseen.append(move)
+        met = move.final or move.place in here
+        if _stopped(state, move, record, unseen):
+            record["stopped"].append(move.id)
+            if move.final:
+                record["ended"][plan.id] = BEATEN
+        elif met or not any(who in state.scene.present for who in move.changed):
+            record["done"].append(move.id)
+            if met:
+                record["live"].append(move.id)
+            else:
+                unseen.append(move)
     written = [p.to_json() for p in written_plans(state)]
     for plan in plans:
         if plan.id in record["ended"]:
@@ -336,6 +328,9 @@ def plan_upkeep(
                         move.pop("final", None)
             record["live"] = [mid for mid in record["live"] if mid != final.id]
         elif final.day < now and not any(who in state.scene.present for who in final.changed):
+            if _stopped(state, final, record, unseen):
+                record["ended"][plan.id] = BEATEN
+                continue
             record["ended"][plan.id] = WON if plan.id != PACK else HEAD
             unseen.append(final)
     was = _record(state)["ended"]

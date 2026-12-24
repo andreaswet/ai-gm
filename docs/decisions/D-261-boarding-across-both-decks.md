@@ -10,7 +10,7 @@
 - **Code lays the planks,** two or three where there is room, where both ships have an open side at about the same height. So nobody can hold the only way over. The water between can't be entered.
 - **Hull damage shows as debris** on the ship that took it, more the more hull is lost.
 - **Each side starts on its own ship.** A party that is on the other ship already, as in a second fight, starts there.
-- **Every made map is checked:** both holds and every deck can be walked to. It is made again if not. One logged roll makes all of it.
+- **Every made map is checked:** both holds and every deck can be walked to, and the water can't. It is made again if not. One logged roll makes all of it.
 - **The dead among the foes are taken off their ship's crew,** each once, whether or not there is a map. Heroes and companions were never part of a crew's number, so their deaths don't change it. The prize panel shows the crew.
 - **When the fight ends, the party is on the ship the acting hero stands on.** Code sets it, not the story.
 - **The map is kept on the ship that was boarded,** for as long as the same two ships lie the same way. It is not offered for a fight on one of the ships alone.

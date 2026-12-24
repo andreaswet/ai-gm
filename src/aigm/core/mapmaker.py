@@ -451,7 +451,7 @@ def stamp(board: Board, piece: Board, x: int, y: int) -> Board:
                 if put is not None:
                     char = char if put == KEEP else put
                     up = base + piece.level(own) if level else up
-                row, high = row + char, high + _DIGITS[min(up, len(_DIGITS) - 1)]
+                row, high = row + char, high + DIGITS[min(up, len(DIGITS) - 1)]
             rows.append(row)
             heights.append(high)
         floors.append(Floor(tuple(rows), tuple(heights)))
@@ -468,7 +468,7 @@ def stamp(board: Board, piece: Board, x: int, y: int) -> Board:
     )
 
 
-_DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz"
+DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz"
 
 
 def _spots(

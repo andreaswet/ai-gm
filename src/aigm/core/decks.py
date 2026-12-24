@@ -43,6 +43,7 @@ from aigm.core.board import (
 )
 from aigm.core.mapmaker import (
     CUT_OFF,
+    DIGITS,
     KEEP,
     mirrored,
     pick,
@@ -247,7 +248,7 @@ def _bridge(board: Board, x: int, gap: int) -> Board:
     """The board with a plank across the water, and the rails there gone."""
     above, below = _rims(board, x, gap)
     floor = floor_of(above)
-    level = str((board.level(above) + board.level(below)) // 2)
+    level = DIGITS[(board.level(above) + board.level(below)) // 2]
 
     def put(old: Floor) -> Floor:
         rows, heights = list(old.rows), list(old.heights)
@@ -287,9 +288,12 @@ def _planks(board: Board) -> list[Square]:
 
 
 def _whole(board: Board, sea: str, ways: Ways) -> bool:
-    """Whether every deck and both holds can be walked to from where the party starts."""
+    """Whether every deck and both holds can be walked to from where the party starts, and the
+    water can't."""
     decks = [sq for sq in squares(board) if can_stand(board, sq, ways) and board.char(sq) != sea]
     found = walked(board, board.starts(foes=False)[0], ways)
+    if any(board.char(sq) == sea for sq in found):
+        return False
     return sum(sq not in found for sq in decks) <= CUT_OFF * len(decks)
 
 

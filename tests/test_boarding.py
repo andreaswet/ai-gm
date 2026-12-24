@@ -14,9 +14,9 @@ from test_d20_dr_seafight import _state as _at_sea
 from aigm import registry
 from aigm.core import GameState
 from aigm.core.board import Board, BoardError, floor_of, parse_board, path, square_name
-from aigm.core.decks import PLANK, Lashed, Ship, lash, man, on_theirs, parse_decks
+from aigm.core.decks import PLANK, Decks, Lashed, Ship, lash, man, on_theirs, parse_decks
 from aigm.core.hexes import hex_name, neighbour
-from aigm.core.mapmaker import squares
+from aigm.core.mapmaker import squares, walked
 from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
@@ -100,6 +100,26 @@ def test_there_is_more_than_one_way_over_and_no_rail_in_it():
         assert len(planks) >= 2
         for x, y, floor in planks:
             assert not {((x, y, floor), "n"), ((x, y + 1, floor), "n")} & board.edges.keys()
+
+
+def _flat(height: str, sea_level: int) -> Decks:
+    row = {"grid": "ddddddd\n" * 3, "heights": f"{height * 7}\n" * 3}
+    return parse_decks({**FIELDS, "sea_level": sea_level, "plans": {"cog": row}})
+
+
+def test_a_map_where_someone_could_walk_into_the_water_is_refused():
+    pair = _pair("cog", "cog")
+    assert lash(_flat("0", 0), pair, (2, 3), WAYS, Dice(1)) is None
+    board = lash(_flat("4", 0), pair, (2, 3), WAYS, Dice(1))
+    assert board is not None
+    assert not any(board.char(sq) == "w" for sq in walked(board, board.first["party"][0], WAYS))
+
+
+def test_planks_lie_between_decks_of_any_height():
+    board = lash(_flat("a", 2), _pair("cog", "cog"), (2, 3), WAYS, Dice(1))
+    assert board is not None
+    planks = [sq for sq in squares(board) if board.char(sq) == PLANK]
+    assert planks and {board.level(sq) for sq in planks} == {10}
 
 
 def test_debris_lies_on_the_ship_whose_hull_has_suffered():

@@ -544,7 +544,8 @@ heights = """..."""
 
 Every hold and deck must be reached by ladders, stairs or steps. Code lays the planks where both
 ships have an open side on the same floor, at most two levels apart, so give the main decks of all
-plans about the same height. A plan is at most 38 squares long and 18 wide. A ship type without a
+plans about the same height, and too far above the water to step down
+into it: a map where someone could walk into the water is refused. A plan is at most 38 squares long and 18 wide. A ship type without a
 plan is boarded without this map, as before.
 
 ### Made-up people, rumors and quests

@@ -159,8 +159,8 @@ def rescue(
 # --- what she is worth ---
 
 
-STATES = ((66, "lightly damaged", 100), (33, "damaged", 50), (0, "badly damaged", 25))
-"""Above what percent of her hull a ship is in which state, and what percent of her type's
+STATES = ((2, "lightly damaged", 100), (1, "damaged", 50), (0, "badly damaged", 25))
+"""Above how many thirds of her hull a ship is in which state, and what percent of her type's
 price she then brings."""
 SELLS = "sells"
 """On a mended ship's block: the most she sells for, see :func:`mended`."""
@@ -170,8 +170,8 @@ def shape(theirs: JSON) -> tuple[str, int]:
     """The state a ship is in, in words, and the percent of her price that it leaves."""
     if theirs["hp"] >= theirs["max_hp"]:
         return "in good shape", 100
-    left = 100 * theirs["hp"] / theirs["max_hp"]
-    return next(((word, part) for least, word, part in STATES if left > least), ("a wreck", 0))
+    hp, thirds = 3 * theirs["hp"], theirs["max_hp"]
+    return next(((w, part) for n, w, part in STATES if hp > n * thirds), ("a wreck", 0))
 
 
 def hull(types: Mapping[str, ShipType], theirs: JSON) -> int:

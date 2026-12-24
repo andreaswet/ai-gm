@@ -279,6 +279,11 @@ def test_her_price_is_her_types_less_when_she_is_damaged(rs, hp, word, silver):
     assert convoy.shape(block)[0] == word and convoy.hull(rs.pack.ships, block) == silver
 
 
+def test_exactly_a_third_of_the_hull_is_not_more_than_a_third(rs):
+    thirds = [_ship(rs, _state(rs, None, {"hp": hp, "max_hp": 12}), "raven") for hp in (4, 5, 8, 9)]
+    assert [convoy.shape(block)[1] for block in thirds] == [25, 50, 50, 100]
+
+
 def test_nobody_buys_a_type_without_a_price(rs):
     state = _state(rs, None, {"type": "ghost_cog"})
     assert not _button(rs, state, "prize:cast_off").options

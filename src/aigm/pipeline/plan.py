@@ -299,20 +299,20 @@ def plan_upkeep(
 
 def _upkeep(state: GameState, plans: Sequence[Plan], now: int) -> list[StateDelta]:
     """:func:`plan_upkeep` as it stands on day ``now``."""
-    record, here = _record(state), _chain(state)
+    record, here, off = _record(state), _chain(state), pace(state) == OFF
     by_id = {m.id: m for plan in plans for m in plan.moves}
     unseen: list[Move] = []  # those that played out without the party
     for plan in plans:  # a dead foe ends the plan before any more of it happens
         if _gone(state, plan.foe, ()):
             record["ended"].setdefault(plan.id, BEATEN)
     for move in [by_id[mid] for mid in record["live"] if mid in by_id]:
-        if move.final or move.place in here or pace(state) == OFF:
+        if move.final or move.place in here or off:
             continue
         record["live"].remove(move.id)
         if move.id not in record["shown"]:
             record["done"].remove(move.id)  # left before it played out: settled below
     record["live"] = [mid for mid in record["live"] if mid in by_id]
-    for plan, move in [(p, m) for p in plans for m in p.moves]:
+    for plan, move in [] if off else [(p, m) for p in plans for m in p.moves]:
         over = (*record["done"], *record["stopped"])
         if plan.id in record["ended"] or move.id in over or move.day > now:
             continue
@@ -341,6 +341,8 @@ def _upkeep(state: GameState, plans: Sequence[Plan], now: int) -> list[StateDelt
             continue
         elif final.id in record["shown"]:
             record["ended"][plan.id] = HEAD
+        elif off:
+            continue
         elif final.day < now and plan.layer == ADVENTURE and plan.id != PACK:
             # Left unfinished: it moves up to the campaign layer and waits for new moves.
             for row in written:

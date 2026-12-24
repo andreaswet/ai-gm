@@ -282,6 +282,20 @@ def test_moves_happen_in_the_order_of_their_days_however_far_the_clock_jumps() -
         assert _record(state)["done"] == ["wed", "death"]
 
 
+def test_a_waiting_move_stays_waiting_while_the_plot_is_off() -> None:
+    for day, move in ((2, "duel"), (6, "end")):
+        who = "miller" if move == "duel" else "ada"
+        state = _people("inn") if move == "duel" else _days(_people("inn"), 2, 3)
+        state.scene = Scene("inn", ["pc", who])
+        state = _days(state, *range(4, day + 1), day)
+        state.campaign = {**(state.campaign or {}), "plot": {"pace": "off"}}
+        state.scene = Scene("inn", ["pc"])
+        state = _days(state, day)
+        assert "dead" not in state.entities[who].attrs
+        state.campaign = {**state.campaign, "plot": {"pace": "full"}}
+        assert _days(state, day).entities[who].attrs["dead"] is True
+
+
 def test_what_follows_a_waiting_move_waits_too() -> None:
     state = _people("inn")
     state.scene = Scene("inn", ["pc", "miller"])  # so the duel waits

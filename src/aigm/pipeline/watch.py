@@ -92,6 +92,8 @@ def watch_deltas(
     here = helped(state)
     if not state.fight:
         return watch_leaves(state), "\n" + leave if here else ""
+    # Everyone in the fight, named this turn or not.
+    foes = [*dict.fromkeys([*foes, *(state.fight.get("foes") or ())])]
     if kept is None:
         if before.fight:  # begun before the game kept this
             return [], ""

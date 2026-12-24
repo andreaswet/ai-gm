@@ -27,7 +27,15 @@ def _apply(state: GameState, deltas: list) -> GameState:
     return apply_deltas(state, deltas)
 
 
-def _fight(status="settled", results=(NO_BLOW,), ruleset=DR, seed=0, foe=None, at="market"):
+def _fight(
+    status="settled",
+    results=(NO_BLOW,),
+    ruleset=DR,
+    seed=0,
+    foe=None,
+    at="market",
+    named=("baker",),
+):
     """The rounds of a fight with the baker, until the watch comes or it is too late."""
     before = _state(status=status)
     before.scene.location = at
@@ -36,7 +44,7 @@ def _fight(status="settled", results=(NO_BLOW,), ruleset=DR, seed=0, foe=None, a
     for done in range(1, LAST_ROUND + 3):
         state.fight = {"round": done + 1, "foes": ["baker"]}
         deltas, text = watch_deltas(
-            before, state, ["baker"], list(results), ruleset, dice, "come: $law", "gone"
+            before, state, list(named), list(results), ruleset, dice, "come: $law", "gone"
         )
         state = _apply(state, deltas)
         texts.append(text)
@@ -64,9 +72,17 @@ def test_they_come_after_a_round_or_two_or_not_at_all() -> None:
         {"results": (BLOW,)},
         {"at": "wilds"},
         {"foe": {"role": "town guard"}},
+        {"foe": {"role": "town guard"}, "named": ()},
         {"ruleset": registry.load("simple_d6")},
     ],
-    ids=["wanted", "struck first", "no law", "foes are the law", "rules without it"],
+    ids=[
+        "wanted",
+        "struck first",
+        "no law",
+        "foes are the law",
+        "foes are the law, not named again",
+        "rules without it",
+    ],
 )
 def test_they_never_come(case) -> None:
     assert _comes(**case) == 0

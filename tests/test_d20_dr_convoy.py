@@ -133,6 +133,48 @@ def test_taking_command_can_bring_the_old_ship_along(rs):
     assert sold["entities"]["ann"]["coins"]["silver"] == 100 + 100
 
 
+def _to_a_skiff(rs: D20DR) -> dict:
+    """The party takes a skiff, which holds 4, and brings its old ship with the other 16."""
+    state = _state(rs, None, {"type": "skiff", "hp": 9, "crew": 2, **SEARCHED})
+    ask = _button(rs, state, "prize:command").confirm
+    assert "She has room for only 4 of your 20 crew." in ask
+    assert (
+        "Bringing The Gull in takes 16 of your 20 crew. 16 of them leave when The Gull is sold."
+    ) in ask
+    return _press(rs, state, "prize:command", "bring")
+
+
+def test_crew_without_room_leave_when_the_old_ship_is_sold_and_the_player_is_told(rs):
+    after = _to_a_skiff(rs)
+    assert (_ship(rs, after, "raven")["crew"], _ship(rs, after, "gull")["crew"]) == (4, 16)
+    port = _in_port_as(rs, after, "raven")
+    assert ("Your crew", "16 leave, no room") in _button(rs, port, "port:sell").option_lists[0]
+    done = rs.resolve(Action("sell_prize", "ann"), port, Dice(1))
+    assert ["Crew", "0 back aboard, 16 left"] in done.details["slip"]
+    assert any("16 of the crew find no room" in note for note in done.details["notes"])
+
+
+def test_hands_without_room_cannot_sail_the_next_prize(rs):
+    state = _to_a_skiff(rs)
+    ships = state["entities"]
+    ships["third"] = copy.deepcopy(ships["gull"])
+    ships["third"]["name"] = "The Third"
+    ships["third"]["ship"].update(type="cog", hp=21, crew=0, broken=True, boarded="raven")
+    ships["raven"]["ship"]["boarded"] = "third"
+    ask = _button(rs, state, "prize:cast_off")
+    assert not ask.options
+    with pytest.raises(IntentError, match="Needs 6 crew, you have 4"):
+        rs.resolve(Action("prize", "ann", {"way": "bring"}), state, Dice(1))
+    ships["third"]["ship"].update(type="skiff", hp=12)
+    ask = _button(rs, state, "prize:cast_off").confirm
+    assert (
+        "Bringing her in takes 1 of your 4 crew and leaves The Gull adrift. "
+        "16 more on it have no room with you and leave."
+    ) in ask
+    after = _press(rs, state, "prize:cast_off", "bring")
+    assert (_ship(rs, after, "raven")["crew"], _ship(rs, after, "third")["crew"]) == (3, 1)
+
+
 def _in_port_as(rs: D20DR, state: dict, ship: str) -> dict:
     out = _in_port(rs, state)
     out["entities"][ship]["inside"] = "isle"

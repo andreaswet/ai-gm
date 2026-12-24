@@ -46,6 +46,22 @@ def away(prize: Prize | None) -> int:
     return prize[1]["crew"] if prize else 0
 
 
+def homeless(block: JSON, prize: Prize | None) -> int:
+    """How many of the hands on the prize find no room when they come back aboard."""
+    return max(0, away(prize) - (block["crew_max"] - block["crew"]))
+
+
+def strong(block: JSON, prize: Prize | None) -> int:
+    """How many crew the party has once the hands on the prize are back aboard."""
+    return block["crew"] + away(prize) - homeless(block, prize)
+
+
+def split(crew: int, block: JSON, theirs: JSON) -> int:
+    """How many of ``crew`` stay on the ship of ``block`` to bring it in, when the party takes
+    ``theirs``: as many as it needs, and whoever has no room aboard the other."""
+    return max(hands(block), crew - theirs["crew_max"])
+
+
 def hands(theirs: JSON) -> int:
     """How many of the party's crew it takes to sail her."""
     return max(1, theirs["crew_min"])
@@ -91,12 +107,15 @@ def part(changes: Changes, mine: str, types: Mapping[str, ShipType], sold: bool 
     if prize is None:
         return 0
     eid, theirs = prize
-    back = min(theirs["crew"], block["crew_max"] - block["crew"])
+    lost = homeless(block, prize)
+    back = theirs["crew"] - lost
     _set(changes, mine, **{BRINGS: None, "crew": block["crew"] + back})
     _set(changes, eid, crew=0)
     _moor(changes, mine, eid)
     if not sold:
-        changes.notes.append(f"{changes.name(eid)} is left adrift, and her hands come back.")
+        changes.notes.append(f"{changes.name(eid)} is left adrift, and {back} hands come back.")
+    if lost:
+        changes.notes.append(f"{lost} of the crew find no room aboard and leave for good.")
     return back
 
 
@@ -199,14 +218,15 @@ def facts(
 
 def sell(
     sea: Sea, changes: Changes, mine: str, types: Mapping[str, ShipType], purse: Purse
-) -> tuple[str, int, int]:
-    """Sell her with all aboard her: her ID, the silver, and how many hands come back."""
+) -> tuple[str, int, int, int]:
+    """Sell her with all aboard her: her ID, the silver, and how many of the hands come back
+    and how many find no room and leave."""
     block = _block(changes, mine, types)
     prize = brought(changes, block, types)
     if prize is None:
         raise IntentError(f"{changes.name(mine)} brings no prize to sell")
     eid, theirs = prize
-    silver = worth(sea, types, block, theirs)
+    silver, lost = worth(sea, types, block, theirs), homeless(block, prize)
     back = part(changes, mine, types, sold=True)
     _set(changes, eid, **hold.filled({}))
     purse.earn(silver)
@@ -214,7 +234,7 @@ def sell(
         f"{changes.name(eid)} is sold for {silver:,} silver, with what was aboard. The buyer has "
         f"paid in full, and {back} hands are back aboard {changes.name(mine)}."
     )
-    return eid, silver, back
+    return eid, silver, back, lost
 
 
 def title(changes: Changes, eid: str) -> str:

@@ -142,6 +142,8 @@ def _sell(pack: RulesPack, changes: Changes, ship: str, block: JSON, shut: str) 
             slots, _ = convoy.cargo(sea, block, prize[1])
             hers = [("Her cargo", hold.slots(slots))] if slots else []
             state = ("Hull", _capital(convoy.shape(prize[1])[0]))
+            if gone := convoy.homeless(block, prize):
+                hers.append(("Your crew", f"{gone} leave, no room"))
             lists.append((state, *hers, ("Price", _silver(silver))))
             label = "Sell" if rows else "Sell prize"
             total = _silver(silver + sum(worth.values()))

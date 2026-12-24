@@ -437,17 +437,24 @@ def panel(state: JSON, actor: str, pack: RulesPack) -> Panel | None:
     held += [f"{survivors} crew"] if survivors else []
     still = [f"Still aboard: {', '.join(held)}."] if held else []
     before = convoy.brought(changes, pair.block, pack.ships)
-    crew, silver = pair.block["crew"] + convoy.away(before), 0
+    crew, silver = convoy.strong(pair.block, before), 0
     if pack.sea is not None:
         silver = convoy.worth(pack.sea, pack.ships, pair.block, pair.theirs)
         hers, _ = convoy.cargo(pack.sea, pair.block, pair.theirs)
     left = f" and leaves {_title(changes, before[0])} adrift" if before else ""
 
-    def bringing(whom: str, block: JSON) -> str:
-        return f"Bringing {whom} in takes {convoy.hands(block)} of your {crew} crew{left}."
+    if lost := convoy.homeless(pair.block, before):
+        left += f". {lost} more on it have no room with you and leave"
+
+    def bringing(whom: str, need: int) -> str:
+        return f"Bringing {whom} in takes {need} of your {crew} crew{left}."
 
     no_sale = why or wreck or convoy.why_not(pack.ships, crew, pair.theirs)
     along = not convoy.why_not(pack.ships, crew, pair.block)
+    stay = convoy.split(crew, pair.block, pair.theirs)
+    old_ship = [bringing(mine, stay)]
+    if gone := max(0, crew - pair.theirs["crew_max"]):
+        old_ship.append(f"{gone} of them leave when {mine} is sold.")
     buttons = (
         # What has been taken already is no choice any more, so its button is gone.
         *((_cargo_button(pair, why, pack),) if _no_cargo(pair) != _EMPTY else ()),
@@ -479,7 +486,7 @@ def panel(state: JSON, actor: str, pack: RulesPack) -> Panel | None:
                 [
                     f"Her hull is {pair.theirs['hp']} of {pair.theirs['max_hp']}.",
                     *_lost_by_command(pair, mine),
-                    *([bringing(mine, pair.block)] if along else []),
+                    *(old_ship if along else []),
                     *unseen,
                 ]
             ),
@@ -495,7 +502,7 @@ def panel(state: JSON, actor: str, pack: RulesPack) -> Panel | None:
                 [
                     f"She is {convoy.shape(pair.theirs)[0]} and sells for {silver:,} silver in "
                     f"port{', cargo included' if hers else ''}.",
-                    bringing("her", pair.theirs),
+                    bringing("her", convoy.hands(pair.theirs)),
                     *unseen,
                 ]
             ),
@@ -542,7 +549,7 @@ def settle(
         raise IntentError(f"{other} is a derelict and can't sail")
     along = pair.theirs if way == "bring" else pair.block if old == "bring" else None
     if along is not None and way in ("bring", "command"):
-        crew = pair.block["crew"] + convoy.away(convoy.brought(changes, pair.block, types))
+        crew = convoy.strong(pair.block, convoy.brought(changes, pair.block, types))
         if why := convoy.why_not(types, crew, along):
             raise IntentError(why)
     who, spirits = changes.name(actor), sea and sea.spirits
@@ -583,8 +590,10 @@ def take(
     """The party's crew mans the prize, and the prize's crew is put aboard the old ship; or
     with ``bring`` some of the party's crew sail the old ship along, and the others get boats."""
     mine, theirs = pair.block, pair.theirs
-    crew = min(pair.fits, mine["crew"] - convoy.hands(mine)) if bring else pair.fits
-    behind = mine["crew"] - crew
+    behind = mine["crew"] - pair.fits
+    if bring:
+        behind = convoy.split(mine["crew"], mine, theirs)
+    crew = mine["crew"] - behind
     blocks = [dict(changes[ship]["ship"]) for ship in (pair.mine, pair.other)]
     crews = [{key: block.pop(key) for key in convoy.CREWS if key in block} for block in blocks]
     stores = {store: mine[store] for store in STORES if store in mine}

@@ -13,7 +13,7 @@
 - **The silver is plunder,** shared like that for cargo. The GM can't have anyone pay on top.
 - **She stays out of fights.** Code has no second ship of the party's in a sea fight, and a rule for losing her would be one more thing to track.
 - **If the party's own ship sinks,** those aboard go on aboard the prize, with their prisoners and as many of the crew as she has room for. The cargo and the stores of the ship are lost.
-- **Taking command** of a prize can bring the party's old ship along in the same way. The beaten crew then takes to the boats, as it does from a prize that is brought in, unless it was captured first.
+- **Taking command** of a prize can bring the party's old ship along in the same way. The beaten crew then takes to the boats, as it does from a prize that is brought in, unless it was captured first. When the new ship holds fewer crew than the party has, the rest sail the old one, and those who still find no room leave when she is sold. The question and the pop-up before the sale both say how many.
 - **On the screen** there is no new button. "Cast off" asks whether to bring her in, since whoever neither sails nor sinks a ship casts off; and "Sell" in port sells cargo and prize.
 
 **The balance, checked again** the way D-292 was, with 400 careers for each of four ships and half a year each. Most crews give up with less than a third of the hull left, so most prizes bring a quarter of their price. Selling every prize it can bring in earns a sloop about 170 silver beside 6,700 of cargo, a brigantine 230 beside 3,700, a frigate 1,200 beside 15,900 and a galleon 1,300 beside 35,900: 3 to 7 percent more. A sloop can only bring in boats and other sloops, because a bigger ship takes more hands than it has.

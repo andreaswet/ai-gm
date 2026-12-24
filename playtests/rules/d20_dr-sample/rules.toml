@@ -648,6 +648,7 @@ oars = 2
 crew_min = 1
 crew_max = 4
 cargo = 1
+price = 20
 
 [ships.cog]
 name = "Cog"

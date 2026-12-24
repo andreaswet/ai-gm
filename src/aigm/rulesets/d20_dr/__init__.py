@@ -1740,9 +1740,10 @@ class D20DR:
         if why := why or (port.refuses(changes, here, prize[0]) if prize else ""):
             return Resolution(False, why)
         purse = self._purse(action, state, changes, here)
-        eid, silver, back = convoy.sell(sea, changes, here, self.pack.ships, purse)
+        eid, silver, back, lost = convoy.sell(sea, changes, here, self.pack.ships, purse)
         name = convoy.title(changes, eid)
-        slip = [["Sold", f"{name} · {silver:,} silver"], ["Crew", f"{back} back aboard"]]
+        crew = f"{back} back aboard" + (f", {lost} left" if lost else "")
+        slip = [["Sold", f"{name} · {silver:,} silver"], ["Crew", crew]]
         told = {"notes": changes.notes, "pays_most": 0, "test_label": "", "slip": slip}
         summary = f"{changes.name(action.actor)} sells {changes.name(eid)}"
         return Resolution(True, summary, deltas=changes.deltas, details=told)

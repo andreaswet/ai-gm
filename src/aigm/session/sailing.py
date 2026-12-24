@@ -355,6 +355,8 @@ class Sea:
                 deltas.append(StateDelta("set", eid, LAST_PLACE, port))
             elif self.state.entities[eid].attrs.get(LAST_PLACE) is not None:
                 deltas.append(StateDelta("remove", eid, LAST_PLACE))
+            if stays_at(self.state, eid) not in (None, port):  # told to wait aboard (D-282)
+                deltas.append(StateDelta("set", eid, STAYS, port))
             notes.append(f"{name} was left behind at {self._name(port) if port else 'sea'}.")
         return deltas, notes
 

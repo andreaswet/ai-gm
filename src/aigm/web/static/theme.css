@@ -1123,7 +1123,6 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .profile-body .kicker { font-size: .8125rem; }
 .profile-body .cast-health { font-size: .875rem; }
 .profile-body .cast-health meter { block-size: .5rem; }
-.profile-body .relationship meter { max-inline-size: none; }
 .drawer[open] { animation: turn-in .25s ease-out; }
 .drawer .sheet-heading { border: 0; padding-block-start: 0; }
 .drawer .sheet-heading .button { white-space: nowrap; }
@@ -2084,14 +2083,12 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .person-portrait > summary { display: flex; align-items: center; min-block-size: 2.75rem; cursor: pointer; }
 .person-portrait .portrait-controls { margin-block-start: var(--space-2); }
 .portrait-controls input[type="file"] { max-inline-size: 100%; min-block-size: 2.75rem; }
-.relationship { display: flex; align-items: center; gap: var(--space-2); clear: both; }
 .relationship-step { font-weight: 650; }
-.relationship meter { flex: 1; appearance: none; max-inline-size: 12rem; block-size: .45rem; }
-.relationship meter::-webkit-meter-bar { border: 0; border-radius: 1rem; background: var(--paper-edge); }
-.relationship meter::-webkit-meter-optimum-value { border-radius: 1rem; background: var(--good); }
-.relationship meter::-webkit-meter-suboptimum-value { border-radius: 1rem; background: var(--gold); }
-.relationship meter::-webkit-meter-even-less-good-value { border-radius: 1rem; background: var(--bad); }
-.relationship meter::-moz-meter-bar { border-radius: 1rem; background: var(--gold); }
+.remembers { clear: both; margin-block: var(--space-3); }
+:is(.person, .profile-body) .remembers h3 { margin: 0; font-size: .8125rem; }
+.remembers p { margin-block-start: var(--space-1); }
+.remembers .section-note { display: block; }
+.remembers summary { display: flex; align-items: center; min-block-size: 2.75rem; cursor: pointer; }
 
 /* Character creator (#223, #470): an open book on a dark desk. Chapter tabs stick out of its
    left edge, the options are on the left page, the details on the right, a bar lies below. */

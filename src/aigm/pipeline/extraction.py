@@ -57,6 +57,7 @@ CODE_ONLY = (
     "more_tries",
     "knows_player",
     "relationship",
+    "remembers",
     "companion",
     "companionship",
     "promises",

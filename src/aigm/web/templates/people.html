@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_portrait.html" import portrait_controls, profile_opener, person_profile with context %}
+{% from "_portrait.html" import portrait_controls, remembers, profile_opener, person_profile with context %}
 {% set campaign_title = name|replace("-", " ") %}
 {% block title %}People · {{ campaign_title }} · AI Game Master{% endblock %}
 {% block body_attributes %} class="single-page reading-page people-page"{% endblock %}
@@ -14,13 +14,7 @@
             <p class="profile-meta"><span>{{ person.role or "" }}</span>{% if person.dead or down %}<span class="down-word">{{ "Dead" if person.dead else "Down" }}</span>{% endif %}</p>
           {% endif %}
           {% if person.place %}<p class="section-note">Last seen · {{ person.place }}</p>{% endif %}
-          {% if person.step %}
-            <p class="relationship">
-              <span class="relationship-step">{{ person.step }}</span>
-              <meter min="-100" max="100" low="-20" high="20" optimum="100" value="{{ person.score }}"
-                     aria-label="How {{ person.name }} feels about you: {{ person.step }}">{{ person.step }}</meter>
-            </p>
-          {% endif %}
+          {{ remembers(person) }}
           {% if person.health and not person.dead %}<p class="person-health">{{ person.health[0] }} / {{ person.health[1] }} HP</p>{% endif %}
           {% if person.description %}<p>{{ person.description }}</p>{% endif %}
           {% set refused = error and error_for == person.id %}
@@ -44,11 +38,7 @@
       {% for nation in nations %}
         <li class="person">
           <h3>{{ nation.name }}</h3>
-          <p class="relationship">
-            <span class="relationship-step">{{ nation.step }}</span>
-            <meter min="-100" max="100" low="-20" high="20" optimum="100" value="{{ nation.score }}"
-                   aria-label="How {{ nation.name }} stands with you: {{ nation.step }}">{{ nation.step }}</meter>
-          </p>
+          <p class="relationship-step">{{ nation.step }}</p>
           {% if nation.means %}<p>{{ nation.means }}</p>{% endif %}
         </li>
       {% endfor %}

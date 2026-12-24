@@ -248,7 +248,10 @@ def promise_deltas(
                 found.update(status=status, reason=reason)
                 changed.add((eid, n))
                 if status == "broken" and found.get("by") == "player":
-                    acts.append({"id": eid, "kind": BROKEN_ACT, "witness": "seen"})
+                    said = found["what"].split()
+                    word = " ".join(said[:10]) + ("…" if len(said) > 10 else "")
+                    what = f"You broke your promise: {word}"
+                    acts.append({"id": eid, "kind": BROKEN_ACT, "witness": "seen", "what": what})
 
     deltas = [
         StateDelta("set", eid, PROMISES, mine)

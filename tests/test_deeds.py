@@ -1,0 +1,104 @@
+"""What people remember the player for (D-273, #991)."""
+
+from __future__ import annotations
+
+from aigm.core import Entity, GameState, Scene
+from aigm.core.delta import apply_deltas
+from aigm.pipeline.deeds import (
+    KEPT,
+    REMEMBERS,
+    REPAID,
+    RIPE,
+    due,
+    due_brief,
+    memories,
+    memory_deltas,
+    memory_lines,
+    repaid_deltas,
+)
+from aigm.pipeline.minds import people_brief
+from aigm.pipeline.relations import relation_deltas
+
+SAVED = {"id": "tova", "kind": "defining act", "witness": "seen", "what": "You pulled me out."}
+
+
+def _state(*rows: dict) -> GameState:
+    tova = {"name": "Tova", **({REMEMBERS: list(rows)} if rows else {})}
+    return GameState(
+        entities={
+            "pc": Entity("pc", "character", {"name": "Ash"}),
+            "tova": Entity("tova", "character", tova),
+            "dock": Entity("dock", "place", {"name": "The Dock"}),
+        },
+        scene=Scene(location="dock", present=["pc", "tova"]),
+        clock=7,
+    )
+
+
+def _after(state: GameState, *acts: dict, turn: int = 1) -> tuple[GameState, list]:
+    report = {"acts": list(acts)}
+    felt, _ = relation_deltas(report, state, ["pc"])
+    deeds, bad = memory_deltas(report, state, felt, turn)
+    return apply_deltas(state, [*felt, *deeds]), bad
+
+
+def test_a_big_deed_is_kept_with_its_place_and_time() -> None:
+    state, bad = _after(_state(), SAVED)
+    assert bad == []
+    assert memories(state, "tova") == [
+        {"what": "You pulled me out.", "good": True, "at": 7, "turn": 1, "place": "dock"}
+    ]
+    assert 'remembers: "You pulled me out." (at The Dock)' in people_brief(state, ["pc"], {})
+
+
+def test_small_acts_hearsay_and_the_same_kindness_again_leave_none() -> None:
+    for act in ({**SAVED, "kind": "small help"}, {**SAVED, "witness": "heard"}):
+        assert memories(_after(_state(), act)[0], "tova") == []
+    helped = {**SAVED, "kind": "real help"}
+    state = _after(_after(_state(), helped)[0], helped, turn=2)[0]
+    assert len(memories(state, "tova")) == 1
+
+
+def test_a_big_act_needs_its_words() -> None:
+    for what in (None, "", "word " * 16):
+        state, bad = _after(_state(), {**SAVED, "what": what})
+        assert memories(state, "tova") == [] and len(bad) == 1
+
+
+def _memory(n: int, **more: object) -> dict:
+    return {"what": f"Deed {n}.", "good": False, "at": 0, "turn": n, **more}
+
+
+def test_a_full_memory_drops_a_repaid_one_first_then_the_oldest() -> None:
+    rows = [_memory(n) for n in range(KEPT)]
+    state = _after(_state(*rows), SAVED, turn=9)[0]
+    assert [m["what"] for m in memories(state, "tova")][0] == "Deed 1."
+    rows[3]["repaid"] = True
+    kept = [m["what"] for m in memories(_after(_state(*rows), SAVED, turn=9)[0], "tova")]
+    assert "Deed 3." not in kept and "Deed 0." in kept and len(kept) == KEPT
+
+
+def test_a_memory_is_offered_when_ripe_and_repaid_only_once() -> None:
+    state = _state(_memory(1))
+    assert due(state, ["pc"], RIPE) is None
+    owed = due(state, ["pc"], 1 + RIPE)
+    assert owed is not None and owed[0] == "tova"
+    assert due_brief(state, owed, "$name/$how/$what") == "\nTova/a wrong/Deed 1."
+    told = "Tova cuts your rope and smiles."
+    row = {"id": "tova", "quote": "cuts your rope"}
+    for wrong in ({**row, "quote": "kisses you"}, {**row, "id": "pc"}):
+        assert repaid_deltas({REPAID: [wrong]}, state, owed, told)[0] == []
+    paid, bad = repaid_deltas({REPAID: [row]}, state, owed, told)
+    state = apply_deltas(state, paid)
+    assert bad == [] and due(state, ["pc"], 99) is None
+    assert memory_lines(state, "tova") == ['remembers: "Deed 1.", repaid']
+    assert repaid_deltas({REPAID: [row]}, state, None, told)[0] == []
+
+
+def test_someone_away_or_dead_is_not_offered() -> None:
+    state = _state(_memory(1))
+    state.entities["tova"].attrs["dead"] = True
+    assert due(state, ["pc"], 9) is None
+    state = _state(_memory(1))
+    state.scene.present.remove("tova")
+    assert due(state, ["pc"], 9) is None

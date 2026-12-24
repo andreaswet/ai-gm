@@ -44,6 +44,9 @@ ACTS = {
 """Points for each kind of act, seen with the character's own eyes. Harm is about double
 the same size of help."""
 HELP = ("small help", "real help")
+BIG = ("real help", "real harm", "lie or theft found out", "betrayal", "defining act")
+"""Acts that stay with someone as a memory of the deed itself (D-273)."""
+WHAT_WORDS = 15
 WITNESS = {"seen": 1.0, "their people": 0.5, "heard": 0.25}
 """How much of an act counts, by how the character knew of it."""
 DEPTH = {"Warm": 0.75, "Friendly": 0.5, "Close": 0.25}
@@ -63,6 +66,11 @@ ACTS_SCHEMA: JSON = {
             "id": {"type": "string"},
             "kind": {"enum": list(ACTS)},
             "witness": {"enum": list(WITNESS)},
+            "what": {
+                "type": "string",
+                "description": f"Only for {', '.join(BIG)}: the deed as they would say it to the "
+                f"player, at most {WHAT_WORDS} plain words, such as 'You left me in the water.'",
+            },
         },
     },
 }

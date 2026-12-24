@@ -23,6 +23,7 @@ from aigm.pipeline.beliefs import LIED_TO_SCHEMA, belief_lines
 from aigm.pipeline.companions import ID_ROWS, JOINS_SCHEMA, away_lines, companion_line
 from aigm.pipeline.crimes import COMMON, CRIME_SCHEMAS, common_in, crime_lines
 from aigm.pipeline.deaths import DEATHS_SCHEMA
+from aigm.pipeline.deeds import memory_lines
 from aigm.pipeline.extraction import EXTRACTOR_SCHEMA, LAST_PLACE
 from aigm.pipeline.items import ITEMS_SCHEMA
 from aigm.pipeline.jobs import JOB_SCHEMAS
@@ -230,6 +231,7 @@ def people_brief(
         lines.append(f"  - knows the player: {knows_player(state, eid)}")
         if (rel := relationship(state, eid)) is not None:
             lines.append(f"  - feels toward the player: {step(rel['score'])}")
+        lines += [f"  - {line}" for line in memory_lines(state, eid)]
         if (line := companion_line(state, eid)) is not None:
             lines.append(f"  - {line}")
         sheet = attrs.get(SHEET)

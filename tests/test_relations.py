@@ -143,7 +143,9 @@ ENTER = {
 HELP = {
     "deltas": [],
     "scene": {"came_along": []},
-    "acts": [{"id": "brannoc", "kind": "real help", "witness": "seen"}],
+    "acts": [
+        {"id": "brannoc", "kind": "real help", "witness": "seen", "what": "You fixed my bellows."}
+    ],
 }
 
 
@@ -170,7 +172,10 @@ def test_a_turn_changes_the_score_the_people_tab_shows_it_and_replay_matches(
     session.play_turn("I fix his bellows")
     assert session._state.entities["brannoc"].attrs[RELATIONSHIP]["score"] == 6
     (person,) = session.people()
-    assert (person.name, person.step, person.score) == ("Brannoc", "Neutral", 6)
+    # The score stays underneath; the player meets the deed (D-273).
+    assert person.name == "Brannoc"
+    assert [what for what, _ in person.remembers] == ["You fixed my bellows."]
+    assert person.remembers[0][1].startswith("The Forge")
     assert person.place == "The Forge"
     with MemoryStore(session.path) as store:
         event = list(store.iter_events())[-1]

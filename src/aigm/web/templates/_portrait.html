@@ -29,6 +29,21 @@
     {% if named %}<span class="profile-open-name">{{ title }}</span>{% endif %}
   </button>
 {% endmacro %}
+{# What someone holds on to about the player: the newest in sight, the rest folded (D-273). #}
+{% macro memory(row) %}<q>{{ row[0] }}</q>{% if row[1] %} <span class="section-note">{{ row[1] }}</span>{% endif %}{% endmacro %}
+{% macro remembers(person) %}
+  {% if person.remembers %}
+    <div class="remembers">
+      <h3 class="kicker">Remembers</h3>
+      <p>{{ memory(person.remembers[0]) }}</p>
+      {% if person.remembers|length > 1 %}
+        <details><summary>Earlier memories ({{ person.remembers|length - 1 }})</summary>
+          {% for row in person.remembers[1:] %}<p>{{ memory(row) }}</p>{% endfor %}
+        </details>
+      {% endif %}
+    </div>
+  {% endif %}
+{% endmacro %}
 {% macro person_profile(person) %}
   <dialog class="drawer profile" id="profile-{{ person.id }}" aria-labelledby="profile-name-{{ person.id }}">
     <form method="dialog" class="profile-close"><button aria-label="Close">×</button></form>
@@ -47,13 +62,7 @@
           <span>{{ person.health[0] }} / {{ person.health[1] }} HP</span>
         </div>
       {% endif %}
-      {% if person.step %}
-        <p class="relationship">
-          <span class="relationship-step">{{ person.step }}</span>
-          <meter min="-100" max="100" low="-20" high="20" optimum="100" value="{{ person.score }}"
-                 aria-label="How {{ person.name }} feels about you: {{ person.step }}">{{ person.step }}</meter>
-        </p>
-      {% endif %}
+      {{ remembers(person) }}
       {% if person.description %}
         <h3 class="kicker">What you know</h3>
         <p>{{ person.description }}</p>

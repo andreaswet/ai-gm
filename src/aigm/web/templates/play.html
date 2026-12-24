@@ -577,6 +577,11 @@
         <div class="fight-body">
         <section class="fight-controls" aria-labelledby="fight-heading">
         <h2 id="fight-heading">{{ heading }}</h2>
+        {# Business just settled in this drawer, which is open again (D-294). #}
+        {% set done = history|last if rest_panel and history and not telling_due %}
+        {% if done and done.result and done.slip %}
+        <p class="press-result" id="done" tabindex="-1">{% for label, text in done.slip %}<strong>{{ label }}</strong> {{ text }}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+        {% endif %}
         {% if panel.note %}<p class="panel-note">{{ panel.note }}</p>{% endif %}
         {% if turn_of and summary and summary.party %}
         <p class="fight-actors">Your turn: <strong>{{ (summary.party | selectattr(0, "equalto", turn_of) | map(attribute=1) | first) or turn_of }}</strong></p>

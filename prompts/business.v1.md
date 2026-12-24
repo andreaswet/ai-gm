@@ -1,0 +1,1 @@
+Done and paid for before this turn, and already seen by the player: $done. If it fits, mention it in a few words as something just finished. Don't play it out, and name no prices, amounts or haggling.

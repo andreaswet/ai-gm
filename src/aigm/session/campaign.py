@@ -258,8 +258,8 @@ class TurnView:
     pressed: bool = False
     """The turn came from a button, not from the player's own words."""
     result: str = ""
-    """What a press in a fight did, in the rules' plain words, while the GM hasn't told it
-    in this turn (D-253)."""
+    """What a press that the rules settled did, in their plain words, while the GM hasn't told
+    it in this turn (D-253, D-294)."""
     telling: bool = False
     """The turn only tells the presses before it (D-253)."""
     steps: tuple[TurnView, ...] = ()

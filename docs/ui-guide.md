@@ -237,7 +237,8 @@ characters.
   is under "Not possible now" with its price. Every row to pick says what it costs or brings. A
   pop-up lists the goods, an upgrade's effects or who gets what before it happens, its last row
   is the sum, and its button says "Sell", "Buy" or "Share". After a press the turn shows a strip with what the
-  ship got and "Paid 2,000 silver".
+  ship got and "Paid 2,000 silver". What takes no time is settled with no words from the GM and comes back to the
+  open drawer, with that strip's words as its first line; mending takes days, so the GM tells it at once (D-294).
 - Loot lies under the latest turn: a line per owner with what they leave, then "Take all". One owner
   has a button per thing beside it; with more owners those sit behind "Take one thing (6)", since the
   lines already say it all (D-190, D-291).
@@ -285,7 +286,8 @@ characters.
 - Smallest text 13 px (`0.8125rem`) on a phone.
 - Every control works with the keyboard and has a label. After a button
   press, focus goes to the latest turn, so its result is read out first.
-  Two exceptions: a press that only walked, with the hero still to act and no dice rolled,
+  Three exceptions: a press in the Port drawer that comes back to it, where the focus is on the line
+  that says what it did, and on the latest turn once the drawer closes (D-294); a press that only walked, with the hero still to act and no dice rolled,
   goes to the fight board (D-244), or on the 3D fight page keeps the focus where it was; and a change on the Inventory page needs no turn, so focus
   stays on the thing and a status line says what changed (D-250). A telling that arrives by
   itself takes no focus on the 3D fight page (D-259).

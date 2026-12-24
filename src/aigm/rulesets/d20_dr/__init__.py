@@ -179,6 +179,8 @@ NOT_FIGHTERS = ("place", "item")
 DEFAULT_HP = 6
 NO_SHIPWRIGHT = "lets no shipwright work on"
 REST_KINDS = ("short", "long")
+SETTLED: JSON = {"settled": True, "test_label": ""}
+"""Business in port that takes no time: the GM need not tell each piece of it (D-294)."""
 
 
 SENTENCES = {"minor": (10, 1), "serious": (50, 7), "grave": (200, 30)}
@@ -1692,12 +1694,19 @@ class D20DR:
         return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
 
     def _paid(
-        self, what: str, changes: Changes, purse: Purse, had: int, *got: tuple[str, str]
+        self,
+        what: str,
+        changes: Changes,
+        purse: Purse,
+        had: int,
+        *got: tuple[str, str],
+        days: bool = False,
     ) -> Resolution:
-        """What the ship got in port and what it cost, as the strip the player sees too."""
+        """What the ship got in port and what it cost, as the strip the player sees too. The
+        GM tells at once what took ``days``."""
         cost = had - purse.silver()
         rows = [list(row) for row in got] + [["Paid", f"{cost:,} silver"]] * bool(cost)
-        told = {"notes": changes.notes, "test_label": "", "slip": rows}
+        told = {**SETTLED, "settled": not days, "notes": changes.notes, "slip": rows}
         return Resolution(True, what, deltas=changes.deltas, details=told)
 
     def _repair_ship(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
@@ -1716,7 +1725,7 @@ class D20DR:
             "armor": ("Armor", "Mended"),
             "careen": ("Hull", "Cleaned"),
         }[action.params.get("work", "hull")]
-        return self._paid(f"{changes.name(here)}: repairs", changes, purse, had, got)
+        return self._paid(f"{changes.name(here)}: repairs", changes, purse, had, got, days=True)
 
     def _upgrade_ship(
         self, action: Action, state: JSON, changes: Changes, dice: Dice
@@ -1763,7 +1772,7 @@ class D20DR:
             return Resolution(False, why)
         purse, what = self._purse(action, state, changes, here), action.params.get("what")
         sold = trade.sell(sea, block, what, action.params.get("slots"), purse)
-        told = {"notes": changes.notes, "pays_most": 0, "test_label": "", "slip": [["Sold", sold]]}
+        told = {**SETTLED, "pays_most": 0, "notes": changes.notes, "slip": [["Sold", sold]]}
         summary = f"{changes.name(action.actor)} sells cargo"
         return Resolution(True, summary, deltas=changes.deltas, details=told)
 
@@ -1780,7 +1789,7 @@ class D20DR:
         name = convoy.title(changes, eid)
         crew = f"{back} back aboard" + (f", {lost} left" if lost else "")
         slip = [["Sold", f"{name} · {silver:,} silver"], ["Crew", crew]]
-        told = {"notes": changes.notes, "pays_most": 0, "test_label": "", "slip": slip}
+        told = {**SETTLED, "pays_most": 0, "notes": changes.notes, "slip": slip}
         summary = f"{changes.name(action.actor)} sells {changes.name(eid)}"
         return Resolution(True, summary, deltas=changes.deltas, details=told)
 
@@ -2048,7 +2057,7 @@ class D20DR:
         purse = self._purse(action, state, changes, here)
         crewed = convoy.everyone(changes, block, self.pack.ships)
         shared = yard.share_plunder(sea.spirits, crewed, pcs, action.params, purse)
-        told = {"notes": changes.notes, "test_label": "", "slip": [["Shared", shared]]}
+        told = {**SETTLED, "notes": changes.notes, "slip": [["Shared", shared]]}
         summary = f"{changes.name(here)}: the plunder is divided"
         return Resolution(True, summary, deltas=changes.deltas, details=told)
 

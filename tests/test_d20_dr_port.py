@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import tomllib
+
 import pytest
-from test_d20_dr_voyage import DAY, _apply, _do, _ship, _silver, _state
+from test_d20_dr_voyage import DAY, SAMPLE, _apply, _do, _ship, _silver, _state
 
 from aigm.core.state import GameState
 from aigm.dice import Dice
@@ -15,8 +17,6 @@ from aigm.rulesets.d20_dr.sea import read
 
 @pytest.fixture
 def rs() -> D20DR:
-    from test_d20_dr_voyage import SAMPLE
-
     return with_rules_pack(SAMPLE)
 
 
@@ -308,3 +308,12 @@ def test_the_packs_prices_are_checked():
         read({"sea": {**base, "stores": {"beer": 1}}})
     with pytest.raises(ValueError, match="whole numbers of 0 or more"):
         read({"sea": {**base, "ransom": -1}})
+
+
+@pytest.mark.parametrize("table", ["meetings", "traders", "hunters"])
+def test_the_loot_a_ship_at_sea_carries_must_exist(table):
+    data = tomllib.loads((SAMPLE / "rules.toml").read_text())
+    ship = {"text": "A sail.", "ships": {"cog": 1}, "flag": True, "from": 1, "loot": "typo"}
+    data["sea"].setdefault(table, {})["odd"] = ship
+    with pytest.raises(ValueError, match="loot has no typo"):
+        read(data)

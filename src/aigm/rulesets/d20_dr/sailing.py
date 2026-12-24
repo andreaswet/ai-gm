@@ -469,6 +469,11 @@ class Voyage:
                 changes.set(other.id, SIGHTED, other.to_json(run.clock, run.point))
         return summary
 
+    def _traders(self, dice: Dice) -> tuple[Meeting, ...]:
+        """The pack's traders when the die brings one, or none."""
+        rows, die = self.sea.traders, self.sea.trader_die
+        return rows if rows and dice.roll(1, die, label="a trader")[0] == 1 else ()
+
     def _pick(self, dice: Dice, had: set[str]) -> Meeting | None:
         """The meeting the day's dice pick, or ``None`` for one the GM makes up. Each comes once a
         campaign, but ships under a nation's flag come again (D-256). With only those left,
@@ -490,7 +495,8 @@ class Voyage:
     def _meet(self, dice: Dice) -> str:
         """What is met (D-246): a meeting of the pack's that the party hasn't had, in words
         for the game master, or "" when none is left. A notorious party may meet hunters
-        instead, who sail for the nation that likes it least (D-258). Its ships become places
+        instead, who sail for the nation that likes it least (D-258), and anyone may meet a
+        trader (D-330). Its ships become places
         in sight, some way off on the chart unless they are near at once (D-248)."""
         types, changes, held = self.types, self.changes, self.held
         fleet = [changes[eid].get("ship") for eid in changes.ids()]  # any ship the party has had
@@ -498,12 +504,13 @@ class Voyage:
         seen = False
         words = ""
         after_us = notoriety.hunters(self.sea, changes, dice)
-        if after_us:
-            row = self._draw(dice, after_us, sum(h.weight for h in after_us))
+        again = after_us or self._traders(dice)
+        if again:
+            row = self._draw(dice, again, sum(m.weight for m in again))
         else:
             row = self._pick(dice, had)
         if row is not None:
-            if row.id not in had and not after_us:
+            if row.id not in had and not again:
                 held["met"] = [*held.get("met", []), row.id]
             flag = None
             if row.flag:

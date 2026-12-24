@@ -29,6 +29,9 @@ The pack's ``[sea]`` table:
   ``holds`` its own course, or ``near`` for what is beside the ship before anyone sees it.
   Left out, a ``monster`` hunts and dice decide for the rest. With ``flag = true`` its ships fly
   a nation's flag, picked by dice, and it may be met again under another (D-256).
+- ``[sea.traders.<id>]``: merchants, written like a meeting, who come again and again (D-330):
+  what is met is one of them when a ``trader_die`` (default 6) shows a 1. They run from the
+  party unless ``mind`` says otherwise.
 - ``[sea.nations]``: what beating a nation's ship does, see ``nations`` (D-256).
 - ``[sea.notoriety]`` and ``[sea.hunters.<id>]``: who comes for a party that beats many, see
   ``notoriety`` (D-258).
@@ -282,7 +285,8 @@ class Sinking:
 
 @dataclass(frozen=True)
 class Meeting:
-    """Something met at sea, once a campaign (D-246), or a hunter, which may come again."""
+    """Something met at sea, once a campaign (D-246), or a hunter or trader, which may come
+    again."""
 
     id: str
     text: str
@@ -329,6 +333,9 @@ class Sea:
     nations: Nations = Nations()
     notoriety: Notoriety | None = None
     hunters: tuple[Meeting, ...] = ()
+    traders: tuple[Meeting, ...] = ()
+    trader_die: int = 6
+    """What is met is one of ``traders`` when this die shows a 1 (D-330)."""
     goods: Mapping[str, Goods] = field(default_factory=dict)
     loot: Mapping[str, Kind] = field(default_factory=dict)
     relic_rise: int = 0
@@ -408,7 +415,7 @@ def read(data: Mapping[str, Any]) -> Sea | None:
     crew, prizes = _crew(sea, where, types), loot.read(sea)
     kinds = prizes["loot"]
     used = [row.get("loot") for row in types.values() if isinstance(row, dict)]
-    used += [m.loot for m in (*crew["meetings"], *crew["hunters"])]
+    used += [m.loot for m in (*crew["meetings"], *crew["traders"], *crew["hunters"])]
     if unknown := {kind for kind in used if kind and kind not in kinds}:
         raise ValueError(f"{where}.loot has no {', '.join(sorted(map(str, unknown)))}")
     return Sea(
@@ -465,6 +472,10 @@ def _meetings(
             if not ships:
                 raise ValueError(f"{at} needs ships")
             mind, least = mind or "hunts", _int(row, "from", at, 1, 1)
+        if key == "traders":
+            if not ships:
+                raise ValueError(f"{at} needs ships")
+            mind = mind or "runs"
         kind = str(row.get("loot", ""))
         out.append(Meeting(mid, str(row["text"]), weight, ships, mind, flag, least, kind))
     return tuple(out)
@@ -498,6 +509,8 @@ def _crew(sea: Mapping[str, Any], where: str, types: Mapping[str, Any]) -> dict[
         "encounter": _int(sea, "encounter", where, 0, 0),
         "meetings": _meetings(sea, types),
         "hunters": _meetings(sea, types, "hunters"),
+        "traders": _meetings(sea, types, "traders"),
+        "trader_die": _int(sea, "trader_die", where, 6, 1),
         "hex": _int(sea, "hex", where, 0, 0),
         "out_of": tuple(out_of.items()),
         "damaged": tuple(sorted((int(p), int(c)) for p, c in damaged)),

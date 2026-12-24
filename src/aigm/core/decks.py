@@ -80,6 +80,10 @@ class Decks:
     sea_level: int = 0
     debris: tuple[str, ...] = ()
 
+    def plan(self, ship: Ship) -> Board | None:
+        """The plan of a ship's type, or of the likest type that has one (D-331)."""
+        return next((self.plans[t] for t in (ship.type, *ship.like) if t in self.plans), None)
+
 
 @dataclass(frozen=True)
 class Ship:
@@ -90,6 +94,8 @@ class Ship:
     name: str
     worn: int = 0
     """How much of its hull is lost, in percent."""
+    like: tuple[str, ...] = ()
+    """Other types whose decks may stand in for its own, the likest first."""
 
 
 @dataclass(frozen=True)
@@ -180,7 +186,9 @@ def lash(
 
 def _lay(decks: Decks, pair: Lashed, ways: Ways, dice: Dice, fewest: int) -> Board | None:
     """Both plans on the water, with planks and debris; ``None`` with too few planks."""
-    ours, theirs = decks.plans[pair.ours.type], decks.plans[pair.theirs.type]
+    ours, theirs = decks.plan(pair.ours), decks.plan(pair.theirs)
+    if ours is None or theirs is None:
+        return None
     if pair.against:
         theirs = turned(mirrored(theirs))
     # The party's bow points left, so what lies to starboard is at the top of the map.

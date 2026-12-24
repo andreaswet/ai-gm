@@ -86,12 +86,23 @@ def lashed(
     return Lashed(mine, block, other, theirs)
 
 
-def ships_of(pair: Lashed, changes: Changes, state: JSON) -> decks.Lashed:
+def ships_of(
+    pair: Lashed, changes: Changes, state: JSON, types: Mapping[str, ShipType]
+) -> decks.Lashed:
     """The two ships as the map of a fight across them needs them (D-261)."""
+
+    def like(kind: str) -> tuple[str, ...]:
+        """The other decked ships by how near their hulls come to hers (D-331). A boat, which
+        has no hold, is like none of them."""
+        if not types[kind].cargo:
+            return ()
+        near = sorted((abs(t.hp - types[kind].hp), t.id) for t in types.values() if t.cargo)
+        return tuple(tid for _, tid in near if tid != kind)
 
     def ship(place: str, block: JSON) -> decks.Ship:
         worn = 100 * (block["max_hp"] - block["hp"]) // block["max_hp"]
-        return decks.Ship(place, block["type"], _title(changes, place), worn)
+        kind = block["type"]
+        return decks.Ship(place, kind, _title(changes, place), worn, like(kind))
 
     lies = pair.block.get("lies") or {}
     here = ships.ship_place(state, (state.get("scene") or {}).get("location"))
@@ -133,7 +144,7 @@ def end_aboard(
     pair = lashed(changes, state, actor, pack.ships)
     if pair is None or actor not in ground.at:
         return None
-    both = ships_of(pair, changes, state)
+    both = ships_of(pair, changes, state, pack.ships)
     over = decks.on_theirs(ground.board, ground.at[actor], both)
     if over is None or ground.board.id != both.map_id or over == both.aboard:
         return None

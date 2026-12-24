@@ -27,4 +27,4 @@
 
 **Why:** Andreas asked for a premium, hand-painted look, phase by phase. Measuring both renderers with a grey card showed why the view looked flat. The browser's renderer turns each light into screen colours by itself before adding them up, so a grey that should be 0.50 came out as 0.72 beside a sun with shadows, and lamps made it worse. The two renderers also read colours in a mesh or a shader differently, so the same fight was washed out on a desktop. With one sum in the sun's pass, both give the same picture. Shapes come before corner shading because that shading is worked out from the shapes and would have to be made twice. This rules out separate lighting for characters, looks tuned for one renderer only, Godot's screen effects as the only source of a look, and rolling a new style out over the whole game before the benchmark is judged.
 
-**Status:** accepted
+**Status:** accepted; amended by D-325 (the harbour is approved, and the rest of the world follows)

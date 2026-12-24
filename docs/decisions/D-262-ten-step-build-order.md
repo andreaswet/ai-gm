@@ -36,4 +36,4 @@
 
 **Why:** Andreas said on 2026-12-24 that we were spreading ourselves too thin, and then gave this order. Icons, play screens, characters, maps, fights and the economy were all moving at once, each with its own plan. This rules out several big jobs side by side, art made before the art direction, and new regions or simulation before one place is finished and fun.
 
-**Status:** accepted; some recommendations agreed in D-267
+**Status:** accepted; some recommendations agreed in D-267; the first stop moved by D-321

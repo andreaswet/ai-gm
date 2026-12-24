@@ -76,8 +76,9 @@ def test_several_ships_wait_for_their_goods_at_once(rs):
     assert _waits(rs, after) == ["raven"] and refused == ["ship is one of: raven, wren"]
 
 
-def test_goods_named_for_another_ship_are_not_laid_in_the_one_that_waits(rs):
-    row = {"ship": "gull", "goods": "Barley", "slots": 2}
+@pytest.mark.parametrize("ship", ["gull", ["raven"], {"id": "raven"}, None])
+def test_goods_named_for_another_ship_are_not_laid_in_the_one_that_waits(rs, ship):
+    row = {"ship": ship, "goods": "Barley", "slots": 2}
     after, refused = _fill(rs, _in_sight(rs, laden=2), row)
     assert _waits(rs, after) == ["raven"] and refused == ["ship is one of: raven"]
 

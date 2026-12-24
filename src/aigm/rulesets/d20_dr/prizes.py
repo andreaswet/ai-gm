@@ -193,7 +193,7 @@ def fill_holds(
     for row in rows:
         row = row if isinstance(row, dict) else {}
         ship = row.get("ship", next(iter(waiting)) if len(waiting) == 1 else None)
-        if ship not in waiting:
+        if not isinstance(ship, str) or ship not in waiting:
             refused.append(f"ship is one of: {', '.join(waiting)}")
             continue
         aboard = held.setdefault(ship, {})

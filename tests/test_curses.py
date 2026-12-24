@@ -10,7 +10,8 @@ import pytest
 from aigm.core import Entity, GameState, apply_delta
 from aigm.core.state import LAST_PLACE, WAS_HERO, Scene
 from aigm.llm import Completion, FakeProvider, Usage
-from aigm.pipeline import Providers
+from aigm.memory import MemoryStore
+from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.pipeline.curses import CURSE, RISEN_FROM, Curse, curse_deltas, death_notes, sunsets
 from aigm.pipeline.extraction import HOME
 from aigm.pipeline.intent import START_FOE
@@ -163,6 +164,30 @@ def test_a_task_a_move_of_the_plan_or_someone_come_home_can_lift_it() -> None:
         state.campaign = {"plan": {"done": ["m"]}}
         state.entities["lord"].attrs[LAST_PLACE] = "crypt"
         assert "lifted" in _on(state, DAY, curse)[0].campaign[CURSE]
+
+
+def test_the_rite_that_ends_it_ends_it_on_the_same_turn() -> None:
+    usage = Usage(0, 0, 0.0)
+    rite = {"id": "rite", "name": "Say the rite", "roll": "agility", "successes": 1}
+    intent = {"kind": "freeform", "task": "rite"}
+    for seed in range(1, 40):
+        state = _killed(_state(), "miller", 0)
+        state.clock, state.party = DUSK, ["pc"]  # the miller would get up now
+        state.entities["pc"].attrs |= DR.new_character({"name": "Wren"})
+        state.entities["mill"].attrs["tasks"] = [{**rite, "done": "It is said."}]
+        narrator = FakeProvider([Completion("So it goes.", usage)])
+        intended = FakeProvider([Completion(json.dumps(intent), usage)])
+        noted = FakeProvider([Completion('{"deltas": []}', usage)])
+        models = Providers(intended, narrator, noted)
+        pipeline = TurnPipeline(DR, models, MemoryStore(":memory:"), TurnPrompts.load(), "pc")
+        pipeline.curse = Curse("vale", "ghoul", "The air clears.", ends=When(tasks=("rite",)))
+        after = pipeline.run("I say the rite.", state, seed).state
+        sent = str(narrator.calls[0].messages)
+        if after.entities["mill"].attrs["tasks"][0].get("status") == "done":
+            break
+        assert "miller_risen" in after.entities and "The air clears" not in sent
+    assert "lifted" in after.campaign[CURSE] and "The air clears" in sent
+    assert "miller_risen" not in after.entities
 
 
 def test_rules_that_raise_nobody_ignore_it() -> None:

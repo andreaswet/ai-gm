@@ -2291,10 +2291,6 @@ class TurnPipeline:
             moved_on = plan_upkeep(new_state, plans_of(new_state, self.hidden_plan), clock_units)
             new_state = _apply_scene(self.ruleset, new_state, moved_on, turn, laid, dropped)
         plans = plans_of(new_state, self.hidden_plan)
-        # The dead of a cursed land get up at sunset, or the curse ends (D-336).
-        pcs_now = new_state.pcs(self.player_id)
-        cursed, risen = curse_deltas(new_state, self.curse, self.ruleset, clock_units, pcs_now)
-        new_state = _apply_scene(self.ruleset, new_state, cursed, turn, laid, dropped)
         # Companions told to stay are where they were told to be, whatever moved the party (D-282).
         kept = held_deltas(new_state)
         new_state = _apply_scene(self.ruleset, new_state, kept, turn, laid, dropped)
@@ -2396,6 +2392,11 @@ class TurnPipeline:
             moved_on = plan_upkeep(new_state, plans, clock_units)
             new_state = _apply_scene(self.ruleset, new_state, moved_on, turn, laid, dropped)
             plans = plans_of(new_state, self.hidden_plan)
+        # The dead of a cursed land get up at sunset, or the curse ends (D-336). After the
+        # plans and the tasks, either of which may have ended it this turn.
+        pcs_now = new_state.pcs(self.player_id)
+        cursed, risen = curse_deltas(new_state, self.curse, self.ruleset, clock_units, pcs_now)
+        new_state = _apply_scene(self.ruleset, new_state, cursed, turn, laid, dropped)
         began = bool(foes) and not state.fight  # a fight began here this turn
         alerted, alert_text = alert_deltas(new_state, units, noise, began)  # D-220
         new_state = _apply_scene(self.ruleset, new_state, alerted, turn, laid, dropped)

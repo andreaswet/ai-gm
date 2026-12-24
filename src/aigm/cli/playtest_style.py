@@ -4,16 +4,13 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass
 
+from aigm.pipeline.habits import BANNED, QUOTED_TEXT, STOP, WORD
 from aigm.session import SceneSnapshot
 
 from .playtest_scenario import CheckResult, whole_phrase_pattern
 
-WORD = re.compile(r"[^\W_]+(?:['’\-][^\W_]+)*")
 PARAGRAPH_BREAK = re.compile(r"\n\s*\n")
 SENTENCE_BREAK = re.compile(r"""[.!?]+["”’')\]]*(?:\s+|$)""")
-QUOTED_TEXT = re.compile(
-    r""""[^"]*"|“[^”]*”|(?<!\w)'(?:[^']|'(?=\w))*'(?!\w)|‘(?:[^’]|’(?=\w))*’(?!\w)"""
-)
 DIALOGUE = re.compile(
     r"""(?P<speaker>[^:"“”()\n]+?)(?:[ \t]+\([^()\n]+\))?:[ \t]+"""
     r"""(?:"(?P<straight>.+)"|“(?P<curly>.+)”)"""
@@ -27,18 +24,12 @@ STYLE_KINDS = (
     "ominous ending",
     "spent in scene",
 )
-BANNED = re.compile(r"[\u2014\u2013]")
-"""Dashes a turn must not contain (D-071; the word list was dropped in D-190)."""
 OMINOUS = re.compile(
     r"\b(?:something|someone|somewhere|watching|watched|waiting|unseen|shadows?|darkness"
     r"|lurk\w*|ominous|foreboding|not alone|yet to come|little do|unaware|stirs?)\b",
     re.IGNORECASE,
 )
 """Words that make a last sentence an ominous hint (D-071); a simple list, tuned in play."""
-STOP = frozenset(
-    "a an the and or but of to in on at by for with from as is are was were be it its"
-    " you your he she they them his her their this that these those i we our".split()
-)
 
 
 @dataclass(frozen=True)

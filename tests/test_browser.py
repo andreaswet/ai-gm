@@ -587,8 +587,10 @@ def test_the_inventory_page(server: str, browser: object, size: str) -> None:
         rules_pack="sea",
         data_dir=data,
         start="own_ship",
+        more_names=["Bo"],
     )
     with session._open() as store:
+        session._state.entities["pc2"].attrs["items"] = {"lantern": 1}
         hero = session._state.entities["player"].attrs
         hero.update(weapon="Club", armor_item=None, armor=0, hat=None)
         hero["items"] = {"Spear": 1, "Ring vest": 1, "Iron cap": 1, "ration": 3}
@@ -630,5 +632,10 @@ def test_the_inventory_page(server: str, browser: object, size: str) -> None:
     )
     main.click()  # a thing the rules have no button for is used in the story
     expect(page.locator("textarea[name=action]")).to_have_value("I use the ration ")
+    page.goto(f"{server}/campaigns/gear-{size}/inventory?hero=pc2&item=lantern")
+    main.click()  # and by the hero who carries it
+    expect(page.locator("textarea[name=action]")).to_have_value("I use the lantern ")
+    expect(page.locator("#actor")).to_have_value("pc2")
+    expect(page.locator("#acts-note")).to_have_text("Bo acts")
     assert watch.problems == []
     page.close()

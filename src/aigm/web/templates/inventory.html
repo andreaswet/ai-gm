@@ -43,7 +43,7 @@
     {% if item.count > 1 %}<button disabled hidden></button>{# so that Enter in the count moves nothing #}{% endif %}
     {% if main and view.fighting %}<p class="move-note">This is {{ hero.name }}’s action.</p>{% endif %}
     {% if main %}<button class="button" name="move" value="|{{ main.id }}" data-main>{{ main.label }}</button>
-    {% elif not worn and not view.fighting %}<a class="button" href="{{ url_for('play', name=name).path }}?say={{ ('I use the ' ~ item.name ~ ' ')|urlencode }}#action" data-main>Use in the story</a>{% endif %}
+    {% elif not worn and not view.fighting %}<a class="button" href="{{ url_for('play', name=name).path }}?say={{ ('I use the ' ~ item.name ~ ' ')|urlencode }}&amp;actor={{ hero.id|urlencode }}#action" data-main>Use in the story</a>{% endif %}
     {% if give or leave %}
     <div class="move-away">
       {% if item.count > 1 %}<label class="move-count"><span class="visually-hidden">How many</span><input type="number" name="count" min="1" max="{{ item.count }}" value="1" inputmode="numeric"> of {{ item.count }}</label>{% endif %}

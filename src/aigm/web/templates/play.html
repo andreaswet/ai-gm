@@ -739,7 +739,7 @@
         <div class="composer-tools" data-news-key="{{ name }}">
           {% if summary and summary.party %}
           {# Picked by tapping a hero's portrait; empty means whoever the words name. #}
-          <input type="hidden" id="actor" name="actor" value="">
+          <input type="hidden" id="actor" name="actor" value="{{ speaker }}">
           {% if summary.party|length > 1 %}<p class="acts-note" id="acts-note" aria-live="polite">Tap a portrait to pick who acts</p>{% endif %}
           {% endif %}
           {% if orders_each %}<button class="button secondary" id="open-orders" type="button" aria-controls="orders" aria-haspopup="dialog">Orders</button>{% endif %}

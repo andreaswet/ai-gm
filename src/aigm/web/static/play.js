@@ -381,8 +381,9 @@ if (rollCards.length) {
 }
 
 // Tapping a hero's portrait picks who acts this turn; tapping them again goes back to whoever
-// the words name. The pick is the composer's actor field.
+// the words name. The pick is the composer's actor field; the page may start with one.
 const actor = document.querySelector("#actor");
+const firstActor = actor?.value;
 const actsNote = document.querySelector("#acts-note");
 const actsHint = actsNote?.textContent;
 const picks = [...document.querySelectorAll("[data-acts]")];
@@ -399,5 +400,5 @@ picks.forEach((pick) => {
   pick.addEventListener("click", () => pickActor(actor.value === pick.dataset.acts ? "" : pick.dataset.acts));
 });
 window.addEventListener("pageshow", () => {
-  if (actor) pickActor("");
+  if (actor) pickActor(firstActor);
 });

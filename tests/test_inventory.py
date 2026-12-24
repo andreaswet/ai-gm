@@ -527,7 +527,8 @@ def test_nothing_moves_while_a_roll_waits(
 
 def test_the_sheet_no_longer_lists_items(data: Path, client: TestClient) -> None:
     _campaign(data, data / "tabs.sqlite3").play_turn("I look out over the harbour.")
-    page = client.get("/campaigns/tabs?say=I use the ration ").text
+    page = client.get("/campaigns/tabs?say=I use the ration &actor=no-one").text
+    assert 'name="actor" value="no-one"' not in page
     assert 'href="/campaigns/tabs/inventory"' in page and 'data-tab="Items"' not in page
     assert "I use the ration" in page
 

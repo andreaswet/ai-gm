@@ -565,6 +565,7 @@ def create_app(
         status_code: int = 200,
         error: str = "",
         action: str = "",
+        speaker: str = "",
         intent_turn: int | None = None,
         rules_turn: int | None = None,
     ) -> Response:
@@ -619,6 +620,7 @@ def create_app(
             # Nothing to rest from before turn 1; a start in a fight keeps its panel (#452).
             panel=session.panel(panel_actor) if history or session.turn_of() else None,
             panel_actor=panel_actor,
+            speaker=speaker if speaker in party_ids else "",
             first_moves=not history and summary.scene == OPENING_SCENE,
             turn_of=session.turn_of(),
             in_fight=session.in_fight(),
@@ -683,9 +685,10 @@ def create_app(
         intent_turn: int | None = None,
         rules_turn: int | None = None,
         say: str = "",
+        actor: str = "",
     ) -> Response:
-        """The play page. ``say`` is a line to start the text box with, such as a thing to
-        use from the Inventory page (D-250)."""
+        """The play page. ``say`` is a line to start the text box with and ``actor`` who says
+        it, such as a hero using a thing from the Inventory page (D-250)."""
         with open_campaign(existing_campaign_path(name)) as session:
             if (pc := session.creating()) is not None:  # characters first (#223)
                 return RedirectResponse(
@@ -696,6 +699,7 @@ def create_app(
                 name,
                 session,
                 action=say[:200],
+                speaker=actor if say else "",
                 intent_turn=intent_turn,
                 rules_turn=rules_turn,
             )

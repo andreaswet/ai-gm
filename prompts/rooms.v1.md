@@ -1,0 +1,1 @@
+The ways on from here (D-339). Code keeps these: the party gets on only along them, so describe the room with the ways it has and add none. "Not seen yet" is a room behind a door or a stair: show the way, not what lies beyond it.

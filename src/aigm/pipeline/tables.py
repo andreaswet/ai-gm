@@ -121,13 +121,17 @@ def roll_table(
     return "; ".join(texts)
 
 
-def region_table(state: GameState, tables: Mapping[str, Table]) -> Table | None:
-    """The table of the nearest region around the party that has one."""
-    return next((t for _, t in _region(state, tables)), None)
+def region_table(
+    state: GameState, tables: Mapping[str, Table], place: str | None = None
+) -> Table | None:
+    """The table of the nearest place around the party, or around ``place``, that has one."""
+    return next((t for _, t in _region(state, tables, place)), None)
 
 
-def _region(state: GameState, tables: Mapping[str, Table]) -> list[tuple[str, Table]]:
-    chain = state.place_chain(state.scene.location)
+def _region(
+    state: GameState, tables: Mapping[str, Table], place: str | None = None
+) -> list[tuple[str, Table]]:
+    chain = state.place_chain(place or state.scene.location)
     return [(p.id, tables[p.id]) for p in chain if p.id in tables][:1]
 
 
@@ -147,12 +151,13 @@ def encounter(
     dice: Dice,
     tables: Mapping[str, Table],
     dark: bool | None = None,
+    place: str | None = None,
 ) -> tuple[str, str | None, list[str]]:
     """Where a rolled encounter comes from: ``("table", row, met)`` or ``("made up", None,
     [])``. A book row comes up once a campaign; ``met`` names the rows used now, and a table
     with none left makes one up (D-206). A row for the day or the night alone comes up only
-    then, as ``dark`` tells (D-335)."""
-    found = _region(state, encounters)
+    then, as ``dark`` tells (D-335). ``place`` is where, when the party is on its way in."""
+    found = _region(state, encounters, place)
     if not found:
         return MADE_UP, None, []
     _, table = found[0]

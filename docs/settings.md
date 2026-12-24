@@ -226,6 +226,22 @@ text = "The goblins at the ford carry new coins. Somebody pays them."
   must carry before it can go in, such as `gate = { "crown piece" = 4 }`. The
   narrator is told the place is shut, and a move into it (or a place inside it)
   is refused until the party holds the items (D-127).
+- **Ways** are optional on a place: they make it a site with rooms (D-339). Each way
+  has the two `ends` it joins, rooms inside the place or the place itself for the outside,
+  and `by`, what joins them. The party gets about the site only along its ways, through
+  rooms it has stood in. With `after = "<task>"` a way is hidden or shut from its first end
+  until that task, at one of the site's places, is done. Every room needs a `position`: where
+  the Map tab draws it, 8 to 92 across and 5 to 95 down, with at least 17 across or 10 down
+  between two rooms. List every room of the site, as no other place in it can be reached.
+
+```toml
+ways = [
+  { ends = ["keep", "gatehouse"], by = "the gate" },
+  { ends = ["gatehouse", "hall"], by = "an arch" },
+  { ends = ["hall", "cellar"], by = "a trapdoor", after = "look_under_rugs" },
+]
+```
+
 - **Threat** is optional on a place: `threat = { text = "...", strikes = "..." }`,
   each at most 30 words. While the party is at or inside the place, code keeps a
   danger level from 1 to 6. It rises by one on each turn that takes a stretch of
@@ -247,7 +263,7 @@ given = 1
 ```
 
 - **Encounters** are optional, one `[[encounters]]` block per region: a
-  `region` (a region's place ID) and `rows`, each a `text` of at most 150 words
+  `region` (a region's place ID, or a site's for a table of its own, D-339) and `rows`, each a `text` of at most 150 words
   and an optional `weight`, how many faces of the book's die the row covers
   (default 1). Leave out rows where nothing happens: the rules' encounter die
   already decides whether something turns up (D-119, D-206). When it does, code

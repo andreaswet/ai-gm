@@ -76,6 +76,7 @@ from aigm.pipeline.jobs import OPEN, STATUSES, jobs, next_step
 from aigm.pipeline.pace import PACES, pace, set_pace
 from aigm.pipeline.plan import today
 from aigm.pipeline.prepared import heard_rumors, start_goal, start_rumors
+from aigm.pipeline.rooms import RoomPlan, room_plan, site_of
 from aigm.pipeline.rounds import (
     is_telling,
     round_starts,
@@ -524,6 +525,10 @@ class MapView:
     """Whether the party is beyond the map, so the setting's map links back to the list."""
     jobs: dict[str, tuple[str, ...]] = field(default_factory=dict)
     """The goals of the open jobs that lead to each place shown, by place ID (issue #585)."""
+    plan: RoomPlan | None = None
+    """The rooms found of the site the party is in, instead of a picture (D-339)."""
+    around: bool = False
+    """The party is in a room of a site on this map, and ``other`` is that site's plan."""
 
 
 @dataclass(frozen=True)
@@ -1024,6 +1029,8 @@ class CampaignSession:
                 position = place_position(place.attrs.get("position"))
                 if place.kind == "place" and position is not None:
                     above = state.place_chain(place.id)[1:]
+                    if any(p.id in setting.sites for p in above):
+                        continue  # a room, drawn on its site's plan (D-339)
                     holder = next((p.id for p in above if p.id in setting.place_maps), None)
                     self._map_points.setdefault(holder, {})[place.id] = MapPoint(
                         place.id,
@@ -1622,6 +1629,7 @@ class CampaignSession:
             pipeline.secrets = self.setting.secrets
             pipeline.threats = self.setting.threats
             pipeline.waypoints = self.setting.waypoints
+            pipeline.sites = self.setting.sites
             pipeline.pack_places = frozenset(p.id for p in self.setting.places)
             pipeline.atlas = self.setting.atlas
             pipeline.climate = self.setting.climate
@@ -2016,14 +2024,28 @@ class CampaignSession:
                 found=tuple(found),
                 jobs=marks({p.id for p in found}),
             )
+        inside = site_of(self._state, setting.sites)
+        if inside is not None and not whole:
+            plan = room_plan(self._state, inside, setting.sites[inside])
+            return MapView(
+                entity_title(self._state.entities[inside].attrs) or inside,
+                (),
+                None,
+                place=inside,
+                other=self._around(chain),
+                jobs=marks({room.id for room in plan.rooms}),
+                plan=plan,
+            )
+        whole = whole and inside is None  # from a room, the next map is the one around it
         site = next((place for place in chain if place.id in setting.place_maps), None)
         if site is None and setting.picture is None:
             return None
         shown = None if site is None or (whole and setting.picture is not None) else site
         points = self._points(shown.id if shown else None, self._state)
         marker = next((points[place.id] for place in chain if place.id in points), None)
+        rooms = entity_title(self._state.entities[inside].attrs) or inside if inside else None
         if shown is None:
-            other = entity_title(site.attrs) or site.id if site is not None else None
+            other = entity_title(site.attrs) or site.id if site is not None else rooms
             return MapView(
                 setting.name,
                 tuple(points.values()),
@@ -2033,6 +2055,7 @@ class CampaignSession:
                 None if beyond else other,
                 beyond=beyond,
                 jobs=marks(points),
+                around=inside is not None,
             )
         units, here = self.ruleset.clock_units(), self._state.scene.location
         points = {  # with the walk there, on a map to scale (D-335)
@@ -2042,11 +2065,28 @@ class CampaignSession:
             for pid, point in points.items()
         }
         marker = points[marker.id] if marker is not None else None
-        other = setting.name if setting.picture is not None else None
+        other = rooms or (setting.name if setting.picture is not None else None)
         name = entity_title(shown.attrs) or shown.id
         return MapView(
-            name, tuple(points.values()), marker, True, shown.id, other, jobs=marks(points)
+            name,
+            tuple(points.values()),
+            marker,
+            True,
+            shown.id,
+            other,
+            jobs=marks(points),
+            around=inside is not None,
         )
+
+    def _around(self, chain: Sequence[Entity]) -> str | None:
+        """The name of the map around the site whose rooms the party is in, if any."""
+        setting = self.setting
+        if setting is None:
+            return None
+        place = next((p for p in chain if p.id in setting.place_maps), None)
+        if place is not None:
+            return entity_title(place.attrs) or place.id
+        return setting.name if setting.picture is not None else None
 
     # --- sailing freely (D-238) ---
 
@@ -2135,8 +2175,12 @@ class CampaignSession:
         here = state.place_chain(state.scene.location)
         site = next((p.id for p in here if p.id in setting.place_maps), None)
         whole = self._points(None, state) if setting.picture is not None else {}
+        near = self._map_points.get(site, {}) if site is not None else {}
+        if (inside := site_of(state, setting.sites)) is not None:  # the plan, then around it
+            whole = near or whole
+            near = {r.id: r for r in room_plan(state, inside, setting.sites[inside]).rooms}
         for p in state.place_chain(place):
-            if site is not None and p.id in self._map_points.get(site, {}):
+            if p.id in near:
                 return p.id, False
             if p.id in whole:
                 return p.id, True

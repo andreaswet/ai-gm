@@ -200,6 +200,8 @@ WATCHES = ("morning", "midday", "afternoon", "evening", "night", "late night")
 """The parts of the day from dawn on, four hours each; the last three are dark (D-335)."""
 MEETS_ODDS = 3
 """One walk in this many between places meets someone or something (D-335)."""
+ROOM_ODDS = 6
+"""One room in this many holds someone or something as the party first enters (D-339)."""
 HEALING_ODDS = 4
 """One person in this many met in a fight carries something to treat wounds with (D-283)."""
 ERRAND_ABILITIES = {"ask": "presence", "buy": "presence", "scout": "agility", "deliver": "agility"}
@@ -319,6 +321,31 @@ class D20DR:
         """A task's try is an ordinary test of the ability (D-145)."""
         return Action("test", actor, {"ability": roll}) if roll in ABILITIES else None
 
+    def spring_trap(self, trap: JSON, victim: str, state: JSON, dice: Dice) -> Resolution:
+        """A normal test of the trap's ability, or its damage, which armor doesn't stop."""
+        changes = Changes(state)
+        ability, dr = str(trap["skill"]), self._words[self._normal]
+        strike = fight.test(self.pack, changes, victim, ability, dr, dice, [])
+        # As in every test outside a fight, the total decides, also on a natural 1 or 20.
+        good = strike.d20 + strike.modifier >= strike.dr
+        name = self.pack.abilities[ability].name
+        who, done = changes.name(victim), "passes" if good else "fails"
+        summary = f"{who} {done} a {name} test to avoid harm"
+        if not good:
+            hurt = sheet.Roll(*trap["damage"])
+            amount = sheet.roll(dice, hurt, "trap damage")
+            pcs = self._pcs(state, victim)
+            sheet.take_damage(changes, victim, amount, dice, self.pack, pc=victim in pcs, spec=hurt)
+            summary = " ".join([f"{summary} and takes {amount} damage.", *changes.notes]).rstrip(
+                "."
+            )
+        return Resolution(
+            good,
+            summary,
+            changes.deltas,
+            {"id": victim, "good": good, "test": _test_record(name, strike)},
+        )
+
     def task_points(
         self, actor: str, points: Mapping[str, int], state: JSON, most: bool = False
     ) -> list[StateDelta] | None:
@@ -409,8 +436,9 @@ class D20DR:
     def walk_time(self, miles: float) -> int:
         return max(1, round(miles / sheet.WALK_MILES)) * sheet.HOUR
 
-    def meets_on_foot(self, dice: Dice) -> bool:
-        (roll,) = dice.roll(1, MEETS_ODDS, f"{BACKGROUND}someone on the way")
+    def meets_on_foot(self, dice: Dice, room: bool = False) -> bool:
+        odds = ROOM_ODDS if room else MEETS_ODDS
+        (roll,) = dice.roll(1, odds, f"{BACKGROUND}someone on the way")
         return roll == 1
 
     def can_rise(self, character: JSON) -> bool:
@@ -3423,6 +3451,12 @@ class D20DR:
                 card = replace(card, parts=(*card.parts, CardPart("Damage", str(own.damage))))
             more = [str(n) for n in details.get("more") or ()]
             cards.append(replace(card, notes=tuple(more)) if more else card)
+        for trap in details.get("traps") or ():  # a failed task's harm (D-183)
+            if isinstance(trap, dict) and isinstance(trap.get("test"), dict):
+                good = trap.get("good") is True
+                title = f"{trap['test'].get('ability')} test"
+                card = _test_card(title, "Success" if good else "Failure", good, trap["test"])
+                cards.append(replace(card, notes=(f"{trap.get('line')}.",)))
         rows = details.get("attacks") or []
         for attack, row in zip(resolution.foe_attacks, rows, strict=False):
             defence = row.get("defence") if isinstance(row, dict) else None

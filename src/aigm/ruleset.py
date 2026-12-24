@@ -1096,8 +1096,9 @@ class Walks(Protocol):
         """How long the party walks for that many miles, in the clock's smallest unit."""
         ...
 
-    def meets_on_foot(self, dice: Dice) -> bool:
-        """Whether the party meets someone or something on a walk."""
+    def meets_on_foot(self, dice: Dice, room: bool = False) -> bool:
+        """Whether the party meets someone or something on a walk, or in a ``room`` it
+        enters for the first time (D-339)."""
         ...
 
 

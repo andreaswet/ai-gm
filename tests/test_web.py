@@ -3421,3 +3421,33 @@ def test_a_captured_ship_waits_beside_the_story_for_a_choice(
     client.post("/campaigns/sea/press", data=form)
     page = client.get("/campaigns/sea").text
     assert "fight-panel" not in page and "Turn 2" in page
+
+
+def test_a_line_with_several_acts_is_asked_about_once_before_it_is_played(
+    web_config: Path,
+) -> None:
+    usage = Usage(0, 0, 0.0)
+    reading = {"kind": "freeform", "plays": "I sit", "later_acts": ["climb the wall"]}
+
+    def scripted(_: str) -> Providers:
+        return Providers(
+            FakeProvider([Completion(json.dumps(reading), usage)]),
+            FakeProvider([Completion("You sit.", usage)]),
+            FakeProvider([Completion('{"deltas":[]}', usage)]),
+        )
+
+    with TestClient(
+        create_app(providers_factory=scripted), base_url="https://testserver"
+    ) as client:
+        token = login(client)
+        create_campaign(client, token)
+        line = {"action": "I sit, then climb the wall", "csrf": token}
+        page = client.post("/campaigns/first/turn", data=line).text
+        assert 'id="ask-first"' in page and "<q>I sit</q>" in page
+        assert ">I sit, then climb the wall</textarea>" in page and "You sit." not in page
+        # A plain visit keeps the line and doesn't ask again.
+        again = client.get("/campaigns/first").text
+        assert 'id="ask-first"' not in again and "climb the wall</textarea>" in again
+        played = client.post("/campaigns/first/turn", data={**line, "anyway": "1"}).text
+        assert "You sit." in played and 'class="skipped"' in played
+        assert 'id="ask-first"' not in played

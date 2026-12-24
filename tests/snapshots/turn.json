@@ -1563,6 +1563,10 @@
          },
          "params": {
           "type": "object"
+         },
+         "words": {
+          "description": "The player's own words for it, copied exactly.",
+          "type": "string"
          }
         },
         "required": [
@@ -1686,6 +1690,15 @@
        "description": "An action kind from the ruleset, or 'freeform'.",
        "type": "string"
       },
+      "later_acts": {
+       "description": "Further acts by the same character that each need a roll or a rules action of their own, after the one you chose. Copy the player's words exactly. What belongs together in one go is one act: walking over and talking, or drawing a sword and striking. Leave out when there is one act.",
+       "items": {
+        "description": "At most 40 words.",
+        "type": "string"
+       },
+       "maxItems": 3,
+       "type": "array"
+      },
       "minds": {
        "description": "One state of mind for each named non-player character present.",
        "items": {
@@ -1716,8 +1729,21 @@
        },
        "type": "array"
       },
+      "not_read": {
+       "description": "Parts of the player's message that ask for an act you can't make out: what it is, or whom or what it means. Copy the player's words exactly. Never talk, manner, or an ordinary act the story can simply tell, such as walking over. Leave out when nothing is left out.",
+       "items": {
+        "description": "At most 40 words.",
+        "type": "string"
+       },
+       "maxItems": 3,
+       "type": "array"
+      },
       "params": {
        "type": "object"
+      },
+      "plays": {
+       "description": "Only with later_acts: the player's exact words for the act you chose.",
+       "type": "string"
       },
       "quiet": {
        "description": "True when this turn is a quiet moment: rest, a meal, sleep, training, easy travel or a tender scene; false otherwise.",

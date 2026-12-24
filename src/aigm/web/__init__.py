@@ -51,6 +51,7 @@ from aigm.session import (
     IntentError,
     OldCampaignError,
     Order,
+    Overfull,
     PortraitError,
     ProvidersFactory,
     RulesPackError,
@@ -593,6 +594,7 @@ def create_app(
         intent_turn: int | None = None,
         rules_turn: int | None = None,
         tell_error: str = "",
+        overfull: Overfull | None = None,
     ) -> Response:
         summary = session.summary()
         # The fight panel's buttons are for one party member, chosen with ?actor= .
@@ -642,6 +644,7 @@ def create_app(
             ended=session.ended,
             telling_due=session.telling_due(),
             tell_error=tell_error,
+            overfull=overfull,
             successors=session.successors(),
             # Nothing to rest from before turn 1; a start in a fight keeps its panel (#452).
             panel=session.panel(panel_actor) if history or session.turn_of() else None,
@@ -712,20 +715,24 @@ def create_app(
         rules_turn: int | None = None,
         say: str = "",
         actor: str = "",
+        ask: int = 0,
     ) -> Response:
-        """The play page. ``say`` is a line to start the text box with and ``actor`` who says
+        """The play page. ``ask`` opens the question about the line just sent (D-270). ``say`` is
+        a line to start the text box with and ``actor`` who says
         it, such as a hero using a thing from the Inventory page (D-250)."""
         with open_campaign(existing_campaign_path(name)) as session:
             if (pc := session.creating()) is not None:  # characters first (#223)
                 return RedirectResponse(
                     request.url_for("creator", name=name, pc=pc).path, status_code=303
                 )
+            asked = None if say else session.overfull()  # the line stays to edit (D-270)
             return play_page(
                 request,
                 name,
                 session,
-                action=say[:200],
-                speaker=actor if say else "",
+                action=asked.player_input if asked else say[:200],
+                speaker=(asked.actor or "") if asked else actor if say else "",
+                overfull=asked if ask else None,
                 intent_turn=intent_turn,
                 rules_turn=rules_turn,
             )
@@ -1279,6 +1286,8 @@ def create_app(
         """Back to the page the turn was sent from. ``fought`` is the 3D fight's: the turn it
         shows already and who acts there."""
         asked = {k: v for k, v in (fought or {}).items() if v not in (None, "")}
+        if isinstance(result, Overfull):
+            asked["ask"] = 1
         if isinstance(result, TurnView) and result.intent_error == RULES_ERROR_MESSAGE:
             asked["rules_turn"] = result.turn
         elif isinstance(result, TurnView) and result.intent_error:
@@ -1308,6 +1317,7 @@ def create_app(
         action: Field = "",
         actor: Field = "",
         after: Field = "",
+        anyway: Field = "",
         csrf: Field = "",
         who: Annotated[list[str], Form()] = [],  # noqa: B006 - FastAPI copies form defaults
         order: Annotated[list[str], Form()] = [],  # noqa: B006
@@ -1363,7 +1373,7 @@ def create_app(
                 )
             try:
                 party = {pc for pc, _, _ in session.summary().party}
-                result = session.start_turn(text, actor if actor in party else None)
+                result = session.start_turn(text, actor if actor in party else None, ask=not anyway)
             except TurnWaitingError:
                 return play_page(request, name, session, status_code=409, error=WAITING_MESSAGE)
             except CampaignEndedError as exc:

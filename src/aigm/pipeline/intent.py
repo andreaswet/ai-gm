@@ -13,6 +13,7 @@ from typing import Any
 from aigm.core import CAMPAIGN_TARGET, SCENE_TARGET, Entity, GameState, entity_title
 from aigm.pipeline.companions import COMPANION
 from aigm.pipeline.minds import MINDS_SCHEMA
+from aigm.pipeline.unread import ALSO_WORDS
 from aigm.ruleset import (
     CREATURE_WORDS,
     DANGER_WORDS,
@@ -220,6 +221,7 @@ def _intent_schema(
                         "kind": {"type": "string"},
                         "actor": {"type": "string"},
                         "params": {"type": "object"},
+                        **ALSO_WORDS,
                     },
                 },
             },

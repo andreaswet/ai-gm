@@ -20,6 +20,7 @@ from aigm.core.names import initial
 from aigm.memory import OldCampaignError
 from aigm.pipeline.bonds import LEVELS as BOND_LEVELS
 from aigm.pipeline.questions import question_text
+from aigm.pipeline.unread import Overfull
 from aigm.ruleset import Button, IntentError, RulesPackError
 from aigm.session.campaign import (
     INTENT_ERROR_MESSAGE,
@@ -109,6 +110,7 @@ __all__ = [
     "NarratorView",
     "OldCampaignError",
     "Order",
+    "Overfull",
     "PORTRAIT_LIMIT",
     "PortraitError",
     "ProvidersFactory",

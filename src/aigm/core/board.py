@@ -589,6 +589,23 @@ def _cross(board: Board, way: Sequence[Square], ways: Ways) -> int | None:
     return _price(board, ways, *names)
 
 
+def _ground(board: Board, to: Square, ways: Ways) -> int:
+    """Steps to move onto a square for what lies on it."""
+    thing = board.objects.get(to)
+    return _price(board, ways, board.tag(to), thing.name if thing else None)
+
+
+def _corners(board: Board, a: Square, b: Square, ways: Ways) -> dict[Square, int]:
+    """The corners a diagonal step can go round, with the steps to cross the lines there."""
+    lowest = min(board.level(a), board.level(b))
+    crossed = {
+        corner: _cross(board, (a, corner, b), ways)
+        for corner in (_shift(a, b[0] - a[0], 0), _shift(a, 0, b[1] - a[1]))
+        if can_stand(board, corner, ways) and board.level(corner) - lowest <= len(ways.climb)
+    }
+    return {corner: cost for corner, cost in crossed.items() if cost is not None}
+
+
 def _next(
     board: Board, square: Square, taken: Collection[Square], ways: Ways
 ) -> Iterator[tuple[Square, int]]:
@@ -601,22 +618,12 @@ def _next(
         if rise is None:
             continue
         if dx and dy:  # past one of the two corners, not squeezing between two blocked ones
-            corners = (_shift(square, dx, 0), _shift(square, 0, dy))
-            lowest = min(board.level(square), board.level(to))
-            crossed = [
-                _cross(board, (square, corner, to), ways)
-                for corner in corners
-                if can_stand(board, corner, ways)
-                and board.level(corner) - lowest <= len(ways.climb)
-            ]
-            cross = min((c for c in crossed if c is not None), default=None)
+            cross = min(_corners(board, square, to, ways).values(), default=None)
         else:
             cross = _cross(board, (square, to), ways)
         if cross is None:
             continue
-        thing = board.objects.get(to)
-        ground = _price(board, ways, board.tag(to), thing.name if thing else None)
-        yield to, max(rise, cross, ground)
+        yield to, max(rise, cross, _ground(board, to, ways))
     for link in board.links:
         if square not in (link.a, link.b):
             continue
@@ -730,18 +737,19 @@ def open_doors(
 
 
 def _lines(board: Board, a: Square, b: Square, shut: Collection[Edge], ways: Ways) -> set[Edge]:
-    """The lines one step crosses. A diagonal step goes round the corner with fewer doors."""
+    """The lines one step crosses. A diagonal step goes round the corner that takes fewest
+    steps, then the one with fewer doors."""
     if floor_of(a) != floor_of(b) or steps(a, b) > 1:
         return set()  # by a ladder or stairs
     if a[0] == b[0] or a[1] == b[1]:
         return {_edge(a, b)}
-    corners = (at_floor(b[0], a[1], floor_of(a)), at_floor(a[0], b[1], floor_of(a)))
+    least = max(_rise(board, a, b, ways) or 1, _ground(board, b, ways))
     rounds = [
-        {_edge(a, corner), _edge(corner, b)}
-        for corner in corners
-        if can_stand(board, corner, ways) and _cross(board, (a, corner, b), ways) is not None
+        (max(least, cost), {_edge(a, corner), _edge(corner, b)})
+        for corner, cost in _corners(board, a, b, ways).items()
     ]
-    return min(rounds, key=lambda lines: len(lines & set(shut)), default=set())
+    best = min(rounds, key=lambda way: (way[0], len(way[1] & set(shut))), default=(0, set()))
+    return best[1]
 
 
 def board_for_place(boards: Iterable[Board], chain: Sequence[str]) -> Board | None:

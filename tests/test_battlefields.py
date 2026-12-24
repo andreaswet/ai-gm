@@ -20,6 +20,7 @@ from aigm.core.board import (
     open_doors,
     parse_board,
     parse_square,
+    reach,
 )
 from aigm.core.mapmaker import Ask, make_map
 from aigm.core.sight import look
@@ -239,6 +240,18 @@ def test_a_step_round_a_corner_takes_the_way_without_a_door() -> None:
     shut = parse_board("b", "B", "P..\n..F", environment="yard", edges=lines)
     after = open_doors(shut, _square("A1"), _square("B2"), (), WAYS)
     assert after.edges[(1, 0), "w"] == "open_door" and after.edges[(0, 1), "n"] == "wall"
+
+
+def test_a_step_round_a_corner_takes_the_way_that_was_paid_for() -> None:
+    ways = replace(WAYS, cost={"rail": 2, "rough": 2})
+    lines = {"door": ["A1e"], "rail": ["A1s"]}
+    rail = parse_board("b", "B", "P..\n..F", environment="yard", edges=lines)
+    a, b = _square("A1"), _square("B2")
+    assert reach(rail, a, 1, (), ways)[b] == 1  # one step, so through the door
+    assert open_doors(rail, a, b, (), ways).edge(a, _square("B1")) == "open_door"
+    rough = parse_board("b", "B", "P..\n.~F", {"~": "rough"}, environment="yard", edges=lines)
+    assert reach(rough, a, 2, (), ways)[b] == 2  # two steps either way, so past no door
+    assert open_doors(rough, a, b, (), ways) is rough
 
 
 @pytest.mark.parametrize(

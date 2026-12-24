@@ -109,6 +109,7 @@ def test_an_animals_first_numbers_come_without_a_persons_things() -> None:
 def test_only_a_living_animal_that_is_here_grows() -> None:
     state = _party(
         ("mate", {"creature": "humanoid"}),
+        ("ghoul", {"creature": "monster"}),
         ("shade", {SUMMONED: {"by": "ann", "until": 9}}),
         ("stray", {"companion": False}),
         ("lost", {"dead": True}),

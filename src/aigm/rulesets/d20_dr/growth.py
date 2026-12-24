@@ -224,7 +224,7 @@ def animals(changes: Changes, present: Collection[str]) -> list[str]:
     found = []
     for eid in present:
         char = changes[eid] if eid in changes else {}
-        beast = char.get("pet_of") or char.get("creature", "humanoid") != "humanoid"
+        beast = char.get("pet_of") or char.get("creature") == "animal"
         if char.get("companion") is not True or not beast or casting.SUMMONED in char:
             continue
         if not sheet.is_dead(char) and char.get(GROWN, 0) < MOST:

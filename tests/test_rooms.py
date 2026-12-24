@@ -12,7 +12,15 @@ from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.pipeline import Providers
 from aigm.pipeline.paths import TRAIL
-from aigm.pipeline.rooms import Way, new_room, room_plan, site_of, wall_refusal, ways_brief
+from aigm.pipeline.rooms import (
+    Way,
+    new_room,
+    room_plan,
+    site_of,
+    wall_refusal,
+    ways_brief,
+    without_unknown_rooms,
+)
 from aigm.rulesets.d20_dr import with_rules_pack
 from aigm.session import CampaignSession, fake_providers
 from aigm.session.settings import SettingPackError, load_setting_pack
@@ -108,9 +116,12 @@ def test_the_party_moves_only_along_ways_through_rooms_it_has_found() -> None:
     outside = _state("town")
     assert not _shut(outside, "keep") and not _shut(outside, "gate")
     assert _shut(outside, "hall") and _shut(outside, "tower")
-    assert "no way they have found leads to Tower" in str(
-        wall_refusal(outside, outside, SITES, "tower")
+    assert "no way they have found leads there" in str(
+        wall_refusal(outside, outside, SITES, "tower")  # a name they haven't heard
     )
+    seen = _state("town", "gate", "hall", "tower")
+    seen.campaign = {TRAIL: ["hall"]}
+    assert "leads to Tower" in str(wall_refusal(seen, seen, SITES, "tower"))
     gate = _state("gate")
     assert not _shut(gate, "hall") and _shut(gate, "tower") and not _shut(gate, "town")
     # From a room deeper in they walk out, or back in, through the rooms between.
@@ -128,6 +139,42 @@ def test_a_hidden_way_opens_with_its_task_or_from_the_far_side() -> None:
     assert wall_refusal(hall, found, SITES, "cellar") is None  # done this very turn
     assert "- a trapdoor: to Cellar (cellar), not seen yet" in ways_brief(found, SITES, "Ways:")
     assert not _shut(_state("cellar"), "hall")
+
+
+def test_a_task_elsewhere_with_the_same_id_opens_nothing() -> None:
+    hall = _state("hall", "gate")
+    hall.entities["town"].attrs["tasks"] = [{"id": "rugs", "status": "done"}]
+    assert _shut(hall, "cellar") and "trapdoor" not in ways_brief(hall, SITES, "Ways:")
+
+
+def test_a_place_in_the_site_that_no_way_leads_to_is_shut() -> None:
+    attrs = {"name": "Pantry", "scale": "area", "inside": "keep"}
+    for at in ("town", "keep", "hall"):  # one the story made up, from outside and within
+        state = _state(at, "gate", "hall")
+        state.add(Entity("pantry", "place", dict(attrs)))
+        assert _shut(state, "pantry")
+        state.entities["pantry"].attrs["inside"] = "hall"  # part of a room they know
+        assert not _shut(state, "pantry")
+    # Whoever already stands in one, in an older campaign, gets out.
+    inside = _state("pantry", "gate")
+    inside.add(Entity("pantry", "place", attrs))
+    assert not _shut(inside, "pantry") and not _shut(inside, "gate")
+    assert not _shut(inside, "keep") and not _shut(inside, "town") and _shut(inside, "tower")
+
+
+def test_unknown_rooms_and_what_is_in_them_are_left_out() -> None:
+    hall = _state("hall", "gate")
+    attrs = {"name": "Cask", "scale": "area", "inside": "cellar"}
+    hall.add(Entity("cask", "place", attrs))
+    hall.add(Entity("cat", "character", {"name": "Cat"}))
+    assert hall.entities.keys() - without_unknown_rooms(hall, SITES).entities.keys() == {
+        "cellar",
+        "cask",
+    }
+    hall.entities["hall"].attrs["tasks"][0]["status"] = "done"
+    assert without_unknown_rooms(hall, SITES) is hall
+    town = without_unknown_rooms(_state("town"), SITES)
+    assert "gate" in town.entities and not {"hall", "tower"} & town.entities.keys()
 
 
 def test_the_models_are_told_the_ways_on_only_inside() -> None:
@@ -169,8 +216,16 @@ def _pack(tmp_path: Path, keep: str = KEEP) -> Path:
         ('["gate", "hall"]', '["gate", "gate"]', "ends must name two places of the site"),
         ('by = "an arch"', 'by = "an arch", far = 1', "unknown fields far"),
         ('by = "an arch"', 'by = ""', "way 2 by"),
-        ('after = "rugs"', 'after = "carpets"', "after must name a task in the site"),
+        ('id = "tower"', 'id = "attic"', "ends must name two places of the site"),
+        (
+            "position = { x = 40, y = 20 }",
+            'position = { x = 40, y = 20 }\n[[places.tasks]]\nid = "rugs"\nname = "Beat the rugs"\n'
+            'roll = "presence"\nsuccesses = 1\ndone = "Dust."',
+            "after must name one task in the site",
+        ),
+        ('after = "rugs"', 'after = "carpets"', "after must name one task in the site"),
         ('["keep", "gate"]', '["gate", "tower"]', "no way leads from outside to gate"),
+        ('  { ends = ["hall", "tower"], by = "a stair" },\n', "", "from outside to tower"),
         ("position = { x = 40, y = 20 }\n", "", "each room needs a position: tower"),
         ("x = 40, y = 20", "x = 45, y = 45", "drawn over each other: hall and tower"),
         ("x = 40, y = 20", "x = 40, y = 2", "too near the edge of the plan: tower"),
@@ -199,7 +254,7 @@ class _Game:
             data_dir=self.data,
         )
 
-    def go(self, to: str) -> CampaignSession:
+    def go(self, to: str, said: str = "I walk on.") -> CampaignSession:
         usage = Usage(0, 0, 0.0)
         intent = json.dumps({"kind": "freeform", "goes_to": to, "foes": [], "surprise": []})
         report = json.dumps({"deltas": [], "scene": {"location": to, "came_along": []}})
@@ -210,7 +265,7 @@ class _Game:
             return Providers(reader, narrator, FakeProvider([Completion(report, usage)] * 3))
 
         game = CampaignSession.open(self.path, providers_factory=scripted, data_dir=self.data)
-        game.play_turn("I walk on.")
+        game.play_turn(said)
         self.asked = "\n".join(str(m) for call in reader.calls for m in call.messages)
         self.sent = "\n".join(str(m) for call in narrator.calls for m in call.messages)
         return game
@@ -240,6 +295,18 @@ def test_a_campaign_keeps_to_the_ways_and_draws_the_rooms(tmp_path: Path) -> Non
     again = CampaignSession.open(play.path, providers_factory=fake_providers, data_dir=play.data)
     assert again._state == game._state
     assert play.go("cellar")._state.scene.location == "tower"
+
+
+def test_no_model_hears_of_a_room_before_a_way_there_is_known(tmp_path: Path) -> None:
+    _pack(tmp_path)
+    play = _Game(tmp_path)
+    play.go("gate")
+    assert "Great Hall" not in play.asked + play.sent  # told outside the gate
+    play.go("hall")
+    assert "Great Hall" in play.sent and "Tower Room" not in play.asked + play.sent
+    play.go("hall", "Is there a wine cellar? I look around the tower room and the great hall.")
+    told = play.asked + play.sent
+    assert "Tower Room" in told and '"cellar"' not in told and "Wine Cellar" not in told
 
 
 def test_a_new_room_may_hold_someone_from_its_own_table(tmp_path: Path) -> None:

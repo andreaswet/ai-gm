@@ -344,7 +344,13 @@ from aigm.pipeline.render import (
     fact_of,
 )
 from aigm.pipeline.returns import QUIET_SCHEMA, parted_deltas, return_deltas
-from aigm.pipeline.rooms import Sites, new_room, wall_refusal, ways_brief
+from aigm.pipeline.rooms import (
+    Sites,
+    new_room,
+    wall_refusal,
+    ways_brief,
+    without_unknown_rooms,
+)
 from aigm.pipeline.rounds import (
     actor_of,
     business_brief,
@@ -1053,8 +1059,9 @@ class TurnPipeline:
         turn = state.turn + 1
         dice = Dice(seed)
         calls: list[LLMCall] = []
+        world = without_unknown_rooms(state, self.sites)  # what the intent model is told (D-339)
         scene_text = _render_scene(
-            state,
+            world,
             self._board_text(state),
             opening=turn == 1,
             hunting=hunting(state, self.ruleset),
@@ -1070,7 +1077,7 @@ class TurnPipeline:
                 actor=_render_actor(state, pcs, actor or pcs[0]) + bonds_brief(state, pcs),
                 scene=scene_text,
                 action_schema=json.dumps(self.ruleset.action_schema(), sort_keys=True),
-                entities=_render_intent_entities(state, known),
+                entities=_render_intent_entities(world, known),
                 recent="\n".join(
                     [
                         *(line for e in recent[-1:] for line in (_turn_line(e), *passage_lines(e))),
@@ -2509,9 +2516,8 @@ class TurnPipeline:
             new_state = _apply_scene(self.ruleset, new_state, ended, turn, laid, dropped)
             what = self.curse.lifted
             brief += "\n" + Template(self.prompts.curse_lifted).safe_substitute(what=what)
-        brief += foe_signs(
-            new_state, self.place_foes, self.prompts.foes_near, self._dark(new_state)
-        )
+        world = without_unknown_rooms(new_state, self.sites)  # what the narrator is told (D-339)
+        brief += foe_signs(world, self.place_foes, self.prompts.foes_near, self._dark(new_state))
         took_part = {acting, *(a.actor for a, _ in also), *filter(None, map(actor_of, untold))}
         pcs_then = state.pcs(self.player_id)
         # Others the ruleset says took part (issue #201).
@@ -2540,7 +2546,7 @@ class TurnPipeline:
         if self.sparks is not None:  # a seed from the live world for new ideas (D-225)
             lately = [f for e in reversed(recent) if (f := fact_of(e))]
             brief += spark_brief(
-                new_state,
+                world,
                 self.rumors,
                 self.atlas,
                 self.tables,
@@ -2741,14 +2747,15 @@ class TurnPipeline:
         did = player_input or "; ".join(e.player_input for e in untold)
         done_now = [*presses, *([resolution] if resolution else [])]
         query = " ".join([did, *(r.summary for r in done_now)])
+        world = without_unknown_rooms(new_state, self.sites)
         memory = _overlay(
-            self.memory.retrieve(new_state.scene, query, self.retrieve_k), state, new_state
+            self.memory.retrieve(new_state.scene, query, self.retrieve_k), state, world
         )
         memory = _without_turns(memory, {e.turn for e in recent})
         story, story_turn = (
             story_and_turn(self.memory, state.turn) if self.providers.summary else ("", 0)
         )
-        memory = _narrator_memory(_here_and_now(memory, new_state, query), story_turn)
+        memory = _narrator_memory(_here_and_now(memory, world, query), story_turn)
 
         # 5. Narrate (prose only; cannot change state)
         # This turn's mind lines, from the intent call (D-070); a pressed button has none.
@@ -2760,7 +2767,7 @@ class TurnPipeline:
         narrator_slots = {
             "player_input": did,
             "scene": _render_scene(
-                new_state,
+                world,
                 self._board_text(new_state),
                 opening=new_state.turn == 1,
                 hunting=hunting(new_state, self.ruleset),

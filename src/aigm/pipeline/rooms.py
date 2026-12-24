@@ -8,7 +8,7 @@ is told of it and it is shut. The trail (D-184) keeps which rooms were found."""
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from aigm.core import GameState, entity_title
 from aigm.pipeline.paths import trail
@@ -35,17 +35,21 @@ def rooms(ways: Sequence[Way]) -> list[str]:
     return list(dict.fromkeys(end for way in ways for end in way.ends))
 
 
-def known_ways(state: GameState, ways: Sequence[Way]) -> list[Way]:
-    """The ways that aren't behind a task still to be done. Seen from its far end, a way
-    hides nothing."""
+def known_ways(state: GameState, site: str, ways: Sequence[Way]) -> list[Way]:
+    """The ways that aren't behind a task of the site still to be done. Seen from its far
+    end, a way hides nothing."""
     done = {
         t.get("id")
         for place in state.entities.values()
         for t in place.attrs.get(TASKS) or ()
-        if isinstance(t, dict) and t.get("status") == "done"
+        if isinstance(t, dict) and t.get("status") == "done" and _within(state, place.id, site)
     }
     kept = trail(state)
     return [w for w in ways if w.after is None or w.after in done or w.ends[1] in kept]
+
+
+def _within(state: GameState, place: str | None, site: str) -> bool:
+    return any(p.id == site for p in state.place_chain(place))
 
 
 def _room(state: GameState, site: str, ways: Sequence[Way], place: str | None) -> str:
@@ -59,18 +63,38 @@ def leads(ways: Sequence[Way], room: str) -> list[tuple[Way, str]]:
     return [(w, w.ends[1 - w.ends.index(room)]) for w in ways if room in w.ends]
 
 
+def without_unknown_rooms(state: GameState, sites: Sites) -> GameState:
+    """``state`` for the intent model and the narrator: without each room the party hasn't
+    found and no way it knows leads to, and without the places in one."""
+    kept, unknown = trail(state), set[str]()
+    for site, ways in sites.items():
+        known = {site, *(room for room in rooms(ways) if room in kept)}
+        known |= {end for w in known_ways(state, site, ways) if known & {*w.ends} for end in w.ends}
+        unknown |= {
+            eid
+            for eid, e in state.entities.items()
+            if e.kind == "place" and _room(state, site, ways, eid) not in known
+        }
+    if not unknown:
+        return state
+    return replace(state, entities={k: e for k, e in state.entities.items() if k not in unknown})
+
+
 def wall_refusal(before: GameState, now: GameState, sites: Sites, to: str) -> str | None:
     """Why the party can't get to ``to`` this turn: no way it knows leads there through rooms
     it has found. ``before`` is the state as the turn began; ``now`` holds the tasks done
     since, so a way found this turn is open at once."""
-    if to not in now.entities:
+    if to not in now.entities or to == before.scene.location:
         return None
+    told = without_unknown_rooms(now, sites).entities
     for site, ways in sites.items():
         start = _room(before, site, ways, before.scene.location)
         goal = _room(now, site, ways, to)
+        if goal == site != to and _within(now, to, site):  # in the site, but in no room of it
+            return "no way they have found leads there from here"
         if start == goal:
             continue
-        found, open_ways = {site, start, *trail(before)}, known_ways(now, ways)
+        found, open_ways = {site, start, *trail(before)}, known_ways(now, site, ways)
         reached, edge = {start}, [start]
         while edge:
             for _, room in leads(open_ways, edge.pop()):
@@ -80,7 +104,7 @@ def wall_refusal(before: GameState, now: GameState, sites: Sites, to: str) -> st
                         edge.append(room)
         if goal not in reached:
             name = entity_title(now.entities[goal].attrs) or goal
-            where = f"out of {name}" if goal == site else f"to {name}"
+            where = f"out of {name}" if goal == site else f"to {name}" if goal in told else "there"
             return f"no way they have found leads {where} from here"
     return None
 
@@ -99,9 +123,9 @@ def ways_brief(state: GameState, sites: Sites, guide: str) -> str:
     found = trail(state)
     for site, ways in sites.items():
         here = _room(state, site, ways, state.scene.location)
-        if here == site and site not in {p.id for p in state.place_chain(state.scene.location)}:
+        if here == site and not _within(state, state.scene.location, site):
             continue
-        for way, room in leads(known_ways(state, ways), here):
+        for way, room in leads(known_ways(state, site, ways), here):
             name = entity_title(state.entities[room].attrs) or room
             place = "outside" if room == site else f"{name} ({room})"
             new = "" if room in found or room == site else ", not seen yet"
@@ -146,7 +170,7 @@ STUB = 0.75
 def room_plan(state: GameState, site: str, ways: Sequence[Way]) -> RoomPlan:
     """What the player knows of a site: nothing about a room they haven't stood in but that
     a way leads on, and nothing about a way still to be found."""
-    kept, known = trail(state), known_ways(state, ways)
+    kept, known = trail(state), known_ways(state, site, ways)
     found = [room for room in rooms(ways) if room != site and room in kept]
     at = _room(state, site, ways, state.scene.location)
     spots = {r: state.entities[r].attrs["position"] for r in rooms(ways) if r != site}

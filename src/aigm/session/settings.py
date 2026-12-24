@@ -2011,7 +2011,7 @@ def _ways(site: str, raw: object, state: GameState, errors: list[str]) -> tuple[
     inside = {
         e.id: e for e in state.entities.values() if site in {p.id for p in state.place_chain(e.id)}
     }
-    tasks = {t["id"] for e in inside.values() for t in e.attrs.get("tasks") or ()}
+    tasks = [t["id"] for e in inside.values() for t in e.attrs.get("tasks") or ()]
     ways: list[Way] = []
     for index, row in enumerate(raw, 1):
         label, ends = f"{site} way {index}", row.get("ends")
@@ -2025,15 +2025,18 @@ def _ways(site: str, raw: object, state: GameState, errors: list[str]) -> tuple[
             errors.append(f"{label}: ends must name two places of the site")
             continue
         by, after = _text(row.get("by"), f"{label} by", errors), row.get("after")
-        if after is not None and after not in tasks:
-            errors.append(f"{label}: after must name a task in the site")
+        if after is not None and tasks.count(after) != 1:
+            errors.append(f"{label}: after must name one task in the site")
         ways.append(Way((ends[0], ends[1]), " ".join((by or "").split()), after))
     reached, grew = {site}, True
     while grew:
         ends = {end for way in ways if reached & {*way.ends} for end in way.ends}
         grew = not ends <= reached
         reached |= ends
-    if apart := [room for room in rooms(ways) if room not in reached]:
+    # A place that is neither a room of the site nor in one could never be entered.
+    named = {*rooms(ways)} - {site}
+    loose = [e for e in inside if e != site and not named & {p.id for p in state.place_chain(e)}]
+    if apart := [*(room for room in rooms(ways) if room not in reached), *loose]:
         errors.append(f"{site}: no way leads from outside to {', '.join(apart)}")
     spots = {r: place_position(inside[r].attrs.get("position")) for r in rooms(ways) if r != site}
     if missing := [room for room, spot in spots.items() if spot is None]:

@@ -50,4 +50,4 @@ Starting limits for one fight: 3 million triangles, 1,000 draws a frame, 20 figu
 
 **Why:** Andreas asked for the plan to be redone (2026-12-23), compared it with D-230 and chose this one. D-230 assumed a grid that only Dragonbane has, one height per square, a new maker in code for each kind of place, and world hexes fine enough for a sea fight. Checking the code and both books showed none of these hold. A throwaway map maker built to this plan made 9,000 maps for three places and three situations, and all passed the checks, after remaking the ones that failed. This rules out saving only the seed, one maker per kind of place, cover rules a book does not have, geometry made by a model, and art bought before the gate.
 
-**Status:** accepted; order of work amended by D-262; its speed limits amended by D-322 for the pirate game
+**Status:** accepted; order of work amended by D-262; its speed limits amended by D-322 for the pirate game; browser and desktop both chosen in D-323

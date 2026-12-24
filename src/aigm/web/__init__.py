@@ -930,9 +930,9 @@ def create_app(
             return fight_page(request, name, session, error=error, since=since, actor=actor)
 
     @app.get("/fight3d/test")
-    def fight_3d_test(request: Request, figures: int = 20) -> Response:
+    def fight_3d_test(request: Request, figures: int = 20, light: str = "day") -> Response:
         """A made-up fight of many figures, for measuring the 3D view on a computer (D-236)."""
-        scene = fight3d.test_scene(max(2, min(figures, 20)))
+        scene = fight3d.test_scene(max(2, min(figures, 20)), light)
         return render(request, "fight.html", name="Speed test", data=scene, test=True)
 
     @app.get("/fight3d/{version}/{file}")

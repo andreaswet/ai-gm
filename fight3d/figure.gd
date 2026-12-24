@@ -40,7 +40,7 @@ var _heading := 0.0
 var _clock := 0.0
 var _body := Node3D.new()
 var _bones := Skeleton3D.new()
-var _paint: StandardMaterial3D
+var _paint: Material
 
 static var _meshes := {}
 
@@ -66,6 +66,8 @@ func setup(seen: Dictionary, number: int) -> void:
 	shape.mesh = _mesh(colours[number % colours.size()])
 	shape.skin = skin
 	_paint = Builder.paint().duplicate()
+	if not Builder.before:
+		_paint.set(&"shader_parameter/rim", 0.5)
 	shape.material_override = _paint
 	_bones.add_child(shape)
 	shape.skeleton = NodePath("..")
@@ -158,7 +160,7 @@ func _process(delta: float) -> void:
 	# Lying, it is centred on its square and just above the ground.
 	var over := absf(_tilt) / (PI / 2.0)
 	_body.position = Vector3(0, 0.14 * over, -0.85 * signf(_tilt) * over)
-	_paint.albedo_color = Color.WHITE.lerp(Color(0.55, 0.52, 0.5), over if lying == "dead" else 0.0)
+	_paint.set(&"albedo_color" if Builder.before else &"shader_parameter/tint", Color.WHITE.lerp(Color(0.55, 0.52, 0.5), over if lying == "dead" else 0.0))
 	var wanted := _wanted()
 	for bone in BONES.size():
 		_pose[bone] = _pose[bone].lerp(wanted.get(bone, Vector3.ZERO), ease_in)

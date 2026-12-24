@@ -234,7 +234,7 @@ from aigm.pipeline.orders import (
     persuaded,
     unmarked,
 )
-from aigm.pipeline.passages import passage_lines, passages_brief, with_way
+from aigm.pipeline.passages import passage_lines, passages_brief, with_waters, with_way
 from aigm.pipeline.paths import Waypoint, path_brief, path_refusal, trail_deltas
 from aigm.pipeline.people import (
     MORE_SCHEMA,
@@ -983,6 +983,8 @@ class TurnPipeline:
             action = replace(action, board=board)
         if action is not None and not self._under_way(state):  # the way there by map (D-217)
             action = with_way(action, state, self.atlas, self.ruleset)
+        if action is not None:
+            action = with_waters(action, state, self.atlas, self.ruleset)
 
         who = action.actor if action is not None else acting
         plan = _Plan(actor, pressed, pcs, data, action, foes, acting, surprise, board)

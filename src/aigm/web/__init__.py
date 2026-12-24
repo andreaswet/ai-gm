@@ -83,7 +83,15 @@ from aigm.session import (
     rules_pictures,
     save_portrait,
 )
-from aigm.web.board import board_floors, board_legend, board_list, board_tags, hex_svg, plain_svg
+from aigm.web.board import (
+    board_floors,
+    board_legend,
+    board_list,
+    board_tags,
+    hex_grounds,
+    hex_svg,
+    plain_svg,
+)
 
 from .auth import COOKIE_NAME, SESSION_SECONDS, Auth
 from .devnotes import (
@@ -602,6 +610,7 @@ def create_app(
             board=board,
             board_floors=board_floors(board, art, faces) if board is not None else [],
             hex_svg=hex_svg(sea) if sea is not None else None,
+            hex_grounds=hex_grounds(sea) if sea is not None else (),
             hex_note=sea.note if sea is not None else "",
             board_tags=board_tags(board.board) if board is not None else [],
             board_legend=board_legend(board.board) if board is not None else [],

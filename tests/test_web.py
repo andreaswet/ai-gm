@@ -3030,10 +3030,12 @@ def test_the_play_page_draws_a_sea_fight_on_hexes(client: TestClient, tmp_path: 
             }
         rows = ["." * 8] * 6
         rows[2] = "..#....."
+        rows[4], rows[5] = "...R....", "LLLLLLLL"
+        tags = {"L": "land", "R": "reef"}
         state["fight"] = {
             "sea": True,
             "round": 1,
-            "board": {"rows": rows, "tags": {}},
+            "board": {"rows": rows, "tags": tags, "closed": ["land", "reef"]},
             "ships": {"gull": {"at": "B4", "facing": 1}, "raven": {"at": "F4", "facing": 4}},
             "party_ship": "gull",
             "foes": ["raven"],
@@ -3044,10 +3046,16 @@ def test_the_play_page_draws_a_sea_fight_on_hexes(client: TestClient, tmp_path: 
     login(client)
     page = client.get("/campaigns/sea")
     assert page.status_code == 200 and "<summary>Sea fight</summary>" in page.text
-    assert page.text.count('class="b-open b-hex"') == 47
+    assert page.text.count('class="b-open b-hex"') == 39  # a reef lies in water
+    assert page.text.count('class="b-land b-hex"') == 8
+    assert "<title>D5: reef</title>" in page.text and "<title>C3: rocks</title>" in page.text
+    assert "North is up." in page.text and "Reef at D5. Rocks at C3." in page.text
+    assert [w for w in ("land", "reef", "rocks") if f'class="key tag {w}"' in page.text] == [
+        "land", "reef", "rocks",
+    ]  # fmt: skip
     assert "The Gull at B4, facing north-east" in page.text
     assert "The Raven at F4, facing south-west" in page.text
-    assert "Wind from the south (fog)." in page.text
+    assert "Wind from the south (fog). Land lies to the south." in page.text
 
 
 def test_a_refused_action_shows_the_rules_reason(client: TestClient, tmp_path: Path) -> None:

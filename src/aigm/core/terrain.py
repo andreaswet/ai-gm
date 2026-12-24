@@ -86,6 +86,23 @@ class Terrain:
                     return False
         return True
 
+    def around(self, p: Point, reach: int) -> dict[str, object]:
+        """The cells up to ``reach`` cells from the one ``p`` is in: ``rows`` of what a step
+        into each costs, north row first (0 is land, 1 open water, more a reef; beyond the
+        chart is open water), and ``at``, how far ``p`` is into them, in cells to the east
+        and to the south."""
+        cx, cy = p[0] // self.cell - reach, p[1] // self.cell - reach
+        side = range(2 * reach + 1)
+
+        def cost(x: int, y: int) -> int:
+            on = 0 <= x < self.width and 0 <= y < self.height
+            return self.costs[y * self.width + x] if on else 1
+
+        return {
+            "rows": [[cost(cx + x, cy + y) for x in side] for y in side],
+            "at": [round(p[0] / self.cell - cx, 3), round(p[1] / self.cell - cy, 3)],
+        }
+
     def berth(self, p: Point, reach: int) -> Point | None:
         """``p`` itself on water, else the middle of the water cell nearest to it, at most
         ``reach`` decimetres off, or ``None``."""

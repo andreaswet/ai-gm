@@ -27,10 +27,11 @@ from aigm.core import hexes
 from aigm.core.hexes import Hex, HexBoard
 from aigm.dice import Dice
 from aigm.ruleset import JSON, IntentError
-from aigm.rulesets.d20_dr import fight, sheet, ships, voyage, yard
+from aigm.rulesets.d20_dr import fight, sheet, ships, voyage, waters, yard
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
 from aigm.rulesets.d20_dr.sea import Sea
 from aigm.rulesets.d20_dr.sheet import Changes
+from aigm.rulesets.d20_dr.waters import Lie
 
 if TYPE_CHECKING:
     from aigm.rulesets.d20_dr.pack import RulesPack
@@ -391,6 +392,15 @@ class Sail:
 
     # --- moving ---
 
+    def penned_in(self, sid: str) -> bool:
+        """Whether no move takes the ship to another hex, as in a corner of the shore. It may
+        then turn where it lies."""
+        spot, board, taken = self.spot(sid), self.board(), self.taken(sid)
+        at, facing = _hex(spot), int(spot.get("facing", 0))
+        speed, turns = self.speed_now(sid)
+        moves = plans(min(speed, 1), turns)
+        return all(_walk(board, taken, at, facing, plan) is None for plan in moves)
+
     def move(
         self, sid: str, moves: list[str], extra_hexes: int, extra_turns: int, ramming: bool = False
     ) -> int:
@@ -413,7 +423,7 @@ class Sail:
         speed = speed + extra_hexes if speed else 0
         turns_left += extra_turns
         aheads = moves.count("ahead")
-        if aheads < 1 and not ramming and speed:
+        if aheads < 1 and not ramming and speed and not self.penned_in(sid):
             raise IntentError("a ship must move at least one hex")
         if aheads > speed:
             self.changes.notes.append(f"{self.changes.name(sid)} makes only {speed} hex(es).")
@@ -428,7 +438,8 @@ class Sail:
                     self.changes.notes.append(f"{self.changes.name(sid)} sails off and away.")
                     return moved + 1
                 if not board.is_open(nxt) or nxt in taken:
-                    raise IntentError(f"{hexes.hex_name(nxt)} is blocked")
+                    by = f" by {tag}" if (tag := board.tag(nxt)) else ""
+                    raise IntentError(f"{hexes.hex_name(nxt)} is blocked{by}")
                 at, moved, turned_here = nxt, moved + 1, False
                 continue
             if turned_here:
@@ -499,6 +510,8 @@ def enemy_turn(sail: Sail, sid: str, party: str) -> None:
                 best = (score, plan)
     if best is not None:
         sail.move(sid, best[1], 0, 0)
+    elif not spot.get("anchored"):
+        sail.move(sid, ["starboard"], 0, 0)  # penned in: it wears round where it lies
     else:
         spot["moved"] = 0
     if not sail.afloat(sid):
@@ -539,13 +552,27 @@ def _walk(
 
 
 def start(
-    sea: Sea, party: str, foes: list[str], aboard: list[str], env: str | None, dice: Dice
+    sea: Sea,
+    party: str,
+    foes: list[str],
+    aboard: list[str],
+    env: str | None,
+    dice: Dice,
+    chart: JSON | None = None,
+    lie: Lie | None = None,
 ) -> JSON:
+    """A new fight: on the ``chart`` round the ship and as the ships ``lie`` there (D-252), or
+    without a chart in the ``env`` the GM named."""
+    if chart is None:
+        board, spots = make_board(sea, env, dice), _place(sea, party, foes)
+    else:
+        board = waters.cut_board(sea, chart, dice)
+        board, spots = waters.place(sea, board, party, foes, lie or Lie(), dice)
     fight_now = {
         "sea": True,
         "round": 1,
-        "board": make_board(sea, env, dice).to_json(),
-        "ships": _place(sea, party, foes),
+        "board": board.to_json(),
+        "ships": spots,
         "party_ship": party,
         "foes": list(foes),
         "aboard": {party: list(aboard)},

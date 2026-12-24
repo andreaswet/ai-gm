@@ -105,6 +105,8 @@ def action_to_json(a: Action) -> JSON:
         data["foes"] = [_foe_to_json(f) for f in a.foes]
     if a.route is not None:
         data["route"] = a.route  # the map's way there, so a replay sails as far (D-217)
+    if a.waters is not None:
+        data["waters"] = a.waters  # the chart there, so a replay gets the same shore (D-252)
     return data
 
 
@@ -118,6 +120,7 @@ def action_from_json(d: JSON) -> Action:
             for f in d.get("foes", [])
         ),
         route=dict(d["route"]) if isinstance(d.get("route"), dict) else None,
+        waters=dict(d["waters"]) if isinstance(d.get("waters"), dict) else None,
     )
 
 

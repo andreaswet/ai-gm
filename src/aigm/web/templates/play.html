@@ -314,8 +314,11 @@
             <figcaption class="board-legend">
               <span><i class="key party"></i>party</span>
               <span><i class="key foe"></i>foes</span>
-              <span><i class="key wall"></i>rocks</span>
+              {% for ground in hex_grounds %}
+              <span><i class="key tag {{ ground|replace(" ", "-") }}"></i>{{ ground }}</span>
+              {% endfor %}
               <span>the line points to the bow</span>
+              <span>north is up</span>
               {% if hex_note %}<span>{{ hex_note }}</span>{% endif %}
             </figcaption>
           </figure>

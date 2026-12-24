@@ -123,6 +123,10 @@ class Action:
     (place ID), ``unit``, ``hex_size``, and ``water`` and ``land``, each ``None`` or
     ``{"hexes", "length", "heading", "passes"}``. A ruleset takes a journey's length from
     it instead of the model's."""
+    waters: JSON | None = field(default=None, kw_only=True)
+    """The chart round the party's own ship when ``params["target"]`` names another place and
+    no fight is on, as :meth:`aigm.core.terrain.Terrain.around` gives it (D-252); set by the
+    pipeline, ``None`` without a chart. A sea fight that begins takes its shore from it."""
 
 
 @dataclass(frozen=True)

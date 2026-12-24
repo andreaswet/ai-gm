@@ -63,6 +63,7 @@ from aigm.rulesets.d20_dr import (
     sheet_view,
     ships,
     voyage,
+    waters,
     weather,
     yard,
 )
@@ -1687,11 +1688,14 @@ class D20DR:
             if enemy_block.get("broken"):
                 raise IntentError(f"{changes.name(enemy)} has surrendered: there is no fight")
             env = params.get("environment")
-            fight_now = seafight.start(
-                sea, here, [enemy], pcs, env if isinstance(env, str) else None, dice
-            )
+            env = env if isinstance(env, str) else None
+            lies = sailing.lie(changes, here, enemy, self.pack.ships)
+            fight_now = seafight.start(sea, here, [enemy], pcs, env, dice, action.waters, lies)
             others.forget(changes, enemy, SIGHTED)  # it has come alongside
             changes.notes.append(f"A sea fight with {changes.name(enemy)} begins.")
+            board = hexes.HexBoard.from_json(fight_now["board"])
+            if seen := waters.around(board, fight_now["ships"]):
+                changes.notes.append(seen)
         sail = seafight.Sail(self.pack, sea, changes, copy.deepcopy(fight_now), dice)
         sail.fight["aboard"] = {here: pcs}
         if started and any("terrifying" in sail.traits(f) for f in sail.fight["foes"]):
@@ -2398,6 +2402,8 @@ class D20DR:
         if "wind" in fight_now:
             weather = (fight_now.get("weather") or {}).get("effect", "fair")
             note = f"Wind from the {hexes.FACINGS[int(fight_now['wind']) % 6]} ({weather})."
+        land = waters.land_lies(hexes.HexBoard.from_json(fight_now["board"]))
+        note = " ".join(filter(None, (note, land)))
         return {"board": fight_now["board"], "markers": markers, "note": note}
 
     def panel(self, actor: str, state: JSON) -> Panel | None:

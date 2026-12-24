@@ -851,6 +851,14 @@ class Sentences(Protocol):
     def sentence(self, size: str) -> tuple[int, int]: ...
 
 
+@dataclass(frozen=True)
+class TakenOff(StateDelta):
+    """A delta that takes one worn thing off its owner, and what is kept about that thing."""
+
+    wear: int | None = None
+    """Its number in ``ITEM_WEAR``, for whoever takes it, or ``None`` when it is as new."""
+
+
 @runtime_checkable
 class Loot(Protocol):
     """Optional: whether the party may take what someone carries (issue #569)."""
@@ -862,7 +870,8 @@ class Loot(Protocol):
 
     def worn_gear(self, holder: str, state: JSON) -> dict[str, list[StateDelta]]:
         """What ``holder`` has in hand or on, kept in the ruleset's own fields rather than
-        in ``items``: each item's name with one delta per copy, each taking one off them."""
+        in ``items``: each item's name with one delta per copy, each taking one off them. A
+        copy that isn't as new is a :class:`TakenOff`."""
         ...
 
 

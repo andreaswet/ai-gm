@@ -1019,7 +1019,7 @@ class D20DR:
         return spoils.refusal(holder, state)
 
     def worn_gear(self, holder: str, state: JSON) -> dict[str, list[StateDelta]]:
-        return spoils.worn(holder, state)
+        return spoils.worn(self.pack, holder, state)
 
     def keepsakes(self, state: JSON) -> tuple[str, ...]:
         return spoils.keepsakes(state)

@@ -20,9 +20,8 @@ from typing import TYPE_CHECKING
 from aigm.core.names import entity_name, entity_title
 from aigm.dice import BACKGROUND, Dice
 from aigm.goods import ITEMS, carried
-from aigm.ruleset import JSON, IntentError, StateDelta
-from aigm.rulesets.d20_dr import hold, sheet
-from aigm.rulesets.d20_dr.fight import WEARS
+from aigm.ruleset import JSON, IntentError, StateDelta, TakenOff
+from aigm.rulesets.d20_dr import fight, hold, sheet
 from aigm.rulesets.d20_dr.rolls import roll
 
 if TYPE_CHECKING:
@@ -57,7 +56,7 @@ def equip(
     if held != carried(char):
         changes.set(eid, ITEMS, held)
     if kind and kind.wears:
-        changes.set(eid, WEARS, kind.wears)
+        changes.set(eid, fight.WEARS, kind.wears)
     if pack.gear.spoils is None or not person or (kind is not None and kind.penniless):
         return
     leader = changes[eid].get("leader") is True or entity_name(char) is not None
@@ -94,7 +93,7 @@ def refusal(holder: str, state: JSON) -> str | None:
     return f"{name} is {'still fighting' if holder in fight.get('foes', ()) else 'not beaten'}"
 
 
-def worn(holder: str, state: JSON) -> dict[str, list[StateDelta]]:
+def worn(pack: RulesPack, holder: str, state: JSON) -> dict[str, list[StateDelta]]:
     """What someone with a character's own sheet has in hand and on. A foe's things are all
     among its items. Armor comes off the dead alone: its protection is a number apart."""
     char = state["entities"].get(holder) or {}
@@ -104,7 +103,11 @@ def worn(holder: str, state: JSON) -> dict[str, list[StateDelta]]:
     out: dict[str, list[StateDelta]] = {}
     for field in fields:
         if isinstance(name := char.get(field), str) and name:
-            out.setdefault(name, []).append(StateDelta("set", holder, field, None))
+            off = StateDelta("set", holder, field, None)
+            armor = pack.gear.armor.get(name) if field == "armor_item" else None
+            if armor is not None and (left := fight.tier(char)) < armor.tier:
+                off = TakenOff("set", holder, field, None, wear=left)  # still damaged
+            out.setdefault(name, []).append(off)
     return out
 
 

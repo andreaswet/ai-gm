@@ -239,3 +239,15 @@ def test_a_fallen_companion_leaves_what_was_in_hand_and_on(rs):
     after, bad = _take(rs, state, {"item": "club"}, {"item": "Ring vest"})
     assert bad == [] and after["entities"]["foe"]["weapon"] is None
     assert after["entities"]["ann"]["items"]["Ring vest"] == 1
+    assert "item_wear" not in after["entities"]["ann"]  # as good as new
+
+    state["entities"]["foe"]["armor"] = 1  # hit hard before the fall
+    after, _ = _take(rs, state, {"item": "Ring vest"})
+    assert after["entities"]["ann"]["item_wear"] == {"Ring vest": [1]}
+    changes = Changes(after)
+    assert worn.wear(rs, changes, "ann", "Ring vest").success
+    assert fight.tier(changes["ann"]) == 1
+
+    state["entities"]["ann"] |= {"items": {"Ring vest": 1}, "item_wear": {"Ring vest": [0]}}
+    after, _ = _take(rs, state, {"item": "Ring vest"})
+    assert after["entities"]["ann"]["item_wear"] == {"Ring vest": [0, 1]}  # beside one like it

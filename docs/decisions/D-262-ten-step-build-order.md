@@ -16,6 +16,8 @@
 9. **Polish:** lighting, animations, sound, UI, accessibility and performance.
 10. **Playtesting and balancing:** continuous throughout, with a dedicated final phase.
 
+**The slice (step 5)** is the island of the setting pack's existing adventure, with its one town and that adventure from start to finish. Andreas chose it on 2026-12-24 over a slice from Nassau to Havana and one of Nassau alone. Its names stay in the private pack (golden rule 5). Havana waits for step 7.
+
 **What follows from it:**
 - **Work started early stays, but is not extended before its step.** That holds for weather, nations and notoriety (step 6), the character skill (step 4) and the Nassau map (step 7).
 - **The finished beach and sea view (#919)** waits for step 3. Breakable objects (#904) and more kinds of fight place wait too.
@@ -30,7 +32,7 @@
 - Andreas plays and judges after step 2 and after step 5, before the next step starts.
 - Dragonbane keeps working and gets bug fixes, but no new features until the slice is done.
 
-**Not decided here:** which island and settlement the slice is, and the new text of `docs/design/00-vision.md`, which still calls the game text-first and leaves tactical maps out.
+**Not decided here:** the new text of `docs/design/00-vision.md`, which still calls the game text-first and leaves tactical maps out.
 
 **Why:** Andreas said on 2026-12-24 that we were spreading ourselves too thin, and then gave this order. Icons, play screens, characters, maps, fights and the economy were all moving at once, each with its own plan. This rules out several big jobs side by side, art made before the art direction, and new regions or simulation before one place is finished and fun.
 

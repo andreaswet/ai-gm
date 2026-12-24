@@ -143,6 +143,9 @@ characters.
   which opens near enough to tell them apart; markers that would overlap show as one, "×3".
   Ships that sail as one stay one marker: the list tells them apart. Only four show at once, a
   pick from under the fold among them. Any other course keeps away, so there is no button for it.
+- Today's weather at sea stands last among the ship's stores ("Weather: Fog"). When a storm is
+  coming the ship stops as the day begins with a line that says so and one that names both choices: shelter in a port, or sail on.
+  The arrival on the course line follows the weather while the ship sails (D-251).
 - Before the ship leaves, the course line says how far, how long and when it arrives. When people
   who don't travel with the party are in the scene, "Who sails with you?" lists them unticked, and
   the main button says "Leave them and set sail" until all are ticked.

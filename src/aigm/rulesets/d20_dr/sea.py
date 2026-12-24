@@ -10,6 +10,8 @@ The pack's ``[sea]`` table:
   ``effect`` (``none``, ``sinks``, ``blast``, ``big_blast``, ``magazine``), ``rounds``
   for ``sinks`` (0 is now), ``damage`` and ``dr`` for blasts, and ``text``.
 - ``wind``: ``true`` to play with the optional wind rules (point of sail, changing winds).
+- ``weather``: ``true`` to give each day at sea on a map with a chart its weather from
+  ``[[sea.winds]]``, whatever ``wind`` says (D-251).
 - ``[[sea.winds]]``: the 2d6 changing-winds table: ``up_to``, ``effect`` (``fair``,
   ``becalmed``, ``fog`` with a ``range``, ``speed`` with a ``speed`` change, ``shift``,
   ``storm`` with a ``damage`` roll), and ``text``.
@@ -288,6 +290,7 @@ class Sea:
     text: str = ""
     wind: bool = False
     winds: tuple[Winds, ...] = ()
+    weather: bool = False
     slow_headings: tuple[str, ...] = ()
     slow: int = 0
     encounter: int = 0
@@ -358,7 +361,9 @@ def read(data: Mapping[str, Any]) -> Sea | None:
         )
     if type(sea.get("wind", False)) is not bool:
         raise ValueError(f"{where}.wind must be true or false")
-    if sea.get("wind") and not winds:
+    if type(sea.get("weather", False)) is not bool:
+        raise ValueError(f"{where}.weather must be true or false")
+    if (sea.get("wind") or sea.get("weather")) and not winds:
         raise ValueError(f"{where}: the wind rules need a [[sea.winds]] table")
     crew = _crew(sea, where, data.get("ships", {}))
     return Sea(
@@ -366,6 +371,7 @@ def read(data: Mapping[str, Any]) -> Sea | None:
         **crew,
         **_yard(sea, where),
         wind=bool(sea.get("wind", False)),
+        weather=bool(sea.get("weather", False)),
         winds=tuple(sorted(winds, key=lambda r: r.up_to)),
         environments=tuple((str(k), v) for k, v in envs.items()),
         sinking=tuple(sorted(rows, key=lambda r: r.up_to)),

@@ -293,7 +293,10 @@ function showFacts(facts) {
 
 // --- the panel ---
 
-const there = () => `${course.chase ? "alongside" : "arrives"} ${course.arrival}`;
+const there = () => {
+  const later = voyage && voyage.arrivals.findLast(([when]) => when <= voyage.clock); // the weather changed
+  return `${course.chase ? "alongside" : "arrives"} ${later ? later[1] : course.arrival}`;
+};
 const far = (n) => `${n} ${n === 1 ? course.unit.replace(/s$/, "") : course.unit}`;
 const picked = () => (order ? order.chase : course && course.chase) || "";
 

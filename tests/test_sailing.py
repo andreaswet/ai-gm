@@ -7,7 +7,7 @@ import re
 import shutil
 from collections.abc import Iterable
 from dataclasses import replace
-from itertools import pairwise
+from itertools import pairwise, product
 from pathlib import Path
 
 import pytest
@@ -35,7 +35,7 @@ from aigm.pipeline.passages import (
 from aigm.pipeline.render import _render_scene
 from aigm.pipeline.turn import Providers
 from aigm.ruleset import Action, IntentError, StateDelta
-from aigm.rulesets.d20_dr import D20DR, with_rules_pack
+from aigm.rulesets.d20_dr import D20DR, weather, with_rules_pack
 from aigm.rulesets.d20_dr.sheet import DAY, HOUR
 from aigm.session import CampaignSession, fake_providers
 from aigm.session.sailing import Order
@@ -195,11 +195,8 @@ def test_a_day_ends_even_when_the_ship_arrives_at_midnight(pack: SettingPack, ru
     rules = _calm(0, rules)
     held = _course(pack, rules, _state(pack, rules), "thorn_landing")
     for start in range(DAY):  # find a start that ends the voyage at midnight
-        if (
-            rules.forecast(_state(pack, rules, clock=start).to_json(), held, CHARTS["isles"])[-1][0]
-            % DAY
-            == 0
-        ):
+        state = _state(pack, rules, clock=start).to_json()
+        if rules.forecast(state, held, CHARTS["isles"], 1)[-1][0] % DAY == 0:
             break
     after, done = _sail(rules, _state(pack, rules, clock=start), held)
     assert done.stop == "arrived" and done.clock % DAY == 0
@@ -354,7 +351,7 @@ def test_the_party_can_run_down_a_slower_ship_and_not_a_faster_one(
     rules = _calm(0, rules)
     fast = _with(_state(pack, rules), "runs", (4, 2))
     with pytest.raises(IntentError, match="The Gull can't catch Other"):
-        rules.forecast(fast.to_json(), _hunt(pack, rules, fast), CHARTS["isles"])
+        rules.forecast(fast.to_json(), _hunt(pack, rules, fast), CHARTS["isles"], 1)
     after, done = _sail(rules, fast, _hunt(pack, rules, fast))
     assert done.stop == "event" and "Other is lost from sight." in done.resolution.details["notes"]
     assert after.entities["gull"].attrs["ship"]["course"] is None
@@ -362,7 +359,7 @@ def test_the_party_can_run_down_a_slower_ship_and_not_a_faster_one(
 
     state = _with(_state(pack, rules), "holds", (4, 2), "cog")
     held = _hunt(pack, rules, state)
-    forecast = rules.forecast(state.to_json(), held, CHARTS["isles"])
+    forecast = rules.forecast(state.to_json(), held, CHARTS["isles"], 1)
     after, done = _sail(rules, state, held)
     assert done.stop == "met" and done.track[-1] == forecast[-1]
     assert done.resolution.details["notes"] == ["The Gull comes up with Other."]
@@ -392,6 +389,116 @@ def test_other_ships_sail_the_same_however_often_the_party_stops(
         assert cut.to_json() == whole.to_json() and part.stop == done.stop
         stops.add((closing, done.stop))
     assert stops >= {(True, "met"), (True, "event"), (True, "ordered"), (False, "met")}
+
+
+def _under(rules: D20DR, effect: str, seed_day: int = 0) -> tuple[D20DR, int]:
+    """The rules with weather and no encounters, and a seed that gives that day's weather."""
+    calm = _calm(0, rules)
+    assert calm.pack.sea is not None
+    sea = replace(calm.pack.sea, weather=True)
+    seeds = (s for s in range(1000) if weather.of_day(sea, s, seed_day).words(0) == effect)
+    return D20DR(replace(calm.pack, sea=sea)), next(seeds)
+
+
+def test_the_days_weather_changes_a_ships_speed(pack: SettingPack, rules: D20DR) -> None:
+    taken = {}
+    for words in ("Dead calm", "Light wind", "Fair wind", "Strong wind"):
+        under, seed = _under(rules, words)
+        state = _state(pack, under)
+        held = _course(pack, under, state, "thorn_landing")
+        assert held is not None
+        after, done = _sail(under, state, held, seed, HOUR * 6)
+        taken[words] = after.entities["gull"].attrs["ship"]["course"]["done"]
+        assert done.resolution.details["weather"] == words
+        assert under.weather(state.to_json(), seed) == words
+        assert under.forecast(state.to_json(), held, CHARTS["isles"], seed)[-1][0] > 0
+    assert taken["Dead calm"] == 0
+    assert taken["Light wind"] < taken["Fair wind"] < taken["Strong wind"]
+    assert rules.weather(_state(pack, rules).to_json(), 1) == ""  # the pack has none
+
+
+def test_a_ship_that_needs_no_wind_sails_in_a_calm_and_fog_hides_ships(
+    pack: SettingPack, rules: D20DR
+) -> None:
+    under, seed = _under(rules, "Dead calm")
+    state = _with(_state(pack, under), "hunts", (4, 0), "sea_beast")
+    held = _course(pack, under, state, "gullhaven")
+    assert _sail(under, state, held, seed)[1].stop == "met"  # it needs no wind
+    state = _with(_state(pack, under), "hunts", (4, 0), "cog")
+    after, done = _sail(under, state, held, seed, HOUR * 3)
+    assert done.others[0][1][-1][1:] == done.others[0][1][0][1:]  # becalmed as well
+    under, seed = _under(rules, "Fog")
+    state = _with(_state(pack, under), "holds", (6, 0), "cog")
+    after, done = _sail(under, state, held, seed, HOUR)
+    assert "Other is lost from sight." in done.resolution.details["notes"]
+
+
+def test_a_storm_is_seen_coming_and_never_sinks_a_ship(pack: SettingPack, rules: D20DR) -> None:
+    corner = pack.atlas.maps["isles"].point((13, 0))  # type: ignore[union-attr]
+    ends = set()
+    whole = rules.pack.ships["cog"].hp
+    under, _ = _under(rules, "Fair wind")
+    assert under.pack.sea is not None
+    storms = [s for s in range(600) if weather.of_day(under.pack.sea, s, 1).breaks is not None]
+    for seed, hull in product(storms, (2, whole)):
+        state = _state(pack, under, clock=DAY - HOUR, hp=hull)
+        held = _course(pack, under, state, None, *(corner, OPEN) * 4)
+        state, done = _sail(under, state, held, seed)
+        assert (done.stop, done.clock) == ("warned", DAY)
+        assert "a storm will break" in done.resolution.details["notes"][-1]
+        gull = state.entities["gull"].attrs["ship"]
+        state, done = _sail(under, state, gull["course"], seed)
+        assert done.stop == "event" and 6 * HOUR <= done.clock - DAY < DAY
+        notes = done.resolution.details["notes"]
+        assert notes[0] == "A storm breaks over The Gull."
+        assert done.resolution.details["weather"] == "Clearing after the storm"
+        hp = state.entities["gull"].attrs["ship"]["hp"]
+        assert (hp == hull) == (notes[1] == "The crew rides it out.") and 1 <= hp
+        ends.add((hull, hp == hull))
+    assert ends >= {(2, False), (whole, True), (whole, False)}
+
+
+def test_the_map_warns_of_a_storm_and_names_the_choices(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    sailing_saltreach(data / "settings" / "saltreach")
+    shutil.copytree(RULES, data / "rules" / "sea")
+    toml = data / "rules" / "sea" / "rules.toml"
+    toml.write_text(toml.read_text().replace("wind = false", "wind = false\nweather = true", 1))
+    for seed in range(100):
+        (path := data / "g.sqlite3").unlink(missing_ok=True)
+        game = CampaignSession.create(
+            path, "d20_dr", "Ann", seed, providers_factory=fake_providers,
+            setting_id="saltreach", rules_pack="sea", data_dir=data, start="own_ship",
+        )  # fmt: skip
+        order = Order("thorn_landing")
+        voyage = game.voyage(order, 0)
+        assert "Weather" in dict((game.sea_view() or pytest.fail()).facts)
+        if voyage.stop == "warned":
+            break
+    assert voyage.arrivals[-1][0] == voyage.track[-1][0] == DAY
+    game.stop_ship(order, 0, DAY)
+    view = game.sea_view()
+    assert view is not None and view.held is not None and not view.tell
+    assert dict(view.facts)["Weather"] == "A storm is coming"
+    assert view.lines[-1].startswith("Choose a port to shelter in, or sail on")
+    assert "Choose a port" not in passages_brief(game._latest, load_fragment("sailed", 4))
+
+
+def test_weather_is_the_same_however_often_the_ship_stops(pack: SettingPack, rules: D20DR) -> None:
+    assert rules.pack.sea is not None
+    under = D20DR(replace(rules.pack, sea=replace(rules.pack.sea, weather=True)))
+    rng = random.Random(251)
+    corner = pack.atlas.maps["isles"].point((13, 0))  # type: ignore[union-attr]
+    stops = set()
+    for seed in range(150):
+        state = _state(pack, under, rng.randrange(DAY))
+        held = _course(pack, under, state, "thorn_landing", corner)
+        assert held is not None
+        whole, met = _whole(under, state, held, seed, None)
+        cut, met_cut = _whole(under, state, held, seed, rng)
+        assert whole.to_json() == cut.to_json() and met == met_cut
+        stops |= {stop for _, stop in met}
+    assert stops == {"arrived", "met", "event", "warned"}
 
 
 def test_a_ship_met_and_taken_sails_on_from_where_it_was_met(

@@ -190,7 +190,7 @@ def _in_fight(
         notes.append(f"{changes.name(target)}'s crew skill {song.amount:+d} for {rolled} round(s).")
     elif target is not None and song.effect == "wave":
         spot = sail.spot(target)
-        to = hexes.neighbour(seafight._hex(spot), side)
+        to = hexes.neighbour(seafight.hex_of(spot), side)
         if sail.board().is_open(to) and to not in sail.taken(target):
             spot["at"] = hexes.hex_name(to)
             notes.append(f"A wave drives {changes.name(target)} a hex {hexes.FACINGS[side]}.")

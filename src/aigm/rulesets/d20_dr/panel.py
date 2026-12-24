@@ -22,7 +22,7 @@ from aigm.ruleset import (
     Panel,
     PanelRow,
 )
-from aigm.rulesets.d20_dr import aims, effects, fight, port, prizes, sheet
+from aigm.rulesets.d20_dr import aims, captain, effects, fight, port, prizes, sheet
 from aigm.rulesets.d20_dr.ground import UNIT, Ground
 from aigm.rulesets.d20_dr.sheet import Changes
 
@@ -199,7 +199,12 @@ def panel(rules: D20DR, actor: str, state: JSON) -> Panel | None:
     if not isinstance(chars.get(actor), dict):
         return None
     if state.get("fight") and person_fight(state) is None:
-        return None  # a sea fight is played by ship turns (D-124)
+        aboard = [
+            pc
+            for pc in party_here(state, actor)
+            if pc in chars and rules.cannot_act(Action("ship_turn", pc), state) is None
+        ]
+        return captain.panel(rules.pack, state, actor, aboard)  # by ship turns (D-124)
     clock = int(state.get("clock", 0))
     fight_now = person_fight(state)
     party = party_here(state, actor)
@@ -246,6 +251,9 @@ def panel(rules: D20DR, actor: str, state: JSON) -> Panel | None:
     harbour = port.panel(state, actor, rules.pack)
     if harbour is not None:
         return replace(harbour, buttons=(*harbour.buttons, *_wounds(treat, rest)))
+    beside = captain.alongside(rules.pack, state, actor)
+    if beside is not None:
+        return replace(beside, buttons=(*beside.buttons, *_wounds(treat, rest)))
     if treat is None:
         return None
     return Panel("Wounds", rows, (treat, *rest))
@@ -285,6 +293,8 @@ def press(rules: D20DR, actor: str, button: str, option: str | None, state: JSON
         return Action("move", actor, {"toward": option} if button == "move_in" else {}, foes)
     if button.startswith("rest_"):
         return Action("rest", actor, {"length": button.removeprefix("rest_")}, foes)
+    if button.startswith(captain.BUTTON):
+        return captain.press(actor, button, option)
     if button.startswith(port.BUTTON):
         return port.press(actor, button, option)
     if button.startswith(prizes.BUTTON):

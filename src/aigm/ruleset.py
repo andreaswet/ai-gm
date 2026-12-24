@@ -343,6 +343,8 @@ class PanelRow:
     hp: tuple[int, int] | None = None
     acted: bool = False
     """True once this fighter has acted this round: the order strip marks it (D-163)."""
+    bar: Bar | None = None
+    """A pool to show as a bar instead of ``hp``, such as a ship's hull (D-295)."""
 
 
 @dataclass(frozen=True)

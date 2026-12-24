@@ -286,7 +286,8 @@
         <header class="page-scene">
           {% if scene.clock or chain[1:] %}<p class="page-runner" aria-hidden="true">{{ chain[1].title if chain[1:] }}{% if chain[1:] and scene.clock %} · {% endif %}{% if scene.clock %}{{ game_time(scene) }}{% endif %}</p>{% endif %}
           <p class="page-title" aria-hidden="true">{{ chain[0].title if chain else name }}</p>
-          {% if summary and (not history or history[0].turn == 1) %}{% set opening = summary.scene %}<p class="drop-cap prose page-opening">{% if opening[1:2] == " " %}{{ opening[0] }}<span class="cap-space"> </span>{{ opening[2:] }}{% else %}{{ opening }}{% endif %}</p>{% endif %}
+          {# Its words are out of date once the party has sailed off (D-295). #}
+          {% if summary and (not history or history[0].turn == 1) and not (summary.sailed or history|selectattr("sailed")|list) %}{% set opening = summary.scene %}<p class="drop-cap prose page-opening">{% if opening[1:2] == " " %}{{ opening[0] }}<span class="cap-space"> </span>{{ opening[2:] }}{% else %}{{ opening }}{% endif %}</p>{% endif %}
           {% if scene.location and scene.location.description and not arrived_here %}<p class="page-look">{{ scene.location.description }}</p>{% endif %}
         </header>
         <h2 class="kicker" id="cast-heading">In this scene</h2>
@@ -371,7 +372,9 @@
         {% if summary %}
         <section class="story" aria-label="Latest turns" data-recap-key="{{ name }}">
           {% if not history or history[0].turn == 1 %}
+            {% if not (summary.sailed or history|selectattr("sailed")|list) %}
             {% set opening = summary.scene %}<p class="drop-cap prose">{% if opening[1:2] == " " %}{{ opening[0] }}<span class="cap-space"> </span>{{ opening[2:] }}{% else %}{{ opening }}{% endif %}</p>
+            {% endif %}
             {{ at_sea(summary.sailed) }}
             {% if first_moves and not waiting %}
             <p class="section-note" id="first-moves">Say in your own words what {{ "your heroes do" if summary.party|length > 1 else "your hero does" }} first. For example: “I look around and take in the place.” “I ask the nearest person for news.” “I check my gear and set off.”</p>
@@ -573,7 +576,7 @@
         </header>
       {% else %}
       <details class="fight-panel{% if panel.docked %} docked{% endif %}"{% if turn_of or panel.docked %} open{% endif %}>
-        <summary>{{ heading }}{% if turn_of %} · your move{% endif %}{% if my_hp %}<span class="fight-summary-hp">{{ my_hp.name }} {{ my_hp.hp[0] }} / {{ my_hp.hp[1] }} HP</span>{% endif %}</summary>
+        <summary>{{ heading }}{% if turn_of %} · your move{% endif %}{% if my_hp %}<span class="fight-summary-hp">{{ my_hp.name }} {{ my_hp.hp[0] }} / {{ my_hp.hp[1] }} HP</span>{% endif %}{% set bars = panel.rows|map(attribute="bar")|select|list if in_fight else [] %}{% if bars %}<span class="fight-summary-hp">{{ bars[0].label|capitalize }} {% for bar in bars[:2] %}{{ bar.current }}/{{ bar.maximum }}{{ " · " if not loop.last }}{% endfor %}</span>{% endif %}</summary>
       {% endif %}
         <div class="fight-body">
         <section class="fight-controls" aria-labelledby="fight-heading">
@@ -714,6 +717,8 @@
               {% else %}
               {% if row.detail %}<span class="fight-detail">{{ row.detail }}</span>{% endif %}
               {% if row.hp %}<span class="fight-hp{% if row.hp[0] == 0 %} down{% endif %}">{{ row.hp[0] }} / {{ row.hp[1] }} HP</span>{% endif %}
+              {# A pool nothing else on the page shows, such as a ship's hull (D-295). #}
+              {% if row.bar %}<span class="cast-health fight-bar{% if row.bar.current == 0 %} down{% endif %}"><meter min="0" max="{{ row.bar.maximum }}" value="{{ row.bar.current }}" aria-label="{{ row.name }} {{ row.bar.label }}"></meter><span>{{ row.bar.current }}/{{ row.bar.maximum }} {{ row.bar.label }}</span></span>{% endif %}
               {% endif %}
             </li>
             {% endfor %}

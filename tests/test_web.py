@@ -3126,6 +3126,7 @@ def test_the_play_page_draws_a_sea_fight_on_hexes(client: TestClient, tmp_path: 
     assert "The Gull at B4, facing north-east" in page.text
     assert "The Raven at F4, facing south-west" in page.text
     assert "Wind from the south (fog). Land lies to the south." in page.text
+    assert ">G</text>" in page.text and ">R</text>" in page.text  # not a "T" for "The" on each
 
 
 def test_a_refused_action_shows_the_rules_reason(client: TestClient, tmp_path: Path) -> None:

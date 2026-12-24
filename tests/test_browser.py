@@ -574,6 +574,7 @@ def test_sailing_on_the_map(server: str, browser: object, size: str) -> None:
     page.locator(".campaign-tabs a", has_text="Play").click()  # leaving saves the ship's place
     page.wait_for_url(f"**/campaigns/plot-{size}")
     expect(page.locator(".sailed summary")).to_have_text("Earlier at sea (1)")
+    expect(page.locator(".drop-cap")).to_have_count(0)  # its words are out of date (D-295)
     page.locator(".course-note a").click()
 
     for _ in range(5):  # a meeting on the way leads through the story, then on

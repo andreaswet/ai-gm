@@ -159,9 +159,9 @@ def test_moves_follow_the_book(rs):
         sail.move("gull", ["port", "port", "ahead"], 0, 0)
     with pytest.raises(IntentError, match="no turns left"):
         sail.move("gull", ["port", "ahead", "port", "ahead", "port", "ahead"], 0, 0)
-    start = seafight._hex(sail.spot("gull"))
+    start = seafight.hex_of(sail.spot("gull"))
     moved = sail.move("gull", ["ahead"] * 9, 0, 0)  # a cog's speed is 3: the rest is cut
-    assert moved == 3 and hexes.distance(start, seafight._hex(sail.spot("gull"))) == 3
+    assert moved == 3 and hexes.distance(start, seafight.hex_of(sail.spot("gull"))) == 3
     sail.move("gull", ["starboard", "ahead", "starboard", "ahead"], 0, 1)
     assert sail.spot("gull")["facing"] == 4
 
@@ -276,8 +276,8 @@ def test_the_enemy_turns_to_bring_its_guns_to_bear(rs):
     sail = _sail(rs, state, fight_now, Dice(2))
     seafight.enemy_turn(sail, "raven", "gull")
     raven, gull = sail.spot("raven"), sail.spot("gull")
-    at = seafight._hex(raven)
-    assert seafight.in_arc(at, raven["facing"], seafight._hex(gull))
+    at = seafight.hex_of(raven)
+    assert seafight.in_arc(at, raven["facing"], seafight.hex_of(gull))
     assert any("broadsides" in n for n in sail.changes.notes)
 
 
@@ -385,7 +385,6 @@ def test_other_actions_wait_until_the_sea_fight_ends(rs):
     state["fight"] = _alongside(rs, state)
     out = rs.resolve(Action("rest", "ann", {"length": "short"}), state, Dice(1))
     assert not out.success and out.deltas == []
-    assert rs.panel("ann", state) is None
 
 
 def test_each_turn_tells_where_the_ships_are(rs):

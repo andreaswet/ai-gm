@@ -592,6 +592,7 @@ def settle(
     _go(changes, state, pair.mine, pair.other)
     if way == "bring":
         return f"{who} sends hands to bring {other} in"
+    others.forget(changes, pair.other, IN_SIGHT_OF)  # done with her: she falls behind
     return f"{who} scuttles {other}" if way == "scuttle" else f"{mine} casts off from {other}"
 
 

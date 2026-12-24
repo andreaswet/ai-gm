@@ -33,7 +33,7 @@
     <div class="slip-box">
     <dl class="roll-slip" aria-label="Roll result">
       {% if found %}
-      <div class="roll-test">{% for label, text in turn.slip %}<dt>{{ label }}</dt><dd>{{ text }}</dd>{% endfor %}</div>
+      {% for label, text in turn.slip %}<div class="attack-row"><dt>{{ label }}</dt><dd>{{ text }}</dd></div>{% endfor %}
       {% elif turn.combat_test %}
       <div class="roll-test">
         <dt>Test</dt><dd>{{ turn.combat_test|capitalize }}</dd>

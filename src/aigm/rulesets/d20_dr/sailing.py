@@ -120,6 +120,13 @@ class _Run:
         self.clock = until
 
 
+def _lost(names: Sequence[str]) -> str:
+    """One line for the ships that dropped out of sight together."""
+    if len(names) == 1:
+        return f"{names[0]} is lost from sight."
+    return f"{names[0]} and {len(names) - 1} more are lost from sight." if names else ""
+
+
 def _met(sea: Sea, seed: int, ship: str, day: int) -> tuple[Dice, int | None]:
     """The dice of a calendar day with its encounter die thrown, and the clock time something
     is met, if at all."""
@@ -156,7 +163,10 @@ def ship_facts(
     sea: Sea, types: Mapping[str, ShipType], block: JSON, changes: Changes
 ) -> tuple[tuple[str, str], ...]:
     """The ship herself, what she carries and the prize she brings, for the player."""
-    people = guns.facts(types[block["type"]], sea.upgrades, block)
+    people = [("Hull", f"{block['hp']} of {block['max_hp']}")]
+    people += guns.facts(types[block["type"]], sea.upgrades, block)
+    if worse := voyage.worse(sea, block, changes.clock):
+        people.append(("Fights worse", worse))
     people += captives.facts(block)
     people += convoy.facts(changes, sea, types, block)
     return (*people, *voyage.stores_left(block), *hold.facts(block))
@@ -306,6 +316,7 @@ class Voyage:
             if changes[eid].get(IN_SIGHT_OF) == ship and eid not in spotted:
                 others.forget(changes, eid, IN_SIGHT_OF)  # what was beside it falls behind
         gone: list[tuple[str, tuple[tuple[int, int, int], ...]]] = []
+        lost: list[str] = []
         rolls: list[Roll] = []
         facts, arrivals = [], []
         stop, met = "ordered", ""
@@ -333,7 +344,8 @@ class Voyage:
                 elif self._far(other) > self._sight():
                     if other is self.quarry and stop == "ordered":
                         stop = "event"
-                    notes.append(f"{other.name} is lost from sight.")
+                    lost = lost if notes and notes[-1] == _lost(lost) else []
+                    notes[len(notes) - bool(lost) :] = [_lost(lost := [*lost, other.name])]
                     others.forget(changes, other.id, IN_SIGHT_OF, SIGHTED)
                 else:
                     continue

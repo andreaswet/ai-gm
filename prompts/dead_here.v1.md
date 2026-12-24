@@ -1,0 +1,1 @@
+Dead: $names. This place was their home, and its description may still speak of them as alive. They are not at work here and nobody meets them alive. Their absence shows, and the people here speak of them as the story so far allows.

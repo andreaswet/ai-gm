@@ -125,7 +125,8 @@ def test_taken_prisoner_until_the_captor_falls_or_is_left_behind(rs) -> None:
     assert rs.upkeep(moved, Dice(1)) is None
     for state in (down, fled):
         freed = rs.upkeep(state, Dice(1))
-        assert [(d.target, d.value) for d in freed.deltas] == [("pc", None), ("mate", None)]
+        loose = [(d.target, d.value) for d in freed.deltas if d.path == "captive"]
+        assert loose == [("pc", None), ("mate", None)]
 
 
 def test_ransomed_costs_days_and_silver_and_no_more_than_they_have(rs) -> None:
@@ -193,3 +194,61 @@ def test_the_fight_goes_on_while_anyone_can(rs) -> None:
     everyone = _beaten(rs, mate={"dead": True})
     everyone["entities"]["pc"]["dead"] = True
     assert _round(rs, everyone)[0]["fight"] is not None  # the campaign's end is not ours
+
+
+def _dawns(rs: D20DR, days: int, **foe) -> tuple[dict, list[str]]:
+    """The foe after an upkeep now and one ``days`` later, and what the second one told."""
+    state = {
+        "entities": {
+            "pc": {"kind": "character", "name": "Hero", "hp": 1, "max_hp": 9},
+            "foe": {"kind": "character", "name": "Thug", "hp": 0, "max_hp": 6} | foe,
+        },
+        "party": ["pc"],
+        "scene": {"location": None, "present": ["pc", "foe"]},
+        "clock": DAY // 2,
+    }
+    told: list[str] = []
+    for clock in (DAY // 2, DAY // 2 + days * DAY):
+        state["clock"] = clock
+        done = rs.upkeep(state, Dice(3))
+        told = done.details["notes"] if done else []
+        for delta in done.deltas if done else ():
+            assert rs.validate_delta(delta, state)
+            state["entities"][delta.target][delta.path] = delta.value
+    assert state["entities"]["pc"]["hp"] == 1  # a hero needs a rest
+    return state["entities"]["foe"], told
+
+
+def test_the_beaten_get_up_again_at_dawn(rs) -> None:
+    assert _dawns(rs, 0)[0]["hp"] == 0  # not before one
+    foe, told = _dawns(rs, 1)
+    assert foe["hp"] > 0 and told == ["Thug is back on their feet."]
+    whole, _ = _dawns(rs, 30)
+    assert whole["hp"] == 6
+
+
+@pytest.mark.parametrize(
+    "foe", [{"dead": True}, {"name": "Skeleton"}, {"bleeding": {"dies_at": 99 * DAY}}]
+)
+def test_the_dead_and_the_bleeding_do_not_mend(rs, foe) -> None:
+    assert _dawns(rs, 3, **foe)[0]["hp"] == 0
+
+
+def test_a_wound_is_counted_from_the_day_it_was_dealt(rs) -> None:
+    """Whole again by other means, then hurt long after: no old dawns are paid out."""
+    whole, _ = _dawns(rs, 3, hp=6, _mended=0)
+    assert whole["_mended"] is None
+
+
+def test_no_one_mends_in_a_fight(rs) -> None:
+    foe = {"kind": "character", "name": "Thug", "hp": 1, "max_hp": 6, "_mended": 0}
+    pc = {"kind": "character", "name": "Hero", "hp": 9, "max_hp": 9}
+    state = {
+        "entities": {"pc": pc, "foe": foe},
+        "party": ["pc"],
+        "scene": {"location": None, "present": ["pc", "foe"]},
+        "clock": 2 * DAY,
+        "fight": {"first": "pcs", "round": 1},
+    }
+    done = rs.upkeep(state, Dice(1))
+    assert done is None or not any(d.path == "hp" for d in done.deltas)

@@ -374,6 +374,66 @@ def test_no_food_heals_nothing_then_starves(rs):
     assert "starving" in result.summary
 
 
+def _nights(rs, state: dict, hours: tuple[int, ...]) -> list[str]:
+    """Long rests that begin at ``hours``; returns what each did, with the changes applied."""
+    told = []
+    for hour in hours:
+        state["clock"] = hour * sh.HOUR
+        done = rs.resolve(Action("rest", "pc", {"length": "long"}), state, Dice(1))
+        told.append(done.summary)
+        for delta in done.deltas:
+            if delta.target != "pc":
+                continue
+            assert rs.validate_delta(delta, state)
+            where, _, item = delta.path.partition(".")
+            hero = state["entities"]["pc"]
+            if item and delta.op == "remove":
+                hero[where].pop(item, None)
+            elif item:
+                hero[where] = {**hero[where], item: delta.value}
+            else:
+                hero[where] = delta.value
+    return told
+
+
+def test_three_rests_in_a_day_eat_one_meal(rs):
+    state = _state(rs, hp=1, max_hp=99, items={"ration": 3})
+    told = _nights(rs, state, (0, 8, 16, 24))
+    assert ["eats" in line for line in told] == [True, False, False, True]
+    assert all("heals" in line for line in told)
+    assert state["entities"]["pc"]["items"]["ration"] == 1
+
+
+def test_three_rests_in_a_day_are_one_day_without_food(rs):
+    state = _state(rs, hp=50, max_hp=99, luck=1)
+    told = _nights(rs, state, (0, 8, 16, 24, 48, 56))
+    assert state["entities"]["pc"]["unfed_days"] == 3
+    assert ["starving" in line for line in told] == [False] * 4 + [True, False]
+    state["entities"]["pc"]["items"] = {"ration": 1}  # found the same day: eaten at once
+    assert "and heals" in _nights(rs, state, (62,))[0]
+    assert state["entities"]["pc"]["unfed_days"] == 0
+
+
+def test_the_sick_pay_once_a_day(rs):
+    state = _state(rs, hp=50, max_hp=99, luck=1, items={"ration": 5}, conditions=["sick"])
+    told = _nights(rs, state, (0, 8, 16, 24))
+    assert ["loses" in line for line in told] == [True, False, False, True]
+    assert not any("and heals 1" in line for line in told)
+
+
+@pytest.mark.parametrize(("stores", "eats"), [((5, 5), True), ((0, 5), False), ((5, 0), False)])
+def test_a_rest_aboard_eats_from_the_ship(rs, stores, eats):
+    state = _state(rs, hp=2, luck=1, unfed_days=2)
+    food, water = stores
+    ship = {"type": "sloop", "food": food, "water": water}
+    state["entities"]["gull"] = {"kind": "place", "name": "The Gull", "ship": ship}
+    state["entities"]["cabin"] = {"kind": "place", "name": "Cabin", "inside": "gull"}
+    state["scene"] = {"location": "cabin", "present": ["pc"]}
+    (told,) = _nights(rs, state, (0,))
+    assert ("eats and heals" in told) is eats
+    assert state["entities"]["pc"]["unfed_days"] == (0 if eats else 3)
+
+
 def test_the_sick_lose_hp_instead_of_healing(rs):
     state = _state(rs, hp=7, max_hp=9, items={"ration": 1}, conditions=["sick"], luck=1)
     result = rs.resolve(Action("rest", "pc", {"length": "long"}), state, Dice(1))

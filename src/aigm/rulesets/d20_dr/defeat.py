@@ -10,7 +10,7 @@ from aigm import goods
 from aigm.core.delta import SCENE_TARGET
 from aigm.dice import BACKGROUND, Dice
 from aigm.ruleset import ALLY, FIGHTS_AS, FOE_PURPOSE, JSON, START_FOE, StateDelta
-from aigm.rulesets.d20_dr import prizes, sheet
+from aigm.rulesets.d20_dr import features, prizes, sheet
 from aigm.rulesets.d20_dr.ground import Ground
 from aigm.rulesets.d20_dr.pack import RulesPack
 from aigm.rulesets.d20_dr.sheet import Changes
@@ -23,6 +23,9 @@ WANTED = 6
 """What the foes' purpose adds to an outcome it names."""
 RANSOM = 20
 """Silver for each of the 1d6 days the foes keep them."""
+
+MENDED = "_mended"
+"""The last day at whose dawn someone hurt was looked at (D-343)."""
 
 _AIMS = {
     ROBBED: r"rob|steal|loot|plunder|toll|coins?|silver|gold|money|treasure|cargo|purses?|maps?",
@@ -181,3 +184,33 @@ def freed(changes: Changes, state: JSON, heroes: Sequence[str]) -> None:
         if beaten or guard.get("fled") is True or away:
             changes.set(pc, CAPTIVE, None)
             changes.notes.append(f"{changes.name(pc)} is nobody's prisoner any more.")
+
+
+def mend(
+    changes: Changes, pack: RulesPack, heroes: Sequence[str], present: Sequence[str], dice: Dice
+) -> None:
+    """At each dawn, whoever is hurt but no hero regains HP as a long rest gives it, so the
+    beaten who were not killed get up again (D-343). The undead don't."""
+    today = changes.clock // sheet.DAY
+    gone = {d.target for d in changes.deltas if d.op == "remove" and not d.path}
+    for eid in changes.ids():
+        char = changes[eid]
+        if char.get("kind") != "character" or eid in gone or eid in heroes:
+            continue
+        now, most, last = sheet.hp(char), sheet.max_hp(char), char.get(MENDED)
+        hurt = now is not None and most is not None and now < most
+        if not hurt or sheet.is_dead(char) or undead(char) or char.get("bleeding"):
+            if last is not None:
+                changes.set(eid, MENDED, None)
+            continue
+        if last != today:
+            changes.set(eid, MENDED, today)
+        if type(last) is not int or features.no_rest_heal(pack.features, char):
+            continue
+        label = f"{BACKGROUND}{changes.name(eid)} heals"
+        for _ in range(today - last):
+            if sheet.hp(changes[eid]) == most:
+                break
+            sheet.heal(changes, eid, sheet.roll(dice, pack.rest.long_heal, label))
+        if not now and sheet.hp(changes[eid]) and eid in present:
+            changes.notes.append(f"{changes.name(eid)} is back on their feet.")

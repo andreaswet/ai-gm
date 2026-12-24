@@ -42,7 +42,7 @@ from aigm.core import (
     hexes,
 )
 from aigm.core.board import Board, board_for_place, describe, generic_board
-from aigm.core.clock import is_dark, time_brief
+from aigm.core.clock import hour_words, is_dark
 from aigm.core.decks import Decks, Lashed, lash, man
 from aigm.core.mapmaker import Kind, ask_schema, make_map, read_ask, start_again
 from aigm.core.names import entity_title
@@ -638,6 +638,10 @@ class TurnPrompts:
     """How to name the places the party's leads go to, added to the narrator's brief (D-177)."""
     encounter: str = field(default_factory=lambda: load_fragment("encounter", 2))
     """An encounter from the setting's table, added to the narrator's brief (D-128)."""
+    walk: str = field(default_factory=lambda: load_fragment("walk", 1))
+    """How long the walk ahead takes, added to the narrator's brief (D-335)."""
+    hour: str = field(default_factory=lambda: load_fragment("hour", 1))
+    """The time of day, added to the narrator's brief (D-335)."""
     encounter_own: str = field(default_factory=lambda: load_fragment("encounter_own", 1))
     """One the narrator makes up, on a walk that uses no row of the table (D-335)."""
     omen: str = field(default_factory=lambda: load_fragment("omen", 1))
@@ -2601,7 +2605,7 @@ class TurnPipeline:
         walk = 0 if shut else walk_time(self.ruleset, new_state, new_state.scene.location, ahead)
         if walk and ahead is not None:
             name = entity_title(new_state.entities[ahead].attrs) or ahead
-            brief += walk_brief(name, walk, new_state.clock, clock_units)
+            brief += walk_brief(self.prompts.walk, name, walk, new_state.clock, clock_units)
             if isinstance(self.ruleset, Walks) and not (new_state.fight or met):
                 if region_table(new_state, self.encounters) and self.ruleset.meets_on_foot(dice):
                     dark = self._dark(new_state)
@@ -2662,7 +2666,9 @@ class TurnPipeline:
             turned = sky_deltas(new_state, clock_units, dice)
             new_state = _apply_scene(self.ruleset, new_state, turned, turn, laid, dropped)
             words = sky_words(new_state, clock_units, self.climate)
-        brief += sky_brief(words) + time_brief(new_state.clock, clock_units)
+        brief += sky_brief(words)
+        if hour := hour_words(new_state.clock, clock_units):
+            brief += "\n" + Template(self.prompts.hour).safe_substitute(hour=hour)
         # What the player did, for the models: the presses told, when there are no words.
         did = player_input or "; ".join(e.player_input for e in untold)
         done_now = [*presses, *([resolution] if resolution else [])]

@@ -80,9 +80,9 @@ def span(amount: int, units: tuple[ClockUnit, ...]) -> str:
     return f"{hours} hour{'' if hours == 1 else 's'}"
 
 
-def time_brief(clock: int, units: tuple[ClockUnit, ...]) -> str:
-    """For the narrator: the time of day, on a clock with named parts (D-335)."""
+def hour_words(clock: int, units: tuple[ClockUnit, ...]) -> str:
+    """The time of day in words for the narrator, on a clock with named parts, else empty
+    (D-335)."""
     if clock_part(clock, units) is None:
         return ""
-    dark = " It is dark outdoors." if is_dark(clock, units) else ""
-    return f"\nThe time now, kept by code: {clock_label(clock, units)}.{dark}"
+    return clock_label(clock, units) + (" (dark outdoors)" if is_dark(clock, units) else "")

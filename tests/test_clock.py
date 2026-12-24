@@ -15,9 +15,9 @@ from aigm.core.clock import (
     clock_label,
     clock_part,
     clock_reading,
+    hour_words,
     is_dark,
     span,
-    time_brief,
 )
 from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage
@@ -173,8 +173,8 @@ NIGHTS = (
 def test_a_clock_knows_its_dark_hours() -> None:
     assert [is_dark(hour, NIGHTS) for hour in (0, 11, 12, 23, 24)] == [False, False, True, True, 0]
     assert is_dark(12, UNITS) is None and is_dark(12, ()) is None
-    assert time_brief(12, NIGHTS).endswith("Day 1, dusk. It is dark outdoors.")
-    assert "dark outdoors" not in time_brief(6, NIGHTS) and time_brief(6, UNITS) == ""
+    assert hour_words(12, NIGHTS) == "Day 1, dusk (dark outdoors)"
+    assert "dark outdoors" not in hour_words(6, NIGHTS) and hour_words(6, UNITS) == ""
     with pytest.raises(ValueError, match="among its names"):
         check_units((ClockUnit("tick", 1), ClockUnit("bell", 2, ("a",), ("b",))))
 

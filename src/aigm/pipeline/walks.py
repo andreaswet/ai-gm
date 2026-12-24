@@ -6,9 +6,10 @@ measures the walk between two places on that map, and the ruleset says how long 
 from __future__ import annotations
 
 import math
+from string import Template
 
 from aigm.core import CLOCK_TARGET, GameState
-from aigm.core.clock import clock_label, is_dark, span
+from aigm.core.clock import clock_label, hour_words, span
 from aigm.ruleset import ClockUnit, Ruleset, StateDelta, Walks
 
 SIZE_MILES = "size_miles"
@@ -48,14 +49,12 @@ def on_foot(ticks: int, units: tuple[ClockUnit, ...]) -> str:
     return f"{span(ticks, units)} on foot" if ticks else ""
 
 
-def walk_brief(name: str, ticks: int, clock: int, units: tuple[ClockUnit, ...]) -> str:
+def walk_brief(guide: str, name: str, ticks: int, clock: int, units: tuple[ClockUnit, ...]) -> str:
     """For the narrator, before it tells the way to ``name``."""
     then = clock + ticks
-    dark = " It is dark by then." if is_dark(then, units) else ""
-    return (
-        f"\nThe way to {name} takes {on_foot(ticks, units)}. If they get there this turn, it "
-        f"is {clock_label(then, units)}.{dark}"
-    )
+    hour = hour_words(then, units) or clock_label(then, units)
+    slots = {"place": name, "time": on_foot(ticks, units), "hour": hour}
+    return "\n" + Template(guide).safe_substitute(slots)
 
 
 def walk_deltas(ticks: int) -> list[StateDelta]:

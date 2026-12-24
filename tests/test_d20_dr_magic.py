@@ -379,6 +379,6 @@ def test_harmful_magic_gives_an_untouched_npc_hp_first(rs):
     state = _state(rs, rituals=["Cold fire"])
     state["entities"]["gull"] = {"kind": "character", "name": "Gull"}
     state["scene"]["present"].append("gull")
-    done = _do(rs, state, "cast_ritual", Dice(3), ritual="Cold fire", targets=["gull"])
+    done = _do(rs, state, "cast_ritual", Dice(1), ritual="Cold fire", targets=["gull"])
     gull = _apply(state, done)["entities"]["gull"]
     assert done.success and gull["max_hp"] == 4 and gull["hp"] == 0  # rolled, then hit

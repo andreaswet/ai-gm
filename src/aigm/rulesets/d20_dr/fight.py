@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 
 from aigm.dice import Dice
 from aigm.dice import Roll as DiceRoll
-from aigm.ruleset import JSON
+from aigm.ruleset import ITEM_WEAR, JSON
 from aigm.rulesets.d20_dr import effects, features, sheet
 from aigm.rulesets.d20_dr.effects import Condition, OnHit
 from aigm.rulesets.d20_dr.gear import Armor, FoeAttack, FoeSheet, Hat, Weapon
@@ -25,6 +25,8 @@ from aigm.rulesets.d20_dr.sheet import Changes, break_fragile
 
 ARMOR_DIE = {0: 0, 1: 2, 2: 4, 3: 6}
 """The die an armor tier rolls off each hit."""
+WEARS = "wears"
+"""On a foe: which of the things it carries is the armor it has on (D-291)."""
 LUCK_DR = 4
 """How much a point of luck lowers a test's DR."""
 LUCK_CUT = 6
@@ -76,6 +78,8 @@ def worn_hat(pack: RulesPack, char: JSON) -> Hat | None:
 
 
 def tier(char: JSON) -> int:
+    if isinstance(char.get(WEARS), str) and sheet.carried_key(char, (char[WEARS],)) is None:
+        return 0  # a foe's armor was taken off it
     value = char.get("armor", 0)
     return value if type(value) is int and value in ARMOR_DIE else 0
 
@@ -86,6 +90,13 @@ def drop_tier(changes: Changes, eid: str) -> None:
     if now <= 0:
         return
     changes.set(eid, "armor", now - 1)
+    if isinstance(changes[eid].get(WEARS), str):  # so it leaves no better than it wore
+        key = sheet.carried_key(changes[eid], (changes[eid][WEARS],))
+        if key is not None and now > 1:
+            changes.set(eid, ITEM_WEAR, {**(changes[eid].get(ITEM_WEAR) or {}), key: [now - 1]})
+        elif key is not None:
+            sheet.use_item(changes, eid, key)
+            changes.set(eid, WEARS, None)
     if now == 1 and isinstance(changes[eid].get("armor_item"), str):
         changes.set(eid, "armor_item", None)
         changes.notes.append(f"{changes.name(eid)}'s armor is ruined.")
@@ -491,10 +502,13 @@ def break_weapon(changes: Changes, eid: str, name: str) -> None:
 
 
 def foe_attacks(foe: JSON, pack: RulesPack | None = None) -> list[FoeAttack]:
-    """The attacks a foe's sheet lists, or one with its plain damage dice."""
+    """The attacks a foe's sheet lists, but for a weapon taken from it (D-291), or one with
+    its plain damage dice."""
     rows = foe.get("attacks")
     out = []
     for row in rows if isinstance(rows, list) else ():
+        if isinstance(row, dict) and "item" in row and not sheet.carries(foe, row["item"]):
+            continue
         try:
             conditions = pack.gear.conditions if pack is not None else {}
             out.append(

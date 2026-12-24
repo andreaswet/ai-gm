@@ -28,7 +28,7 @@ from aigm.core import GameState
 from aigm.core.names import entity_title
 from aigm.goods import ITEMS, Goods, carried, changed, goods, hand_over
 from aigm.goods import key_of as _key
-from aigm.ruleset import ITEM_NAMES, JSON, StateDelta
+from aigm.ruleset import ITEM_NAMES, ITEM_WEAR, JSON, StateDelta, TakenOff
 
 BORROWED = "borrowed"
 CHANGES = ("gained", "used", "dropped", "given", "picked up", "taken", "lent", "returned")
@@ -483,11 +483,20 @@ def item_deltas(
             else:
                 key = move(source, eid, name, bag) if bag else slot
                 if worn_count := count - bag:
-                    stripped += offs[:worn_count]
+                    # plain deltas: they go into the turn's record
+                    stripped += [
+                        StateDelta(o.op, o.target, o.path, o.value) for o in offs[:worn_count]
+                    ]
                     on(source)[slot] = offs[worn_count:]
                     mine = held(eid)
                     key = _key(mine, key)
                     mine[key] = mine.get(key, 0) + worn_count
+                    for off in offs[:worn_count]:
+                        if isinstance(off, TakenOff):
+                            stripped += off.also
+                            if off.wear is not None:
+                                kept = things(eid)[ITEM_WEAR]
+                                kept[key] = [*kept.get(key, ()), off.wear]
         elif held(eid).get(_key(held(eid), name), 0) < count:
             bad.append((row, Told(f"{eid} doesn't carry {count} {name}")))
         elif change == "returned":

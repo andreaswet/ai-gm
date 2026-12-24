@@ -76,6 +76,7 @@ from aigm.rulesets.d20_dr import (
     sheet,
     sheet_view,
     ships,
+    spoils,
     targets,
     trade,
     voyage,
@@ -169,6 +170,8 @@ CODE_ONLY = (
     "captain",
     notoriety.NOTORIETY,
     loot.CABINS,
+    spoils.KEEPSAKE,
+    fight.WEARS,
 )
 """Sheet entries a model may not create; the rules set them (issue #315)."""
 NOT_FIGHTERS = ("place", "item")
@@ -997,6 +1000,7 @@ class D20DR:
             values = fight.foe_values(kind, max(1, sheet.roll(dice, kind.hp, f"{name} HP")))
             for key, value in values.items():
                 changes.set(foe.id, key, value)
+            spoils.equip(self.pack, changes, foe.id, kind, kind.creature == "humanoid", dice)
             if kind.text:
                 changes.notes.append(f"{name} is a {kind.kind}: {kind.text}")
             return
@@ -1009,6 +1013,19 @@ class D20DR:
         changes.set(foe.id, "armor", danger.armor)
         changes.set(foe.id, "damage", str(danger.damage))
         changes.set(foe.id, "danger", word)
+        spoils.equip(self.pack, changes, foe.id, None, foe.creature in (None, "humanoid"), dice)
+
+    def loot_refusal(self, holder: str, state: JSON) -> str | None:
+        return spoils.refusal(holder, state)
+
+    def worn_gear(self, holder: str, state: JSON) -> dict[str, list[StateDelta]]:
+        return spoils.worn(self.pack, holder, state)
+
+    def keepsakes(self, state: JSON) -> tuple[str, ...]:
+        return spoils.keepsakes(state)
+
+    def name_keepsake(self, holder: object, item: object, state: JSON) -> list[StateDelta]:
+        return spoils.name_keepsake(self.pack, state, holder, item)
 
     def _pcs(self, state: JSON, actor: str) -> list[str]:
         return list(state.get("party") or []) or [actor]
@@ -2928,7 +2945,14 @@ class D20DR:
             return isinstance(value, dict) and all(
                 k in units and type(n) is int and n >= 0 for k, n in value.items()
             )
-        if delta.path in ("dead", "fled", "surrendered", "morale_tested", "leader"):
+        if delta.path in (
+            "dead",
+            "fled",
+            "surrendered",
+            "morale_tested",
+            "leader",
+            spoils.KEEPSAKE,
+        ):
             return type(value) is bool
         return True
 

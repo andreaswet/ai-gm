@@ -90,6 +90,8 @@ class FoeAttack:
     on_hit: OnHit | None = None
     range: int = 0
     """Feet it goes on a fight board; 0: as the weapon of its name, else see ``ground``."""
+    item: str = ""
+    """The pack's weapon it is made with (D-291); empty for claws and the like."""
 
 
 @dataclass(frozen=True)
@@ -107,6 +109,17 @@ class FoeSheet:
     text: str = ""
     rise: Rise | None = None
     terrify: OnHit | None = None
+    wears: str = ""
+    """The armor it has on, by the pack's name (D-291)."""
+    penniless: bool = False
+
+
+@dataclass(frozen=True)
+class Spoils:
+    silver: Roll
+    leader_silver: Roll
+    keepsake: int = 0
+    leader_keepsake: int = 0
 
 
 @dataclass(frozen=True)
@@ -118,6 +131,8 @@ class Gear:
     misfire: tuple[Misfire, ...]
     foes: dict[str, FoeSheet]
     conditions: dict[str, Condition]
+    spoils: Spoils | None = None
+    """What the beaten have on them (D-291); ``None``: no silver and no personal things."""
 
 
 def _bool(row: dict[str, Any], key: str, where: str) -> bool:
@@ -197,12 +212,39 @@ def read(data: dict[str, Any]) -> Gear:
     )
     if any(w.gun for w in weapons.values()) and not (guns.get("shot") and misfire):
         raise ValueError("a pack with guns needs [guns] shot and misfire rows")
-    foes = {kind: _foe(kind, row, conditions) for kind, row in data.get("foes", {}).items()}
-    return Gear(weapons, armor, hats, str(guns.get("shot", "")), misfire, foes, conditions)
+    foes = {
+        kind: _foe(kind, row, conditions, weapons, armor)
+        for kind, row in data.get("foes", {}).items()
+    }
+    return Gear(
+        weapons, armor, hats, str(guns.get("shot", "")), misfire, foes, conditions, _spoils(data)
+    )
 
 
-def _foe(kind: str, row: dict[str, Any], conditions: dict[str, Condition]) -> FoeSheet:
+def _spoils(data: dict[str, Any]) -> Spoils | None:
+    row = data.get("spoils")
+    if row is None:
+        return None
+    chances = [row.get("keepsake", 0), row.get("leader_keepsake", 0)]
+    if any(type(n) is not int or not 0 <= n <= 100 for n in chances):
+        raise ValueError("spoils: a keepsake's chance is a whole number of percent, 0 to 100")
+    silver = roll_of(row["silver"], "spoils.silver")
+    most = roll_of(row.get("leader_silver", row["silver"]), "spoils.leader_silver")
+    return Spoils(silver, most, *chances)
+
+
+def _foe(
+    kind: str,
+    row: dict[str, Any],
+    conditions: dict[str, Condition],
+    weapons: dict[str, Weapon],
+    armor: dict[str, Armor],
+) -> FoeSheet:
     where = f"foes.{kind}"
+    creature = row.get("creature", "humanoid")
+    if creature not in CREATURE_WORDS:
+        raise ValueError(f"{where}.creature must be one of {', '.join(CREATURE_WORDS)}")
+    named = {name.lower(): name for name in weapons} if creature == "humanoid" else {}
     attacks = tuple(
         FoeAttack(
             name=str(a["name"]),
@@ -212,14 +254,17 @@ def _foe(kind: str, row: dict[str, Any], conditions: dict[str, Condition]) -> Fo
             area=_bool(a, "area", where),
             on_hit=read_on_hit(a.get("on_hit"), f"{where}.attacks", conditions),
             range=_int(a, "range", where),
+            item=str(a.get("item", named.get(str(a["name"]).lower(), ""))),
         )
         for a in row["attacks"]
     )
     if not attacks:
         raise ValueError(f"{where} needs at least one attack")
-    creature = row.get("creature", "humanoid")
-    if creature not in CREATURE_WORDS:
-        raise ValueError(f"{where}.creature must be one of {', '.join(CREATURE_WORDS)}")
+    if unknown := [a.item for a in attacks if a.item and a.item not in weapons]:
+        raise ValueError(f"{where}.attacks: no weapon is called {unknown[0]!r}")
+    wears = str(row.get("wears", ""))
+    if wears and wears not in armor:
+        raise ValueError(f"{where}.wears: no armor is called {wears!r}")
     morale = row.get("morale")
     if morale is not None and (type(morale) is not int or morale < 2):
         raise ValueError(f"{where}.morale must be 2 or more, or left out")
@@ -237,4 +282,6 @@ def _foe(kind: str, row: dict[str, Any], conditions: dict[str, Condition]) -> Fo
         text=str(row.get("text", "")),
         rise=read_rise(row.get("rise"), where),
         terrify=read_on_hit(row.get("terrify"), f"{where}.terrify", conditions),
+        wears=wears,
+        penniless=_bool(row, "penniless", where),
     )

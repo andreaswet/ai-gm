@@ -1,0 +1,2 @@
+These beaten people each have one personal item on them, and nobody has said yet what it is. When the party searches them or sees them up close this turn, show it as you show the rest they carry. Make it an ordinary thing that says who they were or hints at a story: a letter, a key, a locket, a worn pipe. It has no powers and is no weapon, armor, money or trade goods. Do not give anyone else such an item.
+$who

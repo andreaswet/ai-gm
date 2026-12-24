@@ -208,6 +208,12 @@ from aigm.pipeline.items import (
     told_refusals,
 )
 from aigm.pipeline.jobs import job_deltas, jobs_brief
+from aigm.pipeline.keepsakes import (
+    KEEPSAKES,
+    KEEPSAKES_SCHEMA,
+    keepsake_deltas,
+    keepsakes_text,
+)
 from aigm.pipeline.law import (
     LAW_SCHEMA,
     YIELD_SCHEMA,
@@ -642,6 +648,10 @@ class TurnPrompts:
     """What the narrator does with a crew just taken prisoner (D-290)."""
     hold_report: str = field(default_factory=lambda: load_fragment("hold_report", 2))
     """How to report that cargo, for the extractor (D-264)."""
+    keepsakes: str = field(default_factory=lambda: load_fragment("keepsakes", 1))
+    """Beaten people with a personal item nobody has named, for the narrator (D-291)."""
+    keepsakes_report: str = field(default_factory=lambda: load_fragment("keepsakes_report", 1))
+    """How to report it, for the extractor (D-291)."""
     clue: str = field(default_factory=lambda: load_fragment("clue", 1))
     """A clue the party holds and where it leads, added to the narrator's brief (D-138)."""
     grimoire: str = field(default_factory=lambda: load_fragment("grimoire", 1))
@@ -2415,6 +2425,7 @@ class TurnPipeline:
             brief += f"\n{self.prompts.papers}"
         if resolution is not None and resolution.details.get("captured") is True:  # D-290
             brief += f"\n{self.prompts.captured}"
+        brief += keepsakes_text(new_state, self.ruleset, self.prompts.keepsakes)
         if torn := map_lines(new_state):
             brief += f"\n{self.prompts.torn_maps}\n{torn}"
         if not self._under_way(new_state):  # part way along, the scene is where they set out
@@ -2606,6 +2617,10 @@ class TurnPipeline:
             offered[CARGO] = CARGO_SCHEMA
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + cargo}
+        if own := keepsakes_text(new_state, self.ruleset, self.prompts.keepsakes_report):
+            offered[KEEPSAKES] = KEEPSAKES_SCHEMA
+            last = extractor_messages[-1]
+            extractor_messages[-1] = {**last, "content": last["content"] + own}
         if law_open(new_state, self.ruleset):  # the law is here, or a fine is owed (D-143)
             offered["law"] = LAW_SCHEMA
             last = extractor_messages[-1]
@@ -2858,6 +2873,10 @@ class TurnPipeline:
         standing = group_deltas(acted, new_state, belonged, start)
         # Companions join by agreement and walk the reaction ladder (D-067).
         bonds, bad_bonds = companion_deltas(output, apply_deltas(new_state, felt), pcs)
+        # What the beaten had on them, named before anyone takes it (D-291).
+        own, bad_own = keepsake_deltas(output, new_state, self.ruleset)
+        dropped += [DroppedDelta(row, reason) for row, reason in bad_own]
+        new_state = _apply_scene(self.ruleset, new_state, own, turn, extracted, dropped)
         # Items change hands only through code (D-055, issue #271).
         units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
         spent = spent_by_rules(start, new_state, self._gear(start), self._gear(new_state))

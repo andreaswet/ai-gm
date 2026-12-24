@@ -360,14 +360,25 @@ def _keep(changes: Changes, eid: str, item: str, notes: list[int]) -> None:
         changes.set(eid, ITEM_WEAR, kept)
 
 
+def readied(char: JSON, gun: str) -> tuple[int, dict[str, JSON | list[str]]]:
+    """How ready a gun in hand is, as its note once it is out of hand, and what its owner's
+    sheet says without it."""
+    loaded, steps = list(char.get("loaded") or ()), dict(char.get("reloading") or {})
+    ready = LOADED if gun in loaded else steps.get(gun, 0)
+    left = {
+        "loaded": [g for g in loaded if g != gun],
+        "reloading": {g: n for g, n in steps.items() if g != gun},
+    }
+    return ready, left if ready else {}
+
+
 def _lay_by(changes: Changes, eid: str, gun: str) -> None:
     """A gun is in the pack, and how ready it is goes from its owner to the gun."""
     char = changes[eid]
-    loaded, steps = list(char.get("loaded") or ()), dict(char.get("reloading") or {})
-    ready = LOADED if gun in loaded else steps.get(gun, 0)
+    ready, left = readied(char, gun)
     if ready:
-        changes.set(eid, "loaded", [g for g in loaded if g != gun])
-        changes.set(eid, "reloading", {g: n for g, n in steps.items() if g != gun})
+        for field, value in left.items():
+            changes.set(eid, field, value)
         _keep(changes, eid, gun, [*_notes(char, gun), ready])
 
 

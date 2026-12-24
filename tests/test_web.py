@@ -2653,7 +2653,7 @@ def test_the_jobs_list_shows_jobs_and_a_drop_button(client: TestClient, tmp_path
         }
         db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
     page = client.get("/campaigns/work").text
-    assert 'id="open-jobs"' in page and "Accepted · from Osk" in page
+    assert 'id="open-jobs"' in page and "From Osk" in page
     assert '<li class="done"><span class="visually-hidden">Done: </span>Find the goat' in page
     assert 'value="I drop the job: Bring the goat home."' in page
     assert "Drop this job" in page
@@ -2697,7 +2697,7 @@ def test_a_pinned_job_stays_on_top_and_links_to_its_place_on_the_map(
     assert response.status_code == 303 and response.headers["location"] == "/campaigns/mapped#jobs"
     for _ in range(2):  # across a turn and a reload
         page = client.get("/campaigns/mapped").text
-        assert "Pinned · Accepted · from Osk" in page and "Next: Bring it back" in page
+        assert "Pinned · 1 of 2<" in page and "Next: Bring it back" in page
         assert page.index("Bring the goat home") < page.index("Mend the net")
         assert page.count("Unpin") == 1 and page.count("Pin on top") == 1
         client.post("/campaigns/mapped/turn", data={"action": "I look around.", "csrf": token})

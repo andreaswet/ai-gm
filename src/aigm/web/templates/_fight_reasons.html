@@ -1,0 +1,36 @@
+{# Why each roll has its boons and banes (D-165). A button that opens a pick shows its reasons
+   there; the rest share one fold (D-287). #}
+{% macro reason_id(button, at=none) -%}
+why-{{ button.id|replace(":", "-")|replace(" ", "_") }}{% if at is not none %}-{{ button.option_whys.index(button.option_whys[at]) }}{% endif %}
+{%- endmacro %}
+{# The ids of the lines a target in the pick is explained by. #}
+{% macro explained_by(button, at) -%}
+{% set own = button.option_whys and button.option_whys[at] %}
+{%- if button.why or own %} aria-describedby="{{ [reason_id(button) if button.why else "", reason_id(button, at) if own else ""]|select|join(" ") }}"{% endif %}
+{%- endmacro %}
+{% macro pick_reasons(button) %}
+{% if button.why %}<p class="fight-why" id="{{ reason_id(button) }}">{{ button.why }}</p>{% endif %}
+{% set lines = namespace(rows={}) %}
+{% for value, label in button.options %}{% set why = button.option_whys[loop.index0] if button.option_whys else "" %}
+{% if why and lines.rows.setdefault(why, []).append(label) %}{% endif %}{% endfor %}
+{% for why, labels in lines.rows.items() %}
+<p class="fight-why" id="{{ reason_id(button, button.option_whys.index(why)) }}">{% if labels|length < button.options|length %}<strong>{{ labels|join(", ") }}</strong> · {% endif %}{{ why }}</p>
+{% endfor %}
+{% endmacro %}
+{# The fold for buttons that are pressed directly. #}
+{% macro loose_reasons(buttons, look, inner="") %}
+{% set whys = namespace(rows={}) %}
+{% for button in buttons if button.enabled and button.options|length < 2 and not button.confirm %}
+{% for why in [button.why, button.option_whys|first] if why %}{% if whys.rows.setdefault(why, []).append(button.label) %}{% endif %}{% endfor %}
+{% endfor %}
+{% if whys.rows %}
+<details class="{{ look }}">
+  <summary>Why these rolls ({{ whys.rows|length }})</summary>
+  <ul{% if inner %} class="{{ inner }}"{% endif %}>
+  {% for why, labels in whys.rows.items() %}
+    <li><strong>{{ labels|join(", ") }}:</strong> <span class="fight-why">{{ why }}</span></li>
+  {% endfor %}
+  </ul>
+</details>
+{% endif %}
+{% endmacro %}

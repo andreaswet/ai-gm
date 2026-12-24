@@ -27,6 +27,7 @@ from aigm.core.worldmap import (
     parse_terrain,
     parse_world_map,
 )
+from aigm.pipeline.charts import UNHEARD
 from aigm.pipeline.curses import Curse
 from aigm.pipeline.endings import Ending
 from aigm.pipeline.extraction import FACTION, FACTION_LIMIT, GOAL_LIMIT, PLACE_LIMIT
@@ -1780,6 +1781,11 @@ def _place(index: int, row: dict[str, object], errors: list[str]) -> Entity | No
         if not isinstance(row[BY_BOAT], bool):
             errors.append(f"{label}: {BY_BOAT} must be true or false")
         attrs[BY_BOAT] = row[BY_BOAT]
+    if "hidden" in row:  # off the player's map until they hear of it (D-345)
+        if not isinstance(row["hidden"], bool):
+            errors.append(f"{label}: hidden must be true or false")
+        elif row["hidden"]:
+            attrs[UNHEARD] = True
     if "kin" in row:  # who lives here, weighting the ruleset's kin for new people (D-068)
         kin = row["kin"]
         if (

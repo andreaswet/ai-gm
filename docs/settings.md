@@ -532,7 +532,9 @@ second one (a campaign uses one setting, D-141).
    on that map. If the map is to scale, add how many miles it shows across and
    down, such as `size_miles = [16, 11]`: walks between its places then take time,
    and may meet someone from the region's encounter table (D-335). Give a place
-   nobody can walk to, such as a reef, `by_boat = true`.
+   nobody can walk to, such as a reef, `by_boat = true`. Give a place the player
+   should find or hear of first `hidden = true`: it stays off their map until the
+   GM names it or they get there (D-345).
 3. Add its towns, sites and people with `inside` (or `home`) pointing at the new
    region.
 4. Say how to get there in the hidden `notes` of the border regions next to it,

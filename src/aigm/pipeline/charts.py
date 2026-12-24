@@ -44,7 +44,7 @@ def vague(state: GameState, place_id: str) -> bool:
 
 
 def unheard(state: GameState, place_id: str) -> bool:
-    """Whether the party has yet to hear of a place the prep step made (D-303)."""
+    """Whether the party has yet to hear of a place prepared for them (D-303, D-345)."""
     entity = state.entities.get(place_id)
     return entity is not None and entity.attrs.get(UNHEARD) is True
 

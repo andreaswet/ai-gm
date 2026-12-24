@@ -1047,9 +1047,11 @@ class D20DR:
         changes.set(foe.id, "armor", danger.armor)
         changes.set(foe.id, "damage", str(danger.damage))
         changes.set(foe.id, "danger", word)
-        if foe.creature is not None:
-            changes.set(foe.id, "creature", foe.creature)
-        person = foe.creature in (None, "humanoid")
+        pet = "animal" if char.get("pet_of") else None
+        creature = foe.creature or char.get("creature") or pet
+        if creature is not None:
+            changes.set(foe.id, "creature", creature)
+        person = creature in (None, "humanoid")
         spoils.equip(self.pack, changes, foe.id, None, person, dice)
         if person:
             self._packs_healing(changes, foe.id, dice)

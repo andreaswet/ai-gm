@@ -97,6 +97,15 @@ def test_an_animal_companion_grows_with_the_party_up_to_a_ceiling() -> None:
     assert "attacks" in state["entities"]["cat"]  # it hits harder by now
 
 
+def test_an_animals_first_numbers_come_without_a_persons_things() -> None:
+    for seed in range(30):
+        state, _ = _better(_party(("cat", {}), ("owl", {"creature": None, "pet_of": "ann"})), seed)
+        for eid in ("cat", "owl"):
+            beast = state["entities"][eid]
+            assert beast["creature"] == "animal" and beast["hp"] >= 1
+            assert not beast.get("items") and not beast.get("coins")
+
+
 def test_only_a_living_animal_that_is_here_grows() -> None:
     state = _party(
         ("mate", {"creature": "humanoid"}),

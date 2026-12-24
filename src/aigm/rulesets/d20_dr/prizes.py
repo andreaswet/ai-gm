@@ -14,8 +14,8 @@ from aigm.core.delta import SCENE_TARGET
 from aigm.core.names import entity_title
 from aigm.core.state import IN_SIGHT_OF, SIGHTED
 from aigm.ruleset import JSON, Button, IntentError, Panel, PanelRow, StateDelta
-from aigm.rulesets.d20_dr import others, sailing, ships, yard
-from aigm.rulesets.d20_dr.sea import Spirits
+from aigm.rulesets.d20_dr import others, sailing, sheet, ships, yard
+from aigm.rulesets.d20_dr.sea import STORES, Spirits
 from aigm.rulesets.d20_dr.sheet import ROUND, Changes
 from aigm.rulesets.d20_dr.ships import ShipType
 
@@ -24,8 +24,8 @@ WAYS = ("command", "cast_off", "scuttle")
 OLD = ("adrift", "scuttle")
 """What becomes of the party's old ship when it takes command of a prize."""
 _FOLLOWS = (
-    *("food", "water", "rum", "specialists", "shanties", "songs"),
-    *("prize_at", "shared_at", "spirits"),
+    *STORES,
+    *("specialists", "shanties", "songs", "prize_at", "shared_at", "spirits"),
 )
 """What goes with the party's crew to a new ship: stores, people, songs and spirits."""
 
@@ -50,20 +50,24 @@ class Lashed:
         return "" if self.taken else f"The crew of {name} has not given up"
 
 
-def lashed(changes: Changes, actor: str, types: Mapping[str, ShipType]) -> Lashed | None:
-    """The ship lashed to the actor's, or ``None``."""
+def lashed(
+    changes: Changes, state: JSON, actor: str, types: Mapping[str, ShipType]
+) -> Lashed | None:
+    """The ship lashed to the actor's when the party is aboard one of the two, or ``None``."""
     mine = changes[actor].get("own_ship") if actor in changes else None
     block = ships.block(changes[mine], types) if mine in changes else None
     other = (block or {}).get("boarded")
     theirs = ships.block(changes[other], types) if other in changes else None
     if mine is None or other is None or block is None or theirs is None:
         return None
+    if ships.ship_place(state, (state.get("scene") or {}).get("location")) not in (mine, other):
+        return None
     return Lashed(mine, block, other, theirs)
 
 
-def won(changes: Changes, actor: str, types: Mapping[str, ShipType]) -> None:
+def won(changes: Changes, state: JSON, actor: str, types: Mapping[str, ShipType]) -> None:
     """A fight on deck ends with no enemy standing: the ship lashed to the party's is taken."""
-    pair = lashed(changes, actor, types)
+    pair = lashed(changes, state, actor, types)
     if pair is not None and not (pair.taken or pair.theirs.get("sunk")):
         _set(changes, pair.other, broken=True)
         changes.notes.append(f"{changes.name(pair.other)} is taken.")
@@ -72,7 +76,7 @@ def won(changes: Changes, actor: str, types: Mapping[str, ShipType]) -> None:
 def panel(state: JSON, actor: str, types: Mapping[str, ShipType]) -> Panel | None:
     """The choices while a ship lies lashed to the party's and no one fights."""
     changes = Changes(state)
-    pair = lashed(changes, actor, types)
+    pair = lashed(changes, state, actor, types)
     if pair is None or state.get("fight"):
         return None
     mine, other = _title(changes, pair.mine), _title(changes, pair.other)
@@ -121,7 +125,7 @@ def settle(
     spirits: Spirits | None,
 ) -> str:
     """Do what the party chose, and return it in one line."""
-    pair = lashed(changes, actor, types)
+    pair = lashed(changes, state, actor, types)
     if pair is None:
         raise IntentError("no ship is lashed to the party's")
     if state.get("fight"):
@@ -157,9 +161,12 @@ def take(
     """The party's crew mans the prize, and the prize's crew is put aboard the old ship."""
     mine, theirs = pair.block, pair.theirs
     moved = {key: mine[key] for key in _FOLLOWS if key in mine}
+    old = {k: v for k, v in changes[pair.mine]["ship"].items() if k not in _FOLLOWS}
+    empty = {store: 0 for store in STORES if store in moved}
     crew = min(mine["crew"], theirs["crew_max"])
     _set(changes, pair.other, **moved, broken=False, crew=crew)
-    _set(changes, pair.mine, crew=min(theirs["crew"], mine["crew_max"]), specialists=[])
+    crew_left = min(theirs["crew"], mine["crew_max"])
+    changes.set(pair.mine, "ship", {**old, **empty, "crew": crew_left})
     here = changes[pair.mine]
     for key in (sailing.AT, "inside"):  # it lies where the ship it is lashed to does
         if key in here:
@@ -190,8 +197,10 @@ def _go(changes: Changes, state: JSON, ship: str, left: str) -> None:
     if ships.ship_place(state, scene.get("location")) != ship:
         changes.deltas.append(StateDelta("set", SCENE_TARGET, "location", ship))
     for eid in scene.get("present") or ():
-        if any(changes[eid].get(key) is True for key in ("dead", "fled", "surrendered")):
-            if eid not in (state.get("party") or ()) and not changes[eid].get("companion"):
+        char = changes[eid]
+        gave_up = char.get("fled") is True or char.get("surrendered") is True
+        if gave_up or not sheet.can_fight(char, changes.clock):
+            if eid not in (state.get("party") or ()) and not char.get("companion"):
                 changes.deltas.append(StateDelta("remove", SCENE_TARGET, "present", eid))
 
 

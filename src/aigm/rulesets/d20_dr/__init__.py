@@ -2041,7 +2041,7 @@ class D20DR:
                     changes.deltas.append(StateDelta("set", "@fight", "", fight_now))
                 changes.deltas.append(StateDelta("set", "@fight", "", None))
                 changes.notes.append("The fight is over.")
-                prizes.won(changes, action.actor, self.pack.ships)
+                prizes.won(changes, state, action.actor, self.pack.ships)
                 fight.end_fight_conditions(self.pack, changes, changes.ids())
             elif not going:
                 changes.tick(1)

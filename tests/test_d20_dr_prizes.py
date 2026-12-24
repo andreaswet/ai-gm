@@ -98,11 +98,18 @@ def test_winning_the_fight_on_deck_takes_the_ship(rs):
 def test_casting_off_frees_both_ships_and_leaves_the_beaten_behind(rs):
     state = _state(rs)
     state["entities"]["mate"] = {"kind": "character", "name": "Mate", "surrendered": True}
-    state["scene"] = {"location": "raven", "present": ["ann", "bo", "mate"]}
+    down = {"kind": "character", "name": "Bosun", "hp": 0, "max_hp": 4}  # down, not dead
+    state["entities"]["bosun"] = down
+    state["entities"]["clerk"] = {"kind": "character", "name": "Clerk"}  # a guest comes along
+    state["scene"] = {"location": "raven", "present": ["ann", "bo", "mate", "bosun", "clerk"]}
     after = _press(rs, state, "prize:cast_off")
     assert _ship(rs, after, "gull")["boarded"] is None
     assert _ship(rs, after, "raven")["boarded"] is None
-    assert after["scene"]["location"] == "gull" and after["scene"]["present"] == ["ann", "bo"]
+    assert after["scene"]["location"] == "gull" and after["scene"]["present"] == [
+        "ann",
+        "bo",
+        "clerk",
+    ]
     assert rs.panel("ann", after) is None
 
 
@@ -120,7 +127,8 @@ def test_taking_command_moves_the_crew_the_stores_and_the_party(rs):
     new, old = _ship(rs, after, "raven"), _ship(rs, after, "gull")
     assert (new["crew"], new["food"], new["specialists"]) == (9, 4, ["gun_captain"])
     assert new["broken"] is False and new["hp"] == 20 and new["cargo"] == 0
-    assert old["cargo"] == 3 and old["specialists"] == [] and not old.get("sunk")
+    assert old["cargo"] == 3 and not old.get("specialists") and not old.get("sunk")
+    assert old["food"] == 0  # moved, not copied
     raven = after["entities"]["raven"]
     assert raven["at"] == {"map": "isles", "point": [5, 6]} and "in_sight_of" not in raven
     assert after["scene"]["location"] == "raven"
@@ -146,3 +154,15 @@ def test_a_choice_needs_a_ship_and_no_fight(rs):
         rs.resolve(action, {**_state(rs), "fight": {"foes": [], "round": 1}}, Dice(1))
     with pytest.raises(IntentError, match="way is one of"):
         rs.resolve(Action("prize", "ann", {"way": "sell"}), _state(rs), Dice(1))
+
+
+def test_nothing_is_chosen_or_taken_from_the_shore(rs):
+    state = _state(rs, theirs={"broken": False})
+    state["scene"]["location"] = "sea"
+    state["entities"]["thug"] = {"kind": "character", "name": "Thug", "hp": 0, "dead": True}
+    assert rs.panel("ann", state) is None
+    with pytest.raises(IntentError, match="no ship is lashed"):
+        rs.resolve(Action("prize", "ann", {"way": "cast_off"}), state, Dice(1))
+    state["fight"] = {"first": "pcs", "round": 1, "foes": ["thug"]}
+    result = rs.resolve_attacks(Action("rest", "ann", {}, (Foe("thug"),)), None, state, Dice(1))
+    assert not any(d.target == "raven" for d in result.deltas)  # a brawl ashore takes no ship

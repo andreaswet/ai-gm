@@ -15,4 +15,4 @@
 
 **Not in this:** the code check. It comes with the first change that lets code trade in cargo.
 
-**Status:** accepted
+**Status:** accepted, amended by D-263 (prisoners aboard a captured ship)

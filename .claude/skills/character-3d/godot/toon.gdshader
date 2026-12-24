@@ -48,9 +48,8 @@ void fragment() {
 	vec3 across = (py * ux.x - px * uy.x) * turn;
 	vec3 up = NORMAL;
 	along -= up * dot(up, along);
-	across -= up * dot(up, across);
 	along /= max(length(along), 1e-20);  // a surface without a texture has no direction, and keeps its plain normal
-	across /= max(length(across), 1e-20);
+	across = cross(up, along) * (dot(cross(up, along), across) < 0.0 ? -1.0 : 1.0);  // square to it, as the normal map was baked
 	vec3 fine = texture(normal_map, UV).xyz * 2.0 - 1.0;
 	fine.y = -fine.y;
 	fine.xy *= normal_depth;

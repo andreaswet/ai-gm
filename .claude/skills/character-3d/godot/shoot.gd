@@ -101,6 +101,13 @@ func _scene(job: Dictionary) -> void:
 		n.rotation_degrees.y = m.get("yaw", 0.0)
 		if job.get("holes", false):
 			Look.holes(n)
+		elif job.get("plain", false):  # the bare shape in one grey, without colours, drawn folds or outlines
+			var grey := StandardMaterial3D.new()
+			grey.albedo_color = Color(0.72, 0.70, 0.67)
+			grey.roughness = 0.9
+			grey.cull_mode = BaseMaterial3D.CULL_DISABLED
+			for q in Look.meshes(n):
+				q.material_override = grey
 		elif m.get("toon", true):
 			Look.apply(n, job.get("style", {}))
 		for k in m.get("morphs", {}):

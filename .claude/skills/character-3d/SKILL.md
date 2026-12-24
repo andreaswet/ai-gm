@@ -29,7 +29,7 @@ Ask before using any paid service. Nothing here needs one.
 | 6. Moves | The twelve shared moves come by themselves. Look at them on this body. | `references/moves.md` |
 | 7. Build and check | Full build, then `$PY scripts/weapons.py OUT/weapons` and `$PY scripts/review.py OUT/NAME --place courtyard.glb --films` | `references/quality.md` |
 | 8. Godot | `python3 scripts/godot_check.py OUT/NAME/NAME.glb` | `references/technical.md` |
-| 9. Show | Picture and model side by side, the moves, the numbers, what you guessed, time used | `references/quality.md` |
+| 9. Show | Picture and model side by side, the line-up with earlier models, the moves, the numbers, what you guessed, time used | `references/quality.md` |
 
 Which recipe to copy: **human** (one drawing, face visible), **dwarf** (one drawing, beard, other proportions), **mallard** (front and back pictures, round head, bill, feathers), **wolfkin** (front and back pictures, muzzle, ears, mane, tail, long coat). `references/example-dwarf.md` follows one character from drawing to Godot.
 
@@ -37,6 +37,7 @@ Which recipe to copy: **human** (one drawing, face visible), **dwarf** (one draw
 
 - **Look, don't assume.** A script that ends without an error has proved nothing about the picture. After every build open the sheets and compare them with the drawing. Name three things that are wrong before you call anything right.
 - **Zoom out as well.** Players see fighters from 14 to 27 metres. Fix what shows there first: outline, big colour shapes, readable pose. Then faces, hair and hands.
+- **Compare every model with the ones made before it** (Andreas's rule). After each version that changes how the model looks, run `$PY scripts/lineup.py OUT.jpg "1.0=old.glb" "1.1=new.glb" "dwarf=dwarf.glb" ... --picture drawing.png`: the drawing, every earlier version of this character and the other finished characters, in the same pose, camera, light and size, in colour and in plain grey. Say what got better, what got worse and which version is best so far. If the new one loses, go back to the best one.
 - **Find the cause.** A spike on a boot turned out to be a fault in the shared cloth tool and had bent every trouser leg. Fix the tool, not the spot.
 - **Quick builds while shaping, full builds to judge.** Quick skips fine texture and corner shading.
 - **Build characters side by side** when a shared tool changed: two to four at a time on four cores.
@@ -72,7 +73,7 @@ A fix that makes a tool do what this guide already promises is a bug fix and nee
 
 ## Files
 
-- `scripts/` commands: `setup.sh`, `prepare.py`, `build.py`, `weapons.py`, `review.py`, `godot_check.py`, `fight_film.py`; `scripts/c3d/` the shared tools; `scripts/tools/` rarely needed
+- `scripts/` commands: `setup.sh`, `prepare.py`, `build.py`, `weapons.py`, `review.py`, `lineup.py`, `godot_check.py`, `fight_film.py`; `scripts/c3d/` the shared tools; `scripts/tools/` rarely needed
 - `characters/` recipes · `config/` limits and styles · `godot/` shader, import script and photo studio · `assets/people.npz` base bodies (MakeHuman, CC0)
 - `references/` guides · `prompts/` picture prompts · `benchmarks/` the test set and its numbers · `evals/` tasks to try the skill on
 - `CHANGELOG.md` versions, and what each one changed

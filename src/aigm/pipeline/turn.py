@@ -451,6 +451,7 @@ from aigm.pipeline.unread import (
 from aigm.pipeline.voices import companions as talkers
 from aigm.pipeline.voices import voices_brief, voices_deltas
 from aigm.pipeline.wants import want_deltas
+from aigm.pipeline.watch import watch_deltas, watch_leaves
 from aigm.ruleset import (
     JSON,
     ONWARD,
@@ -693,6 +694,9 @@ class TurnPrompts:
     bonds: str = field(default_factory=lambda: "\n\n" + load_fragment("bonds", 1))
     """How to report acts between player characters, added to the extractor's message on
     turns where one may have acted toward another (D-102)."""
+    watch_comes: str = field(default_factory=lambda: load_fragment("watch_comes", 1))
+    watch_goes: str = field(default_factory=lambda: load_fragment("watch_goes", 1))
+    """The watch arriving to help in a fight, and leaving when it is over (D-279)."""
     law: str = field(default_factory=lambda: "\n\n" + load_fragment("law", 1))
     """How to report the player's answer to the law, added to the extractor's message while
     the law is at the party's place (D-143)."""
@@ -2338,7 +2342,21 @@ class TurnPipeline:
         began = bool(foes) and not state.fight  # a fight began here this turn
         alerted, alert_text = alert_deltas(new_state, units, noise, began)  # D-220
         new_state = _apply_scene(self.ruleset, new_state, alerted, turn, laid, dropped)
-        brief += threat_text + alert_text + arrivals_brief(arrival_lines)
+        # The watch comes to help, or leaves a fight that is over (D-279).
+        results = [r for r in (resolution, *parts) if r is not None]
+        fighting = [f.id for f in foes]
+        help_deltas, help_text = watch_deltas(
+            state,
+            new_state,
+            fighting,
+            results,
+            self.ruleset,
+            dice,
+            self.prompts.watch_comes,
+            self.prompts.watch_goes,
+        )
+        new_state = _apply_scene(self.ruleset, new_state, help_deltas, turn, laid, dropped)
+        brief += threat_text + alert_text + arrivals_brief(arrival_lines) + help_text
         omen = asked_for = None
         if isinstance(intent_out, dict) and isinstance(intent_out.get("omen"), dict):
             if omen_open(state, self.omens, self.goal, units):
@@ -2563,7 +2581,18 @@ class TurnPipeline:
         # Companions take turns speaking, with a small moment now and then (D-274).
         # Nothing else set up by code: an arrival, a plan's move, a return, a danger, a table.
         events = (plan_offer.live, return_text, errand_text, threat_text, alert_text, changed_text)
-        events += (arrival_lines, tells, caught, met, omen, asked_for, ask_about, scene_text, owed)
+        events += (
+            arrival_lines,
+            tells,
+            help_text,
+            caught,
+            met,
+            omen,
+            asked_for,
+            ask_about,
+            scene_text,
+            owed,
+        )
         moved = new_state.scene.location != state.scene.location
         still = quiet_now and not moved and not any(events)
         now_json = new_state.to_json()
@@ -2831,6 +2860,8 @@ class TurnPipeline:
                 new_state = _apply_scene(
                     self.ruleset, new_state, gone.deltas, turn, extracted, dropped
                 )
+                stay = watch_leaves(new_state)  # the watch doesn't follow them (D-279)
+                new_state = _apply_scene(self.ruleset, new_state, stay, turn, extracted, dropped)
         # Where the party now stands, on the trail too (D-184).
         if self.waypoints:
             walked = trail_deltas(new_state)

@@ -55,6 +55,8 @@ Only the version each role loads is kept; git has the history of earlier ones
 | `voices` v1 | `name`, `other` (companions present). One line for each case: `asked` (the player turned to them), `turn` (whose turn it is to speak) and the small moments `joke`, `complaint`, `mind` and `squabble`. A fragment: code picks one line for the narrator's brief (D-274). |
 | `undone` v1 | `quote` (the story's words that show a failed roll achieved, quoted by the extractor and checked by code). A fragment: it stands among what code refused last turn (`refused`), so the narrator sets it right once (D-272). |
 | `undone_report` v1 | none. Added to the extractor's message on a turn whose own roll failed, when `failed_shown_done` is open (D-272). |
+| `watch_comes` v1 | `law` (the place's law text). On the turn the watch arrives to help in a fight (D-279). |
+| `watch_goes` v1 | none. On the turn a fight they helped in ends (D-279). |
 | `unread` v1 | `parts` (the player's own words that nobody acted on, from the intent step's `not_read` and from actions code dropped). A fragment: code adds it to the narrator's brief so the story doesn't tell them as done; the turn shows them to the player (D-270). |
 | `errand_twists` v1 | One line per result, after its name: `false`, `hurt`, `followed` (`follower`), `misled` (`name`, `news`). A fragment: code adds the line of what an errand turned into to the narrator's brief, and `misled` while the wrong news lasts (D-275). |
 | `habit` v1 | One line per habit, after its name: `mouth`, `phrases` (`phrases`), `openings` (`times`, `words`), `crowd`, `dashes`. A fragment: code adds the line of the worst habit the latest telling shows to the narrator's brief, one a turn (D-269). |

@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 
 from aigm.dice import Dice
 from aigm.dice import Roll as DiceRoll
-from aigm.ruleset import ITEM_WEAR, JSON
+from aigm.ruleset import ALLY, ITEM_WEAR, JSON
 from aigm.rulesets.d20_dr import effects, features, sheet
 from aigm.rulesets.d20_dr.effects import Condition, OnHit
 from aigm.rulesets.d20_dr.gear import Armor, FoeAttack, FoeSheet, Hat, Weapon
@@ -347,11 +347,15 @@ def player_attack(
     over: Overrides | None = None,
 ) -> Strike:
     """A player character attacks with the weapon in hand, or bare-handed. A creature with
-    no weapon, such as a summoned one, uses its sheet's first attack."""
+    no weapon, such as a summoned one or an ally of the moment, uses its sheet's first attack."""
     over = over or Overrides()
     char = changes[actor]
     weapon = weapon_in_hand(pack, char)
-    own = foe_attacks(char, pack)[:1] if weapon is None and char.get("attacks") else []
+    own = (
+        foe_attacks(char, pack)[:1]
+        if weapon is None and (char.get("attacks") or char.get(ALLY))
+        else []
+    )
     gun = weapon.gun if weapon is not None else bool(own) and own[0].gun
     ranged = weapon.ranged if weapon is not None else gun
     ability = "presence" if ranged else "strength"

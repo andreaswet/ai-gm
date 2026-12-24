@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from aigm import goods
 from aigm.core.delta import SCENE_TARGET
 from aigm.dice import BACKGROUND, Dice
-from aigm.ruleset import FOE_PURPOSE, JSON, StateDelta
+from aigm.ruleset import ALLY, FOE_PURPOSE, JSON, StateDelta
 from aigm.rulesets.d20_dr import prizes, sheet
 from aigm.rulesets.d20_dr.ground import Ground
 from aigm.rulesets.d20_dr.pack import RulesPack
@@ -52,7 +52,8 @@ def lost(changes: Changes, state: JSON, here: Sequence[str], pack: RulesPack) ->
     friends = (
         changes[eid]
         for eid in (state.get("scene") or {}).get("present") or ()
-        if eid in changes and changes[eid].get("companion") is True
+        if eid in changes
+        and (changes[eid].get("companion") is True or changes[eid].get(ALLY) is True)
     )
     if any(sheet.hp(f) is not None and sheet.can_fight(f, changes.clock) for f in friends):
         return False

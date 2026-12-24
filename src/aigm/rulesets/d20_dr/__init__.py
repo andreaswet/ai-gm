@@ -21,6 +21,7 @@ from aigm.core.state import IN_SIGHT_OF, SIGHTED
 from aigm.core.terrain import Terrain
 from aigm.dice import BACKGROUND, Dice
 from aigm.ruleset import (
+    ALLY,
     DANGER_WORDS,
     FOE_BREAKS,
     ITEM_WEAR,
@@ -177,6 +178,7 @@ CODE_ONLY = (
     spoils.KEEPSAKE,
     fight.WEARS,
     defeat.CAPTIVE,
+    ALLY,
 )
 """Sheet entries a model may not create; the rules set them (issue #315)."""
 NOT_FIGHTERS = ("place", "item")
@@ -1239,6 +1241,7 @@ class D20DR:
         move = self.pack.movement
         if move is None or not fight_now or "board" not in fight_now or fight_now.get("sea"):
             return None  # a sea fight's board is hexes (D-123)
+        party = [*party, *_allies(changes)]
 
         def up(eid: str) -> bool:
             if eid not in changes:
@@ -2421,6 +2424,7 @@ class D20DR:
             if phase == "after" and not going:
                 fight_now = targets.remember(fight_now, action, base, [f.id for f in foes], here)
             if phase == "after" and not going:
+                self._allies_strike(changes, ground, [f.id for f in foes], dice)
                 self._morale(changes, _roster(fight_now, foes, changes), dice, ground, fight_now)
             if foes_act:
                 picks = _defence_picks(base, phase)
@@ -2549,6 +2553,35 @@ class D20DR:
         changes.deltas.append(StateDelta("set", "@fight", "", None))
         fight.end_fight_conditions(self.pack, changes, changes.ids())
         return Resolution(True, "The party got away from the fight.", changes.deltas)
+
+    def allies(self, state: JSON) -> list[str]:
+        """Those who fight beside the party for this fight and still stand (D-279)."""
+        changes = Changes(state)
+        return [eid for eid in _allies(changes) if self._standing(changes, eid)]
+
+    def _allies_strike(
+        self, changes: Changes, ground: Ground | None, foes: list[str], dice: Dice
+    ) -> None:
+        """Each ally makes one attack on the first foe standing, the nearest on a board."""
+        for ally in _allies(changes):
+            self._first_fight(changes, Foe(ally), dice)
+            up = [f for f in foes if self._standing(changes, f)]
+            if not up or not self._standing(changes, ally):
+                continue
+            if self._skipping(changes[ally], changes.clock):
+                continue
+            (own, *_), target = fight.foe_attacks(changes[ally], self.pack), up[0]
+            if ground is not None:
+                up.sort(key=lambda f: ground.feet(ally, f))
+                target, able = self._foe_closes_in(changes, ground, ally, up, [own])
+                self._see(changes, ground)
+                if not able:
+                    continue
+            strike = fight.player_attack(self.pack, changes, ally, target, dice, target_is_pc=False)
+            self._blow(changes, ally, target, strike)
+            changes.notes.append(
+                f"{changes.name(ally)} strikes at {changes.name(target)}: {_struck(strike)}."
+            )
 
     def _morale(
         self,
@@ -2959,8 +2992,8 @@ class D20DR:
         if ground is None:
             return None
         board = {k: v for k, v in state["fight"]["board"].items() if k != "at"}
-        board["party"] = [p for p in party if p in ground.at]
-        able = [p for p in board["party"] if not self._cannot_act(p, changes)]
+        board["party"] = [p for p in (*party, *_allies(changes)) if p in ground.at]
+        able = [p for p in party if p in ground.at and not self._cannot_act(p, changes)]
         if actor in able:
             able = [actor]
         if len(able) == 1:  # with more, nobody's turn is known until one of them acts
@@ -3264,6 +3297,10 @@ def _struck(strike: fight.Strike) -> str:
     return (f"hit for {strike.damage}" if strike.hit else "miss") + (
         " (critical)" if strike.crit else " (fumble)" if strike.fumble else ""
     )
+
+
+def _allies(changes: Changes) -> list[str]:
+    return [eid for eid in changes.ids() if changes[eid].get(ALLY) is True]
 
 
 def _party(state: JSON) -> list[str]:

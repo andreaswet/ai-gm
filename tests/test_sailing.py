@@ -43,6 +43,7 @@ from aigm.rulesets.d20_dr import D20DR, weather, with_rules_pack
 from aigm.rulesets.d20_dr.sea import _meetings
 from aigm.rulesets.d20_dr.sheet import DAY, HOUR
 from aigm.session import CampaignSession, fake_providers
+from aigm.session.campaign import use_setting
 from aigm.session.sailing import Order
 from aigm.session.settings import SettingPack, SettingPackError
 from aigm.web import create_app
@@ -598,7 +599,7 @@ def test_a_replay_tells_the_narrator_the_ships_own_weather(
             memory=memory,
             prompts=prompts,
             player_id="ann",
-            atlas=pack.atlas,
+            prepare=lambda p: use_setting(p, pack, state),
             campaign_seed=seed,
         )
     assert told == ["Dead calm", "Dead calm"]

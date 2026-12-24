@@ -77,7 +77,7 @@ def test_the_narrator_is_told(climate: str | None) -> None:
             memory=memory,
             prompts=TurnPrompts.load(),
             player_id="pc",
-            climate=climate,
+            prepare=lambda p: setattr(p, "climate", climate),
         )
     assert again.state == result.state
     told = providers.narrator.calls[0].messages[-1]["content"]

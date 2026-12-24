@@ -122,12 +122,15 @@ from aigm.pipeline.details import (
 )
 from aigm.pipeline.errands import (
     ERRAND_SCHEMA,
+    FALSE_NEWS,
+    FALSE_NEWS_SCHEMA,
     FREED_SCHEMA,
     away_deltas,
     errand_deltas,
     errand_fields,
     errand_upkeep,
     errands_brief,
+    twist_lines,
 )
 from aigm.pipeline.extraction import (
     MISSING_CAME_ALONG,
@@ -629,6 +632,8 @@ class TurnPrompts:
     """A failed roll last turn's story showed as a success, among what was refused (D-272)."""
     undone_report: str = field(default_factory=lambda: "\n\n" + load_fragment("undone_report", 1))
     """How the extractor reports one, added on a turn whose own roll failed (D-272)."""
+    errand_twists: Mapping[str, str] = field(default_factory=twist_lines)
+    """What an errand that didn't go well turned into, a line each (D-275)."""
     habit: str = field(default_factory=lambda: load_fragment("habit", 1))
     """The narrator's worst habit in the last tellings, one a turn (D-269)."""
     round: str = field(default_factory=lambda: load_fragment("round", 1))
@@ -2215,7 +2220,7 @@ class TurnPipeline:
         plans = plans_of(new_state, self.hidden_plan)
         # Errands whose time has come, rolled by the ruleset (D-149).
         came_home, errand_text = errand_upkeep(
-            new_state, self.ruleset, dice, self.ruleset.clock_units()
+            new_state, self.ruleset, dice, self.ruleset.clock_units(), self.prompts.errand_twists
         )
         new_state = _apply_scene(self.ruleset, new_state, came_home, turn, laid, dropped)
 
@@ -2445,7 +2450,7 @@ class TurnPipeline:
         stalled = move_due and new_state.scene.location == state.scene.location
         secret_offer = offered_secrets(new_state, self.secrets, player_input, stalled)
         brief += secrets_brief(secret_offer, self.prompts.secrets)  # free secrets (#768)
-        brief += errands_brief(new_state, self.ruleset.clock_units())
+        brief += errands_brief(new_state, self.ruleset.clock_units(), self.prompts.errand_twists)
         if open_tasks(new_state):
             brief += "\nTasks here (code counts each try; a try is rolled):\n"
             brief += task_lines(new_state)
@@ -3584,6 +3589,7 @@ OPTIONAL_FIELDS: JSON = {
     FOCUS: FOCUS_SCHEMA,
     "errands": ERRAND_SCHEMA,
     "freed": FREED_SCHEMA,
+    FALSE_NEWS: FALSE_NEWS_SCHEMA,
     "rumors_heard": _RUMOR_ROWS,
     SITES: SITES_SCHEMA,
     LEARNED: LEARNED_SCHEMA,

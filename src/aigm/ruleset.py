@@ -844,6 +844,14 @@ class Errands(Protocol):
         party frees them), rolled with ``dice``, and a short line saying what was rolled."""
         ...
 
+    def errand_mishap(
+        self, person: str, kind: str, outcome: str, state: JSON, dice: Dice
+    ) -> tuple[str, list[StateDelta]]:
+        """What an errand that ended as ``outcome`` also turned into, and what it cost them
+        (D-275): ``false`` (the news is wrong), ``hurt``, ``followed`` (by a stranger) or
+        ``""`` for nothing more. Its dice are hidden ones."""
+        ...
+
     def hired(self, person: str, state: JSON) -> bool:
         """Whether ``person`` works for the party under these rules, such as a hire."""
         ...

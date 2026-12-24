@@ -40,7 +40,17 @@ A failed check is fixed, or written into the recipe's `ACCEPT` with the reason. 
 1. All checks pass or are accepted with a reason.
 2. You looked at every sheet and film and can name the weakest spot.
 3. That weakest spot doesn't show at 14 metres.
-4. Compared with the last approved character of the same setting, nothing is clearly worse.
+4. You compared it with every earlier version of this character and with the other finished characters (`lineup.py`), and it is the best version so far. If it is worse in something that shows, fix that or go back.
+
+## Compare with earlier models
+
+`lineup.py` puts them in one sheet: a column for each model, whole figure and head, in colour and in plain grey. Go through it row by row and write down for each row what is better, what is worse and which model wins:
+
+- **Whole figure:** pose, proportions, weight. Do the characters look like one family, with heads, hands and cloth simplified equally far?
+- **Plain grey:** is it still this character without any paint? Are brow, cheekbones, jaw and the big folds really there? A model that only works in colour is painted on.
+- **Side and back:** does it hold where no picture helped?
+
+Keep the sheet and the notes of every version, the ones that lost too, so that nobody tries the same thing twice.
 
 ## Show Andreas
 

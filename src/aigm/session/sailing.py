@@ -133,6 +133,8 @@ class VoyageView:
     """(clock, :attr:`SeaView.facts`) each time they changed on the way."""
     others: tuple[tuple[str, tuple[tuple[int, float, float], ...]], ...] = ()
     """The other ships in sight, each as its ID and its own (clock, x, y) marks."""
+    arrivals: tuple[tuple[int, str], ...] = ()
+    """(clock, :attr:`CourseView.arrival`) each time the weather changed it on the way."""
 
 
 @dataclass(frozen=True)
@@ -150,6 +152,8 @@ class Sea:
     """The last stretch sailed since the latest turn."""
     others: tuple[str, ...] = ()
     """See :attr:`SeaView.others`."""
+    seed: int = 0
+    """The campaign's, for the weather and what is met."""
 
     @classmethod
     def of(
@@ -160,6 +164,7 @@ class Sea:
         pcs: Collection[str],
         last: Leg | None = None,
         refusal: str = "",
+        seed: int = 0,
     ) -> Sea | None:
         """The ship as it lies, or ``None`` when the party has none on a chart. ``refusal``
         is a reason of the session's own why it can't sail now."""
@@ -182,7 +187,7 @@ class Sea:
         )
         # Whoever is still there after a first stretch has sailed along.
         others = () if last is not None else others
-        return cls(ruleset, state, atlas, helm, *spot, state.to_json(), last, others)
+        return cls(ruleset, state, atlas, helm, *spot, state.to_json(), last, others, seed)
 
     def _name(self, place: str | None) -> str | None:
         entity = self.state.entities.get(place or "")
@@ -208,6 +213,8 @@ class Sea:
                 held = self.course_view(self.helm.course, self.helm.ahead)
             except IntentError:
                 pass  # the ship it was closing in on can't be caught any more
+        assert isinstance(self.ruleset, Sails)
+        sky = self.ruleset.weather(self.json, self.seed)
         met = self.last is not None and self.last.resolution.details.get("stop") == "met"
         return SeaView(
             self.helm.ship,
@@ -216,7 +223,7 @@ class Sea:
             self._time(self.state.clock),
             self.world.point_percent(self.here),
             self._name(self.helm.port),
-            self.helm.facts,
+            (*self.helm.facts, *((("Weather", sky),) if sky else ())),
             self.helm.refusal,
             tuple(
                 p
@@ -229,7 +236,7 @@ class Sea:
             held,
             self.helm.remedy,
             self.last.resolution.details.get("stop", "") if self.last else "",
-            passage_text(self.last.resolution) if self.last else (),
+            self._lines(),
             self._hour,
             tuple((eid, self._name(eid) or eid) for eid in self.others),
             self._tell(),
@@ -240,6 +247,12 @@ class Sea:
                 for s in self.helm.sights
             ),
         )
+
+    def _lines(self) -> tuple[str, ...]:
+        if self.last is None:
+            return ()
+        advice = self.last.resolution.details.get("advice")  # for the player at this stop only
+        return (*passage_text(self.last.resolution), *([advice] if advice else ()))
 
     def _tell(self) -> str:
         stop = self.last.resolution.details.get("stop") if self.last else None
@@ -275,7 +288,7 @@ class Sea:
 
     def course_view(self, held: JSON, ahead: Sequence[Point]) -> CourseView:
         assert isinstance(self.ruleset, Sails)
-        track = self.ruleset.forecast(self.json, held, self._chart)
+        track = self.ruleset.forecast(self.json, held, self._chart, self.seed)
         arrival, quarry = track[-1][0], held.get("chase")
         if quarry:  # its way bends as the other ship does, so show the whole of it
             ahead = [(x, y) for _, x, y in track]
@@ -305,7 +318,7 @@ class Sea:
     def _ahead(self, held: JSON) -> Sequence[Point]:
         return self.helm.ahead if held is self.helm.course else [(x, y) for x, y in held["way"]]
 
-    def passage(self, order: Order, seed: int, until: int | None = None) -> tuple[Passage, JSON]:
+    def passage(self, order: Order, until: int | None = None) -> tuple[Passage, JSON]:
         """Sail an order to its first event, or to ``until``, which must not lie past it."""
         assert isinstance(self.ruleset, Sails)
         held = self.course(order)
@@ -316,7 +329,7 @@ class Sea:
         scene = self.json["scene"]
         present = [eid for eid in scene["present"] if eid not in behind]
         before = {**self.json, "scene": {**scene, "present": present}}
-        sailed = self.ruleset.sail(before, held, self._chart, seed, until)
+        sailed = self.ruleset.sail(before, held, self._chart, self.seed, until)
         if until is not None and sailed.clock < until:
             raise IntentError("the ship stopped before that")
         resolution = sailed.resolution
@@ -341,9 +354,9 @@ class Sea:
             notes.append(f"{name} was left behind at {self._name(port) if port else 'sea'}.")
         return deltas, notes
 
-    def voyage(self, order: Order, seed: int) -> VoyageView:
+    def voyage(self, order: Order) -> VoyageView:
         """An order played to its first event, for the browser to show. Nothing is saved."""
-        sailed, held = self.passage(order, seed)
+        sailed, held = self.passage(order)
         return VoyageView(
             self.course_view(held, self._ahead(held)),
             tuple(
@@ -357,6 +370,7 @@ class Sea:
                 (eid, tuple((t, *self.world.point_percent((x, y))) for t, x, y in track))
                 for eid, track in sailed.others
             ),
+            tuple((clock, self._time(there)) for clock, there in sailed.arrivals),
         )
 
     def sailed(self, passage: Passage) -> tuple[GameState, Leg, list[str]]:

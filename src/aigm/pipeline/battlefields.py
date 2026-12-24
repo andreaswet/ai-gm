@@ -15,6 +15,7 @@ from aigm.core import GameState
 from aigm.core.board import FALLEN, Board, Change, square_name
 from aigm.core.delta import FIGHT_TARGET
 from aigm.core.names import entity_title
+from aigm.pipeline.curses import RISEN_FROM
 from aigm.pipeline.extraction import LAST_PLACE
 from aigm.ruleset import JSON, Resolution, StateDelta
 
@@ -42,9 +43,12 @@ def _unless_region(pid: str, state: GameState) -> str | None:
 def kept_maps(state: GameState, own: str | None = None) -> dict[str, Board]:
     """The maps kept where the party is, the latest last, by their kind of ground; or those of
     the place ``own`` itself, by their ID.
-    A body stays while its character is dead and was last seen where they fell."""
+    A body stays while its character is dead and was last seen where they fell, unless it got
+    up again (D-336)."""
     pid = own or _place(state)
     saved = state.entities[pid].attrs.get(FIGHT_MAPS) if pid is not None else None
+
+    up = {e.attrs.get(RISEN_FROM) for e in state.entities.values()}
 
     def lies(change: Change) -> bool:
         who = state.entities.get(change.who)
@@ -52,6 +56,7 @@ def kept_maps(state: GameState, own: str | None = None) -> dict[str, Board]:
             return True
         return (
             who is not None
+            and change.who not in up
             and who.attrs.get("dead") is True
             and who.attrs.get(LAST_PLACE) in (None, change.place or pid)
         )

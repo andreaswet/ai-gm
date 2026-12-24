@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import tomllib
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -24,7 +25,8 @@ from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, TurnResult
 from aigm.pipeline.battlefields import FIGHT_MAPS, kept_maps
 from aigm.ruleset import Action, Foe
-from aigm.rulesets.d20_dr import defeat, hands, seafight
+from aigm.rulesets.d20_dr import defeat, hands, prizes, seafight
+from aigm.rulesets.d20_dr.sheet import Changes
 from aigm.session.settings import SettingPackError, load_setting_pack
 
 PLAYTESTS = Path(__file__).parents[1] / "playtests"
@@ -254,6 +256,22 @@ def _strike(target: str, foes: int = 3) -> dict:
 REST = {"kind": "end_turn", "params": {}, "foes": [{"id": f"hand{n}"} for n in range(3)]}
 
 
+def test_a_ship_without_a_plan_borrows_the_deck_of_the_likest():
+    before = _boarded({"type": "skiff", "hp": 10})
+    pair = RS.lashed_ships(before, "ann")
+    assert pair is not None and pair.theirs.type == "skiff" and pair.theirs.like[0] == "cog"
+    result = _play(_begin(before), REST, 3)
+    assert result.state.fight is not None
+    assert Board.from_json(result.state.fight["board"]).id == pair.map_id
+    # A boat has no hold, so it borrows none.
+    boats = {**RS.pack.ships, "skiff": replace(RS.pack.ships["skiff"], cargo=0)}
+    changes = Changes(before)
+    held = prizes.lashed(changes, before, "ann", boats)
+    assert held is not None
+    boat = prizes.ships_of(held, changes, before, boats).theirs
+    assert boat.like == () and PACK.decks.plan(boat) is None
+
+
 def test_a_boarding_starts_on_the_joined_map():
     before = _begin(_boarded({"hp": 10}))
     result = _play(before, REST, 3)
@@ -270,9 +288,7 @@ def test_a_boarding_starts_on_the_joined_map():
     assert again.state.to_json() == result.state.to_json()
 
 
-def test_without_a_plan_for_both_ships_it_is_as_before():
-    lone = _play(_begin(_boarded({"type": "skiff", "hp": 5, "max_hp": 12})), REST, 3)
-    assert lone.state.fight is not None and "board" not in lone.state.fight
+def test_without_any_plans_it_is_as_before():
     bare = _play(_begin(_boarded()), REST, 3, decks=False)
     assert bare.state.fight is not None and "board" not in bare.state.fight
 

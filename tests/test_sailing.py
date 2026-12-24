@@ -40,6 +40,7 @@ from aigm.pipeline.stays import held_deltas
 from aigm.pipeline.turn import Providers, TurnPipeline, TurnPrompts, replay
 from aigm.ruleset import Action, IntentError, StateDelta
 from aigm.rulesets.d20_dr import D20DR, weather, with_rules_pack
+from aigm.rulesets.d20_dr.sea import _meetings
 from aigm.rulesets.d20_dr.sheet import DAY, HOUR
 from aigm.session import CampaignSession, fake_providers
 from aigm.session.sailing import Order
@@ -713,6 +714,33 @@ def test_nothing_is_met_twice(pack: SettingPack, rules: D20DR) -> None:
     held = _course(pack, rules, state, None, corner, (100000, 100000), corner)
     met = [d for s in range(30) if (d := _sail(rules, state, held, s)[1]).stop == "met"]
     assert met and all("met" not in d.resolution.details for d in met)  # the GM's to make up
+
+
+def test_a_trader_is_met_again_and_again(pack: SettingPack, rules: D20DR) -> None:
+    sea = rules.pack.sea
+    assert sea is not None
+    text = {"text": "A trader on her round.", "ships": {"cog": 1}}
+    kinds = {k: {} for k in rules.pack.ships}
+    traders = _meetings({"traders": {"round": text}}, kinds, "traders")
+    assert traders[0].mind == "runs"
+    with pytest.raises(ValueError, match="needs ships"):
+        _meetings({"traders": {"round": {"text": "Nobody."}}}, kinds, "traders")
+    state = _state(pack, rules)
+    state.entities["gull"].attrs["ship"]["met"] = [m.id for m in sea.meetings]
+    corner = pack.atlas.maps["isles"].point((13, 0))  # type: ignore[union-attr]
+    held = _course(pack, rules, state, None, corner, (100000, 100000), corner)
+
+    def met(die: int) -> list[bool]:
+        trade = D20DR(replace(rules.pack, sea=replace(sea, traders=traders, trader_die=die)))
+        ends = [_sail(trade, state, held, seed) for seed in range(60)]
+        for after, _ in ends:  # it isn't one of those met once a campaign
+            assert "round" not in after.entities["gull"].attrs["ship"]["met"]
+        ends = [d.resolution.details for _, d in ends if d.stop == "met"]
+        return ["on her round" in d.get("met", "") for d in ends]
+
+    assert met(1) and all(met(1))
+    some = met(4)
+    assert 0 < sum(some) < len(some) / 2
 
 
 def test_turning_at_sea_starts_from_the_exact_spot(pack: SettingPack, rules: D20DR) -> None:

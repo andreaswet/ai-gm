@@ -3120,7 +3120,7 @@ class D20DR:
         """The party's ship and the one it has boarded, and how they lie (D-261)."""
         changes = Changes(state)
         pair = prizes.lashed(changes, state, actor, self.pack.ships)
-        return prizes.ships_of(pair, changes, state) if pair is not None else None
+        return prizes.ships_of(pair, changes, state, self.pack.ships) if pair is not None else None
 
     def fight_board(
         self, state: JSON, actor: str | None = None

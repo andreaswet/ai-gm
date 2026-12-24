@@ -1988,7 +1988,7 @@ class TurnPipeline:
         if self.decks is None or not isinstance(self.ruleset, Boardings):
             return None
         pair = self.ruleset.lashed_ships(state.to_json(), state.pcs(self.player_id)[0])
-        if pair is None or not {pair.ours.type, pair.theirs.type} <= self.decks.plans.keys():
+        if pair is None or not all(map(self.decks.plan, (pair.ours, pair.theirs))):
             return None
         return pair
 

@@ -47,16 +47,13 @@ var _watch: Array[Vector3] = []  # what is to be in sight once the page's panels
 var _end: Array[Vector3] = []  # where the fight ended
 var _done := {}  # the events acted out ahead of their place
 var _landed := 0  # when the last blow did, in milliseconds
+var _rated := 0  # when the last speed reading was given, in milliseconds
 
 
 func _ready() -> void:
 	add_child(ground)
 	add_child(marks)
 	add_child(camera)
-	var clock := Timer.new()
-	clock.timeout.connect(_rate)
-	add_child(clock)
-	clock.start(1.0)
 	if OS.has_feature("web"):
 		_host = JavaScriptBridge.get_interface("fightHost")
 		var view = JavaScriptBridge.create_object("Object")
@@ -503,6 +500,7 @@ func _is_tap() -> bool:
 
 
 func _process(_delta: float) -> void:
+	_rate()
 	if light:
 		light.follow(camera)
 	if fight.is_empty() or not (_moved or camera.moving()):
@@ -577,10 +575,12 @@ func _draw_marks() -> void:
 		marks.path(ground, path)
 
 
-## The reading for the speed test (D-236's gate).
+## The reading for the speed test (D-236's gate), once a second by the real clock: Godot's own
+## seconds stretch when the frames are slow, just when the reading matters most.
 func _rate() -> void:
-	if _host == null:
+	if _host == null or Time.get_ticks_msec() - _rated < 1000:
 		return
+	_rated = Time.get_ticks_msec()
 	var frame := {
 		"frames": int(Engine.get_frames_per_second()),
 		"draws": RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),

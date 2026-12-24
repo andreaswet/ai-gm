@@ -49,6 +49,7 @@ CODE_ONLY = (
     "lead_map",
     "lead_found",
     "lead_told",
+    "unheard",
     FOE_PURPOSE,
     FOE_BREAKS,
     "founder",

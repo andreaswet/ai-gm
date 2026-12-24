@@ -40,7 +40,10 @@ from aigm.pipeline.sites import (
     map_lines,
     open_leads,
     piece_deltas,
+    prep_spots,
     site_deltas,
+    told_deltas,
+    unheard,
     vague_sites,
 )
 from aigm.ruleset import Action, StateDelta
@@ -432,3 +435,40 @@ def test_a_turn_tells_of_a_torn_map_then_finds_its_pieces(
     assert "Treasure maps in pieces now:" not in asked[0]
     assert "holds 1 of 2 pieces: north corner" in asked[1]
     assert "Pieces of these maps are still missing" in str(providers.narrator.calls[1].messages)
+
+
+def _prepped(state: GameState, pack: SettingPack, *rows: dict, seed: int = 1) -> GameState:
+    """The state with prep's new places, each inside a region unless the row says otherwise."""
+    base = {"kind": "place", "scale": "location", "inside": "thornkey"}
+    deltas = [StateDelta("create", r["name"].lower(), "", {**base, **r}) for r in rows]
+    for delta in prep_spots(deltas, state, pack.atlas, Dice(seed)):
+        state = apply_delta(state, delta)
+    return state
+
+
+def test_a_site_prep_makes_stands_on_its_own_regions_land(pack: SettingPack) -> None:
+    (world,) = pack.atlas.maps.values()
+    for seed in range(12):
+        rows = [
+            {"name": "Mine"},
+            {"name": "Cove", "type": "cove"},
+            {"name": "Hulk", "type": "wreck"},
+        ]
+        state = _prepped(_state(pack), pack, *rows, seed=seed)
+        spots = [locate(state, pack.atlas, sid)[1] for sid in ("mine", "cove", "hulk")]
+        assert len({*spots, *world.places.values()}) == 3 + len(world.places)
+        assert spots[0] in world.feature("Thornkey").hexes and world.is_coast(spots[1])
+        assert fits(world, spots[2], "wreck")
+    # A place inside a town has no spot of its own, nor has one on land with no room.
+    state = _prepped(_state(pack), pack, {"name": "Cellar", "scale": "area", "inside": "gullhaven"})
+    assert "at" not in state.entities["cellar"].attrs
+
+
+def test_a_site_prep_makes_stays_off_the_players_map_until_told(pack: SettingPack) -> None:
+    state = _prepped(_state(pack), pack, {"name": "Hollow"})
+    assert unheard(state, "hollow")
+    assert told_deltas(state, "The hollows of the island are dark.") == []
+    (told,) = told_deltas(state, "He whispers of the Hollow, inland.")
+    assert not unheard(apply_delta(state, told), "hollow")
+    state.scene.location = "hollow"  # found with no word of it
+    assert [d.target for d in told_deltas(state, "You stop.")] == ["hollow"]

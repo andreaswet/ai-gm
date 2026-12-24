@@ -523,6 +523,17 @@ function hold() {
   const [x, y] = [(a.x + b.x) / 2, (a.y + b.y) / 2];
   return { x, y, apart: Math.hypot(a.x - b.x, a.y - b.y), view: { ...view } };
 }
+// Dots close together overlap, and the browser gives a click to the one drawn last: the dot
+// whose middle is nearest is the one meant. A key press has no place, so it keeps its own.
+function nearest(event) {
+  const own = event.target.closest(".map-dot");
+  if (!own || !event.detail) return own;
+  const apart = (dot) => {
+    const edge = dot.getBoundingClientRect();
+    return Math.hypot(edge.x + edge.width / 2 - event.clientX, edge.y + edge.height / 2 - event.clientY);
+  };
+  return [...layer.querySelectorAll(".map-dot")].reduce((best, dot) => (apart(dot) < apart(best) ? dot : best), own);
+}
 box.addEventListener("dragstart", (event) => event.preventDefault());
 box.addEventListener("pointerdown", (event) => {
   if (event.button !== 0) return;
@@ -561,7 +572,7 @@ box.addEventListener(
       if (!busy && now.open) plot({ chase: chip.dataset.id });
       return;
     }
-    const dot = event.target.closest(".map-dot, .map-area");
+    const dot = nearest(event) || event.target.closest(".map-area");
     if (dot) event.preventDefault();
     if (dragged) return event.preventDefault();
     const id = dot && dot.hash.replace("#map-place-", "");

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import shutil
 from pathlib import Path
 
 from aigm import registry
@@ -448,3 +449,36 @@ def test_the_prep_step_may_add_a_site_that_fits_its_land_and_use_it() -> None:
     asked = writer.calls[0].messages[-1]["content"]
     assert "- vale: Vale (region: A misty river valley ringed by pines.)" in asked
     assert "Site roll for a new place in this region:\nNatural cave" in asked
+
+
+def test_a_site_the_prep_step_makes_reaches_the_map_when_told(tmp_path: Path) -> None:
+    from aigm.core.delta import apply_deltas
+    from aigm.dice import Dice
+    from aigm.pipeline.sites import prep_spots, told_deltas
+    from aigm.ruleset import StateDelta
+    from aigm.session import CampaignSession, fake_providers
+
+    saltreach = Path(__file__).parent.parent / "playtests" / "settings" / "saltreach"
+    shutil.copytree(saltreach, tmp_path / "settings" / "saltreach")
+    path = tmp_path / "c.sqlite3"
+    CampaignSession.create(
+        path,
+        "simple_d6",
+        "Ash",
+        1,
+        providers_factory=fake_providers,
+        setting_id="saltreach",
+        data_dir=tmp_path,
+    )
+    session = CampaignSession.open(path, providers_factory=fake_providers, data_dir=tmp_path)
+    site = {"kind": "place", "name": "Hollow", "scale": "location", "inside": "thornkey"}
+    made = prep_spots(
+        [StateDelta("create", "hollow", "", site)], session._state, session.setting.atlas, Dice(1)
+    )
+    session._state = apply_deltas(session._state, made)
+    assert "hollow" not in session._points(None, session._state)
+    session._state = apply_deltas(
+        session._state, told_deltas(session._state, "They speak of Hollow.")
+    )
+    point = session._points(None, session._state)["hollow"]
+    assert point.made and point.name == "Hollow" and not point.radius

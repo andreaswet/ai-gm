@@ -19,6 +19,7 @@ from aigm.pipeline.companions import travelling_companions
 from aigm.pipeline.deaths import dead
 from aigm.pipeline.extraction import LAST_PLACE
 from aigm.pipeline.passages import berth, chase, course, helm_of, ship_spot
+from aigm.pipeline.sites import unheard
 from aigm.ruleset import (
     JSON,
     Helm,
@@ -231,6 +232,7 @@ class Sea:
                 if p not in (self.helm.ship, self.helm.port)
                 and self.state.entities[p].scale == "location"
                 and not vague(self.state, p)
+                and not unheard(self.state, p)
                 and berth(self.state, self.atlas, p) is not None
             ),
             held,

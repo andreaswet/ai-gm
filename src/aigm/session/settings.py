@@ -611,7 +611,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
         asks=asks,
         adventure_kinds=adventure_kinds,
         secrets=secrets,
-        warnings=_warnings(starts, rumors, plan, waypoints),
+        warnings=_warnings(starts, rumors, plan, waypoints, places, atlas),
         atlas=atlas,
         sparks=sparks,
         place_kinds=place_kinds,
@@ -790,10 +790,13 @@ def _warnings(
     rumors: Sequence[Rumor],
     plan: Plan | None,
     waypoints: dict[str, Waypoint],
+    places: Sequence[Entity],
+    atlas: Atlas | None,
 ) -> tuple[str, ...]:
     """Prep checks (D-195): each site a rumor points to has at least ``WAYS_IN`` rumors,
     plan moves or path steps leading there; each start has an opening event; a plan has
-    at least ``MIN_PLAN_MOVES`` moves. Warnings, logged, never refusals."""
+    at least ``MIN_PLAN_MOVES`` moves; a region's spot on the picture is where its map puts
+    it, or places made in play land in the wrong spot (D-303). Logged, never refused."""
     ways: dict[str, int] = {}
     for rumor in rumors:
         ways[rumor.site] = ways.get(rumor.site, 0) + 1
@@ -814,6 +817,17 @@ def _warnings(
     found += [f"start {s.id} has no opening event" for s in starts if not s.opening]
     if plan is not None and len(plan.moves) < MIN_PLAN_MOVES:
         found.append(f"the plan has only {len(plan.moves)} moves; give it {MIN_PLAN_MOVES}")
+    for world in atlas.maps.values() if atlas and len(atlas.maps) == 1 else ():
+        far = 2 * (world.percent((1, 0))[0] - world.percent((0, 0))[0])
+        for place in places:
+            spot = place_position(place.attrs.get("position"))
+            if place.id in world.places and spot and place.scale == "region":
+                x, y = world.percent(world.places[place.id])
+                if max(abs(spot[0] - x), abs(spot[1] - y)) > far:
+                    found.append(
+                        f"{place.id} is at {spot[0]}, {spot[1]} on the picture and at {x}, {y} "
+                        "by the map file: the picture must show exactly the map's grid"
+                    )
     for line in found:
         log.warning("setting pack: %s", line)
     return tuple(found)

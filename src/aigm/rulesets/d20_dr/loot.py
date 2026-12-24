@@ -29,6 +29,7 @@ from aigm.core.names import entity_title
 from aigm.dice import BACKGROUND, Dice
 from aigm.ruleset import JSON, IntentError
 from aigm.rulesets.d20_dr import hold
+from aigm.rulesets.d20_dr.purse import purse
 from aigm.rulesets.d20_dr.rolls import Roll, roll, roll_of
 
 if TYPE_CHECKING:
@@ -191,9 +192,7 @@ def search(
     silver = 0
     if kind.silver is not None:
         silver = max(0, roll(dice, kind.silver, f"{name} chest")) * kind.silver_times
-        coins = dict(changes[actor].get("coins") or {})
-        coins["silver"] = coins.get("silver", 0) + silver
-        changes.set(actor, "coins", coins)
+        purse(changes, changes[actor]["own_ship"], (), actor).earn(silver)
     paper = PAPERS[dice.roll(1, len(PAPERS), label=f"{BACKGROUND}the document")[0] - 1]
     items = dict(changes[actor].get("items") or {})
     called = f"{paper} from {entity_title(changes[ship]) or ship}"

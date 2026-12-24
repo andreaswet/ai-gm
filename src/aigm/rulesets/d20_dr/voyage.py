@@ -213,7 +213,7 @@ def morale(sea: Sea | None, changes: Changes, ship: str, block: JSON, dice: Dice
 
 
 def provision(changes: Changes, ship: str, params: JSON) -> None:
-    """Take on stores in port, in days for the whole crew; paying is the GM's call."""
+    """Take on stores in port, in days for the whole crew; the caller has them paid for."""
     held = dict(changes[ship].get("ship") or {})
     added = []
     for store in STORES:
@@ -228,4 +228,4 @@ def provision(changes: Changes, ship: str, params: JSON) -> None:
     if not added:
         raise IntentError("say how many days of food, water or rum to take on")
     changes.set(ship, "ship", held)
-    changes.notes.append(f"Stores taken on: {', '.join(added)}. The GM says what they cost.")
+    changes.notes.append(f"Stores taken on: {', '.join(added)}.")

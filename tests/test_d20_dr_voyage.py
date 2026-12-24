@@ -15,6 +15,9 @@ from aigm.rulesets.d20_dr.sheet import DAY
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "d20_dr-sample"
 
 
+PURSE = 50_000
+
+
 class Script(Dice):
     def __init__(self, *values: int) -> None:
         super().__init__(0)
@@ -35,6 +38,7 @@ def rs() -> D20DR:
 
 def _state(rs: D20DR, **ship: object) -> dict:
     ann = {"kind": "character", **rs.new_character({"name": "Ann"}), "own_ship": "gull"}
+    ann["coins"] = {"silver": PURSE}
     return {
         "entities": {
             "ann": ann,
@@ -185,12 +189,17 @@ def _ship(state: dict) -> dict:
     return state["entities"]["gull"]["ship"]
 
 
+def _silver(state: dict) -> int:
+    return state["entities"]["ann"]["coins"]["silver"]
+
+
 def test_crew_repairs_reach_half_at_sea_and_whole_in_port(rs):
     state = _state(rs, hp=10)
     state["entities"]["gull"]["inside"] = "sea"
     done = _do(rs, state, "repair_ship", work="hull", by="crew", days=30)
     after = _apply(state, done)
     assert _ship(after)["hp"] == 20 and after["clock"] == 5 * DAY
+    assert _silver(after) == PURSE - 10 * 25  # the work is paid for (D-292)
     assert any("at most 20 at sea" in n for n in done.details["notes"])
     with pytest.raises(IntentError, match="further at sea"):
         _do(rs, after, "repair_ship", work="hull", by="crew")
@@ -199,6 +208,7 @@ def test_crew_repairs_reach_half_at_sea_and_whole_in_port(rs):
     after["entities"]["gull"]["inside"] = "isle"
     yard_day = _apply(after, _do(rs, after, "repair_ship", work="hull", by="shipwright", days=9))
     assert _ship(yard_day)["hp"] == 40 and yard_day["clock"] == 7 * DAY
+    assert _silver(yard_day) == _silver(after) - 20 * 50
 
 
 def test_armor_and_careening_need_port_and_take_days(rs):
@@ -245,16 +255,17 @@ def test_dividing_the_plunder_pays_the_party_and_resets_spirits(rs):
     state["clock"] = 40 * DAY
     done = _do(rs, state, "share_plunder", silver=1000, captain_shares=3)
     after = _apply(state, done)
-    assert after["entities"]["ann"]["coins"]["silver"] == 270  # 3 of 11 shares
+    assert _silver(after) == PURSE - 1000 + 280  # 3 of 11 shares, and what is left over
     ship = _ship(after)
     assert ship["shared_at"] == ship["prize_at"] == 40 * DAY and ship["spirits"] == 0
-    assert "11 share(s) of 90 silver" in done.details["notes"][-1]
+    assert "90 silver to each of the 8 crew, 280 to the party" in done.details["notes"][-1]
 
 
 def test_upgrades_change_the_ship_once_each_in_port(rs):
     state = _state(rs)
     big = _apply(state, _do(rs, state, "upgrade_ship", upgrade="big_guns"))
     assert _ship(big)["broadsides"] == "2d6+2" and _ship(big)["upgrades"] == ["big_guns"]
+    assert _silver(big) == PURSE - 40 * 50
     with pytest.raises(IntentError, match="already has"):
         _do(rs, big, "upgrade_ship", upgrade="Heavier Cannon")  # by its name too
     schema = str(rs.action_schema())

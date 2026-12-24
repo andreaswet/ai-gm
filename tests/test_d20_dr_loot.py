@@ -119,7 +119,11 @@ def test_the_dearest_goods_go_first(rs):
         "2 slots · 800 silver",
         "3 of 4 slots · 120 silver",
     )
-    listed = (("Bog amber", "2 slots · 800 silver"), ("Barley", "1 slot · 40 silver"))
+    listed = (
+        ("Bog amber", "2 slots · 800 silver"),
+        ("Barley", "1 slot · 40 silver"),
+        ("Total", "3 slots · 840 silver"),
+    )
     assert button.option_lists == (listed, (), ())  # shown before anything moves
     slip = rs.resolve(rs.press("ann", "prize:cargo", "all", state), state, Dice(1)).details["slip"]
     assert slip == [["Taken", "3 slots · 840 silver"]]

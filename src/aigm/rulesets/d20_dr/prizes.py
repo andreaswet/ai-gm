@@ -28,6 +28,7 @@ from aigm.rulesets.d20_dr import (
     ships,
     yard,
 )
+from aigm.rulesets.d20_dr.purse import UNSHARED
 from aigm.rulesets.d20_dr.sea import STORES, Spirits
 from aigm.rulesets.d20_dr.sheet import ROUND, Changes
 from aigm.rulesets.d20_dr.ships import ShipType
@@ -45,7 +46,7 @@ OLD = ("adrift", "scuttle")
 """What becomes of the party's old ship when it takes command of a prize."""
 _CREWS = (
     *("specialists", "shanties", "songs", "boons", "luck", "morale"),
-    *("prize_at", "shared_at", "spirits", *captives.KEYS),
+    *("prize_at", "shared_at", "spirits", UNSHARED, *captives.KEYS),
 )
 """What a ship's block says of its crew, which goes with them to another ship."""
 
@@ -372,7 +373,7 @@ def _cargo_button(pair: Lashed, why: str, pack: RulesPack) -> Button:
         options.insert(0, (ALL, "Take everything" if fits else some))
         amounts.insert(0, _all_of(pack, moved))
         rows = [(_capital(g), _worth(slots, _price(pack, g))) for g, slots in moved.items()]
-        lists.insert(0, tuple(rows))  # listed before anything moves
+        lists.insert(0, (*rows, ("Total", amounts[0])))  # listed before anything moves
     return Button(
         BUTTON + "cargo",
         "Take cargo",

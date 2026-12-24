@@ -2849,8 +2849,10 @@ class TurnPipeline:
         bodies = [e for e in was_here if e not in new_state.scene.present]
         special = used_up(new_state, self.ruleset)
         seen = new_state  # where finds lay before items moved, for naming them below
+        limits = [r.details["pays_most"] for r in done_now if "pays_most" in r.details]
         moved, bad_items = item_deltas(
-            output, new_state, pcs, units, spent, earned, beaten, gear, bodies, special, got
+            *(output, new_state, pcs, units, spent, earned),
+            *(beaten, gear, bodies, special, got, sum(limits) if limits else None),
         )
         unseen += [why for why in told_refusals(bad_items) if why not in stopped]
         found = found_delta(new_state, claims, bad_items)  # only pieces the party got

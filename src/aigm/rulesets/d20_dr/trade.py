@@ -1,0 +1,114 @@
+"""Silver in port: selling cargo and paying for what the ship needs (D-292, #1004).
+
+Prices are fixed and come from the rules pack: ``[sea.goods]`` for a slot of cargo,
+``[sea.repair]`` and ``[sea.upgrades]`` for the shipwright, and ``[sea.stores]`` (silver a day
+for every ten of the crew, by store). A specialist with ``cargo`` makes goods sell for that much
+more, in percent. Code takes and pays the silver, so the GM never sets a price for these.
+``ransom`` in ``[sea]`` is no price: it is the most silver the GM may let anyone pay for each
+prisoner handed over.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from aigm.ruleset import JSON, IntentError
+from aigm.rulesets.d20_dr import hold
+from aigm.rulesets.d20_dr.purse import Purse
+from aigm.rulesets.d20_dr.sea import STORES, Sea
+
+# --- cargo ---
+
+
+def price(sea: Sea, block: JSON, what: str) -> int:
+    """What a slot of these goods sells for, or 0 when the rules pack doesn't say."""
+    name = hold.find(dict.fromkeys(sea.goods, 0), what)
+    if name is None:
+        return 0
+    more = sum(one.cargo for one in sea.aboard(block))
+    return sea.goods[name].price * (100 + more) // 100
+
+
+def for_sale(sea: Sea, block: JSON) -> dict[str, int]:
+    """The slots of each goods aboard that has a price, the dearest first."""
+    held = {what: n for what, n in hold.goods(block).items() if price(sea, block, what)}
+    return dict(sorted(held.items(), key=lambda row: -price(sea, block, row[0])))
+
+
+def sell(sea: Sea, block: JSON, what: object, slots: object, purse: Purse) -> str:
+    """Sell one of the goods, or all that has a price: what was sold, in a few words."""
+    stock = for_sale(sea, block)
+    if what not in (None, ""):
+        aboard = hold.goods(block)
+        if (name := hold.find(aboard, str(what))) is None:
+            raise IntentError(f"the hold has: {hold.words(aboard) or 'nothing'}")
+        if name not in stock:
+            raise IntentError(f"the rules give no price for {name}; the GM says who wants it")
+        stock = {name: stock[name]}
+    if not stock:
+        raise IntentError("the hold has nothing to sell")
+    if slots is not None:
+        if type(slots) is not int or not 1 <= slots <= sum(stock.values()) or len(stock) > 1:
+            raise IntentError(f"name one of the goods and at most its slots: {hold.words(stock)}")
+        stock = dict.fromkeys(stock, slots)
+    silver = sum(price(sea, block, name) * n for name, n in stock.items())
+    left = hold.goods(block)
+    for name, n in stock.items():
+        hold.take(left, name, n)
+    changes, ship = purse.changes, purse.ship
+    changes.set(ship, "ship", {**changes[ship]["ship"], **hold.filled(left)})
+    purse.earn(silver)
+    changes.notes.append(
+        f"Sold: {hold.words(stock)} (slots) for {silver} silver. The buyer has paid in full."
+    )
+    sold = f"{hold.slots(sum(stock.values()))} · {silver:,} silver"
+    return f"{next(iter(stock))}, {sold}" if len(stock) == 1 else sold
+
+
+def buy(sea: Sea, block: JSON, what: str, slots: int, purse: Purse, port: bool) -> None:
+    """Goods with a price come aboard only against silver, at what they would sell for."""
+    cost = price(sea, block, what) * slots
+    if not cost:
+        return
+    if not port:
+        raise IntentError(
+            f"{what} is bought in port. Goods carried for someone else are called freight"
+        )
+    purse.pay(cost, f"{hold.slots(slots)} of {what}")
+    purse.changes.notes.append(f"Bought for {cost} silver, paid in full.")
+
+
+# --- stores ---
+
+
+def stores_cost(sea: Sea, block: JSON, days: Mapping[str, Any]) -> int:
+    tenths = sum(sea.stores.get(store, 0) * (days.get(store) or 0) for store in STORES)
+    return -(-tenths * max(1, block["crew"]) // 10)
+
+
+# --- the plunder ---
+
+
+@dataclass(frozen=True)
+class Split:
+    """How plunder is divided: silver for each of the crew, and what the party keeps."""
+
+    hand: int
+    crew: int
+    party: int
+
+
+def split(silver: int, block: JSON, pcs: int, half: bool, captain: int = 1) -> Split:
+    """The crew's half, or equal shares for everyone with ``captain`` of them for the captain."""
+    crew = block["crew"]
+    hand = silver // 2 // crew if half and crew else silver // (crew + pcs + captain - 1)
+    return Split(hand, hand * crew, silver - hand * crew)
+
+
+def fair(silver: int, block: JSON, pcs: int, least: int) -> int:
+    """The least silver for each of the crew that lifts its spirits when ``silver`` is what
+    the ship earned: the smaller of its half and equal shares."""
+    ways = [split(silver, block, pcs, half).hand for half in (True, False)]
+    return max(least, min(ways))

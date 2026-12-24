@@ -161,6 +161,9 @@ class Resolution:
     (D-037). A ruleset that sends it for a test sends at least one row. With
     ``details["test_label"]`` as "" nothing was tested, and the rows stand alone (D-290).
 
+    ``details["pays_most"]`` is the most coins anyone in the story may pay the party this turn
+    on top of what the rules paid: 0 when they paid the whole price of a deal (D-292).
+
     ``details["acting"]`` may list the IDs of other characters who took part in the
     action, such as a group making one attempt together; the narrator is not told that
     they did nothing this turn.
@@ -266,7 +269,10 @@ class Button:
     below this line instead of one press doing it (D-255)."""
     option_lists: tuple[tuple[tuple[str, str], ...], ...] = ()
     """What each option brings, in the order of ``options``, as ``(thing, amount)`` rows. An
-    option with rows opens a pop-up that lists them before anything happens (D-290)."""
+    option with rows opens a pop-up that lists them before anything happens, the last row being
+    what they come to (D-290, D-292)."""
+    go: str = "Take"
+    """The word on the button in that pop-up."""
 
 
 @dataclass(frozen=True)
@@ -340,6 +346,8 @@ class Panel:
     docked: bool = False
     """Whether it lies open beside the story as in a fight, for a decision that is waiting,
     and not in a drawer (D-255)."""
+    note: str = ""
+    """One line under the heading, such as what the party can pay with (D-292)."""
 
 
 @dataclass(frozen=True)

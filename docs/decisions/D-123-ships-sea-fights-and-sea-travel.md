@@ -17,4 +17,4 @@
 
 **Not decided here (for later):** a sea map tab with the ship's position; tapping a hex to move.
 
-**Status:** accepted; partly superseded by D-236 (where sea and deck boards come from)
+**Status:** accepted; partly superseded by D-236 (where sea and deck boards come from) and by D-292 (code takes and pays the silver)

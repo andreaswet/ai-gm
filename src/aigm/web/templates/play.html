@@ -575,6 +575,7 @@
         <div class="fight-body">
         <section class="fight-controls" aria-labelledby="fight-heading">
         <h2 id="fight-heading">{{ heading }}</h2>
+        {% if panel.note %}<p class="panel-note">{{ panel.note }}</p>{% endif %}
         {% if turn_of and summary and summary.party %}
         <p class="fight-actors">Your turn: <strong>{{ (summary.party | selectattr(0, "equalto", turn_of) | map(attribute=1) | first) or turn_of }}</strong></p>
         {% elif summary and summary.party %}
@@ -623,7 +624,7 @@
         {% if grouped or shared %}<h3 class="fight-group-name" id="fight-group-{{ gid or 'other' }}">{% if grouped %}{{ gname }}{% if shared %} on {{ shared }}{% endif %}{% else %}Target: {{ shared }}{% endif %}</h3>{% endif %}
         <div class="fight-actions">
         {% for button in group_buttons %}
-        {% if button.options|length > 1 or button.confirm %}
+        {% if button.options|length > 1 or button.confirm or button.option_lists|select|list %}
         <details class="fight-pick" name="fight-pick">
           <summary class="button secondary"><span>{{ button.label }}{% if button.roll %}<span class="fight-roll">{{ button.roll }}</span>{% endif %}</span></summary>
           {% if button.confirm %}<p class="fight-confirm">{{ button.confirm }}</p>{% endif %}
@@ -639,11 +640,10 @@
             <h2 id="{{ pop }}-name">{{ label }}</h2>
             <dl>
               {% for thing, amount in brings %}<div><dt>{{ thing }}</dt><dd>{{ amount }}</dd></div>{% endfor %}
-              {% if sum %}<div class="brings-total"><dt>Total</dt><dd>{{ sum }}</dd></div>{% endif %}
             </dl>
             <div class="brings-foot">
               <form method="dialog"><button class="button secondary">Cancel</button></form>
-              {% call press_form(button, value, "button") %}Take{% endcall %}
+              {% call press_form(button, value, "button") %}{{ button.go }}{% endcall %}
             </div>
           </dialog>
           {% else %}

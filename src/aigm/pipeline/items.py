@@ -233,6 +233,7 @@ def item_deltas(
     bodies: Collection[str] = (),
     finds: Mapping[str, bool] | None = None,
     got: Mapping[str, Mapping[str, int]] | None = None,
+    pays_most: int | None = None,
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
     """Code's changes from the extractor's ``items`` report, and the rejected rows with why.
 
@@ -257,7 +258,7 @@ def item_deltas(
     giver in ``from``: someone present who isn't a player character, paying from what they
     carry when they carry enough. Without a giver a character may gain one ordinary item a
     turn, never coins; anything else lies at a place, on a beaten foe or comes from the
-    rules."""
+    rules. ``pays_most`` limits the coins others pay on top of what the rules paid (D-292)."""
     rows = report.get(ITEMS) if isinstance(report, dict) else None
     if rows is None:
         return [], []
@@ -349,6 +350,18 @@ def item_deltas(
         ):
             bad.append((row, "the same transfer is already reported as gained"))
             continue
+        # With a limit on what is paid (D-292), coins handed to the party are a gain, whichever
+        # way they are reported.
+        if (
+            pays_most is not None
+            and change == "given"
+            and ids(eid, to_id)
+            and eid not in pcs
+            and to_id in pcs
+            and coin(what(name), units)
+        ):
+            data = {**data, "id": to_id, "change": "gained", "from": eid}
+            eid, change = to_id, "gained"
         count, to, source = data.get("count", 1), data.get("to"), data.get("from")
         name = " ".join(name.split()) if isinstance(name, str) else ""
         # The story's name for goods means the item code keeps them as (#923). A gain means it
@@ -428,14 +441,18 @@ def item_deltas(
                 paid = unpaid.get(eid, {}).get(unit, 0)
                 if paid:
                     unpaid[eid][unit] = max(0, paid - count)
-                if count <= paid:
+                more = count - paid
+                if pays_most is not None and more > 0:
+                    more = min(more, pays_most)
+                    pays_most -= more
+                if more <= 0:
                     bad.append((row, "the rules already paid it"))
                 elif source is None:
                     bad.append((row, NOWHERE))
                 else:
                     # The payer's own coins when they carry enough; else theirs off the sheet.
-                    _pay(coins(source), unit, count - paid, units)
-                    mine[unit] = mine.get(unit, 0) + count - paid
+                    _pay(coins(source), unit, more, units)
+                    mine[unit] = mine.get(unit, 0) + more
             elif not _pay(mine, unit, count, units):
                 bad.append((row, Told(f"{eid} doesn't carry {count} {unit}")))
             elif change == "given":

@@ -14,6 +14,7 @@ from aigm.dice import Dice, Roll
 
 if TYPE_CHECKING:
     from aigm.core.board import Square, Ways
+    from aigm.core.decks import Lashed
     from aigm.core.terrain import Terrain
 
 JSON = dict[str, Any]
@@ -738,6 +739,16 @@ class FightBoards(Protocol):
     def board_ways(self) -> Ways | None:
         """What the names on a board do to walking and sight, so that code can make and
         check a fair map before the fight (D-245); ``None`` when fights here use no board."""
+        ...
+
+
+@runtime_checkable
+class Boardings(Protocol):
+    """Optional: two ships lashed together, so that a fight that begins now goes on across
+    both their decks (D-261)."""
+
+    def lashed_ships(self, state: JSON, actor: str) -> Lashed | None:
+        """The two ships when ``actor`` is aboard one of them, else ``None``."""
         ...
 
 

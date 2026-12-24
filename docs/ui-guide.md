@@ -80,7 +80,7 @@ breaks between words unless one word is wider than the column.
 |---|---|
 | Buttons shown at once in one panel | 6. More go into groups or a "More actions (N)" fold. |
 | Inner scrolling | None for 8 items or fewer. |
-| One line of a list row | Name, one number, one state word. Details open on tap. |
+| One line of a list row | Name, one number, one state word. Details open on tap. A row of the Prize panel also has the crew (D-261). |
 | Choice explanation | One line per choice. |
 | Button sub-line | One line; reasons go in a fold (D-165). |
 | Cut-off content | Never. If something can overflow, it scrolls with a visible edge, or it folds. |
@@ -139,6 +139,8 @@ characters.
   or can walk there. Heights are numbers, never a tint. The legend names only what the
   board has, and "On this map (N)" lists objects, ladders and
   the bodies of an earlier fight with their squares (#933, D-249).
+- A boarding is one board with both ships on it, named after them, with up to three floors: the
+  holds are the lowest (D-261).
 - A fight on a square board can open as a 3D page of its own from the Board fold, on a desktop
   only; the flat board is the fallback (D-236, D-259). There the board takes the story's place:
   words stand on opaque panels at the edges (the result top centre, the GM's telling left, the

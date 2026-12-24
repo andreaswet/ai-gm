@@ -2,6 +2,7 @@
 name = "The Saltreach"
 start = "gullhaven"
 maps = ["isles.toml"]
+decks = "decks.toml"
 
 [[places]]
 id = "saltreach"

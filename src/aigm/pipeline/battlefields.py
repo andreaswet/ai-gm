@@ -39,10 +39,11 @@ def _unless_region(pid: str, state: GameState) -> str | None:
     return None if state.entities[pid].scale == "region" else pid
 
 
-def kept_maps(state: GameState, own: Board | None = None) -> dict[str, Board]:
-    """The maps kept where the party is, or on the place ``own`` belongs to, the latest last.
+def kept_maps(state: GameState, own: str | None = None) -> dict[str, Board]:
+    """The maps kept where the party is, the latest last, by their kind of ground; or those of
+    the place ``own`` itself, by their ID.
     A body stays while its character is dead and was last seen where they fell."""
-    pid = _place(state, own)
+    pid = own or _place(state)
     saved = state.entities[pid].attrs.get(FIGHT_MAPS) if pid is not None else None
 
     def lies(change: Change) -> bool:
@@ -56,6 +57,7 @@ def kept_maps(state: GameState, own: Board | None = None) -> dict[str, Board]:
         )
 
     boards = [Board.from_json(data) for data in (saved or {}).values()]
+    boards = [b for b in boards if (b.environment is None) == (own is not None)]
     return {_key(b): replace(b, changes=tuple(filter(lies, b.changes))) for b in boards}
 
 
@@ -75,15 +77,18 @@ def map_deltas(
     pid = _place(before, board)
     if pid is None:
         return []
+    here = before.scene.location or ""
     lying = {change.who for change in board.changes if change.what == FALLEN}
     fallen = [
-        Change(FALLEN, square_name(tuple(spot)), eid, entity_title(who.attrs) or eid)
+        Change(
+            *(FALLEN, square_name(tuple(spot)), eid, entity_title(who.attrs) or eid),
+            place=str(who.attrs.get(LAST_PLACE) or here),
+        )
         for eid, spot in last.get("at", {}).items()
         if eid not in lying
         and (who := after.entities.get(eid)) is not None
         and who.attrs.get("dead") is True
     ]
-    here = before.scene.location or ""
     changes = [
         replace(change, place=here) if change.what == FALLEN and not change.place else change
         for change in (*board.changes, *fallen)

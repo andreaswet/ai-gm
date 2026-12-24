@@ -170,10 +170,9 @@ def test_a_body_on_the_board_of_a_wider_place_stays_too() -> None:
     assert before.fight is not None
     before.fight["board"] = {**before.fight["board"], "place": "greenwood", "environment": None}
     state = _won("d20", before).state
-    board = Board.from_json(state.entities["greenwood"].attrs[FIGHT_MAPS]["house"])
 
     def bodies() -> list[str]:
-        return [c.who for c in kept_maps(state, board)["house"].changes if c.what == FALLEN]
+        return [c.who for c in kept_maps(state, "greenwood")["house"].changes if c.what == FALLEN]
 
     assert state.entities["orc"].attrs["last_place"] == "orchard_farm" and bodies() == ["orc"]
     state.entities["orc"].attrs = {**state.entities["orc"].attrs, "last_place": "beech_hollow"}

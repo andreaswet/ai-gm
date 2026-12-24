@@ -16,6 +16,7 @@ from pathlib import Path
 
 from aigm.core import CLOCK_TARGET, acts, hexes
 from aigm.core.board import Square, Ways, parse_square, square_name
+from aigm.core.decks import Lashed
 from aigm.core.state import IN_SIGHT_OF, SIGHTED
 from aigm.core.terrain import Terrain
 from aigm.dice import Dice
@@ -2141,12 +2142,19 @@ class D20DR:
             fight_now = ground.into(fight_now)
         if phase == "after" and fight_now:
             standing = [f for f in foes if self._standing(changes, f.id)]
+            if not standing or not going:
+                fought = [f.id for f in _roster(fight_now, foes, changes)]
+                fight_now = prizes.losses(
+                    changes, state, action.actor, self.pack, fight_now, fought
+                )
             if not standing:
                 if ground is not None:  # how the board ends, for the place to keep (D-249)
                     changes.deltas.append(StateDelta("set", "@fight", "", fight_now))
                 changes.deltas.append(StateDelta("set", "@fight", "", None))
                 changes.notes.append("The fight is over.")
                 prizes.won(changes, state, action.actor, self.pack)
+                if ground is not None:
+                    prizes.end_aboard(changes, state, action.actor, self.pack, ground)
                 fight.end_fight_conditions(self.pack, changes, changes.ids())
             elif not going:
                 changes.tick(1)
@@ -2525,6 +2533,12 @@ class D20DR:
     def board_ways(self) -> Ways | None:
         """What the names on a board do in a land fight; ``None`` in a pack without a grid."""
         return ways(self.pack.movement) if self.pack.movement is not None else None
+
+    def lashed_ships(self, state: JSON, actor: str) -> Lashed | None:
+        """The party's ship and the one it has boarded, and how they lie (D-261)."""
+        changes = Changes(state)
+        pair = prizes.lashed(changes, state, actor, self.pack.ships)
+        return prizes.ships_of(pair, changes, state) if pair is not None else None
 
     def fight_board(
         self, state: JSON, actor: str | None = None

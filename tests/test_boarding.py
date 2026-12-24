@@ -1,0 +1,336 @@
+"""A boarding is fought across both ships' decks (D-261, issue #920)."""
+
+from __future__ import annotations
+
+import copy
+import json
+import tomllib
+from pathlib import Path
+
+import pytest
+from test_d20_dr_seafight import Script, _touching, _turn, _with_fight
+from test_d20_dr_seafight import _state as _at_sea
+
+from aigm import registry
+from aigm.core import GameState
+from aigm.core.board import Board, BoardError, floor_of, parse_board, path, square_name
+from aigm.core.decks import PLANK, Lashed, Ship, lash, man, on_theirs, parse_decks
+from aigm.core.hexes import hex_name, neighbour
+from aigm.core.mapmaker import squares
+from aigm.dice import Dice
+from aigm.llm import Completion, FakeProvider, Usage
+from aigm.memory import MemoryStore
+from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, TurnResult
+from aigm.pipeline.battlefields import FIGHT_MAPS, kept_maps
+from aigm.ruleset import Action, Foe
+from aigm.rulesets.d20_dr import seafight
+from aigm.session.settings import SettingPackError, load_setting_pack
+
+PLAYTESTS = Path(__file__).parents[1] / "playtests"
+SALTREACH = PLAYTESTS / "settings" / "saltreach"
+PACK = load_setting_pack(SALTREACH)
+RS = registry.load("d20_dr", PLAYTESTS / "rules" / "d20_dr-sample")
+WAYS = RS.board_ways()
+USAGE = Usage(0, 0, 0.0)
+FIELDS = tomllib.loads((SALTREACH / "decks.toml").read_text())
+
+
+def _pair(ours: str = "cog", theirs: str = "warship", worn: int = 0, **lies: bool) -> Lashed:
+    return Lashed(Ship("gull", ours, "The Gull"), Ship("raven", theirs, "The Raven", worn), **lies)
+
+
+def _map(pair: Lashed, seed: int = 1, sides: tuple[int, int] = (2, 5)) -> Board:
+    board = lash(PACK.decks, pair, sides, WAYS, Dice(seed))
+    assert board is not None
+    return board
+
+
+# --- the map -------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("starboard", [True, False])
+@pytest.mark.parametrize("against", [True, False])
+def test_each_side_starts_on_its_own_ship_and_can_walk_from_hold_to_hold(starboard, against):
+    for ours, theirs in (("cog", "warship"), ("warship", "cog"), ("cog", "cog")):
+        pair = _pair(ours, theirs, worn=70, starboard=starboard, against=against)
+        board = _map(pair, sides=(3, 6))
+        starts = [(sq, False) for sq in board.starts(foes=False)]
+        starts += [(sq, True) for sq in board.starts(foes=True)]
+        assert len(starts) == 9
+        for sq, foe in starts:
+            assert on_theirs(board, sq, pair) is foe and floor_of(sq) == 1
+        holds = [
+            next(
+                sq
+                for sq in squares(board)
+                if board.tag(sq) == "hold"
+                and sq not in board.objects
+                and on_theirs(board, sq, pair) is side
+            )
+            for side in (False, True)
+        ]
+        way = path(board, holds[0], {holds[1]}, (), WAYS)
+        assert way and {floor_of(sq) for sq in way} == {0, 1}
+        assert any(board.char(sq) == PLANK for sq in way)
+        assert not any(board.tag(sq) == "deep_water" for sq in way)
+
+
+def test_the_other_ship_lies_where_it_lay_at_sea():
+    """The party's bow points left, so starboard is the top of the map."""
+    for starboard in (True, False):
+        for against in (True, False):
+            pair = _pair(starboard=starboard, against=against)
+            board = _map(pair)
+            cabins = [sq for sq in squares(board) if board.tag(sq) == "cabin"]
+            planks = [sq for sq in squares(board) if board.char(sq) == PLANK]
+            assert all((sq[1] < planks[0][1]) is starboard for sq in cabins)
+            astern = max(sq[0] for sq in cabins) > board.width // 2
+            assert astern is not against  # the cabin is at the stern
+
+
+def test_the_same_seed_gives_the_same_map():
+    assert _map(_pair(), 7).to_json() == _map(_pair(), 7).to_json()
+    assert len({json.dumps(_map(_pair(), seed).to_json()) for seed in range(6)}) > 1
+
+
+def test_there_is_more_than_one_way_over_and_no_rail_in_it():
+    for seed in range(20):
+        board = _map(_pair(), seed)
+        planks = [sq for sq in squares(board) if board.char(sq) == PLANK]
+        assert len(planks) >= 2
+        for x, y, floor in planks:
+            assert not {((x, y, floor), "n"), ((x, y + 1, floor), "n")} & board.edges.keys()
+
+
+def test_debris_lies_on_the_ship_whose_hull_has_suffered():
+    def debris(worn: int) -> list[bool | None]:
+        board, pair = _map(_pair(worn=worn)), _pair()
+        found = [sq for sq, t in board.objects.items() if t.name in ("splinters", "fallen_spar")]
+        return [on_theirs(board, sq, pair) for sq in found]
+
+    assert debris(0) == []
+    assert 0 < len(debris(40)) < len(debris(100)) and set(debris(100)) == {True}
+
+
+def test_a_party_already_over_starts_on_the_other_ship():
+    pair = _pair(aboard=True)
+    board = _map(pair)
+    party, foes = board.starts(foes=False), board.starts(foes=True)
+    assert all(on_theirs(board, sq, pair) for sq in (*party, *foes))
+    assert not set(party) & set(foes)
+
+
+def test_a_map_of_open_water_has_no_sides():
+    grid = parse_board("sea", "Sea", "PF", environment="sea")
+    assert on_theirs(grid, (0, 0), _pair()) is None
+
+
+# --- the pack's file -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("change", "why"),
+    [
+        ({"rails": 1}, "unknown fields rails"),
+        ({"sea": "z"}, "must name the sea"),
+        ({"tags": {"w": "sea"}}, "name the sea and '='"),
+        ({"title": "Lashed together"}, "title must hold"),
+        ({"plans": {"cog": {"grid": "h=h"}}}, "="),
+        ({"sea_level": 12}, "sea_level"),
+        ({"debris": "spars"}, "debris"),
+        ({"plans": {}}, "needs"),
+        ({"plans": {"cog": {"grid": "w" * 39}}}, "too large"),
+        ({"plans": {"cog": {"grid": "hh", "deck": 1}}}, "unknown fields deck"),
+        ({"plans": {"cog": {}}}, "a grid"),
+        ({"plans": {"cog": {"grid": "hh", "fits": "sloop"}}}, "fits must be"),
+        ({"plans": {"cog": {"grid": "hh"}, "hulk": {"grid": "hh", "fits": ["cog"]}}}, "two plans"),
+    ],
+)
+def test_a_wrong_file_says_what_is_wrong(change, why):
+    with pytest.raises(BoardError, match=why):
+        parse_decks({**FIELDS, **change})
+
+
+def test_a_pack_with_a_broken_file_does_not_load(tmp_path):
+    folder = tmp_path / "isles"
+    folder.mkdir()
+    for file in SALTREACH.iterdir():
+        (folder / file.name).write_bytes(file.read_bytes())
+    (folder / "decks.toml").write_text("sea = 1")
+    with pytest.raises(SettingPackError, match="deck plans"):
+        load_setting_pack(folder)
+    (folder / "decks.toml").unlink()
+    with pytest.raises(SettingPackError, match="decks"):
+        load_setting_pack(folder)
+
+
+# --- from the sea fight to the deck and back -------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("side", "turned", "lies"),
+    [
+        (2, 0, {"starboard": True, "against": False}),
+        (4, 1, {"starboard": False, "against": False}),
+        (1, 3, {"starboard": True, "against": True}),
+        (5, 2, {"starboard": False, "against": True}),
+    ],
+)
+def test_the_lie_of_the_ships_comes_from_the_hexes(side, turned, lies):
+    for facing in range(6):
+        ours = {"at": "E5", "facing": facing}
+        there = hex_name(neighbour((4, 4), (facing + side) % 6))
+        theirs = {"at": there, "facing": (facing + turned) % 6}
+        assert seafight.beside(ours, theirs) == lies
+
+
+def _boarded(theirs: dict | None = None) -> dict:
+    """The state after the party's crew has boarded the Raven."""
+    state = _at_sea(RS, {}, theirs)
+    state["fight"] = _touching(RS, state)
+    order = [{"order": "board"}]
+    result = _turn(RS, state, Script(6, 1), moves=[], orders=order)
+    for delta in result.deltas:
+        assert delta.target == "@fight" or RS.validate_delta(delta, state), delta
+    after = _with_fight(state, result)
+    assert any("of her crew are aboard" in note for note in result.details["notes"])
+    after["fight"] = None
+    return after
+
+
+def _foe(n: int, **more: object) -> dict:
+    return {"kind": "character", "name": f"Hand {n}", "hp": 1, "max_hp": 1, **more}
+
+
+def _begin(state: dict, foes: int = 3) -> GameState:
+    for n in range(foes):
+        state["entities"][f"hand{n}"] = _foe(n)
+        state["scene"]["present"].append(f"hand{n}")
+    for pc in ("ann", "bo"):
+        state["entities"][pc].update(hp=60, max_hp=60, dr_to_hit=2)
+    return GameState.from_json(copy.deepcopy(state))
+
+
+def _play(state: GameState, intent: dict, seed: int, decks: bool = True) -> TurnResult:
+    providers = Providers(
+        FakeProvider([Completion(json.dumps(intent), USAGE)]),
+        FakeProvider([Completion("Steel rings.", USAGE)] * 3),
+        FakeProvider([Completion('{"deltas":[]}', USAGE)]),
+    )
+    with MemoryStore(":memory:") as memory:
+        pipeline = TurnPipeline(RS, providers, memory, TurnPrompts.load(), "ann")
+        pipeline.decks = PACK.decks if decks else None
+        result = pipeline.run("At them!", state, seed)
+    assert isinstance(result, TurnResult)
+    return result
+
+
+def _strike(target: str, foes: int = 3) -> dict:
+    rows = [{"id": f"hand{n}"} for n in range(foes)]
+    return {"kind": "attack", "params": {"target": target}, "foes": rows}
+
+
+REST = {"kind": "end_turn", "params": {}, "foes": [{"id": f"hand{n}"} for n in range(3)]}
+
+
+def test_a_boarding_starts_on_the_joined_map():
+    before = _begin(_boarded({"hp": 10}))
+    result = _play(before, REST, 3)
+    fight = result.state.fight
+    assert fight is not None
+    board, pair = Board.from_json(fight["board"]), RS.lashed_ships(before.to_json(), "ann")
+    assert board.place == "raven" and board.name == "The Gull and The Raven, lashed together"
+    assert pair.theirs.worn == 75
+    assert any(t.name in PACK.decks.debris for t in board.objects.values())
+    for pc in ("ann", "bo"):
+        spot = tuple(fight["board"]["at"][pc])
+        assert on_theirs(board, spot, pair) is False, square_name(spot)
+    again = _play(before, REST, 3)
+    assert again.state.to_json() == result.state.to_json()
+
+
+def test_without_a_plan_for_both_ships_it_is_as_before():
+    lone = _play(_begin(_boarded({"type": "skiff", "hp": 5, "max_hp": 12})), REST, 3)
+    assert lone.state.fight is not None and "board" not in lone.state.fight
+    bare = _play(_begin(_boarded()), REST, 3, decks=False)
+    assert bare.state.fight is not None and "board" not in bare.state.fight
+
+
+def _round(state: dict, dead: list[str], foes: int = 3) -> tuple[dict, list[str]]:
+    """The state after a round in which the ``dead`` fell."""
+    state = copy.deepcopy(state)
+    for eid in dead:
+        state["entities"][eid].update(hp=0, dead=True)
+    action = Action("end_turn", "ann", {}, tuple(Foe(f"hand{n}") for n in range(foes)))
+    result = RS.resolve_attacks(action, None, state, Dice(1))
+    for delta in result.deltas:
+        if delta.target in state["entities"] and "." not in delta.path:
+            state["entities"][delta.target][delta.path] = delta.value
+        elif delta.target == "@fight":
+            state["fight"] = delta.value
+        elif delta.path == "location":
+            state["scene"]["location"] = delta.value
+    return state, result.details.get("notes", [])
+
+
+def test_the_dead_are_missing_from_the_ships_crew_and_counted_once():
+    state = _begin(_boarded()).to_json()
+    crew = RS.pack.ships["cog"].crew_max
+    state["fight"] = {"first": "pcs", "round": 1, "foes": ["hand0", "hand1", "hand2"]}
+    state, notes = _round(state, ["hand0"])
+    assert state["entities"]["raven"]["ship"]["crew"] == crew - 1
+    assert f"The Raven has {crew - 1} of her crew left." in notes
+    state, notes = _round(state, [])
+    assert state["entities"]["raven"]["ship"]["crew"] == crew - 1
+    assert not any("crew left" in note for note in notes)
+    state, _ = _round(state, ["hand1", "hand2"])
+    ship = state["entities"]["raven"]["ship"]
+    assert ship["crew"] == crew - 3 and ship["broken"] is True and state["fight"] is None
+    rows = {row.id: row.detail for row in RS.panel("ann", state).rows}
+    assert rows["raven"].endswith(f"crew {crew - 3}")
+
+
+def test_a_fight_away_from_the_ships_costs_no_crew():
+    state = _begin(_boarded()).to_json()
+    state["scene"]["location"] = "sea"
+    state["fight"] = {"first": "pcs", "round": 1, "foes": ["hand0", "hand1", "hand2"]}
+    after, _ = _round(state, ["hand0"])
+    assert after["entities"]["raven"]["ship"] == state["entities"]["raven"]["ship"]
+
+
+def test_the_party_ends_on_the_ship_it_stands_on_and_the_map_is_kept_with_it():
+    state = _begin(_boarded()).to_json()
+    pair = RS.lashed_ships(state, "ann")
+    board = _map(pair)
+    over = next(sq for sq in board.starts(foes=True))
+    at = {"ann": list(over), "bo": list(board.starts(foes=False)[0])}
+    at |= {f"hand{n}": list(sq) for n, sq in enumerate(board.starts(foes=True)[1:4])}
+    size = {"size": 4, "unit": "feet", "at": at}
+    fight = {"first": "pcs", "round": 1, "foes": ["hand0", "hand1", "hand2"]}
+    state["fight"] = {**fight, "board": {**board.to_json(), **size}}
+    for n in (1, 2):
+        state["entities"][f"hand{n}"].update(hp=0, dead=True)
+    before = GameState.from_json(state)
+    for seed in range(60):
+        won = _play(before, _strike("hand0"), seed).state
+        if not won.fight:
+            break
+    assert won.scene.location == "raven" and won.fight is None
+    assert set(won.scene.present) >= {"ann", "bo", "hand0"}  # the fallen can be searched
+    assert list(won.entities["raven"].attrs[FIGHT_MAPS]) == [pair.map_id]
+    kept = kept_maps(won, "raven")[pair.map_id]
+    assert {change.who for change in kept.changes} == {"hand0", "hand1", "hand2"}
+    assert kept_maps(won) == {}  # one deck alone is no place for this map
+
+    # More of them come up from the hold: the same decks, with the party over there now.
+    more = won.to_json()
+    more["entities"]["raven"]["ship"]["broken"] = False
+    for n in range(3):
+        more["entities"][f"hand{n}"] = _foe(n)
+    again = _play(GameState.from_json(more), REST, 5).state.fight
+    assert again is not None and again["board"]["rows"] == list(board.rows)
+    assert again["board"]["objects"] == board.to_json()["objects"]
+    here = RS.lashed_ships(more, "ann")
+    now = Board.from_json(again["board"])
+    assert here.aboard and man(now, here, (2, 3), WAYS) is not None
+    assert all(on_theirs(now, tuple(again["board"]["at"][pc]), here) for pc in ("ann", "bo"))

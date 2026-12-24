@@ -291,7 +291,7 @@ def make_map(kind: Kind, ask: Ask, sides: tuple[int, int], ways: Ways, dice: Dic
             placed = replace(board, first={"party": party, "foes": foes})
             problems = _check_sides(placed, ask, sides, ways)
             if not problems:
-                return Board.from_json(_trimmed(placed, f"{kind.id}_{seed}"))
+                return Board.from_json(trimmed(placed, f"{kind.id}_{seed}"))
             why.update(problems)
         why.update(problems)
     log.warning("no %s map for %s: %s", kind.id, ask, sorted(why))
@@ -317,7 +317,7 @@ def start_again(
     return board
 
 
-def _trimmed(board: Board, board_id: str) -> dict[str, Any]:
+def trimmed(board: Board, board_id: str) -> dict[str, Any]:
     """The finished map for saving, without the names of its kind that it doesn't use."""
     data: dict[str, Any] = board.to_json()
     chars = {char for floor in (Floor(board.rows), *board.floors) for r in floor.rows for char in r}
@@ -328,35 +328,35 @@ def _trimmed(board: Board, board_id: str) -> dict[str, Any]:
     return {**data, "id": board_id, "tags": tags, "counts_as": counts_as}
 
 
-def _pick[T](dice: Dice, items: Sequence[T]) -> T:
+def pick[T](dice: Dice, items: Sequence[T]) -> T:
     return items[dice.roll(1, len(items))[0] - 1]
 
 
 def _build(kind: Kind, ask: Ask, dice: Dice) -> tuple[Board, set[Square]]:
     """A layout with its slots filled and things strewn about, and the squares its pieces
     stand on."""
-    layout, ways = _pick(dice, _choices(kind, ask))
-    asked = dict(zip(_pick(dice, ways), ask.features, strict=True))
-    flip = _pick(dice, (False, True))
+    layout, ways = pick(dice, _choices(kind, ask))
+    asked = dict(zip(pick(dice, ways), ask.features, strict=True))
+    flip = pick(dice, (False, True))
     board = replace(layout.board, name=kind.name, environment=kind.id)
-    board = _mirror(board) if flip else board
+    board = mirrored(board) if flip else board
     built: set[Square] = set()
     for number, slot in enumerate(layout.slots):
-        name = asked.get(number) or _pick(dice, slot.takes)
+        name = asked.get(number) or pick(dice, slot.takes)
         if name == NOTHING:
             continue
         piece = kind.pieces[name]
-        piece = _mirror(piece) if _pick(dice, (False, True)) else piece
-        piece = _turned(piece) if slot.turned else piece
+        piece = mirrored(piece) if pick(dice, (False, True)) else piece
+        piece = turned(piece) if slot.turned else piece
         left = board.width - slot.x - slot.width if flip else slot.x
         x = left + dice.roll(1, slot.width - piece.width + 1)[0] - 1
         y = slot.y + dice.roll(1, slot.height - piece.height + 1)[0] - 1
-        board = _stamp(board, piece, x, y)
+        board = stamp(board, piece, x, y)
         room = 1 if piece.edges else 0  # so nothing is strewn in front of a door
         built.update(_rect(x - room, y - room, piece.width + 2 * room, piece.height + 2 * room))
     ends = {end for link in board.links for end in (link.a, link.b)}
     objects = dict(board.objects)
-    for sq in _squares(board):
+    for sq in squares(board):
         strewn = kind.scatter.get(board.tag(sq) or "")
         if not strewn or floor_of(sq) or sq in built or sq in objects or sq in ends:
             continue
@@ -371,7 +371,7 @@ def _rect(x: int, y: int, width: int, height: int) -> list[Square]:
     return [(a, b) for b in range(y, y + height) for a in range(x, x + width)]
 
 
-def _squares(board: Board) -> list[Square]:
+def squares(board: Board) -> list[Square]:
     return [
         at_floor(x, y, n)
         for n in range(board.top_floor + 1)
@@ -380,7 +380,7 @@ def _squares(board: Board) -> list[Square]:
     ]
 
 
-def _mirror(board: Board) -> Board:
+def mirrored(board: Board) -> Board:
     """The same board with left and right swapped."""
     last = board.width - 1
 
@@ -395,7 +395,7 @@ def _mirror(board: Board) -> Board:
     return replace(_moved(board, over, lambda row: row[::-1]), edges=edges)
 
 
-def _turned(board: Board) -> Board:
+def turned(board: Board) -> Board:
     """The same board with top and bottom swapped, so a door faces the other way."""
     last = board.height - 1
 
@@ -428,7 +428,7 @@ def _moved(
     )
 
 
-def _stamp(board: Board, piece: Board, x: int, y: int) -> Board:
+def stamp(board: Board, piece: Board, x: int, y: int) -> Board:
     """The board with a piece set down with its top left corner on ``(x, y)``."""
 
     def onto(sq: Square) -> Square:
@@ -483,7 +483,7 @@ def _spots(
     apart, on the height that was asked for."""
     ground = {
         sq
-        for sq in _squares(board)
+        for sq in squares(board)
         if not floor_of(sq)
         and sq not in built
         and sq not in board.objects
@@ -507,7 +507,7 @@ def _spots(
         return tuple(fit[:size])
 
     for _ in range(SPOTS):
-        a = _pick(dice, spots)
+        a = pick(dice, spots)
         party = group(a, sides[0])
         there = [
             sq
@@ -516,7 +516,7 @@ def _spots(
             and _high(board.level(a) - board.level(sq)) == ask.high
         ]
         if there:
-            found.append((party, group(_pick(dice, there), sides[1], party)))
+            found.append((party, group(pick(dice, there), sides[1], party)))
     return found
 
 
@@ -535,21 +535,21 @@ def check_map(board: Board, ask: Ask, sides: tuple[int, int], ways: Ways) -> lis
 
 def _check_ground(board: Board, ways: Ways) -> list[str]:
     """What is wrong with the map itself, whoever starts where."""
-    squares = [sq for sq in _squares(board) if board.char(sq) is not None]
-    full = sum(1 for sq in squares if not board.is_open(sq) or sq in board.objects) / len(squares)
+    real = [sq for sq in squares(board) if board.char(sq) is not None]
+    full = sum(1 for sq in real if not board.is_open(sq) or sq in board.objects) / len(real)
     if not FILLED[0] <= full <= FILLED[1]:
         return ["the map is too bare or too cramped"]
-    every = [sq for sq in squares if can_stand(board, sq, ways)]
-    walked = _walked(board, every[len(every) // 2], ways)
-    if len(every) - len(walked) > CUT_OFF * len(every):
+    every = [sq for sq in real if can_stand(board, sq, ways)]
+    found = walked(board, every[len(every) // 2], ways)
+    if len(every) - len(found) > CUT_OFF * len(every):
         return ["part of the map can't be reached"]
     return []
 
 
-def _walked(board: Board, start: Square, ways: Ways) -> Collection[Square]:
+def walked(board: Board, start: Square, ways: Ways) -> Collection[Square]:
     """Every square that can be walked to from ``start``."""
     dearest = max([*ways.cost.values(), *ways.climb])
-    return reach(board, start, len(_squares(board)) * dearest, (), ways).keys()
+    return reach(board, start, len(squares(board)) * dearest, (), ways).keys()
 
 
 def _check_sides(board: Board, ask: Ask, sides: tuple[int, int], ways: Ways) -> list[str]:
@@ -563,7 +563,7 @@ def _check_sides(board: Board, ask: Ask, sides: tuple[int, int], ways: Ways) -> 
         problems.append("the sides are too near or too far apart")
     if _high(_level(board, party) - _level(board, foes)) != ask.high:
         problems.append("the high ground is not where it was asked for")
-    if not {*party, *foes} <= _walked(board, party[0], ways):
+    if not {*party, *foes} <= walked(board, party[0], ways):
         problems.append("the sides can't reach each other")
 
     def open_to(others: Sequence[Square]) -> Callable[[Square], bool]:

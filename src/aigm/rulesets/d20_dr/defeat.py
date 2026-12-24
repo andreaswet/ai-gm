@@ -11,6 +11,7 @@ from aigm.core.delta import SCENE_TARGET
 from aigm.dice import BACKGROUND, Dice
 from aigm.ruleset import FOE_PURPOSE, JSON, StateDelta
 from aigm.rulesets.d20_dr import prizes, sheet
+from aigm.rulesets.d20_dr.ground import Ground
 from aigm.rulesets.d20_dr.pack import RulesPack
 from aigm.rulesets.d20_dr.sheet import Changes
 
@@ -105,6 +106,7 @@ def settle(
     here: Sequence[str],
     foes: Sequence[str],
     dice: Dice,
+    ground: Ground | None = None,
 ) -> str:
     """What the standing ``foes`` do with the heroes ``here``. Ends with one of them awake."""
     boss, what = _pick(changes, foes, dice)
@@ -136,7 +138,8 @@ def settle(
             if changes[pc].get("bleeding"):
                 changes.set(pc, "bleeding", None)
     if what == PRISONER:
-        at = (state.get("scene") or {}).get("location")
+        over = ground and prizes.end_aboard(changes, state, actor, pack, ground)
+        at = over or (state.get("scene") or {}).get("location")
         for pc in alive:
             changes.set(pc, CAPTIVE, {"by": boss, "at": at})
     else:

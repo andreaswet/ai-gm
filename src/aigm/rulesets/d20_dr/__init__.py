@@ -2401,7 +2401,7 @@ class D20DR:
                 changes.notes.append("The fight is over.")
                 if beaten:
                     left = [f.id for f in standing]
-                    defeat.settle(changes, state, action.actor, self.pack, here, left, dice)
+                    defeat.settle(changes, state, action.actor, self.pack, here, left, dice, ground)
                 else:
                     prizes.won(changes, state, action.actor, self.pack)
                 if ground is not None and not beaten:

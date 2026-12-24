@@ -130,18 +130,22 @@ def losses(
     return {**fight_now, "lost": [*counted, *fresh]}
 
 
-def end_aboard(changes: Changes, state: JSON, actor: str, pack: RulesPack, ground: Ground) -> None:
-    """When a fight across two ships ends, the party is on the ship the hero stands on."""
+def end_aboard(
+    changes: Changes, state: JSON, actor: str, pack: RulesPack, ground: Ground
+) -> str | None:
+    """When a fight across two ships ends, the party is on the ship the hero stands on. Returns
+    it when that is the other one than before."""
     pair = lashed(changes, state, actor, pack.ships)
     if pair is None or actor not in ground.at:
-        return
+        return None
     both = ships_of(pair, changes, state)
     over = decks.on_theirs(ground.board, ground.at[actor], both)
     if over is None or ground.board.id != both.map_id or over == both.aboard:
-        return
+        return None
     ship = pair.other if over else pair.mine
     changes.deltas.append(StateDelta("set", SCENE_TARGET, "location", ship))
     changes.notes.append(f"The party is aboard {changes.name(ship)}.")
+    return ship
 
 
 def adrift(changes: Changes, state: JSON, actor: str, pack: RulesPack) -> None:

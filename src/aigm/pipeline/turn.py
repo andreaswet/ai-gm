@@ -163,6 +163,7 @@ from aigm.pipeline.free_secrets import (
     secrets_schema,
 )
 from aigm.pipeline.groups import deed_deltas, goal_upkeep, stale_days
+from aigm.pipeline.habits import habit_brief, latest_events
 from aigm.pipeline.holds import CARGO, CARGO_SCHEMA, cargo_deltas, holds_brief, holds_report
 from aigm.pipeline.intent import (
     FREEFORM,
@@ -586,6 +587,8 @@ class TurnPrompts:
     """What code stopped this turn before the narrator told it (D-222)."""
     """What code refused last turn that the story may have shown (#867)."""
     """The places still shut to the party, added to the narrator's brief (D-127)."""
+    habit: str = field(default_factory=lambda: load_fragment("habit", 1))
+    """The narrator's worst habit in the last tellings, one a turn (D-269)."""
     round: str = field(default_factory=lambda: load_fragment("round", 1))
     """The fight presses told with this turn, for the narrator's brief (D-253)."""
     find: str = field(default_factory=lambda: load_fragment("find", 1))
@@ -2437,6 +2440,13 @@ class TurnPipeline:
         stopped = self._stopped(intent_out, state, new_state, ruled_arrivals)
         brief += ruled_brief(
             [r for why in stopped if (r := _readable(why, new_state))], self.prompts.ruled
+        )
+        brief += habit_brief(
+            latest_events(self.memory),
+            new_state,
+            new_state.pcs(self.player_id),
+            new_state.scene.location != state.scene.location,
+            self.prompts.habit,
         )
         # Bonds between PCs, only while two share the scene (D-102, D-104).
         brief += bonds_brief(new_state, new_state.pcs(self.player_id))

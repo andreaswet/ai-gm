@@ -75,6 +75,7 @@ from aigm.rulesets.d20_dr import (
     sheet,
     sheet_view,
     ships,
+    targets,
     voyage,
     waters,
     weather,
@@ -1116,7 +1117,9 @@ class D20DR:
             changes.watch = acts.Watch(ground.ways, self._look(changes, ground))
 
     def _acted(self, done: Resolution, state: JSON, changes: Changes, actor: str) -> Resolution:
-        """``done`` with what the action did since :meth:`_watch`."""
+        """``done`` with what the action did since :meth:`_watch`, and whom it hurt."""
+        if hurt := targets.hurt(state, changes, done):
+            done = replace(done, details={**done.details, targets.HURT_NOW: hurt})
         if changes.watch is None:
             return done
         fights = [d.value for d in done.deltas if d.target == "@fight" and d.value]
@@ -2219,16 +2222,19 @@ class D20DR:
             if going or fight_now.get("foes_done"):
                 foes_act = False
             if phase == "after" and not going:
+                fight_now = targets.remember(fight_now, action, base, [f.id for f in foes], here)
+            if phase == "after" and not going:
                 self._morale(changes, _roster(fight_now, foes, changes), dice)
             if foes_act:
                 picks = _defence_picks(base, phase)
                 # The foes acting now, and after the action the party too, have had their turn.
                 changes.acted = {f.id for f in foes} | (set(here) if phase == "after" else set())
                 attacks, pending = self._foes_attack(
-                    changes, action, foes, dice, picks, ask, here, ground
+                    changes, action, foes, dice, picks, ask, here, ground, fight_now
                 )
                 if pending:
                     return changes, attacks, pending
+                fight_now = targets.struck_back(fight_now, changes)
                 if ground is not None:
                     fight_now = {**fight_now, "foes_done": True}
         if ground is not None:
@@ -2257,7 +2263,11 @@ class D20DR:
                 changes.deltas.append(
                     StateDelta("set", "@fight", "", {**fight_now, "round": round_, "foes": roster})
                 )
-        elif phase == "before" and ground is not None and fight_now != state.get("fight"):
+        elif (
+            phase == "before"
+            and (ground is not None or changes.struck_back)
+            and fight_now != state.get("fight")
+        ):
             changes.deltas.append(StateDelta("set", "@fight", "", fight_now))
         self._see(changes, ground)  # what the end of the round brings is in it too
         return changes, attacks, []
@@ -2351,8 +2361,10 @@ class D20DR:
         ask: bool,
         here: list[str],
         ground: Ground | None,
+        fight_now: JSON,
     ) -> tuple[list[JSON], list[Choice]]:
-        """Each standing foe makes its attacks on the actor, who rolls to defend each; an
+        """Each standing foe makes its attacks on whoever it has most reason to strike (the
+        actor when nothing sets anyone apart, :mod:`targets`), who rolls to defend each; an
         area attack strikes every player character ``here``. A hit on the actor uses up
         the next defence pick; with ``ask`` a hit with none left pauses. On a board a foe
         first walks to where it can strike (:meth:`_foe_closes_in`)."""
@@ -2365,19 +2377,27 @@ class D20DR:
                     changes[foe.id], changes.clock
                 ):
                     break
-                face, able = actor, options
+                usual = self._usual_order(changes, ground, foe.id, actor, here)
+                order = targets.ranked(changes, fight_now, ground, foe.id, actor, usual)
+                face, able = order[0][0] if order else actor, options
                 if ground is not None:
-                    face, able = self._foe_closes_in(changes, ground, foe.id, actor, here, options)
+                    wanted = [pc for pc, _ in order]
+                    face, able = self._foe_closes_in(changes, ground, foe.id, wanted, options)
                     if not able:
                         break
+                why = dict(order).get(face, "")
+                if why and face != usual[0]:
+                    said = f"{changes.name(foe.id)} goes for {changes.name(face)}, {why}."
+                    if said not in changes.notes:
+                        changes.notes.append(said)
                 self._see(changes, ground)
                 attack = able[0]
                 if len(able) > 1:
                     (pick,) = dice.roll(1, len(able), label=f"{changes.name(foe.id)} attack")
                     attack = able[pick - 1]
-                targets = [face]
+                struck = [face]
                 if attack.area:
-                    targets += [
+                    struck += [
                         p
                         for p in here
                         if p != face
@@ -2389,11 +2409,11 @@ class D20DR:
                             )
                         )
                     ]
-                if not any(sheet.awake(changes[t], changes.clock) for t in targets):
+                if not any(sheet.awake(changes[t], changes.clock) for t in struck):
                     if not any(o.area for o in options):
                         break  # no one left this foe can reach
                     continue
-                for defender in targets:
+                for defender in struck:
                     if not sheet.awake(changes[defender], changes.clock):
                         continue
                     spend = fight.Defence()
@@ -2420,31 +2440,39 @@ class D20DR:
                         changes.watch.attack(foe.id, defender, row["hit"], row["damage"], how)
                     if strike.crit:
                         self._strike_back(changes, defender, foe.id, dice, ground)
+                        fight_now = targets.struck_back(fight_now, changes)
                     self._see(changes, ground)
         return rows, []
+
+    def _usual_order(
+        self, changes: Changes, ground: Ground | None, foe: str, actor: str, here: list[str]
+    ) -> list[str]:
+        """Whom a foe with no reason to choose would strike: the acting character, then on a
+        board the others from the nearest on. Those knocked out are left alone."""
+        others = [p for p in here if p != actor and p in changes]
+        if ground is not None:
+            others.sort(key=lambda p: ground.feet(foe, p))
+        return [
+            p
+            for p in (actor, *others)
+            if (ground is None or p in ground.at) and sheet.awake(changes[p], changes.clock)
+        ]
 
     def _foe_closes_in(
         self,
         changes: Changes,
         ground: Ground,
         foe: str,
-        actor: str,
-        here: list[str],
+        wanted: list[str],
         options: list[FoeAttack],
     ) -> tuple[str, list[FoeAttack]]:
-        """Walk a foe to where it can strike: at the acting character if it gets to them this
-        round, else at the nearest other it can get to. Returns whom it faces and which of
-        its attacks get there; with none, it has come as near the first as it could."""
-        others = sorted(
-            (p for p in here if p != actor and p in changes), key=lambda p: ground.feet(foe, p)
-        )
-        targets = [
-            p for p in (actor, *others) if p in ground.at and sheet.awake(changes[p], changes.clock)
-        ]
+        """Walk a foe to where it can strike the first of ``wanted`` it gets to this round.
+        Returns whom it faces and which of its attacks get there; with none, it has come as
+        near the first as it could."""
         steps, name = self.steps_left(changes, ground, foe), changes.name(foe)
         before = ground.at.get(foe)
         feet = [fight.attack_feet(self.pack, ground.move, o) for o in options]
-        for target in targets:
+        for target in wanted:
             if ground.close_in(foe, target, feet, steps):
                 if ground.at.get(foe) != before:
                     away = ground.feet(foe, target)
@@ -2459,12 +2487,12 @@ class D20DR:
                     if ground.in_range(foe, target, limit)
                 ]
                 return target, able
-        if targets and ground.approach(foe, targets[0], steps):
-            away = ground.feet(foe, targets[0])
+        if wanted and ground.approach(foe, wanted[0], steps):
+            away = ground.feet(foe, wanted[0])
             changes.notes.append(
-                f"{name} moves closer to {changes.name(targets[0])}, now {away} {UNIT} away."
+                f"{name} moves closer to {changes.name(wanted[0])}, now {away} {UNIT} away."
             )
-        return actor, []
+        return wanted[0] if wanted else "", []
 
     def _would_defend(self, changes: Changes, defender: str, foe: str, dice: Dice) -> bool:
         """Peek with a copy of the dice: does the next defence roll succeed?"""
@@ -2497,6 +2525,8 @@ class D20DR:
             self.pack, changes, defender, foe, dice, target_is_pc=False, close=close
         )
         self._blow(changes, defender, foe, free)
+        if free.damage:
+            changes.struck_back[foe] = defender
         changes.notes.append(
             f"{changes.name(defender)} turns the blow and strikes back: "
             + (f"hit for {free.damage}." if free.hit else "miss.")
@@ -2592,7 +2622,7 @@ class D20DR:
         kept = list(resolution.deltas[: len(resolution.deltas) - own])
         mine = [*again.deltas, StateDelta("set", action.actor, "luck", max(0, luck))]
         details = {
-            **resolution.details,
+            **{k: v for k, v in resolution.details.items() if k != targets.HURT_NOW},
             **again.details,
             "luck_spent": spent,
             "own": len(mine),

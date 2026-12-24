@@ -30,6 +30,9 @@ BEFORE, OWN, UPKEEP, AFTER = "acts_before", "acts", "acts_upkeep", "acts_after"
 """Where a resolution's details keep them: the foes who went first, the actor's own action,
 what every turn brings (a poison, a death roll), and the rest of the round."""
 
+HURT = "hurt"
+"""Whom an action cost HP, in its details, for rules that keep it."""
+
 PRONE, DOWN, DEAD = "prone", "down", "dead"
 
 

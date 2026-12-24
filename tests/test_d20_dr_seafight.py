@@ -883,7 +883,7 @@ def test_a_crit_tests_morale_once_a_fight(rs):
 
 def test_the_black_flag_can_end_a_fight_before_a_shot(rs):
     turn = {"target": "raven", "moves": ["ahead"], "black_flag": True}
-    result = _turn(rs, _state(rs), Script(1, 1), **turn)
+    result = _turn(rs, _state(rs), Script(1, 1, 1), **turn)  # how full she is comes first
     assert _fight(result) is None
     notes = result.details["notes"]
     assert "The Gull raises the black flag." in notes and "The sea fight is over." in notes

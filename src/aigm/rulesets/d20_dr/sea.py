@@ -32,6 +32,8 @@ The pack's ``[sea]`` table:
 - ``[sea.nations]``: what beating a nation's ship does, see ``nations`` (D-256).
 - ``[sea.notoriety]`` and ``[sea.hunters.<id>]``: who comes for a party that beats many, see
   ``notoriety`` (D-258).
+- ``[sea.goods]``, ``[sea.loot]`` and ``relic_rise``: what other ships carry, see ``loot``
+  (D-268). A meeting's ``loot`` says what kind of prize all its ships are.
 - ``cannon_slot``: how many spare cannons fill one cargo slot (default 4, see ``guns``).
 - ``hex``: how long one hex of a ship's speed is, in the setting map's unit, for sailing
   freely on a map with a chart (D-238). Left out, ships sail by the day on every map.
@@ -52,6 +54,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from aigm.core import hexes
+from aigm.rulesets.d20_dr import loot
+from aigm.rulesets.d20_dr.loot import Goods, Kind
 from aigm.rulesets.d20_dr.nations import Nations
 from aigm.rulesets.d20_dr.notoriety import Notoriety
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
@@ -289,6 +293,7 @@ class Meeting:
     """Whether its ships fly a nation's flag (D-256)."""
     least: int = 0
     """The notoriety that brings a hunter (D-258)."""
+    loot: str = ""
 
 
 @dataclass(frozen=True)
@@ -322,6 +327,10 @@ class Sea:
     nations: Nations = Nations()
     notoriety: Notoriety | None = None
     hunters: tuple[Meeting, ...] = ()
+    goods: Mapping[str, Goods] = field(default_factory=dict)
+    loot: Mapping[str, Kind] = field(default_factory=dict)
+    relic_rise: int = 0
+    """In tenths of a percent."""
 
     def aboard(self, block: Mapping[str, Any]) -> list[Specialist]:
         """The specialists a ship block lists that the pack knows."""
@@ -382,11 +391,18 @@ def read(data: Mapping[str, Any]) -> Sea | None:
         raise ValueError(f"{where}.weather must be true or false")
     if (sea.get("wind") or sea.get("weather")) and not winds:
         raise ValueError(f"{where}: the wind rules need a [[sea.winds]] table")
-    crew = _crew(sea, where, data.get("ships", {}))
+    types = data.get("ships", {})
+    crew, prizes = _crew(sea, where, types), loot.read(sea)
+    kinds = prizes["loot"]
+    used = [row.get("loot") for row in types.values() if isinstance(row, dict)]
+    used += [m.loot for m in (*crew["meetings"], *crew["hunters"])]
+    if unknown := {kind for kind in used if kind and kind not in kinds}:
+        raise ValueError(f"{where}.loot has no {', '.join(sorted(map(str, unknown)))}")
     return Sea(
         **numbers,
         **crew,
         **_yard(sea, where),
+        **prizes,
         wind=bool(sea.get("wind", False)),
         weather=bool(sea.get("weather", False)),
         winds=tuple(sorted(winds, key=lambda r: r.up_to)),
@@ -433,7 +449,8 @@ def _meetings(
             if not ships:
                 raise ValueError(f"{at} needs ships")
             mind, least = mind or "hunts", _int(row, "from", at, 1, 1)
-        out.append(Meeting(mid, str(row["text"]), weight, ships, mind, flag, least))
+        kind = str(row.get("loot", ""))
+        out.append(Meeting(mid, str(row["text"]), weight, ships, mind, flag, least, kind))
     return tuple(out)
 
 

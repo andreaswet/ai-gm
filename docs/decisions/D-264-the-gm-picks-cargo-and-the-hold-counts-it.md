@@ -18,4 +18,4 @@
 
 **Why:** a prize without cargo is no prize. A free choice by the GM lets a sugar ship carry sugar, and the count in code keeps it from growing (golden rule 7). This rules out a random table, a hold the story can stretch, and people as loot.
 
-**Status:** accepted
+**Status:** accepted; amended by D-268 (when the goods are picked, and from which list)

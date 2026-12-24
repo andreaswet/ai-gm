@@ -651,6 +651,7 @@ crew_min = 6
 crew_max = 20
 cargo = 8
 cannons = 10
+loot = "trader"
 
 [ships.warship]
 name = "Warship"
@@ -669,6 +670,7 @@ crew_min = 40
 crew_max = 120
 cargo = 4
 cannons = 24
+loot = "warship"
 
 [ships.ghost_cog]
 name = "Ghost cog"
@@ -716,6 +718,7 @@ out_of = { food = -1, water = -3, rum = -5 }
 damaged = [[50, -2], [25, -5]]
 short_handed = -2
 morale = 4
+relic_rise = 0.5
 
 [sea.meetings.trader]
 text = "A slow trader, low in the water, that would rather not be hailed."
@@ -741,6 +744,37 @@ weight = 1
 ships = { cog = 1 }
 mind = "hunts"
 flag = true  # it flies a nation's flag where the setting has nations (D-256)
+loot = "warship"  # whatever ship it is, it is no trader (D-268)
+
+# --- what other ships carry (D-268) ---
+
+[sea.goods."Barley"]
+price = 40
+
+[sea.goods."Dried herring"]
+price = 60
+
+[sea.goods."Beeswax"]
+price = 150
+text = "for candles and seals"
+
+[sea.goods."Bog amber"]
+price = 400
+text = "rare; it hums before a storm"
+
+[sea.loot.trader]
+full = [70, 100]
+text = "She trades along the coast."
+silver = "2d6"
+silver_times = 5
+relic = 1
+
+[sea.loot.warship]
+full = [0, 30]
+text = "She carries little but her own supplies."
+silver = "3d6"
+silver_times = 5
+relic = 3
 
 [sea.nations]
 beaten = -20

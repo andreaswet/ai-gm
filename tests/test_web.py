@@ -2257,6 +2257,36 @@ def test_characters_are_made_step_by_step_before_the_first_turn(
         assert again.get("/campaigns/made", follow_redirects=False).status_code == 200
 
 
+def test_people_from_the_past_are_kept_saved_or_finished(
+    client: TestClient, web_config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from aigm.session import campaign as campaign_module
+
+    real = campaign_module.load_ruleset
+    monkeypatch.setattr(campaign_module, "load_ruleset", lambda *a, **k: _TwoSteps(real(*a, **k)))
+    token = login(client)
+    form = {"csrf": token, "name": "past", "ruleset": "simple_d6", "character": "Rowan"}
+    client.post("/campaigns", data={**form, "build": "on"})
+    url = "/campaigns/past/create/player"
+    page = client.get(f"{url}?step=past_people").text
+    assert page.count('name="past_name"') == 1  # one empty row, and Finish sends it along
+    assert 'value="finish" form="past-form"' in page
+    row = {"past_kind": "rival", "past_name": "Osk", "past_line": "Owes me a boat."}
+    bad = client.post(url, data={"csrf": token, "action": "past", **row, "past_name": ""})
+    assert bad.status_code == 400 and "Give your rival a name" in bad.text
+    assert "Owes me a boat." in bad.text
+    saved = client.post(url, data={"csrf": token, "action": "past", **row}, follow_redirects=False)
+    assert saved.headers["location"] == f"{url}?step=past_people"
+    page = client.get(saved.headers["location"]).text
+    assert page.count('name="past_name"') == 2 and 'value="Osk"' in page
+    client.post(url, data={"csrf": token, "action": "roll_rest"})
+    two = {k: [v, ""] for k, v in row.items()}
+    two["past_kind"][1], two["past_name"][1] = "companion", "Mara"
+    done = client.post(url, data={"csrf": token, "action": "finish", **two}, follow_redirects=False)
+    assert done.headers["location"] == "/campaigns/past"
+    assert "Mara" in client.get("/campaigns/past").text
+
+
 def test_a_d20_character_from_the_sample_pack(client: TestClient, tmp_path: Path) -> None:
     shutil.copytree(
         Path(__file__).parents[1] / "playtests" / "rules" / "sample",

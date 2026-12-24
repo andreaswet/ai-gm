@@ -2265,6 +2265,12 @@ details[open] > summary.group-head::after { content: "–"; }
 .free-text { display: grid; gap: var(--space-2); margin-block-start: var(--space-5); max-inline-size: 28rem; }
 .free-text input, .free-text textarea { padding: var(--space-2) var(--space-3); border: var(--stroke) solid var(--rule); border-radius: var(--radius); background: var(--card); color: var(--ink); }
 .free-text .button { justify-self: start; }
+.free-text select { min-block-size: 2.75rem; padding: var(--space-2) var(--space-3); border: var(--stroke) solid var(--rule); border-radius: var(--radius); background: var(--card); color: var(--ink); }
+.past-people { gap: var(--space-3); margin-block-start: var(--space-3); }
+.past-people fieldset { display: grid; grid-template-columns: 4rem 1fr; align-items: center; gap: var(--space-2); margin: 0; padding: 0; border: 0; }
+.past-people fieldset > * { margin: 0; min-inline-size: 0; }
+.past-people :is(input, select) { inline-size: 100%; }
+.past-people fieldset + fieldset { padding-block-start: var(--space-2); border-block-start: var(--stroke) solid var(--rule); }
 
 .to-list { display: inline-flex; align-items: center; min-block-size: 2.75rem; margin-block-end: var(--space-1); font-size: .9rem; }
 .detail-head { display: grid; grid-template-columns: minmax(5.5rem, 34%) minmax(0, 1fr); align-items: center; gap: var(--space-4) var(--space-5); }
@@ -2322,7 +2328,7 @@ details[open] > summary.group-head::after { content: "–"; }
 .creator-right .picked-ledger div { padding-block: var(--space-1) var(--space-2); }
 .creator-right .picked-ledger dd::first-letter { text-transform: uppercase; }
 .tags { list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin: 0; padding: 0; }
-.tags li { padding: 0 var(--space-2); border: var(--stroke) solid var(--paper-edge); border-radius: var(--radius); font-size: .95rem; }
+.tags li { overflow-wrap: anywhere; min-inline-size: 0; padding: 0 var(--space-2); border: var(--stroke) solid var(--paper-edge); border-radius: var(--radius); font-size: .95rem; }
 
 .creator-bar {
   position: sticky;

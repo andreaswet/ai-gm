@@ -42,6 +42,7 @@ from aigm.pipeline.sites import TYPES
 from aigm.pipeline.skies import CLIMATES
 from aigm.pipeline.tables import ROW_LIMIT, Asked, Row, Table
 from aigm.pipeline.threats import Threat
+from aigm.pipeline.treasure import amount
 from aigm.pipeline.walks import BY_BOAT, SIZE_MILES
 from aigm.pipeline.when import When
 from aigm.ruleset import (
@@ -1769,13 +1770,8 @@ def _place(index: int, row: dict[str, object], errors: list[str]) -> Entity | No
         else:
             attrs["kin"] = dict(kin)
     if "items" in row:  # what lies here from the start, kept by code (D-087, issue #569)
-        items = row["items"]
-        if not isinstance(items, dict) or not all(
-            isinstance(k, str) and k.strip() and type(n) is int and n >= 1 for k, n in items.items()
-        ):
-            errors.append(f"{label}: items needs a whole-number count of 1 or more by item name")
-        else:
-            attrs["items"] = {" ".join(k.split()): n for k, n in items.items()}
+        if (items := _amounts(row["items"], f"{label}: items", errors)) is not None:
+            attrs["items"] = items
     if "law" in row:  # who keeps the law here, or "none" (D-143)
         law = _text(row["law"], f"{label} law", errors)
         if law is not None and len(law.split()) > LAW_LIMIT:
@@ -1838,9 +1834,21 @@ def _specials(value: object, label: str, errors: list[str]) -> list[dict[str, st
     return rows
 
 
+def _amounts(value: object, label: str, errors: list[str]) -> JSON | None:
+    """Item names with how many of each; dice are kept until a campaign begins (D-338)."""
+    counts = {k: amount(n) for k, n in value.items()} if isinstance(value, dict) else {}
+    if not isinstance(value, dict) or not all(str(k).strip() and n for k, n in counts.items()):
+        errors.append(
+            f"{label} needs a whole-number count of 1 or more, or dice like 3d6 x 100, by item name"
+        )
+        return None
+    return {" ".join(k.split()): n for k, n in counts.items()}
+
+
 def _tasks(value: object, label: str, errors: list[str]) -> list[JSON]:
     """A place's hard tasks: id, name, roll, successes, and optional failures, time, points,
-    item, done and failed. The rules check the roll and the costs when a try is made."""
+    item, done, failed, a ``key`` that does it at once and what it ``opens`` (D-338). The
+    rules check the roll and the costs when a try is made."""
     if not isinstance(value, list) or not 1 <= len(value) <= 5:
         errors.append(f"{label}: tasks needs a list of 1 to 5 tasks")
         return []
@@ -1856,6 +1864,8 @@ def _tasks(value: object, label: str, errors: list[str]) -> list[JSON]:
         failed = row.get("failed")
         whole = {k: row.get(k) for k in ("successes", "failures") if k in row}
         time, points, item = row.get("time"), row.get("points"), row.get("item")
+        key = row.get("key")
+        opens = _amounts(row["opens"], f"{where}: opens", errors) if "opens" in row else None
         if any(v is None for v in texts.values()):
             continue
         if any(type(n) is not int or not 1 <= n <= 20 for n in whole.values()) or (
@@ -1878,6 +1888,8 @@ def _tasks(value: object, label: str, errors: list[str]) -> list[JSON]:
             errors.append(f"{where}: points needs whole amounts of 1 or more by name, such as hp")
         elif item is not None and not (isinstance(item, str) and item.strip()):
             errors.append(f"{where}: item must be an item's name")
+        elif key is not None and not (isinstance(key, str) and key.strip()):
+            errors.append(f"{where}: key must be an item's name")
         elif failed is not None and not (isinstance(failed, str) and failed.strip()):
             errors.append(f"{where}: failed must be text")
         elif "blocks" in row and not isinstance(row["blocks"], bool):
@@ -1891,9 +1903,8 @@ def _tasks(value: object, label: str, errors: list[str]) -> list[JSON]:
         else:
             task: JSON = {k: " ".join(v.split()) for k, v in texts.items() if v}
             task.update(whole)
-            for key, extra in (("time", time), ("points", points), ("item", item)):
-                if extra is not None:
-                    task[key] = extra
+            extras = {"time": time, "points": points, "item": item, "key": key, "opens": opens}
+            task.update({k: v for k, v in extras.items() if v is not None})
             if failed is not None:
                 task["failed"] = " ".join(failed.split())
             if row.get("blocks") is True:
@@ -1950,6 +1961,8 @@ TASK_KEYS = (
     "failed",
     "blocks",
     "trap",
+    "key",
+    "opens",
 )
 LAW_LIMIT = 12
 """Words in who keeps a place's law, such as "the town watch" (D-143)."""

@@ -10,6 +10,7 @@ card, checked by the ruleset; the name and history are flavour only and never ch
 
 from __future__ import annotations
 
+import re
 from collections.abc import Collection
 from string import Template
 
@@ -17,6 +18,7 @@ from aigm.core import CAMPAIGN_TARGET, GameState, apply_delta, display_name, ent
 from aigm.dice import Dice
 from aigm.finds import FINDS, GRIMOIRES, HIDDEN, IN_USE, in_use
 from aigm.pipeline.items import BORROWED, ITEMS, borrowed, carried, coin
+from aigm.pipeline.tasks import TASKS
 from aigm.ruleset import JSON, Coins, StateDelta, Traps, TreasureDeck
 
 TREASURE = "treasure"
@@ -29,6 +31,8 @@ CARD = "card"
 """A hand-placed treasure's rules-pack card ID, laid with all its powers (issue #623)."""
 POINTS_TO = "points_to"
 """A clue's place ID: where it leads (D-138)."""
+AMOUNT = re.compile(r"([1-9]\d?)d([1-9]\d{0,2})(?: ?x ?([1-9]\d{0,4}))?")
+"""An amount as dice, times a number."""
 FIELDS = ("category", "item", "effect", "spell", "skill", "name", "history")
 """What a hand-placed treasure names."""
 DRAWN = "drawn"
@@ -71,6 +75,24 @@ NAMED_SCHEMA: JSON = {
         },
     },
 }
+
+
+def amount(value: object) -> int | list[int] | None:
+    """How many of an item a pack gives: a whole number from 1, or dice such as "2d6" or
+    "3d6 x 1000" as [count, sides, times]; ``None`` for anything else (D-338)."""
+    if type(value) is int:
+        return value if value >= 1 else None
+    match = AMOUNT.fullmatch(value) if isinstance(value, str) else None
+    return [int(n or 1) for n in match.groups()] if match else None
+
+
+def roll_amounts(attrs: JSON, dice: Dice) -> None:
+    """Roll what a pack gave as dice, at a place and behind its tasks, once and for good."""
+    tasks = [t for t in attrs.get(TASKS) or [] if isinstance(t, dict)]
+    for goods in (attrs.get(ITEMS), *(t.get("opens") for t in tasks)):
+        for name, count in (goods or {}).items():
+            if isinstance(count, list):
+                goods[name] = sum(dice.roll(count[0], count[1], label=name)) * count[2]
 
 
 def finds(state: GameState) -> dict[str, JSON]:

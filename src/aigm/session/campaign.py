@@ -86,6 +86,7 @@ from aigm.pipeline.rounds import (
 from aigm.pipeline.sites import made_rumors, piece_count, torn_map
 from aigm.pipeline.story import latest_story
 from aigm.pipeline.threats import threat_line
+from aigm.pipeline.treasure import roll_amounts
 from aigm.pipeline.unread import Overfull, marked, unread_in
 from aigm.pipeline.walks import on_foot, walk_deltas, walk_time
 from aigm.ruleset import (
@@ -794,6 +795,9 @@ def _initialize_campaign(
     if setting is not None:
         for place in (*setting.places, *setting.people, *setting.nations):
             state.add(copy.deepcopy(place))
+        dice = Dice(turn_seed(seed, 0))
+        for place in setting.places:
+            roll_amounts(state.entities[place.id].attrs, dice)  # once, for good (D-338)
         scene.location = setting.start
         if chosen is not None:  # a ready-made start sets the place, people and pace (#233)
             scene.location = chosen.place
@@ -804,7 +808,6 @@ def _initialize_campaign(
                 scene.present.append(foe.id)
         state.has_map = setting.picture is not None
         # A prepared campaign's hidden record, rolled from the campaign seed (D-127).
-        dice = Dice(turn_seed(seed, 0))
         record = {
             "rumors": start_rumors(setting.rumors, dice, setting.rumors_in_order),
             "goal": start_goal(setting.goal, dice),
@@ -1057,6 +1060,9 @@ class CampaignSession:
             setting = load_setting(setting_id, data_dir) if setting_id is not None else None
             state.has_map = setting is not None and setting.picture is not None
             if setting is not None and (added := new_pack_entities(setting, store.entity_ids())):
+                added = copy.deepcopy(added)
+                for entity in added:
+                    roll_amounts(entity.attrs, Dice(turn_seed(campaign_seed, 0)))
                 store.add_to_initial_state(added)  # the pack grew since (D-141)
                 for entity in added:
                     state.add(copy.deepcopy(entity))

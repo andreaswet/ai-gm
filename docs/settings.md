@@ -321,7 +321,9 @@ always = true
 - **Items** are optional on a place: a table of item names and counts, coins
   included, such as `items = { Chainmail = 1, silver = 12 }`. They lie there
   from the start, kept by code like a dropped item (D-087): the party can pick
-  up what is listed and nothing else (issue #569).
+  up what is listed and nothing else (issue #569). An amount may be dice, as in
+  `silver = "3d6 x 100"`, rolled once when the campaign begins (D-338). Put the worth of a
+  thing no rules price in its name, as in `"pearl (50s)"`, so it isn't forgotten on the way.
 - **Treasure** is optional on a place: `treasure = 2` draws two cards from the
   rules pack's treasure deck the first time the party is there, with the
   turn's seeded dice, and lays them there as items (D-134). A special card
@@ -355,6 +357,10 @@ always = true
   it and otherwise takes the damage, armor not helping, as a treasure's trap.
   The damage may be a severity table instead (D-185): code rolls a die as big as
   the last row's `up_to` and uses the first row at or above it.
+  A task may be a lock (D-338): `opens = { silver = "3d6 x 100", ruby = 1 }` lists what is
+  behind it, amounts as for a place's items. Nobody can take it before; once the task is done
+  it lies at the place. With `key = "brass key"` whoever has that item with them does the
+  task at once, with no roll, time or cost.
 
 ```toml
 trap = { skill = "Evade", damage = [

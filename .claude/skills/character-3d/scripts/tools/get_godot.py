@@ -1,7 +1,7 @@
 """Fetches the Godot 4.6.3 program from the public Docker image barichello/godot-ci and checks its fingerprint.
 
 usage: python get_godot.py [/opt/c3d/godot]
-Only run this, and the program, after Andreas has said yes in the current thread (see SKILL.md, "Set up").
+Andreas has said yes to this version for every thread; ask him before another one (see SKILL.md, "Set up").
 Used where godotengine.org and Godot's GitHub releases cannot be reached.
 """
 

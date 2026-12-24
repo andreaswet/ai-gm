@@ -2,6 +2,10 @@
 
 Versions follow `major.minor.patch`: major when old recipes stop working, minor for a new method, look or limit (Andreas approves these first), patch for bug fixes. One pull request per version. To go back, revert that pull request; the approved models of every version stay in the project files under `3d-characters/benchmark/`.
 
+## 1.0.1 · 2026-12-24
+
+- Godot 4.6.3 with the known fingerprint may be fetched and run in every thread without asking first. Andreas said yes to this on 24 December 2026. Any other downloaded program, and any other version of Godot, still needs his yes.
+
 ## 1.0.0 · 2026-12-23
 
 First version. Built from the lessons of the first human, mallard and wolfkin (see `references/background.md`), then tried on a dwarf it had never seen.

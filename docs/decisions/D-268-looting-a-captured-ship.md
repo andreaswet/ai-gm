@@ -10,7 +10,7 @@
 - **Goods and prices come from a list in the rules pack** (`[sea.goods]`). Code refuses anything else in another ship's hold. A pack without a list plays as D-264 says.
 - **How the party fights matters.** For each quarter of her hull shot away, every full slot is ruined on a 1 in 6. A ship that sinks takes all of it down.
 - **The cabin, once for each ship:** a chest of silver by the pack's dice, and always one document: a letter, a manifest or a chart. Dice say which, and the GM says what is in it. It is meant to lead to the next adventure.
-- **Special items come by a percentage chance, and rarely.** Andreas: "I guess you should make it a percentage chance to find special items" and "I think it should be rarer across the board." Code rolls for a relic in each cabin. The chance depends on the kind of ship, and every cabin without one makes the next chance a little better, until one is found. Each relic exists once in a campaign.
+- **Special items come by a percentage chance, and rarely.** Andreas: "I guess you should make it a percentage chance to find special items" and "I think it should be rarer across the board." Code rolls for a relic in each cabin. The chance depends on the kind of ship, and every cabin without one makes the next chance a little better, until one is found. No cabin gives a relic that somebody has, or that a cabin has given before.
 - **The panel shows prices,** and "as much as fits" takes the dearest goods first.
 
 **How we read it** (easy to change, all in the pack except the 1 in 6): the prices, how full each kind of ship is, the silver, and the chances for a relic.

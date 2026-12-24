@@ -34,7 +34,8 @@ if TYPE_CHECKING:
     from aigm.rulesets.d20_dr.ships import ShipType
 
 CABINS = "cabins"
-"""On a character: the cabins the party has searched since it last found a relic in one."""
+"""On a character: how many cabins the party has searched ``since`` it last found a relic in
+one, and the ``relics`` it ever found in them."""
 PAPERS = ("letter", "manifest", "chart")
 """The one document in every cabin. What it says is the GM's."""
 CABIN = "cabin"
@@ -130,10 +131,10 @@ def ruin(changes: Changes, ship: str, block: JSON, was: int, dice: Dice) -> None
     """Each quarter of her hull shot away since it held ``was`` may ruin some of her cargo."""
     top, slots = block["max_hp"], block.get("laden", 0) + block["cargo"]
     gone = [QUARTERS * (top - hp) // top for hp in (was, block["hp"])]
-    if gone[1] <= gone[0] or not slots:
-        return
-    name = changes.name(ship)
-    lost = sum(n == 1 for n in dice.roll(slots, RUINED, label=f"{BACKGROUND}{name} cargo"))
+    name, lost = changes.name(ship), 0
+    for _ in range(gone[1] - gone[0]):
+        if left := slots - lost:
+            lost += sum(n == 1 for n in dice.roll(left, RUINED, label=f"{BACKGROUND}{name} cargo"))
     if not lost:
         return
     held, laden = hold.goods(block), block.get("laden", 0)
@@ -203,16 +204,32 @@ def _relic(
     pack: RulesPack, changes: Changes, kind: Kind, pcs: Sequence[str], dice: Dice
 ) -> str | None:
     """The relic in a cabin, by a chance that rises with every cabin that had none. One that
-    is already in the game is never found again."""
+    somebody has, or that a cabin has given before, is not found."""
     assert pack.sea is not None
-    known = {item for eid in changes.ids() for item in changes[eid].get("items") or {}}
-    left = [name for name in (pack.magic.relics if pack.magic else ()) if name not in known]
+    held = {item for eid in changes.ids() for item in changes[eid].get("items") or {}}
+    logs = [changes[eid][CABINS] for eid in changes.ids() if CABINS in changes[eid]]
+    found = sorted({name for log in logs for name in log["relics"]})
+    left = [n for n in (pack.magic.relics if pack.magic else ()) if n not in {*held, *found}]
     if not left or not kind.relic:
         return None
-    since = max((changes[eid].get(CABINS, 0) for eid in changes.ids()), default=0)
+    since = max((log["since"] for log in logs), default=0)
     (n,) = dice.roll(1, 1000, label=f"{BACKGROUND}a relic in the cabin")
-    found = n <= kind.relic + pack.sea.relic_rise * since
-    for eid in changes.ids():  # the whole party shares one count
+    relic = None
+    if n <= kind.relic + pack.sea.relic_rise * since:
+        relic = left[dice.roll(1, len(left), label="which relic")[0] - 1]
+        found.append(relic)
+    for eid in changes.ids():  # the whole party shares one log
         if eid in pcs or CABINS in changes[eid]:
-            changes.set(eid, CABINS, 0 if found else since + 1)
-    return left[dice.roll(1, len(left), label="which relic")[0] - 1] if found else None
+            changes.set(eid, CABINS, {"since": 0 if relic else since + 1, "relics": found})
+    return relic
+
+
+def log_ok(value: object) -> bool:
+    return (
+        isinstance(value, dict)
+        and set(value) == {"since", "relics"}
+        and type(value["since"]) is int
+        and value["since"] >= 0
+        and isinstance(value["relics"], list)
+        and all(isinstance(name, str) for name in value["relics"])
+    )

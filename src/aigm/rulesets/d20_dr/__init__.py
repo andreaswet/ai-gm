@@ -2754,7 +2754,7 @@ class D20DR:
         if delta.path == notoriety.NOTORIETY:
             return type(value) is int and 0 <= value <= notoriety.MOST
         if delta.path == loot.CABINS:
-            return type(value) is int and value >= 0
+            return loot.log_ok(value)
         low, high = self.pack.ability_range
         if delta.path in ABILITIES:
             return type(value) is int and low <= value <= high

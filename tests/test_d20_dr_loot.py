@@ -90,6 +90,8 @@ def test_a_battered_hull_ruins_cargo(rs):
     block, notes = hit(goods, 10, 1, 6, 2, 3)  # one slot in three is hit, and it is the third
     assert block["hold"] == {"Barley": 2} and block["cargo"] == 2
     assert notes[-1] == "Part of the cargo of The Raven is ruined: 1 slot."
+    block, _ = hit(goods, 20, 1, 6, 6, 1, 6, 3, 2)  # two quarters in one hit are two checks
+    assert block["cargo"] == 1
     block, _ = hit({"laden": 2}, 10, 1, 1, 1, 1)  # before the GM has picked her goods
     assert (block["laden"], block["hold"]) == (0, {})
 
@@ -130,7 +132,7 @@ def test_a_cabin_holds_silver_a_document_and_rarely_a_relic(rs):
     assert ann["items"]["manifest from The Raven"] == 1 and len(notes) == 1
     had = state["entities"]["ann"].get("coins", {}).get("silver", 0)
     assert ann["coins"]["silver"] == had + 35
-    assert after["entities"]["bo"]["cabins"] == ann["cabins"] == 1
+    assert after["entities"]["bo"]["cabins"] == ann["cabins"] == {"since": 1, "relics": []}
     assert rs.panel("ann", after).buttons[0].reason == "Her cabin has been searched"
     with pytest.raises(IntentError, match="has been searched"):
         rs.resolve(Action("prize", "ann", {"way": "cabin"}), after, Dice(1))
@@ -138,16 +140,20 @@ def test_a_cabin_holds_silver_a_document_and_rarely_a_relic(rs):
 
 def test_each_cabin_without_a_relic_makes_the_next_chance_better(rs):
     state = _state(rs)
-    state["entities"]["bo"]["cabins"] = 4  # 1% and four times half a percent
+    state["entities"]["bo"]["cabins"] = {
+        "since": 4,
+        "relics": [],
+    }  # 1% and four times half a percent
     assert len(_search(rs, state, 1, 1, 1, 31)[1]) == 1
     after, notes = _search(rs, state, 1, 1, 1, 30, 1)
     relic = next(iter(rs.pack.magic.relics))
     assert notes[1] == f"Among it lies a relic: {relic}."
     assert after["entities"]["ann"]["items"][relic] == 1
-    assert after["entities"]["bo"]["cabins"] == 0
+    assert after["entities"]["bo"]["cabins"] == {"since": 0, "relics": [relic]}
+    after["entities"]["ann"]["items"].pop(relic)  # used up
     after["entities"]["raven"]["ship"].pop("looted")
     _, notes = _search(rs, after, 1, 1, 1, 1, 1)
-    assert relic not in notes[1]  # there is only one of each in the game
+    assert relic not in notes[1]  # no cabin gives the same one twice
 
 
 def test_a_boat_without_a_cabin_offers_none(rs):

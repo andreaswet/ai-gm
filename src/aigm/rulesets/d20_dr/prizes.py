@@ -15,7 +15,7 @@ from aigm.core.delta import SCENE_TARGET
 from aigm.core.names import entity_title
 from aigm.core.state import IN_SIGHT_OF, LAST_PLACE, SIGHTED
 from aigm.ruleset import JSON, Button, IntentError, Panel, PanelRow, StateDelta
-from aigm.rulesets.d20_dr import nations, others, sailing, sheet, ships, yard
+from aigm.rulesets.d20_dr import notoriety, others, sailing, sheet, ships, yard
 from aigm.rulesets.d20_dr.sea import STORES, Spirits
 from aigm.rulesets.d20_dr.sheet import ROUND, Changes
 from aigm.rulesets.d20_dr.ships import ShipType
@@ -81,7 +81,8 @@ def won(changes: Changes, state: JSON, actor: str, pack: RulesPack) -> None:
         _set(changes, pair.other, broken=True)
         changes.notes.append(f"{changes.name(pair.other)} is taken.")
         if pack.sea is not None:
-            nations.beaten(pack.sea.nations, changes, pair.other)
+            pcs = state.get("party") or [actor]
+            notoriety.beaten(pack.sea, changes, pair.other, pcs)
 
 
 def panel(state: JSON, actor: str, types: Mapping[str, ShipType]) -> Panel | None:

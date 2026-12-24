@@ -161,6 +161,8 @@ characters.
 - The People page starts with the setting's nations, if it has any: name, step and meter as for
   a person, and one line on what a low or high standing does (D-256). They have no portrait and
   no profile. Groups the story names are not listed. A ship's flag is part of its name.
+- A notorious party sees its number among the ship's stores, after them and before the weather
+  ("Notoriety: 34 of 100 · draws hunters"). At 0 it is not shown (D-258).
 - Before the ship leaves, the course line says how far, how long and when it arrives. When people
   who don't travel with the party are in the scene, "Who sails with you?" lists them unticked, and
   the main button says "Leave them and set sail" until all are ticked.

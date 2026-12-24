@@ -58,17 +58,39 @@ def shut(nation: JSON) -> bool:
     return standing.group_score(nation) <= standing.DISLIKES
 
 
-def beaten(numbers: Nations, changes: Changes, ship: str) -> None:
-    """The party has beaten ``ship``: its nation thinks less of them, and its rivals more."""
+def coldest(changes: Changes) -> str | None:
+    """The nation that likes the party least, or ``None`` when even that one is Friendly."""
+    held = _all(changes)
+    nid = min(held, key=lambda n: standing.group_score(held[n]), default=None)
+    return None if nid is None or standing.friendly(held[nid]) else nid
+
+
+def friend_against(changes: Changes, ship: str) -> str | None:
+    """A Friendly nation that is a rival of the one whose flag ``ship`` flies."""
+    foe = changes[ship].get(FLAG)
+    return next(
+        (
+            nid
+            for nid, nation in _all(changes).items()
+            if standing.friendly(nation) and foe in nation.get(standing.RIVALS, ())
+        ),
+        None,
+    )
+
+
+def beaten(numbers: Nations, changes: Changes, ship: str) -> bool:
+    """The party has beaten ``ship``: its nation thinks less of them, and its rivals more.
+    Returns whether it counted: a nation's ship, and not one counted before."""
     place, held = changes[ship], _all(changes)
     nation = held.get(place.get(FLAG, ""))
     if nation is None or place.get(KNOWS):
-        return
+        return False
     changes.set(ship, KNOWS, True)
     _move(changes, place[FLAG], numbers.beaten)
     for rival in nation.get(standing.RIVALS, ()):
         if rival in held:
             _move(changes, rival, numbers.rivals)
+    return True
 
 
 def _move(changes: Changes, nid: str, points: int) -> None:

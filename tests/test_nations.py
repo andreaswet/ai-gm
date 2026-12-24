@@ -118,7 +118,7 @@ def test_a_friendly_nations_shipwrights_ask_less(rs):
     assert cost(40).endswith("the cost is 3200 silver.")
 
 
-def _met(pack, rules, score: int):  # noqa: F811
+def _met(pack, rules, score: int, fame: int = 0):  # noqa: F811
     """Voyages on which the sample's patrol, the only meeting left, is met."""
     sea = rules.pack.sea
     only = tuple(m for m in sea.meetings if m.id == "patrol")
@@ -128,6 +128,8 @@ def _met(pack, rules, score: int):  # noqa: F811
     for nid, nation in (("north", NORTH), ("south", SOUTH)):
         attrs = {k: v for k, v in nation.items() if k != "kind"}
         state.entities[nid] = Entity(nid, "faction", {**attrs, "standing": {"score": score}})
+    if fame:
+        state.entities["ann"].attrs["notoriety"] = fame
     corner = pack.atlas.maps["isles"].point((13, 0))
     held = _course(pack, rules, state, None, corner, (100000, 100000), corner)
     for seed in range(40):

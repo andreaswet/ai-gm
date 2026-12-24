@@ -58,6 +58,7 @@ from aigm.rulesets.d20_dr import (
     fight,
     growth,
     nations,
+    notoriety,
     others,
     panel,
     pets,
@@ -155,6 +156,7 @@ CODE_ONLY = (
     "coins",
     "own_ship",
     "captain",
+    notoriety.NOTORIETY,
 )
 """Sheet entries a model may not create; the rules set them (issue #315)."""
 NOT_FIGHTERS = ("place", "item")
@@ -549,6 +551,7 @@ class D20DR:
                         "params": {"properties": {"upgrade": upgrade}},
                     },
                 },
+                *self._bribe_schema(),
                 {
                     "description": "Load (slots above 0) or unload (below 0) cargo slots on "
                     "the party's ship; what it is worth is the GM's call.",
@@ -773,6 +776,19 @@ class D20DR:
             **self._foe_kinds(),
         }
 
+    def _bribe_schema(self) -> list[JSON]:
+        fame = self.pack.sea.notoriety if self.pack.sea is not None else None
+        if fame is None:
+            return []
+        text = (
+            "Pay the officials of a nation's port to forget the ships the party beat: "
+            f"{fame.bribe} silver takes one point off its notoriety. Give the silver offered; "
+            "leave it out to pay off everything. Code takes the silver."
+        )
+        params = {"properties": {"silver": {"type": "integer"}}}
+        kind = {"const": "pay_officials"}
+        return [{"description": text, "properties": {"kind": kind, "params": params}}]
+
     def _foe_kinds(self) -> JSON:
         """The foe kinds the intent AI picks from on a foe's first fight (D-054)."""
         foes = self.pack.gear.foes
@@ -808,6 +824,7 @@ class D20DR:
             "provision": self._provision,
             "repair_ship": self._repair_ship,
             "upgrade_ship": self._upgrade_ship,
+            "pay_officials": self._pay_officials,
             "stow_cargo": self._stow_cargo,
             "crew_event": self._crew_event,
             "crew_specialist": self._crew_specialist,
@@ -1382,7 +1399,7 @@ class D20DR:
             None if spot else port,
             course,
             sailing.ahead(course),
-            voyage.stores_left(block),
+            (*voyage.stores_left(block), *notoriety.facts(self.pack.sea, changes)),
             f"{name} can't sail mid-fight"
             if state.get("fight")
             else f"The party is not aboard {name}"
@@ -1485,6 +1502,22 @@ class D20DR:
         sea = nations.prices(sea, changes, here)
         yard.upgrade(sea.upgrades, changes, here, block, action.params)
         return self._done(here, "an upgrade", changes)
+
+    def _pay_officials(
+        self, action: Action, state: JSON, changes: Changes, dice: Dice
+    ) -> Resolution:
+        """Bribes in a port a nation holds, even one shut to the party's ship (D-258)."""
+        if state.get("fight"):
+            raise IntentError("no one takes a bribe mid-fight")
+        if self.pack.sea is None:
+            raise IntentError("this game has no ships at sea")
+        who, pcs = action.actor, self._pcs(state, action.actor)
+        place = (state.get("scene") or {}).get("location")
+        paid = action.params.get("silver")
+        if why := notoriety.pay(self.pack.sea, changes, who, pcs, place, paid):
+            return Resolution(False, why)
+        summary = f"{changes.name(who)} pays the officials"
+        return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
 
     def _stow_cargo(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         here, block, _ = self._at_rest(action, state, changes)
@@ -1841,7 +1874,7 @@ class D20DR:
         going = seafight.end_round(sail)
         for foe in sail.fight["foes"]:
             if foe in changes and not sail.able(foe) and not sail.spot(foe).get("gone"):
-                nations.beaten(sea.nations, changes, foe)
+                notoriety.beaten(sea, changes, foe, self._pcs(state, action.actor))
         changes.tick(1)
         changes.deltas.append(StateDelta("set", "@fight", "", sail.fight if going else None))
         if not going and not sail.fight.get("boarded"):
@@ -2643,6 +2676,8 @@ class D20DR:
             return value is None or ships.ship_place(state, value) == value
         if delta.path == "captain":
             return type(value) is bool
+        if delta.path == notoriety.NOTORIETY:
+            return type(value) is int and 0 <= value <= notoriety.MOST
         low, high = self.pack.ability_range
         if delta.path in ABILITIES:
             return type(value) is int and low <= value <= high

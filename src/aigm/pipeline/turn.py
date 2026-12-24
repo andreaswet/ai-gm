@@ -2719,6 +2719,8 @@ class TurnPipeline:
         units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
         spent = spent_by_rules(start, new_state, self._gear(start), self._gear(new_state))
         earned = earned_by_rules(start, new_state, units)  # nor paid twice
+        for eid, paid in earned_by_rules(new_state, start, units).items():  # coins they took
+            spent.setdefault(eid, {}).update(paid)
         got = got_by_rules(start, new_state, self._gear(start), self._gear(new_state))
         beaten, gear = self._beaten(new_state), self._gear(new_state)
         # Here at the start of the turn: died since, or left behind as the party moved on.

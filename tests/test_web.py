@@ -3004,7 +3004,7 @@ def test_no_board_no_board_section(client: TestClient, tmp_path: Path) -> None:
     assert 'class="board-svg"' not in client.get("/campaigns/road").text
 
 
-def test_the_play_page_draws_a_sea_fight_on_hexes(client: TestClient, tmp_path: Path) -> None:
+def _sea_campaign(tmp_path: Path) -> Path:
     root = Path(__file__).parents[1] / "playtests"
     data = tmp_path / "campaigns"
     shutil.copytree(root / "rules" / "d20_dr-sample", data / "rules" / "d20_dr-sample")
@@ -3018,6 +3018,11 @@ def test_the_play_page_draws_a_sea_fight_on_hexes(client: TestClient, tmp_path: 
         rules_pack="d20_dr-sample",
         data_dir=data,
     )
+    return path
+
+
+def test_the_play_page_draws_a_sea_fight_on_hexes(client: TestClient, tmp_path: Path) -> None:
+    path = _sea_campaign(tmp_path)
     with sqlite3.connect(path) as db:
         (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
         state = json.loads(raw)
@@ -3354,3 +3359,30 @@ def test_last_time_recap_is_ready_after_a_story_so_far(web_config: Path) -> None
     assert "Last time" in card and "You crossed the river and met Brenna." in card
     assert "Play on" in card and "Your jobs" not in card  # no accepted job yet
     assert page.index('<aside class="recap"') < page.index('id="latest-turn"')
+
+
+def test_a_captured_ship_waits_beside_the_story_for_a_choice(
+    client: TestClient, tmp_path: Path
+) -> None:
+    """D-255: no drawer to open, and what is hard to take back is asked first."""
+    path = _sea_campaign(tmp_path)
+    with sqlite3.connect(path) as db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        hero = next(e for e in state["entities"].values() if e["kind"] == "character")
+        hero["own_ship"] = "gull"
+        ships = {"gull": {"boarded": "raven"}, "raven": {"boarded": "gull", "broken": True}}
+        for sid, more in ships.items():
+            ship = {"type": "cog", **more}
+            state["entities"][sid] = {"kind": "place", "name": sid, "scale": "area", "ship": ship}
+        state["scene"]["location"] = "gull"
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    token = login(client)
+    client.post("/campaigns/sea/turn", data={"action": "I look at her.", "csrf": token})
+    page = client.get("/campaigns/sea").text
+    assert '<details class="fight-panel docked" open>' in page and 'id="open-rest"' not in page
+    assert "raven sinks with everything still aboard." in page and "Yes, sink raven" in page
+    form = {"button": "prize:command", "option": "adrift", "after": "1", "csrf": token}
+    client.post("/campaigns/sea/press", data=form)
+    page = client.get("/campaigns/sea").text
+    assert "fight-panel" not in page and "Turn 2" in page

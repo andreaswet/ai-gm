@@ -268,7 +268,7 @@
   {% if (latest or (summary and summary.sailed)) and not waiting and not ended %}<li class="settings-undo">{{ undo_fold() }}</li>{% endif %}
 {% endblock %}
 {% block page %}
-  {% set rest_panel = panel and not turn_of and not in_fight %}
+  {% set rest_panel = panel and not turn_of and not in_fight and not panel.docked %}
   {% set orders_each = summary and summary.party|length > 1 and not in_fight and not turn_of and not waiting and not ended %}
   <div class="wrapper">
     <div class="folio single-play">
@@ -621,7 +621,7 @@
           <form method="dialog"><button class="button secondary">Close</button></form>
         </header>
       {% else %}
-      <details class="fight-panel"{% if turn_of %} open{% endif %}>
+      <details class="fight-panel{% if panel.docked %} docked{% endif %}"{% if turn_of or panel.docked %} open{% endif %}>
         <summary>{{ heading }}{% if turn_of %} · your move{% endif %}{% if my_hp %}<span class="fight-summary-hp">{{ my_hp.name }} {{ my_hp.hp[0] }} / {{ my_hp.hp[1] }} HP</span>{% endif %}</summary>
       {% endif %}
         <div class="fight-body">
@@ -674,9 +674,10 @@
         {% if grouped or shared %}<h3 class="fight-group-name" id="fight-group-{{ gid or 'other' }}">{% if grouped %}{{ gname }}{% if shared %} on {{ shared }}{% endif %}{% else %}Target: {{ shared }}{% endif %}</h3>{% endif %}
         <div class="fight-actions">
         {% for button in group_buttons %}
-        {% if button.options|length > 1 %}
+        {% if button.options|length > 1 or button.confirm %}
         <details class="fight-pick" name="fight-pick">
           <summary class="button secondary"><span>{{ button.label }}{% if button.roll %}<span class="fight-roll">{{ button.roll }}</span>{% endif %}</span></summary>
+          {% if button.confirm %}<p class="fight-confirm">{{ button.confirm }}</p>{% endif %}
           <div class="fight-targets" role="group" aria-label="{{ button.label }}: pick one">
           {% for value, label in button.options %}
           {% call press_form(button, value) %}{{ label }}{% if button.option_rolls[loop.index0] %}<span class="fight-roll">{{ button.option_rolls[loop.index0] }}</span>{% endif %}{% endcall %}
@@ -724,9 +725,10 @@
         </section>
         {# One turn order section: who acts in which order, HP, and each one's position; whoever
            acts now is red with a pointer. On a wide screen it sits above the buttons (D-200). #}
+        {% set rows_name = "Turn order" if turn_of else "At a glance" if panel.docked else "Who is here" %}
         <details class="fight-status" data-wide-open>
-          <summary>{{ "Turn order" if turn_of else "Who is here" }}</summary>
-          <h3 class="kicker">{{ "Turn order" if turn_of else "Who is here" }}</h3>
+          <summary>{{ rows_name }}</summary>
+          <h3 class="kicker">{{ rows_name }}</h3>
           <ol class="fight-order">
             {% for row in panel.rows %}
             <li{% if turn_of and row.id == turn_of %} class="is-actor" aria-current="true"{% endif %}>

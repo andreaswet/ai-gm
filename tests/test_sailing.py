@@ -262,6 +262,9 @@ def test_the_day_picks_what_is_met_and_its_ships_are_real(pack: SettingPack, rul
         meeting = next(m for m in rules.pack.sea.meetings if m.id == row)  # type: ignore[union-attr]
         assert done.resolution.details["met"].startswith(meeting.text)
         assert {e.attrs["ship"]["type"] for e in sighted} == {k for k, _ in meeting.ships}
+        for ship in sighted:  # how full a trader is, is settled before anyone looks (D-268)
+            if ship.attrs["ship"]["type"] == "cog" and row != "patrol":
+                assert 6 <= ship.attrs["ship"]["laden"] <= 8
         sail = "A sail is sighted." in done.resolution.details["notes"]
         assert sail == (row in SHIPS)
         assert meeting.text not in " ".join(done.resolution.details["notes"])

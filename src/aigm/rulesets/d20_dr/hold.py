@@ -9,6 +9,7 @@ ship carries, and a ship that has no ``hold`` yet still waits for that.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 
 from aigm.ruleset import JSON, IntentError
 
@@ -35,7 +36,12 @@ def goods(block: JSON) -> dict[str, int]:
 
 
 def free(block: JSON) -> int:
-    return block["cargo_max"] - block["cargo"]
+    """The empty slots; the full ones whose goods nobody has picked yet count as full."""
+    return block["cargo_max"] - block["cargo"] - block.get("laden", 0)
+
+
+def slots(count: int) -> str:
+    return f"{count} slot{'' if count == 1 else 's'}"
 
 
 def filled(held: dict[str, int]) -> JSON:
@@ -76,17 +82,19 @@ def take(held: dict[str, int], what: str, slots: int) -> None:
         del held[what]
 
 
-def move(source: JSON, into: JSON, what: str | None = None) -> tuple[JSON, JSON, dict[str, int]]:
-    """Shift what fits of ``what``, or of everything, from one ship's hold to another's: the
-    new entries of both blocks, and the slots moved."""
+def move(
+    source: JSON, into: JSON, order: Iterable[str] | None = None
+) -> tuple[JSON, JSON, dict[str, int]]:
+    """Shift what fits of the goods in ``order``, or of everything, from one ship's hold to
+    another's: the new entries of both blocks, and the slots moved."""
     left, held, room = goods(source), goods(into), free(into)
     moved: dict[str, int] = {}
-    for name in [what] if what is not None else list(left):
-        slots = min(left[name], room)
-        if slots > 0:
-            take(left, name, slots)
-            add(held, name, slots)
-            moved[name], room = slots, room - slots
+    for name in list(left if order is None else order):
+        count = min(left[name], room)
+        if count > 0:
+            take(left, name, count)
+            add(held, name, count)
+            moved[name], room = count, room - count
     return filled(left), filled(held), moved
 
 

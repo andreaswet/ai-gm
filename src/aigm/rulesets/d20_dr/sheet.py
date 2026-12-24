@@ -14,7 +14,7 @@ from aigm.dice import Dice
 from aigm.ruleset import JSON, StateDelta
 from aigm.rulesets.d20_dr import effects, features
 from aigm.rulesets.d20_dr.pack import ABILITIES, BrokenRow, RulesPack
-from aigm.rulesets.d20_dr.rolls import Roll, roll_of
+from aigm.rulesets.d20_dr.rolls import Roll, roll, roll_of
 
 ROUND = 1
 MINUTE = 10
@@ -72,12 +72,6 @@ class Changes:
         if rounds > 0:
             self.clock += rounds
             self.deltas.append(StateDelta("add", "@clock", "", rounds))
-
-
-def roll(dice: Dice, spec: Roll, label: str) -> int:
-    if not spec.count:
-        return spec.bonus
-    return sum(dice.roll(spec.count, spec.sides, label=label)) + spec.bonus
 
 
 def ability(char: JSON, name: str, clock: int) -> int:

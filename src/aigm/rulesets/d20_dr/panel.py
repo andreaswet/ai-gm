@@ -236,7 +236,7 @@ def panel(rules: D20DR, actor: str, state: JSON) -> Panel | None:
             f"Round {fight_now.get('round', 1)}", rows, buttons(rules, actor, state, ground)
         )
     treat = _treat_button(rules, actor, state)
-    prize = prizes.panel(state, actor, rules.pack.ships)
+    prize = prizes.panel(state, actor, rules.pack)
     if prize is not None:  # the wounded are still treated here, but no one rests
         return replace(prize, buttons=(*prize.buttons, treat)) if treat else prize
     if treat is None:

@@ -51,6 +51,7 @@ COUNTS = (
     "rum",
     "unarmed",
     "deck_guns",
+    "laden",
 )
 """Ship entries that are whole numbers of zero or more."""
 MODIFIERS = ("agility", "skill")
@@ -72,6 +73,8 @@ KEYS = frozenset(
         "voyage",
         "course",
         "hold",
+        "loot",
+        "searched",
         "broken",
         "prize_at",
         "shared_at",
@@ -110,6 +113,8 @@ class ShipType:
     wind: str = "normal"
     oars: int = 0
     traits: frozenset[str] = frozenset()
+    loot: str = ""
+    """What kind of prize it is, see ``loot``."""
 
     def attacks_now(self, weapon: str, hp: int, max_hp: int) -> int:
         """How many attacks ``weapon`` makes with the hull at ``hp`` of ``max_hp``."""
@@ -169,6 +174,7 @@ def read(data: Mapping[str, Any]) -> dict[str, ShipType]:
             wind=str(row.get("wind", "normal")),
             oars=_whole(row, "oars", where, 0) if "oars" in row else 0,
             traits=frozenset(traits),
+            loot=str(row.get("loot", "")),
             **guns,
         )
         if ship.wind not in WIND_KINDS:
@@ -246,7 +252,9 @@ def _value_ok(key: str, value: object, types: Mapping[str, ShipType]) -> bool:
         return True
     if key in ("morale",):
         return value is None or type(value) is int
-    if key in ("sunk", "broken"):
+    if key == "loot":
+        return isinstance(value, str)
+    if key in ("sunk", "broken", "searched"):
         return type(value) is bool
     if key == "boarded":
         return value is None or isinstance(value, str)
@@ -347,7 +355,7 @@ def whole_ok(value: JSON, types: Mapping[str, ShipType]) -> bool:
         and whole["crew"] <= whole["crew_max"]
         and whole["crew_min"] <= whole["crew_max"]
         and whole["cargo_max"] == types[value["type"]].cargo  # the type's own, for every ship
-        and whole["cargo"] <= whole["cargo_max"]
+        and whole["cargo"] + whole.get("laden", 0) <= whole["cargo_max"]
         and whole["cargo"] == sum(hold.goods(whole).values())
         and all(m in ("broadsides", "small_arms") for m in whole["misfired"])
     )

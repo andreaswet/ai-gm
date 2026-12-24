@@ -40,13 +40,13 @@ from aigm.ruleset import (
     Helm,
     HitChance,
     IntentError,
-    OpenHold,
     Panel,
     Passage,
     Pick,
     Resolution,
     RollCard,
     SheetView,
+    ShipHold,
     StateDelta,
     StoryOnly,
     UnknownTargetError,
@@ -60,6 +60,7 @@ from aigm.rulesets.d20_dr import (
     fight,
     growth,
     guns,
+    loot,
     nations,
     notoriety,
     others,
@@ -160,6 +161,7 @@ CODE_ONLY = (
     "own_ship",
     "captain",
     notoriety.NOTORIETY,
+    loot.CABINS,
 )
 """Sheet entries a model may not create; the rules set them (issue #315)."""
 NOT_FIGHTERS = ("place", "item")
@@ -487,7 +489,7 @@ class D20DR:
                     "boarding: the party takes command of it (old: what becomes of the "
                     "party's own ship), casts off from it, or scuttles it; or it shifts "
                     "the ship's cargo to its own hold (what: one of the goods, or left out "
-                    "for all that fits).",
+                    "for all that fits), or searches the captain's cabin.",
                     "properties": {
                         "kind": {"const": "prize"},
                         "params": {
@@ -1318,23 +1320,31 @@ class D20DR:
     def _prize(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         way, old = action.params.get("way"), action.params.get("old", "adrift")
         if way == "cargo":
-            summary = prizes.plunder(
-                changes, state, action.actor, action.params.get("what"), self.pack.ships
-            )
+            what = action.params.get("what")
+            summary = prizes.plunder(changes, state, action.actor, what, self.pack)
             notes = {"notes": changes.notes}
             return Resolution(True, summary, deltas=changes.deltas, details=notes)
         pcs, spirits = self._pcs(state, action.actor), self.pack.sea and self.pack.sea.spirits
+        if way == "cabin":
+            summary, found = prizes.search(changes, state, action.actor, pcs, self.pack, dice)
+            slip = [["Found", ", ".join(found)]]
+            told = {"notes": changes.notes, "papers": True, "test_label": "Cabin", "slip": slip}
+            return Resolution(True, summary, deltas=changes.deltas, details=told)
         summary = prizes.settle(
             changes, state, action.actor, pcs, way, old, self.pack.ships, spirits
         )
         return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
 
-    def hold_to_fill(self, state: JSON) -> OpenHold | None:
-        return prizes.hold_to_fill(Changes(state), state, _heroes(state)[0], self.pack.ships)
+    def ship_holds(self, state: JSON) -> tuple[ShipHold, ...]:
+        return prizes.ship_holds(Changes(state), state, _heroes(state)[0], self.pack)
 
-    def fill_hold(self, state: JSON, goods: Sequence[object]) -> tuple[list[StateDelta], list[str]]:
+    def trade_goods(self) -> Mapping[str, str]:
+        goods = self.pack.sea.goods if self.pack.sea is not None else {}
+        return {name: row.text for name, row in goods.items()}
+
+    def fill_holds(self, state: JSON, rows: Sequence[object]) -> tuple[list[StateDelta], list[str]]:
         changes = Changes(state)
-        refused = prizes.fill_hold(changes, state, _heroes(state)[0], goods, self.pack.ships)
+        refused = prizes.fill_holds(changes, state, _heroes(state)[0], rows, self.pack)
         return changes.deltas, refused
 
     def _own(self, changes: Changes, ship: str, pcs: list[str], captain: str) -> None:
@@ -1866,6 +1876,9 @@ class D20DR:
                 raise IntentError(f"{changes.name(enemy)} is lashed to another ship")
             if enemy_block.get("broken"):
                 raise IntentError(f"{changes.name(enemy)} has surrendered: there is no fight")
+            name = changes.name(enemy)
+            if laden := loot.lade(sea, self.pack.ships, enemy_block, dice, name):  # not met at sea
+                changes.set(enemy, "ship", {**changes[enemy]["ship"], **laden})
             env = params.get("environment")
             env = env if isinstance(env, str) else None
             lies = sailing.lie(changes, here, enemy, self.pack.ships)
@@ -2740,6 +2753,8 @@ class D20DR:
             return type(value) is bool
         if delta.path == notoriety.NOTORIETY:
             return type(value) is int and 0 <= value <= notoriety.MOST
+        if delta.path == loot.CABINS:
+            return type(value) is int and value >= 0
         low, high = self.pack.ability_range
         if delta.path in ABILITIES:
             return type(value) is int and low <= value <= high

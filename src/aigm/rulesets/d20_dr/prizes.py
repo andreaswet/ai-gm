@@ -15,18 +15,19 @@ from aigm.core import decks
 from aigm.core.delta import SCENE_TARGET
 from aigm.core.names import entity_title
 from aigm.core.state import IN_SIGHT_OF, LAST_PLACE, SIGHTED
-from aigm.ruleset import JSON, Button, IntentError, OpenHold, Panel, PanelRow, StateDelta
-from aigm.rulesets.d20_dr import hold, notoriety, others, sailing, sheet, ships, yard
+from aigm.ruleset import JSON, Button, IntentError, Panel, PanelRow, ShipHold, StateDelta
+from aigm.rulesets.d20_dr import hold, loot, notoriety, others, sailing, sheet, ships, yard
 from aigm.rulesets.d20_dr.sea import STORES, Spirits
 from aigm.rulesets.d20_dr.sheet import ROUND, Changes
 from aigm.rulesets.d20_dr.ships import ShipType
 
 if TYPE_CHECKING:
+    from aigm.dice import Dice
     from aigm.rulesets.d20_dr.ground import Ground
     from aigm.rulesets.d20_dr.pack import RulesPack
 
 BUTTON = "prize:"
-WAYS = ("command", "cast_off", "scuttle", "cargo")
+WAYS = ("command", "cast_off", "scuttle", "cargo", "cabin")
 ALL = "all"
 """The option of the cargo button that takes everything that fits."""
 OLD = ("adrift", "scuttle")
@@ -142,38 +143,63 @@ def won(changes: Changes, state: JSON, actor: str, pack: RulesPack) -> None:
             notoriety.beaten(pack.sea, changes, pair.other, pcs)
 
 
-def hold_to_fill(
-    changes: Changes, state: JSON, actor: str, types: Mapping[str, ShipType]
-) -> OpenHold | None:
-    """The taken ship lashed to the party's, while its cargo has still to be picked."""
-    pair = None if state.get("fight") else lashed(changes, state, actor, types)
-    if pair is None or not pair.taken or not pair.theirs["cargo_max"]:
-        return None
-    if "hold" in pair.theirs or pair.theirs["cargo"]:  # a count from before goods had names
-        return None
-    kind = types[pair.theirs["type"]].name
-    return OpenHold(pair.other, changes.name(pair.other), kind, pair.theirs["cargo_max"])
+def ship_holds(changes: Changes, state: JSON, actor: str, pack: RulesPack) -> tuple[ShipHold, ...]:
+    """What the ships in sight and the one lashed to the party's carry (D-268). A ship the
+    party took before anyone had picked her goods still waits for them."""
+    mine = changes[actor].get("own_ship") if actor in changes else None
+    if state.get("fight") or mine not in changes:
+        return ()
+    pair, out = lashed(changes, state, actor, pack.ships), []
+    for eid in changes.ids():
+        place, beside = changes[eid], pair is not None and eid == pair.other
+        if not (beside or eid == mine or place.get(IN_SIGHT_OF) == mine):
+            continue
+        block = ships.block(place, pack.ships)
+        if block is None or block.get("sunk") or not block["cargo_max"]:
+            continue
+        captured, laden = beside and pair is not None and pair.taken, block.get("laden", 0)
+        # A count from before goods had names is no hold to fill.
+        fresh = "hold" not in block and not block["cargo"] and "laden" not in block
+        kind, known = loot.kind_of(pack.sea, pack.ships, block), "hold" in block and not laden
+        if eid == mine and not laden or not (laden or known or fresh and captured):
+            continue
+        out.append(
+            ShipHold(
+                eid,
+                changes.name(eid),
+                pack.ships[block["type"]].name,
+                captured or eid == mine,
+                "" if fresh else loot.rides(block),
+                (hold.words(hold.goods(block)) or "nothing") if known else "",
+                laden or (block["cargo_max"] if fresh else 0),
+                exact=not fresh,
+                tends=kind.text if kind else "",
+            )
+        )
+    return tuple(out)
 
 
-def fill_hold(
-    changes: Changes,
-    state: JSON,
-    actor: str,
-    goods: Sequence[object],
-    types: Mapping[str, ShipType],
+def fill_holds(
+    changes: Changes, state: JSON, actor: str, rows: Sequence[object], pack: RulesPack
 ) -> list[str]:
-    """Lay the goods the GM picked in the taken ship's hold, as far as it has room. Returns
-    why any were refused; when all were, the hold still waits for its goods."""
-    waits = hold_to_fill(changes, state, actor, types)
-    if waits is None:
-        return ["no captured ship waits for its cargo"]
-    held: dict[str, int] = {}
+    """Lay the goods the GM picked in the holds that wait for them. Returns why any were
+    refused; a hold whose goods were all refused still waits. When code rolled how full a
+    ship is, the first of her goods fill what the GM left open."""
+    waiting = {s.ship: s for s in ship_holds(changes, state, actor, pack) if s.waits}
+    if not waiting:
+        return ["no ship waits for its cargo"]
+    held: dict[str, dict[str, int]] = {}
     refused = []
-    for row in goods:
+    for row in rows:
         row = row if isinstance(row, dict) else {}
-        slots, room = row.get("slots"), waits.slots - sum(held.values())
+        ship = row.get("ship") if len(waiting) > 1 else next(iter(waiting))
+        if ship not in waiting:
+            refused.append(f"ship is one of: {', '.join(waiting)}")
+            continue
+        aboard = held.setdefault(ship, {})
+        slots, room = row.get("slots"), waiting[ship].waits - sum(aboard.values())
         try:
-            what = hold.named(row.get("goods"))
+            what = _listed(pack, hold.named(row.get("goods")))
             if type(slots) is not int or slots < 1:
                 raise IntentError(f"{what} fills a whole number of slots, 1 or more")
             if slots > room:
@@ -181,19 +207,43 @@ def fill_hold(
         except IntentError as why:
             refused.append(str(why))
         else:
-            hold.add(held, what, slots)
-    if held or not refused:
-        _set(changes, waits.ship, **hold.filled(held))
+            hold.add(aboard, what, slots)
+    if not rows:  # an empty hold is a fair answer, unless code rolled that she carries some
+        held = {ship: {} for ship, s in waiting.items() if not s.exact}
+    for ship, aboard in held.items():
+        if rows and not aboard:
+            continue
+        if waiting[ship].exact and (open_slots := waiting[ship].waits - sum(aboard.values())):
+            hold.add(aboard, next(iter(aboard)), open_slots)
+        block = ships.block(changes[ship], pack.ships) or {}
+        for what, slots in hold.goods(block).items():
+            hold.add(aboard, what, slots)
+        _set(changes, ship, **loot.entries(aboard, 0))
     return refused
 
 
-def plunder(
-    changes: Changes, state: JSON, actor: str, what: object, types: Mapping[str, ShipType]
-) -> str:
+def _listed(pack: RulesPack, name: str) -> str:
+    """The goods as the rules pack lists them; any goods will do when it lists none."""
+    goods = pack.sea.goods if pack.sea is not None else {}
+    if goods and hold.find(goods, name) is None:
+        raise IntentError(f"{name} is not one of the trade goods")
+    return hold.find(goods, name) or name
+
+
+def _dearest(pack: RulesPack, held: Mapping[str, int]) -> list[str]:
+    """The goods in a hold, the dearest first."""
+    return sorted(held, key=lambda what: -_price(pack, what))
+
+
+def _price(pack: RulesPack, what: str) -> int:
+    """The silver a slot of these goods is worth, or 0 when the rules pack doesn't say."""
+    goods = pack.sea.goods if pack.sea is not None else {}
+    return goods[what].price if what in goods else 0
+
+
+def plunder(changes: Changes, state: JSON, actor: str, what: object, pack: RulesPack) -> str:
     """Shift the taken ship's cargo to the party's own hold, as much as fits."""
-    pair = lashed(changes, state, actor, types)
-    if pair is None or state.get("fight"):
-        raise IntentError("no captured ship lies at the party's side")
+    pair = _beside(changes, state, actor, pack)
     mine, other = changes.name(pair.mine), changes.name(pair.other)
     if why := pair.why_not(other) or _no_cargo(pair):
         raise IntentError(why)
@@ -201,7 +251,8 @@ def plunder(
     one = None if what in (None, "", ALL) else hold.find(aboard, str(what))
     if one is None and what not in (None, "", ALL):
         raise IntentError(f"{other} carries: {hold.words(aboard)}")
-    left, held, moved = hold.move(pair.theirs, pair.block, one)
+    order = _dearest(pack, aboard) if one is None else [one]
+    left, held, moved = hold.move(pair.theirs, pair.block, order)
     _set(changes, pair.other, **left)
     _set(changes, pair.mine, **held)
     changes.tick(ROUND)
@@ -212,32 +263,73 @@ def plunder(
     return f"{changes.name(actor)} takes cargo from {other}"
 
 
+def search(
+    changes: Changes, state: JSON, actor: str, pcs: list[str], pack: RulesPack, dice: Dice
+) -> tuple[str, list[str]]:
+    """Search the taken ship's cabin, once (D-268): what was done and what was found."""
+    pair = _beside(changes, state, actor, pack)
+    other = changes.name(pair.other)
+    if why := pair.why_not(other) or _no_cabin(pair, pack):
+        raise IntentError(why)
+    found = loot.search(pack, changes, pair.other, pair.theirs, actor, pcs, dice)
+    changes.tick(ROUND)
+    return f"{changes.name(actor)} searches the cabin of {other}", found
+
+
+def _beside(changes: Changes, state: JSON, actor: str, pack: RulesPack) -> Lashed:
+    pair = lashed(changes, state, actor, pack.ships)
+    if pair is None or state.get("fight"):
+        raise IntentError("no captured ship lies at the party's side")
+    return pair
+
+
+def _no_cabin(pair: Lashed, pack: RulesPack) -> str:
+    if loot.cabin(pack.sea, pack.ships, pair.theirs):
+        return ""
+    return "Her cabin has been searched" if pair.theirs.get("searched") else "She has no cabin"
+
+
 def _no_cargo(pair: Lashed) -> str:
     """Why no cargo can be taken from the other ship, or empty."""
     if not pair.theirs["cargo"]:
-        return "Her hold is empty" if "hold" in pair.theirs else "Nobody has seen her hold yet"
+        known = "hold" in pair.theirs and not pair.theirs.get("laden")
+        return "Her hold is empty" if known else "Nobody has seen her hold yet"
     if not pair.block["cargo_max"]:
         return "Your ship has no hold"
     return "" if hold.free(pair.block) else "Your hold is full"
 
 
-def _cargo_button(pair: Lashed, why: str) -> Button:
-    """Take one of the goods, or all that fits of them."""
-    aboard, room = hold.goods(pair.theirs), hold.free(pair.block)
+def _cargo_button(pair: Lashed, why: str, pack: RulesPack) -> Button:
+    """Take one of the goods, or all that fits of them, the dearest first."""
+    aboard, room = hold.goods(pair.theirs), max(0, hold.free(pair.block))
     why = why or _no_cargo(pair)
-    options = [
-        (what, f"{what[0].upper()}{what[1:]}: {_part(slots, room)}")
-        for what, slots in aboard.items()
-    ]
+    options, worth = [], []
+    for what in _dearest(pack, aboard):
+        options.append((what, f"{what[0].upper()}{what[1:]}: {_part(aboard[what], room)}"))
+        price = _price(pack, what)
+        worth.append(f"{price:,} silver a slot" if price else "")
     if len(options) > 1:
-        fits = pair.theirs["cargo"] <= room
-        options.insert(0, (ALL, "Everything" if fits else "As much as fits, from the top"))
+        fits, (_, _, moved) = (
+            pair.theirs["cargo"] <= room,
+            hold.move(pair.theirs, pair.block, _dearest(pack, aboard)),
+        )
+        total = sum(_price(pack, what) * slots for what, slots in moved.items())
+        options.insert(0, (ALL, "Everything" if fits else "As much as fits, dearest first"))
+        worth.insert(0, f"{total:,} silver in all" if total else "")
     sub = f"{pair.theirs['cargo']} aboard, room for {room}"
-    return Button(BUTTON + "cargo", "Take cargo", not why, why, tuple(options), roll=sub)
+    return Button(
+        BUTTON + "cargo",
+        "Take cargo",
+        not why,
+        why,
+        tuple(options),
+        roll=sub,
+        option_rolls=tuple(worth) if any(worth) else (),
+    )
 
 
 def _part(slots: int, room: int) -> str:
-    return _slots(slots) if slots <= room else f"{room} of {_slots(slots)}"
+    return hold.slots(slots) if slots <= room else f"{room} of {hold.slots(slots)}"
 
 
 def _cargo_over(pair: Lashed, mine: str) -> str:
@@ -252,20 +344,27 @@ def _cargo_over(pair: Lashed, mine: str) -> str:
     return f" She has room for {room} of your {all_of_it} slots of cargo; the rest stays on {mine}."
 
 
-def _slots(count: int) -> str:
-    return f"{count} slot{'' if count == 1 else 's'}"
-
-
-def panel(state: JSON, actor: str, types: Mapping[str, ShipType]) -> Panel | None:
+def panel(state: JSON, actor: str, pack: RulesPack) -> Panel | None:
     """The choices while a ship lies lashed to the party's and no one fights."""
     changes = Changes(state)
-    pair = lashed(changes, state, actor, types)
+    pair = lashed(changes, state, actor, pack.ships)
     if pair is None or state.get("fight"):
         return None
     mine, other = _title(changes, pair.mine), _title(changes, pair.other)
     why = pair.why_not(other)
     wreck = f"{other} is a derelict and can't sail" if pair.theirs["hp"] <= 0 else ""
+    cabin = loot.cabin(pack.sea, pack.ships, pair.theirs)
+    unseen = " Her cabin has not been searched." if cabin and not why else ""
+    search = Button(
+        BUTTON + "cabin",
+        "Search the cabin",
+        not (why or not cabin),
+        why or ("" if cabin else "Her cabin has been searched"),
+        roll="silver and papers, once",
+    )
     buttons = (
+        *((search,) if cabin or pair.theirs.get("searched") else ()),
+        _cargo_button(pair, why, pack),
         Button(
             BUTTON + "command",
             "Take command",
@@ -279,9 +378,9 @@ def panel(state: JSON, actor: str, types: Mapping[str, ShipType]) -> Panel | Non
                 else f"Your stores move over, but she has room for only {pair.fits} of your "
                 f"{pair.block['crew']} crew. The rest stay behind."
             )
-            + _cargo_over(pair, mine),
+            + _cargo_over(pair, mine)
+            + unseen,
         ),
-        _cargo_button(pair, why),
         Button(BUTTON + "cast_off", "Cast off", roll="leave her and sail on"),
         Button(
             BUTTON + "scuttle",
@@ -290,7 +389,7 @@ def panel(state: JSON, actor: str, types: Mapping[str, ShipType]) -> Panel | Non
             why,
             (("yes", f"Yes, sink {other}"),),
             roll="send her to the bottom",
-            confirm=f"{other} sinks with everything still aboard.",
+            confirm=f"{other} sinks with everything still aboard.{unseen}",
         ),
     )
     rows = tuple(

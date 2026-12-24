@@ -13,6 +13,7 @@ from aigm.coins import COINS
 from aigm.core import Event
 from aigm.memory import MemoryStore
 from aigm.pipeline import DroppedDelta, TurnPrompts
+from aigm.pipeline.details import last_asked
 from aigm.pipeline.items import ITEMS
 from aigm.session import (
     CampaignSession,
@@ -280,7 +281,8 @@ def _run(
                     )
                     + map_checks(turn.checks, state, atlas, result.narration),
                     evaluate_style(
-                        result.narration, scenario.player, scene, earlier_sentences, spent
+                        *(result.narration, scenario.player, scene, earlier_sentences, spent),
+                        asked=last_asked(state).get("turn") == result.turn,
                     ),
                     _dice_report(event, result) if result.rolls else None,
                     scene.location.description if scene.location else None,

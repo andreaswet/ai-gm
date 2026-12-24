@@ -29,3 +29,9 @@ def test_mind_promise_and_appointment_texts_carry_their_word_limit() -> None:
     assert str(PROMISED["what"]) in _told(made["what"])
     due = APPOINTMENT_SCHEMAS["appointments"]["items"]["properties"]
     assert str(DUE["what"]) in _told(due["what"])
+
+
+def test_the_intent_model_is_told_who_gets_a_mind_line() -> None:
+    """In one play-test 23 of 32 refused proposals were minds of unnamed people (#833)."""
+    told = _told(MINDS_SCHEMA)
+    assert "listed under People here, by their ID" in told and "without a name" in told

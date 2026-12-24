@@ -31,8 +31,7 @@ MAX_FACTS = 20
 
 KINDS = ("character", "place")
 ABOUT = {
-    "character": "$name, the player's character: their past, people they knew, what they "
-    "believe or carry",
+    "character": "$name: their past, people they knew, what they believe or carry",
     "place": "$name, the place the party is in: its customs, its history, what it is known "
     "for, someone who once lived there",
 }
@@ -83,6 +82,8 @@ def subject(state: GameState, acting: str) -> tuple[str, str] | None:
 def ask_brief(state: GameState, about: tuple[str, str], fragment: str) -> str:
     eid, kind = about
     name = entity_title(state.entities[eid].attrs) or eid
+    if kind == "character":  # a name in the brief ends up in the question (#833)
+        name = f"the player's character{f' {name}' if len(state.party) > 1 else ''}"
     return "\n" + Template(fragment).safe_substitute(
         about=Template(ABOUT[kind]).safe_substitute(name=name)
     )

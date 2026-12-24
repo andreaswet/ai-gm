@@ -46,10 +46,12 @@ def evaluate_style(
     scene: SceneSnapshot,
     earlier_sentences: set[str],
     spent: dict[str | None, set[str]] | None = None,
+    *,
+    asked: bool = False,
 ) -> TurnStyle:
     """Check narration and record its sentences for subsequent turns in this run. ``spent``
     keeps the five-word phrases already used at each place, for D-071's "spent for the
-    scene" check."""
+    scene" check. ``asked`` is a turn that code told to end with a question (D-201)."""
     player_name = player.strip()
     player_name = player_name[:1].upper() + player_name[1:]
     player_pattern = r"(?<!\w)" + r"\s+".join(map(re.escape, player_name.split())) + r"(?!\w)"
@@ -110,7 +112,7 @@ def evaluate_style(
         word_count > 350,
         (
             CheckResult("point of view", player if mentions_player else "", not mentions_player),
-            CheckResult("ending", "", not ends_in_question),
+            CheckResult("ending", "", asked or not ends_in_question),
             CheckResult("repetition", "; ".join(sorted(repeated)), not repeated),
             CheckResult(
                 "speaker", ", ".join(dict.fromkeys(invalid_speakers)), not invalid_speakers

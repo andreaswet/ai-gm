@@ -162,7 +162,7 @@
     {% set bond_count = summary.bonds|selectattr(0, "equalto", card.id)|list|length %}
     {# Details the player added (D-201): this hero's own, then the places'. #}
     {% set told = summary.details|selectattr(0, "equalto", card.id)|list + summary.details|rejectattr(0, "in", summary.sheets|map(attribute="id")|list)|list %}
-    {% set tabs = view.sections|map(attribute="title")|list + ["Items"] + (["Bonds"] if bond_count else []) + (["Details"] if told else []) + ["Portrait"] %}
+    {% set tabs = view.sections|map(attribute="title")|list + ([] if has_inventory else ["Items"]) + (["Bonds"] if bond_count else []) + (["Details"] if told else []) + ["Portrait"] %}
     {# One panel per tab (D-168); without scripts every panel shows, one after another. #}
     <div class="sheet-tabs" role="tablist" aria-label="{{ card.name }}" hidden>
       {% for tab in tabs %}<button type="button" role="tab" id="tab-{{ card.id }}-{{ loop.index }}" aria-controls="panel-{{ card.id }}-{{ loop.index }}" data-tab="{{ tab }}" aria-selected="false" tabindex="-1">{{ tab }}</button>{% endfor %}
@@ -187,12 +187,15 @@
       </div>
       </div>
     {% endfor %}
-    {% set n = view.sections|length + 1 %}
-    {# Everything carried, with Take in hand and Put away (D-175). #}
+    {% set n = view.sections|length + (0 if has_inventory else 1) %}
+    {# Everything carried, with Take in hand and Put away (D-175), where there is no
+       Inventory page (D-250). #}
+    {% if not has_inventory %}
     <div class="sheet-panel" role="tabpanel" tabindex="0" id="panel-{{ card.id }}-{{ n }}" aria-labelledby="tab-{{ card.id }}-{{ n }}">
       {% set raw = (summary.party|selectattr(0, "equalto", card.id)|map(attribute=2)|first) or summary.sheet %}
       <h3 class="sheet-title">Items</h3>{{ inventory(raw, card.name, card.id) }}
     </div>
+    {% endif %}
     {% if bond_count %}
     <div class="sheet-panel" role="tabpanel" tabindex="0" id="panel-{{ card.id }}-{{ n + 1 }}" aria-labelledby="tab-{{ card.id }}-{{ n + 1 }}">
       <h3 class="sheet-title">Bonds</h3>{{ bonds(card.id) }}
@@ -739,7 +742,7 @@
         <div class="composer-tools" data-news-key="{{ name }}">
           {% if summary and summary.party %}
           {# Picked by tapping a hero's portrait; empty means whoever the words name. #}
-          <input type="hidden" id="actor" name="actor" value="">
+          <input type="hidden" id="actor" name="actor" value="{{ speaker }}">
           {% if summary.party|length > 1 %}<p class="acts-note" id="acts-note" aria-live="polite">Tap a portrait to pick who acts</p>{% endif %}
           {% endif %}
           {% if orders_each %}<button class="button secondary" id="open-orders" type="button" aria-controls="orders" aria-haspopup="dialog">Orders</button>{% endif %}

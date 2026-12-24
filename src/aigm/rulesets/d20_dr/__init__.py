@@ -21,6 +21,7 @@ from aigm.core.terrain import Terrain
 from aigm.dice import Dice
 from aigm.ruleset import (
     DANGER_WORDS,
+    ITEM_WEAR,
     JSON,
     TYPED,
     Action,
@@ -34,6 +35,7 @@ from aigm.ruleset import (
     CreationStep,
     Foe,
     FoeTurn,
+    GearPage,
     Helm,
     IntentError,
     Panel,
@@ -65,6 +67,7 @@ from aigm.rulesets.d20_dr import (
     voyage,
     waters,
     weather,
+    worn,
     yard,
 )
 from aigm.rulesets.d20_dr.gear import FoeAttack, Weapon
@@ -129,6 +132,7 @@ CODE_ONLY = (
     "broken_weapons",
     "armor_item",
     "hat_broken",
+    ITEM_WEAR,
     "attacks",
     "per_round",
     "dr_to_hit",
@@ -453,6 +457,17 @@ class D20DR:
                     },
                 },
                 {
+                    "description": "Put on a carried hat, clothes or armor. What was worn "
+                    "there goes back to the pack.",
+                    "properties": {
+                        "kind": {"const": "wear"},
+                        "params": {
+                            "required": ["item"],
+                            "properties": {"item": {"type": "string"}},
+                        },
+                    },
+                },
+                {
                     "description": "Take command of the ship the party is aboard: it "
                     "becomes the party's ship and this character its captain.",
                     "properties": {"kind": {"const": "take_command"}, "params": {"properties": {}}},
@@ -764,6 +779,8 @@ class D20DR:
             "reaction": self._reaction,
             "reload": self._reload,
             "wield": self._wield,
+            "wear": self._wield,
+            "gear": self._gear,
             "take_command": self._take_command,
             "sail": self._sail,
             "crew_morale": self._crew_morale,
@@ -1160,22 +1177,18 @@ class D20DR:
         return Resolution(True, summary, deltas=changes.deltas)
 
     def _wield(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
-        char = changes[action.actor]
-        who = changes.name(action.actor)
-        asked = str(action.params.get("weapon", ""))
-        key = sheet.carried_key(char, (asked,))
-        known = {name.lower(): w for name, w in self.pack.gear.weapons.items()}
-        weapon = known.get((key or "").lower())
-        if key is None or weapon is None:
-            return Resolution(False, f"{who} carries no weapon called {asked!r}")
-        sheet.use_item(changes, action.actor, key)
-        old = char.get("weapon")
-        if old:
-            items = dict(changes[action.actor].get("items") or {})
-            items[old] = items.get(old, 0) + 1
-            changes.set(action.actor, "items", items)
-        changes.set(action.actor, "weapon", weapon.name)
-        return Resolution(True, f"{who} takes the {weapon.name} in hand", deltas=changes.deltas)
+        """Take a weapon in hand, or put on a hat or armor."""
+        asked = action.params.get("weapon", action.params.get("item", ""))
+        if state.get("fight") and str(asked).lower() in {a.lower() for a in self.pack.gear.armor}:
+            return Resolution(False, "There is no time to change armor in a fight")
+        return worn.wear(self, changes, action.actor, str(asked))
+
+    def _gear(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+        return worn.move(self, action, state, changes)
+
+    def gear_page(self, actor: str, state: JSON) -> GearPage:
+        """What the character wears, holds and carries, for the Inventory page (D-250)."""
+        return worn.page(self, actor, state)
 
     def _take_command(
         self, action: Action, state: JSON, changes: Changes, dice: Dice
@@ -2413,6 +2426,8 @@ class D20DR:
         return None  # the party acts in any order
 
     def press(self, actor: str, button: str, option: str | None, state: JSON) -> Action:
+        if button.startswith("gear:"):
+            return worn.press(self, actor, button, option, state)
         return panel.press(self, actor, button, option, state)
 
     def bars(self, character: JSON) -> tuple[Bar, ...]:

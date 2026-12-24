@@ -458,6 +458,28 @@ def test_they_go_back_to_work_when_the_ship_is_taken():
     assert crew - 4 <= _crew(state) <= crew
 
 
+def test_with_every_hero_down_the_crew_does_not_win_it_for_them():
+    state = _play(_begin(_boarded()), REST, 3).state.to_json()
+    for pc in ("ann", "bo"):
+        state["entities"][pc]["out_until"] = state["clock"] + 1000
+    for n in range(3):  # one blow would do
+        foe = {"hp": 1, "dead": False, "fled": False, "surrendered": False, "dr_to_hit": 2}
+        state["entities"][f"hand{n}"].update(foe)
+    foes = tuple(Foe(f"hand{n}") for n in range(3))
+    result = RS.resolve_attacks(Action("end_turn", "ann", {}, foes), None, state, Dice(1))
+    notes = result.details["notes"]
+    assert "The Raven is taken." not in notes and any("can fight on" in n for n in notes)
+    assert not any(a.attacker == hands.CREW for a in result.foe_attacks)
+
+
+def test_a_deckhand_never_takes_the_id_of_someone_else():
+    state = _begin(_boarded()).to_json()
+    state["entities"]["deckhand-1"] = {"kind": "character", "name": "Old Rook"}
+    after = _play(_tough(state), REST, 3).state
+    assert list(_hands(after)) == [f"deckhand-{n}" for n in range(2, 6)]
+    assert after.entities["deckhand-1"].attrs["name"] == "Old Rook"
+
+
 def test_nobody_comes_along_to_a_fight_ashore():
     state = _begin(_boarded()).to_json()
     state["scene"]["location"] = "sea"

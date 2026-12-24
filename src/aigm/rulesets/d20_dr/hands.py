@@ -12,6 +12,7 @@ from aigm.dice import Dice
 from aigm.ruleset import ALLY, JSON, StateDelta
 from aigm.rulesets.d20_dr import prizes, sheet, ships
 from aigm.rulesets.d20_dr.pack import RulesPack
+from aigm.rulesets.d20_dr.pets import free_id
 from aigm.rulesets.d20_dr.sheet import Changes
 
 HAND_OF = "hand_of"
@@ -35,7 +36,7 @@ def join(changes: Changes, state: JSON, actor: str, pack: RulesPack, foes: int, 
     count = min(foes + 1, MOST, pair.block["crew"])
     danger = pack.danger[WORD]
     for n in range(1, count + 1):
-        eid, name = f"deckhand-{n}", f"Deckhand {n}"
+        eid, name = free_id(changes, "deckhand"), f"Deckhand {n}"
         hp = max(1, sheet.roll(dice, danger.hp, f"{name} HP"))
         changes.create(eid, {"kind": "character", "name": name})
         numbers = {"hp": hp, "max_hp": hp, "armor": danger.armor, "damage": str(danger.damage)}

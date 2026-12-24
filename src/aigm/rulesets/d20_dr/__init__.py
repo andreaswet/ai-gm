@@ -2451,7 +2451,8 @@ class D20DR:
             if phase == "after" and not going:
                 fight_now = targets.remember(fight_now, action, base, [f.id for f in foes], here)
             if phase == "after" and not going:
-                attacks += self._allies_strike(changes, ground, [f.id for f in foes], dice)
+                led = any(sheet.awake(changes[pc], changes.clock) for pc in here)
+                attacks += self._allies_strike(changes, ground, [f.id for f in foes], dice, led)
                 fight_now = targets.struck_back(fight_now, changes)
                 self._morale(changes, _roster(fight_now, foes, changes), dice, ground, fight_now)
             if foes_act:
@@ -2592,12 +2593,15 @@ class D20DR:
         return [eid for eid in _allies(changes) if self._standing(changes, eid)]
 
     def _allies_strike(
-        self, changes: Changes, ground: Ground | None, foes: list[str], dice: Dice
+        self, changes: Changes, ground: Ground | None, foes: list[str], dice: Dice, led: bool
     ) -> list[JSON]:
         """Each ally makes one attack on the first foe standing, the nearest on a board.
-        Returns what the party's crew did (D-296); a note tells of any other ally."""
+        Returns what the party's crew did (D-296); a note tells of any other ally. The crew
+        fight only while they are ``led``: with every hero down, the fight is lost."""
         crew, blows = hands.aboard(changes), []
         for ally in _allies(changes):
+            if ally in crew and not led:
+                continue
             self._first_fight(changes, Foe(ally), dice)
             up = [f for f in foes if self._standing(changes, f)]
             if not up or not self._standing(changes, ally):

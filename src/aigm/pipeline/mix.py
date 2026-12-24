@@ -11,6 +11,7 @@ import re
 from collections.abc import Sequence
 
 from aigm.core import SCENE_TARGET, Event
+from aigm.pipeline.rounds import is_telling
 
 PREP_ROLE = "prep"
 MIX_TURNS = 60
@@ -41,7 +42,8 @@ def play_mix(events: Sequence[Event]) -> str:
     for event in events:
         if any(call.role == PREP_ROLE for call in event.llm_calls):
             break
-        counted[turn_kind(event)] += 1
+        if not is_telling(event):  # its presses are counted already (D-252)
+            counted[turn_kind(event)] += 1
     total = sum(counted.values())
     if total < MIX_LEAST:
         return ""

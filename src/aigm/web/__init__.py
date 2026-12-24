@@ -115,6 +115,7 @@ PUBLIC_PATHS = frozenset(
 )
 CAMPAIGN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 RECENT_TURNS = 3
+TELL_ERROR_MESSAGE = "The GM could not tell it. Your moves are saved."
 """Turns shown on the play page; the rest are on the story page."""
 STORY_PAGE_SIZE = 50
 TESTING_COOKIE = "aigm_testing"
@@ -563,6 +564,7 @@ def create_app(
         action: str = "",
         intent_turn: int | None = None,
         rules_turn: int | None = None,
+        tell_error: str = "",
     ) -> Response:
         summary = session.summary()
         # The fight panel's buttons are for one party member, chosen with ?actor= .
@@ -570,7 +572,7 @@ def create_app(
         panel_actor = session.turn_of() or request.query_params.get("actor")  # D-044
         if panel_actor not in party_ids:
             panel_actor = party_ids[0] if party_ids else None
-        history = session.history(limit=RECENT_TURNS)
+        history = session.latest_turns(RECENT_TURNS)
         latest = history[-1] if history else None
         notice = ""
         if latest and latest.turn == rules_turn:
@@ -611,6 +613,8 @@ def create_app(
             history=history,
             waiting=session.waiting(),
             ended=session.ended,
+            telling_due=session.telling_due(),
+            tell_error=tell_error,
             successors=session.successors(),
             # Nothing to rest from before turn 1; a start in a fight keeps its panel (#452).
             panel=session.panel(panel_actor) if history or session.turn_of() else None,
@@ -1404,9 +1408,32 @@ def create_app(
             only_walked = (
                 isinstance(result, TurnView)
                 and not result.rolls
+                and not session.telling_due()
                 and _walked(before, session.board_view())
             )
         return after_turn(request, name, result, "fight-board" if only_walked else "latest-turn")
+
+    @app.post("/campaigns/{name}/tell")
+    def tell(request: Request, name: str, after: Field = "", csrf: Field = "") -> Response:
+        """Let the GM tell the fight presses since the last telling (D-252). The play page
+        sends this by itself as soon as a telling is due."""
+        verify_form(request, csrf)
+        path = existing_campaign_path(name)
+        if (refusal := storage_refusal(request, name)) is not None:
+            return refusal
+        with open_campaign(path) as session:
+            if already_played(session, after):
+                return after_turn(request, name, None)
+            try:
+                result = session.tell()
+            except LookupError:
+                return after_turn(request, name, None)  # told already: show the page
+            except Exception as exc:
+                LOG.warning("Telling failed for campaign %s: %s", name, exc)
+                return play_page(
+                    request, name, session, status_code=503, tell_error=TELL_ERROR_MESSAGE
+                )
+        return after_turn(request, name, result)
 
     @app.post("/campaigns/{name}/choose")
     def choose(

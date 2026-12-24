@@ -146,6 +146,7 @@ from aigm.ruleset import (
     StoryOnly,
     UnknownTargetError,
 )
+from aigm.rulesets import telling
 from aigm.rulesets.d20 import (
     abilities,
     answers,
@@ -4839,6 +4840,12 @@ class D20:
             changes.set(eid, "injuries", [*char.get("injuries", []), injury])
             out["injury"] = row.text
         return out
+
+    def tells_now(self, before: JSON, now: JSON, results: list[Resolution]) -> bool:
+        """At the end of a round, at a big moment, or when an ability asks the GM for
+        something only the story can give (D-252)."""
+        asked = any(r.details.get("gm_tells") for r in results)
+        return asked or telling.round_over(before, now) or telling.big_moment(before, now)
 
     def cannot_act(self, action: Action, state: JSON) -> str | None:
         """A dead character, or one at 0 HP who hasn't rallied, can only rally or be tended."""

@@ -71,6 +71,13 @@ from aigm.pipeline.items import ITEMS, carried
 from aigm.pipeline.jobs import OPEN, STATUSES, jobs, next_step
 from aigm.pipeline.prepared import heard_rumors, start_goal, start_rumors
 from aigm.pipeline.relations import relationship, step
+from aigm.pipeline.rounds import (
+    is_telling,
+    round_starts,
+    tells_now,
+    told_and_untold,
+    untold,
+)
 from aigm.pipeline.sites import made_rumors
 from aigm.pipeline.story import latest_story
 from aigm.pipeline.threats import threat_line
@@ -226,6 +233,15 @@ class TurnView:
     """Who acted this turn, for the story's turn heading (#565)."""
     entered: EntityView | None = None
     """The place this turn moved the party to, with its description then (D-177)."""
+    pressed: bool = False
+    """The turn came from a button, not from the player's own words."""
+    result: str = ""
+    """What a press in a fight did, in the rules' plain words, while the GM hasn't told it
+    in this turn (D-252)."""
+    telling: bool = False
+    """The turn only tells the presses before it (D-252)."""
+    steps: tuple[TurnView, ...] = ()
+    """The presses told in this turn's narration, oldest first (:meth:`latest_turns`)."""
 
 
 @dataclass(frozen=True)
@@ -954,6 +970,7 @@ class CampaignSession:
         self._player_id = player_id
         self._state = state
         self._latest: Event | None = None
+        self._round_start: GameState | None = None  # before the first press still to be told
         self._locations: dict[int, tuple[EntityView, ...]] = {}
         self._record_location(state)  # where the party starts, so turn 1 can show a move
         self._item_changes: dict[int, tuple[ItemChange, ...]] = {}
@@ -1290,6 +1307,31 @@ class CampaignSession:
             run = pipeline.start if wait else pipeline.run
             return self._after(run(text, self._state, seed, actor, action))
 
+    def telling_due(self) -> bool:
+        """Whether a round has ended, or something big happened, that the GM has still to
+        tell (D-252)."""
+        with self._open() as store:
+            return self._telling_due(store)
+
+    def _telling_due(self, store: MemoryStore) -> bool:
+        if self._round_start is None or self._waiting_turn() is not None:
+            return False
+        results = [e.resolution for e in told_and_untold(store, 1)[1] if e.resolution]
+        return tells_now(self.ruleset, self._round_start, self._state, results)
+
+    def tell(self) -> TurnView:
+        """The GM tells the fight presses since the last telling, as a turn of its own
+        (D-252). Also after the last player character fell. Raises ``LookupError`` when no
+        telling is due, and what :meth:`play_turn` raises when the model fails; the presses
+        are saved either way."""
+        with self._open() as store:
+            if not self._telling_due(store):
+                raise LookupError("nothing is waiting to be told")
+            seed = turn_seed(self._campaign_seed, self._state.turn + 1)
+            view = self._after(self._pipeline(store, "").tell(self._state, seed))
+            assert isinstance(view, TurnView)
+            return view
+
     def panel(self, actor: str | None = None) -> Panel | None:
         """The fight panel for ``actor``, if any. By default it is for the character whose turn
         it is in a fight, else the first player character."""
@@ -1415,6 +1457,7 @@ class CampaignSession:
             pipeline.waypoints = self.setting.waypoints
             pipeline.pack_places = frozenset(p.id for p in self.setting.places)
             pipeline.atlas = self.setting.atlas
+        pipeline.round_start = self._round_start
         return pipeline
 
     def refusal(self, turn: int) -> str | None:
@@ -1441,6 +1484,7 @@ class CampaignSession:
         party = self._state.party or [self._player_id]
         before = {pc: carried(self._state.entities[pc].attrs) for pc in party}
         self._item_changes[result.event.turn] = _item_changes(result.state, before)
+        self._round_start = round_starts(result.event, self._state, self._round_start)
         self._state, self._latest = result.state, result.event
         self._record_location(result.state)
         view = replace(
@@ -1498,6 +1542,28 @@ class CampaignSession:
             else:
                 events = store.recent_events(limit)[::-1]
         return [self._view(event) for event in events]
+
+    def latest_turns(self, limit: int) -> list[TurnView]:
+        """The last ``limit`` turns, oldest first. Presses in a fight that a turn tells are
+        its ``steps``; those still to be told follow on their own and don't count (D-252)."""
+        with self._open() as store:
+            events: list[Event] = []
+            while sum(not untold(e) for e in events) <= limit and (
+                more := store.recent_events(limit + 6, len(events))
+            ):
+                events += more
+        turns: list[TurnView] = []
+        steps: list[TurnView] = []
+        for event in reversed(events):
+            view = self._view(event)
+            if untold(event):
+                steps.append(view)
+            elif event.narration:
+                turns.append(replace(view, steps=tuple(steps)))
+                steps = []
+            else:
+                turns.append(view)
+        return turns[-limit:] + steps
 
     def story(self, page: int = 1, per_page: int = 50) -> StoryPage:
         """One page of every played turn, newest first. Pages are numbered from 1."""
@@ -2029,6 +2095,7 @@ class CampaignSession:
         self._state = store.load_campaign()[3]
         self._state.has_map = has_map
         self._latest = None
+        self._round_start = None
         self._locations.clear()
         self._record_location(self._state)
         self._item_changes.clear()
@@ -2040,8 +2107,9 @@ class CampaignSession:
         and rebuild the state from the turns before it. ``turn``, if given, must be the
         latest turn, so a repeated request doesn't undo two. When the party sailed since
         that turn, the latest passage is taken back instead (D-238); ``legs``, if given, must
-        be how many there are. Raises :class:`TurnWaitingError` while a roll waits, and
-        ``LookupError`` with no turn."""
+        be how many there are. A turn that only told a fight's round goes together with the
+        press before it, which made it due (D-252). Raises :class:`TurnWaitingError` while a roll
+        waits, and ``LookupError`` with no turn."""
         with self._open() as store:
             if self._waiting_turn() is not None:
                 raise TurnWaitingError
@@ -2053,24 +2121,30 @@ class CampaignSession:
                 raise LookupError("There is no such voyage to undo.")
             if latest.legs:
                 return self._undo_leg(store, latest)
-            touched = store.written_on(last)  # the records the undone turn wrote
-            seen = dict.fromkeys(touched, 0)
-            before = store.load_campaign()[3]
-            for event in store.iter_events(after_turn=-1):
-                if event.turn == last:
-                    break
-                old = {eid: _dump(before, eid) for eid in touched}
-                _replay(before, event)
-                seen.update({e: event.turn for e in touched if _dump(before, e) != old[e]})
-            store.undo_turn(
-                last,
-                [(before.entities[eid], seen[eid]) for eid in touched if eid in before.entities],
-                [eid for eid in touched if eid not in before.entities],
-            )
-            key = self.path.resolve()
-            _undos[key] = _undos.get(key, 0) + 1
-            _refusals.pop(key, None)
+            self._take_back(store, last)
+            if is_telling(latest):
+                self._take_back(store, last - 1)
             self._restart(store)
+
+    def _take_back(self, store: MemoryStore, last: int) -> None:
+        """Delete turn ``last``, the latest, and put back the records it wrote."""
+        touched = store.written_on(last)  # the records the undone turn wrote
+        seen = dict.fromkeys(touched, 0)
+        before = store.load_campaign()[3]
+        for event in store.iter_events(after_turn=-1):
+            if event.turn == last:
+                break
+            old = {eid: _dump(before, eid) for eid in touched}
+            _replay(before, event)
+            seen.update({e: event.turn for e in touched if _dump(before, e) != old[e]})
+        store.undo_turn(
+            last,
+            [(before.entities[eid], seen[eid]) for eid in touched if eid in before.entities],
+            [eid for eid in touched if eid not in before.entities],
+        )
+        key = self.path.resolve()
+        _undos[key] = _undos.get(key, 0) + 1
+        _refusals.pop(key, None)
 
     def _undo_leg(self, store: MemoryStore, latest: Event) -> None:
         *kept, undone = latest.legs
@@ -2092,6 +2166,7 @@ class CampaignSession:
                 state = self._state.copy()
             party = state.party or [self._player_id]
             before = {pc: carried(state.entities[pc].attrs) for pc in party}
+            self._round_start = round_starts(event, state, self._round_start, copy=True)
             _replay_turn(state, event)
             self._item_changes[event.turn] = _item_changes(state, before)
             self._latest = event
@@ -2169,6 +2244,13 @@ class CampaignSession:
             else (),
             item_changes=self._item_changes.get(event.turn, ()),
             sailed=_sailed(event),
+            pressed=(event.action is not None or untold(event))
+            and not any(call.role == "intent" for call in event.llm_calls),
+            # No summary: the foes who went first left the hero unable to do it.
+            result=(resolution.summary or "Nothing came of it")
+            if resolution and untold(event)
+            else "",
+            telling=is_telling(event),
         )
 
 

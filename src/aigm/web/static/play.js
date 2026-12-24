@@ -21,7 +21,8 @@ forms.forEach((form) => {
       other.querySelector('button[type="submit"]').disabled = true;
     });
     const thinking = form.querySelector(".thinking") ?? document.querySelector("#thinking");
-    if (thinking) thinking.textContent = "Thinking…";
+    if (thinking) thinking.textContent = form.dataset.says ?? "Thinking…";
+    form.querySelector(".notice")?.setAttribute("hidden", "");
   });
 });
 
@@ -36,6 +37,67 @@ window.addEventListener("pageshow", () => {
   const status = document.querySelector("#thinking");
   if (status) status.textContent = "";
 });
+
+// A fight's round is over, or something big happened: the GM tells it, with no button to
+// press (D-252). Sent in the background, so the roll card and the result can be read
+// meanwhile. Sent once for each telling: after a failure or a reload the button is there.
+const tell = document.querySelector("#tell[data-tell]");
+function tellTried() {
+  const key = `${window.location.pathname} ${tell.dataset.tell}`;
+  try {
+    if (sessionStorage.getItem("tell-tried") === key) return true;
+    sessionStorage.setItem("tell-tried", key);
+    return false;
+  } catch {
+    return true; // no memory of it: the button, never a loop
+  }
+}
+async function sendTell() {
+  const send = tell.querySelector("button");
+  const status = tell.querySelector(".thinking");
+  // The lock holds for every control that plays or takes back a turn.
+  const held = [
+    ...document.querySelectorAll('form[data-turn] button[type="submit"], .undo-turn button, .play-on button'),
+  ].filter((button) => !button.disabled);
+  held.forEach((button) => {
+    button.disabled = true;
+  });
+  send.hidden = true;
+  status.textContent = tell.dataset.says;
+  let answer = null;
+  try {
+    answer = await fetch(tell.action, { method: "POST", body: new URLSearchParams(new FormData(tell)) });
+  } catch {
+    answer = null;
+  }
+  if (answer?.ok && answer.redirected) {
+    const go = () => {
+      try {
+        sessionStorage.removeItem("tell-tried"); // an undo brings the same turn number back
+      } catch {
+        // Then the next telling waits for its button.
+      }
+      // A new address, so the browser opens at the passage and gives it the focus.
+      window.location.replace(`${window.location.pathname}?told=${tell.dataset.tell}#latest-turn`);
+    };
+    // Closing the roll card can open the dice panel: wait until nothing is open.
+    const leave = () => {
+      const open = document.querySelector("dialog[open]");
+      if (open) open.addEventListener("close", () => setTimeout(leave), { once: true });
+      else go();
+    };
+    leave();
+    return;
+  }
+  status.textContent = "";
+  tell.querySelector(".notice").hidden = false;
+  held.forEach((button) => {
+    button.disabled = false;
+  });
+  send.hidden = false;
+  tell.scrollIntoView({ block: "nearest" });
+}
+if (tell && !tellTried()) window.addEventListener("load", () => setTimeout(sendTell));
 
 // The Sheet shows one hero at a time when there is a party (D-157); without scripts, all show.
 const sheetTabs = [...document.querySelectorAll("[data-sheet]")];

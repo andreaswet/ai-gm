@@ -2952,3 +2952,12 @@ html:has(> body.web-play) { background: var(--leather-2); }
 .web-play .asked { max-inline-size: var(--measure); margin-block: var(--space-3); padding: var(--space-3); border-inline-start: 3px solid var(--muted); border-radius: 0 var(--radius) var(--radius) 0; background: var(--facing-paper); color: var(--ink); }
 .web-play .asked-question { margin-block: 0 var(--space-2); font-style: italic; }
 .web-play .asked .prose { margin: 0; font-size: 0.9375rem; font-style: normal; }
+
+/* A fight press before the GM tells it, the told ones folded, and the telling itself (D-252). */
+.press-result { margin: var(--space-1) 0 var(--space-2); }
+.told-steps > summary { min-block-size: 2.75rem; display: flex; align-items: center; color: var(--muted); list-style: none; }
+.told-steps > summary::-webkit-details-marker { display: none; }
+.told-steps > summary::before { content: "▸"; margin-inline-end: var(--space-1); }
+.told-steps[open] > summary::before { content: "▾"; }
+#tell { margin-block: var(--space-4); }
+#tell .thinking { font-style: italic; }

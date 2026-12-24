@@ -1925,11 +1925,10 @@ class CampaignSession:
     def _points(self, holder: str | None, state: GameState) -> dict[str, MapPoint]:
         """The plotted places on one map: the pack's, and on the setting's own map the
         places made in play that code put on its world map (D-217)."""
-        points = {  # one the party has yet to hear of stays off it (D-303, D-345)
-            pid: point
-            for pid, point in self._map_points.get(holder, {}).items()
-            if not unheard(state, pid)
-        }
+        # One the party has yet to hear of stays off it (D-303, D-345), unless they are there.
+        here = {p.id for p in state.place_chain(state.scene.location)}
+        off = {pid for pid in state.entities if pid not in here and unheard(state, pid)}
+        points = {p: at for p, at in self._map_points.get(holder, {}).items() if p not in off}
         atlas = self.setting.atlas if self.setting is not None else None
         if holder is not None or atlas is None or len(atlas.maps) != 1:
             return points  # a picture lines up with one grid only
@@ -1937,7 +1936,7 @@ class CampaignSession:
         made = dict(points)
         column = world.percent((1, 0))[0] - world.percent((0, 0))[0]
         for entity in state.entities.values():
-            place = entity.kind == "place" and not unheard(state, entity.id)
+            place = entity.kind == "place" and entity.id not in off
             found = locate(state, atlas, entity.id, known=True) if place else None
             if found is not None and entity.id not in made and AT in entity.attrs:
                 area = entity.attrs.get(AREA) if vague(state, entity.id) else None

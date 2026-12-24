@@ -170,6 +170,17 @@ def test_a_hidden_place_goes_on_the_map_once_it_is_named(tmp_path: Path) -> None
     assert told_deltas(game._state, "She points down the bank.") == []
 
 
+def test_a_campaign_can_start_at_a_hidden_place(tmp_path: Path) -> None:
+    data = _data(tmp_path)
+    toml = data / "settings" / "brackenreach" / "setting.toml"
+    toml.write_text(
+        toml.read_text().replace('id = "alderbank"', 'id = "alderbank"\nhidden = true', 1)
+    )
+    view = _game(tmp_path, data).map_view()
+    assert view is not None and view.marker is not None
+    assert view.marker.id == "alderbank"
+
+
 def test_hidden_is_yes_or_no(tmp_path: Path) -> None:
     data = _data(tmp_path, 'hidden = "yes"\n')
     with pytest.raises(SettingPackError, match="hidden must be true or false"):

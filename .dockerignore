@@ -15,6 +15,7 @@
 !fight3d/*.tscn
 !fight3d/*.godot
 !fight3d/*.cfg
+!fight3d/light/*
 !fight3d/build.py
 !prompts/__init__.py
 !prompts/*.v*.md

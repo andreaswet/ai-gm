@@ -112,13 +112,16 @@ async function told(telling) {
   tell.querySelector(".thinking").textContent = tell.dataset.says;
   const got = await telling;
   if (got.hud) {
+    // A telling that failed is still due: the page then has the reason and the button.
+    const failed = got.hud.querySelector("#tell .notice")?.textContent;
     try {
-      sessionStorage.removeItem("tell-tried"); // an undo brings the same turn number back
+      // An undo brings the same turn number back.
+      if (!failed) sessionStorage.removeItem("tell-tried");
     } catch {
       // Then the next telling waits for its button.
     }
     place(got.hud, got.next);
-    said("The GM has told the round.");
+    said(failed ?? "The GM has told the round.");
   } else {
     tell.querySelector(".thinking").textContent = "";
     tell.querySelector(".notice").hidden = false;

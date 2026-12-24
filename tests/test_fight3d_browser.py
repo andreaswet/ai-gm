@@ -14,6 +14,7 @@ from fights3d import duel, stand_in
 from test_browser import PASSWORD, Watch, _shot, browser, serving  # noqa: F401
 
 from aigm.core.board import parse_square
+from aigm.session import CampaignSession
 from aigm.web import fight3d
 
 BUILT = fight3d.built()
@@ -41,6 +42,7 @@ def fights(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
         duel(folder, f"{ruleset}-short", ruleset, hp=1)
         duel(folder, f"{ruleset}-long", ruleset, foes=3, hp=40)
     duel(folder, "d20-foes-first", "d20", foes=3, hp=40)
+    duel(folder, "d20_dr-tell", "d20_dr", hp=40)
     duel(folder, "pair", "d20_dr", hp=40, mate=True)
     with _server(folder, fight3d.built(stand_in(folder / "view"))) as address:
         yield address
@@ -73,6 +75,7 @@ def _logged_in(address: str, chromium: object, **more: object) -> Iterator[objec
     page = context.new_page()
     page.set_default_timeout(10_000)
     watch = Watch(page)
+    page.problems = watch.problems  # for a test that means to cause one
     page.goto("/login")
     page.get_by_label("Password").fill(PASSWORD)
     page.get_by_role("button", name="Open").click()
@@ -234,6 +237,40 @@ def test_the_die_goes_with_the_heros_own_blow(page: object) -> None:
         assert all("die" not in blow for blow in batch if blow["who"] != "player")
     own = next(blow for blow in mixed[-1] if blow["who"] == "player")
     assert own["die"].startswith("d20: ")
+
+
+def test_a_telling_that_fails_waits_for_its_button(
+    page: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It isn't sent again by itself, not even after a reload (D-253)."""
+    tries = []
+
+    def fail(_session: CampaignSession) -> None:
+        tries.append(1)
+        raise RuntimeError("no answer")
+
+    monkeypatch.setattr(CampaignSession, "tell", fail)
+    _open(page, "d20_dr-tell")
+    for _ in range(12):
+        if page.locator("#waiting").count():
+            page.locator("#waiting [data-go-on]").click()
+        else:
+            page.get_by_role("button", name="End").click()
+        page.wait_for_function(IDLE)
+        if tries:
+            break
+    again = page.get_by_role("button", name="Let the GM tell it")
+    again.wait_for()
+    assert "could not" in page.locator("#f3-said").text_content()
+    _open(page, "d20_dr-tell")
+    page.wait_for_timeout(300)
+    assert len(tries) == 1
+    assert all("503" in problem and "/tell" in problem for problem in page.problems)
+    page.problems.clear()
+    monkeypatch.undo()
+    again.click()
+    page.locator("#f3-told").wait_for()
+    assert not again.is_visible()
 
 
 def test_a_browser_without_3d_is_sent_to_the_flat_board(page: object) -> None:

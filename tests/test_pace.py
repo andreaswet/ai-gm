@@ -85,6 +85,17 @@ def test_a_move_about_to_play_out_waits_while_the_plot_is_off() -> None:
     assert plan_brief(state, (PLAN_,), [], GUIDE)[1].live == ("fire",)
 
 
+def test_walking_away_does_not_finish_a_move_that_waits() -> None:
+    state = _set(_on(_start(), 2), OFF)
+    home = state.scene.location
+    for place in ("ford", home):
+        state.scene.location = place
+        told, offer = plan_brief(_on(state, 3), (PLAN_,), ["mara"], GUIDE)
+        assert "burned" not in told and offer == Offer()
+    _set(state, FULL)
+    assert plan_brief(_on(state, 3), (PLAN_,), [], GUIDE)[1].live == ("fire",)
+
+
 def test_a_failed_roll_hurries_the_plan_only_at_full() -> None:
     state = _start()
     state.campaign = {PLANS: [{**PLAN_.to_json(), "id": "p1"}]}

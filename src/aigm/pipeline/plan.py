@@ -206,7 +206,8 @@ def plan_upkeep(
     state: GameState, plans: Sequence[Plan], units: tuple[ClockUnit, ...]
 ) -> list[StateDelta]:
     """Mark the moves whose day has come as done: live when the party is there, or for the
-    final move wherever the party is. A live move the party left is live no more. Then end
+    final move wherever the party is. A live move the party left is live no more, unless
+    the plot is off, when it waits where it stood (D-277). Then end
     the plans that are beaten or came to a head, and move up a written adventure plan whose
     final day passed without the party (D-195)."""
     if not plans or not units:
@@ -228,7 +229,7 @@ def plan_upkeep(
     record["live"] = [
         mid
         for mid in record["live"]
-        if mid in by_id and (by_id[mid].final or by_id[mid].place in here)
+        if mid in by_id and (by_id[mid].final or by_id[mid].place in here or pace(state) == OFF)
     ]
     written = [p.to_json() for p in written_plans(state)]
     for plan in plans:

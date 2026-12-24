@@ -382,6 +382,7 @@ from aigm.pipeline.stays import (
     TOLD,
     called_deltas,
     held_deltas,
+    journeyed,
     order_deltas,
     stays_open,
 )
@@ -2864,7 +2865,12 @@ class TurnPipeline:
         # Who was told to wait, go home or come along, held to it after every report (D-282).
         heard = {*start.scene.present, *was_here}
         orders, bad_orders = order_deltas(
-            output, new_state, heard, start.scene.location, player_input
+            output,
+            new_state,
+            heard,
+            start.scene.location,
+            player_input,
+            journeyed((*presses, resolution, *parts)),
         )
         dropped += [DroppedDelta(row, reason) for row, reason in bad_orders]
         new_state = _apply_scene(self.ruleset, new_state, orders, turn, extracted, dropped)

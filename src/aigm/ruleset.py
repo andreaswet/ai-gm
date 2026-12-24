@@ -49,6 +49,10 @@ STAYS = "stays"
 """The attribute holding the ID of the place a companion was told to stay at (D-282). Code
 keeps them there, so they don't travel with the party until told to come along."""
 
+TRAVELLERS = "travellers"
+"""The detail listing who made a journey a ruleset resolved. It worked out the journey for
+them alone, so nobody it left out turns up at its end (D-282)."""
+
 BREAK_POINTS = ("first_blood", "half", "leader", "never")
 """``leader``: it flees once a leader on its side is down (D-208)."""
 

@@ -6,14 +6,14 @@ nowhere else, whatever a report says, until the player tells them to come along.
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from dataclasses import replace
 
 from aigm.core import SCENE_TARGET, GameState
 from aigm.pipeline.companions import _travels, stays_at, travelling_companions
 from aigm.pipeline.extraction import HOME, LAST_PLACE
 from aigm.pipeline.jobs import _said
-from aigm.ruleset import JSON, STAYS, Ruleset, StateDelta
+from aigm.ruleset import JSON, STAYS, TRAVELLERS, Resolution, Ruleset, StateDelta
 
 TOLD = "companions_told"
 ORDERS = ("wait", "home", "come")
@@ -38,11 +38,23 @@ def stays_open(state: GameState, before: Collection[str]) -> bool:
     return any(_travels(state, eid) for eid in {*before, *state.scene.present})
 
 
+def journeyed(results: Iterable[Resolution | None]) -> list[str] | None:
+    """Who made the journeys the rules resolved this turn, or ``None`` without one."""
+    made = [r.details[TRAVELLERS] for r in results if r is not None and TRAVELLERS in r.details]
+    return [eid for party in made for eid in party] if made else None
+
+
 def order_deltas(
-    report: object, state: GameState, here: Collection[str], place: str | None, said: str
+    report: object,
+    state: GameState,
+    here: Collection[str],
+    place: str | None,
+    said: str,
+    journey: Collection[str] | None = None,
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
     """The orders given this turn to companions who were ``here``, at ``place``, before
-    anybody moved, and the refused ones with why."""
+    anybody moved, and the refused ones with why. ``journey`` lists who made the one the
+    rules resolved this turn, if any: whoever it left out stays."""
     deltas: list[StateDelta] = []
     bad: list[tuple[object, str]] = []
     rows = report.get(TOLD) if isinstance(report, dict) else None
@@ -58,7 +70,11 @@ def order_deltas(
         elif state.fight:
             bad.append((row, "nobody is left behind in a fight"))
         elif order == "come":
-            if stays_at(state, eid) is not None:
+            if stays_at(state, eid) is None:
+                continue
+            if journey is not None and eid not in journey:
+                bad.append((row, "the journey was made without them"))
+            else:
                 deltas.append(StateDelta("set", eid, STAYS, None))
         else:
             home = state.entities[eid].attrs.get(HOME)

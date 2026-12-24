@@ -10,8 +10,8 @@ from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.pipeline.companions import stays_at
-from aigm.pipeline.stays import TOLD, order_deltas
-from aigm.ruleset import STAYS, Resolution, StateDelta
+from aigm.pipeline.stays import TOLD, journeyed, order_deltas
+from aigm.ruleset import STAYS, TRAVELLERS, Resolution, StateDelta
 
 RS = registry.load("simple_d6")
 BOND = {"agreed_by": "pc", "approves": "a", "disapproves": "b", "goal": "c", "step": 0}
@@ -89,6 +89,17 @@ def test_one_told_to_come_on_a_journey_the_rules_resolve_comes_too() -> None:
         waiting, "Come along, Mara. To the dock!", None, come, Journeys(), "rest", came_along=[]
     )
     assert state.scene.location == "dock" and "mara" in state.scene.present
+
+
+def test_a_journey_the_rules_made_without_them_leaves_them_waiting() -> None:
+    state = _state()
+    state.entities["mara"].attrs[STAYS] = "inn"
+    told = {TOLD: [_order("come", "Come along")]}
+    for party, left in ((["pc"], True), (["pc", "mara"], False), (None, False)):
+        trip = Resolution(True, "They ride.", [], {} if party is None else {TRAVELLERS: party})
+        journey = journeyed([None, trip])
+        deltas, bad = order_deltas(told, state, ["mara"], "inn", "Come along!", journey)
+        assert (not deltas, len(bad) == 1) == (left, left)
 
 
 def test_go_home_sends_them_home_and_without_a_home_they_wait() -> None:

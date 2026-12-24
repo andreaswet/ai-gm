@@ -79,11 +79,13 @@ class AnthropicProvider:
         tokens = response.usage
         read = tokens.cache_read_input_tokens or 0
         written = tokens.cache_creation_input_tokens or 0
+        split = tokens.cache_creation  # the writes by how long they last
         usage = self._pricing.usage(
             tokens.input_tokens + read + written,
             tokens.output_tokens,
             cache_read_tokens=read,
             cache_write_tokens=written,
+            short_write_tokens=split.ephemeral_5m_input_tokens if split else 0,
         )
         if json_schema is None and response.stop_reason in ("end_turn", "stop_sequence"):
             text_blocks = [block.text for block in response.content if block.type == "text"]

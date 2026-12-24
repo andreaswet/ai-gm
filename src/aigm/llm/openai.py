@@ -46,7 +46,12 @@ class OpenAIProvider:
 
         if response.usage is None:
             raise CompletionError("OpenAI response did not include token usage", Usage(0, 0, 0.0))
-        usage = self._pricing.usage(response.usage.prompt_tokens, response.usage.completion_tokens)
+        details = response.usage.prompt_tokens_details
+        usage = self._pricing.usage(
+            response.usage.prompt_tokens,
+            response.usage.completion_tokens,
+            cache_read_tokens=(details.cached_tokens or 0) if details else 0,
+        )
         if not response.choices:
             raise CompletionError("OpenAI response did not include a choice", usage)
         choice = response.choices[0]

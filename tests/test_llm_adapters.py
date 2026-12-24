@@ -41,6 +41,7 @@ def anthropic_stub(stop_reason: str, *blocks: SimpleNamespace) -> tuple[Anthropi
                 output_tokens=5,
                 cache_creation_input_tokens=4,
                 cache_read_input_tokens=6,
+                cache_creation=None,
             ),
         )
     )
@@ -57,7 +58,9 @@ def openai_stub(
     create = Mock(
         return_value=SimpleNamespace(
             choices=[SimpleNamespace(finish_reason=finish_reason, message=message)],
-            usage=SimpleNamespace(prompt_tokens=20, completion_tokens=5) if include_usage else None,
+            usage=SimpleNamespace(prompt_tokens=20, completion_tokens=5, prompt_tokens_details=None)
+            if include_usage
+            else None,
         )
     )
     provider = object.__new__(OpenAIProvider)
@@ -114,6 +117,30 @@ def test_anthropic_prices_cache_reads_and_writes_at_their_own_rates() -> None:
     # 10 uncached at 2, 6 read at 0.1, 4 written at 4, 5 output at 8.
     assert usage.input_tokens == 20
     assert usage.cost_usd == pytest.approx((10 * 2 + 6 * 0.1 + 4 * 4 + 5 * 8) / 1_000_000)
+
+
+def test_anthropic_prices_five_minute_and_one_hour_writes_apart() -> None:
+    provider, create = anthropic_stub("end_turn", SimpleNamespace(type="text", text="test"))
+    create.return_value.usage.cache_creation = SimpleNamespace(
+        ephemeral_5m_input_tokens=3, ephemeral_1h_input_tokens=1
+    )
+    provider._pricing = Pricing(2, 8, cache_read_per_million=0.1, cache_write_per_million=4)
+
+    # 1 written for an hour at 4, 3 for five minutes at 1.25 times the input rate.
+    cost = 10 * 2 + 6 * 0.1 + 1 * 4 + 3 * 2.5 + 5 * 8
+    assert provider.complete(MESSAGES).usage.cost_usd == pytest.approx(cost / 1_000_000)
+
+    provider._pricing = PRICING  # no cache rates: everything at the input rate
+    assert provider.complete(MESSAGES).usage == USAGE
+
+
+def test_openai_prices_cached_input_at_its_own_rate() -> None:
+    provider, create = openai_stub("stop", SimpleNamespace(content="test", tool_calls=None))
+    create.return_value.usage.prompt_tokens_details = SimpleNamespace(cached_tokens=12)
+    provider._pricing = Pricing(2, 8, cache_read_per_million=0.5)
+
+    cost = (8 * 2 + 12 * 0.5 + 5 * 8) / 1_000_000
+    assert provider.complete(MESSAGES).usage.cost_usd == pytest.approx(cost)
 
 
 def test_anthropic_caches_the_first_part_of_a_split_user_prompt() -> None:

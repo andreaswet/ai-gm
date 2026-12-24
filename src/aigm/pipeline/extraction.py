@@ -14,7 +14,7 @@ from aigm.core import SCENE_TARGET, DeltaError, Entity, GameState, Scene
 from aigm.core.delta import ENTITY_ID, PlaceLinkError
 from aigm.core.events import delta_to_json
 from aigm.core.names import entity_title
-from aigm.core.state import IN_SIGHT_OF, SIGHTED
+from aigm.core.state import IN_SIGHT_OF, LAST_PLACE, SIGHTED
 from aigm.pipeline.apply import _apply_checked, _is_place_create
 from aigm.ruleset import FOE_BREAKS, FOE_PURPOSE, JSON, Ruleset, StateDelta
 
@@ -35,8 +35,6 @@ SHEET = "sheet"
 STEP = "step"
 HOME = "home"
 """The place a character usually is (issue #231): the extractor may set it to a known place."""
-LAST_PLACE = "last_place"
-"""A character's last known place, kept by code only (D-032, golden rule 7)."""
 CODE_ONLY = (
     LAST_PLACE,
     "alert",  # a place's alert after noise (D-220)

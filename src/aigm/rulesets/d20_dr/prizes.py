@@ -1,0 +1,230 @@
+"""A ship lashed to the party's after boarding, and what becomes of it (D-255, issue #896).
+
+A ship is taken when its crew has struck its colours or lost the fight on deck: its block is
+then ``broken``. The party may take command of it, cast off from it or scuttle it, and code
+does the whole of each. One that isn't taken can only be cast off from.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+from aigm.core.delta import SCENE_TARGET
+from aigm.core.names import entity_title
+from aigm.core.state import IN_SIGHT_OF, LAST_PLACE, SIGHTED
+from aigm.ruleset import JSON, Button, IntentError, Panel, PanelRow, StateDelta
+from aigm.rulesets.d20_dr import others, sailing, sheet, ships, yard
+from aigm.rulesets.d20_dr.sea import STORES, Spirits
+from aigm.rulesets.d20_dr.sheet import ROUND, Changes
+from aigm.rulesets.d20_dr.ships import ShipType
+
+BUTTON = "prize:"
+WAYS = ("command", "cast_off", "scuttle")
+OLD = ("adrift", "scuttle")
+"""What becomes of the party's old ship when it takes command of a prize."""
+_CREWS = (
+    *("specialists", "shanties", "songs", "boons", "luck", "morale"),
+    *("prize_at", "shared_at", "spirits"),
+)
+"""What a ship's block says of its crew, which goes with them to another ship."""
+
+
+@dataclass(frozen=True)
+class Lashed:
+    """The party's ship and the one lashed to it, by place ID and whole block."""
+
+    mine: str
+    block: JSON
+    other: str
+    theirs: JSON
+
+    @property
+    def taken(self) -> bool:
+        return bool(self.theirs.get("broken")) and not self.theirs.get("sunk")
+
+    @property
+    def fits(self) -> int:
+        """How many of the party's crew the other ship has room for."""
+        return min(self.block["crew"], self.theirs["crew_max"])
+
+    def why_not(self, name: str) -> str:
+        """Why the party can't do as it likes with the ship called ``name``, or empty."""
+        if self.theirs.get("sunk"):
+            return f"{name} has sunk"
+        return "" if self.taken else f"The crew of {name} has not given up"
+
+
+def lashed(
+    changes: Changes, state: JSON, actor: str, types: Mapping[str, ShipType]
+) -> Lashed | None:
+    """The ship lashed to the actor's when the party is aboard one of the two, or ``None``."""
+    mine = changes[actor].get("own_ship") if actor in changes else None
+    block = ships.block(changes[mine], types) if mine in changes else None
+    other = (block or {}).get("boarded")
+    theirs = ships.block(changes[other], types) if other in changes else None
+    if mine is None or other is None or block is None or theirs is None:
+        return None
+    if ships.ship_place(state, (state.get("scene") or {}).get("location")) not in (mine, other):
+        return None
+    return Lashed(mine, block, other, theirs)
+
+
+def won(changes: Changes, state: JSON, actor: str, types: Mapping[str, ShipType]) -> None:
+    """A fight on deck ends with no enemy standing: the ship lashed to the party's is taken."""
+    pair = lashed(changes, state, actor, types)
+    if pair is not None and not (pair.taken or pair.theirs.get("sunk")):
+        _set(changes, pair.other, broken=True)
+        changes.notes.append(f"{changes.name(pair.other)} is taken.")
+
+
+def panel(state: JSON, actor: str, types: Mapping[str, ShipType]) -> Panel | None:
+    """The choices while a ship lies lashed to the party's and no one fights."""
+    changes = Changes(state)
+    pair = lashed(changes, state, actor, types)
+    if pair is None or state.get("fight"):
+        return None
+    mine, other = _title(changes, pair.mine), _title(changes, pair.other)
+    why = pair.why_not(other)
+    wreck = f"{other} is a derelict and can't sail" if pair.theirs["hp"] <= 0 else ""
+    buttons = (
+        Button(
+            BUTTON + "command",
+            "Take command",
+            not (why or wreck),
+            why or wreck,
+            (("adrift", f"Yes, and leave {mine} adrift"), ("scuttle", f"Yes, and sink {mine}")),
+            roll="she becomes your ship",
+            confirm=(
+                "Your crew and stores move over."
+                if pair.fits == pair.block["crew"]
+                else f"Your stores move over, but she has room for only {pair.fits} of your "
+                f"{pair.block['crew']} crew. The rest stay behind."
+            )
+            + (f" The cargo stays on {mine}." if pair.block["cargo"] else ""),
+        ),
+        Button(BUTTON + "cast_off", "Cast off", roll="leave her and sail on"),
+        Button(
+            BUTTON + "scuttle",
+            "Scuttle",
+            not why,
+            why,
+            (("yes", f"Yes, sink {other}"),),
+            roll="send her to the bottom",
+            confirm=f"{other} sinks with everything still aboard.",
+        ),
+    )
+    rows = tuple(
+        PanelRow(eid, _title(changes, eid), f"{detail}, hull {block['hp']} of {block['max_hp']}")
+        for eid, block, detail in (
+            (pair.other, pair.theirs, "taken" if pair.taken else "not taken"),
+            (pair.mine, pair.block, "your ship"),
+        )
+    )
+    return Panel("Prize" if pair.taken else "Lashed together", rows, buttons, docked=True)
+
+
+def settle(
+    changes: Changes,
+    state: JSON,
+    actor: str,
+    pcs: list[str],
+    way: object,
+    old: object,
+    types: Mapping[str, ShipType],
+    spirits: Spirits | None,
+) -> str:
+    """Do what the party chose, and return it in one line."""
+    pair = lashed(changes, state, actor, types)
+    if pair is None:
+        raise IntentError("no ship is lashed to the party's")
+    if state.get("fight"):
+        raise IntentError(f"{changes.name(pair.other)} is not taken while the fight goes on")
+    if way not in WAYS or old not in OLD:
+        raise IntentError(f"way is one of {', '.join(WAYS)}; old is one of {', '.join(OLD)}")
+    mine, other = changes.name(pair.mine), changes.name(pair.other)
+    if way != "cast_off" and (why := pair.why_not(other)):
+        raise IntentError(why)
+    if way == "command" and pair.theirs["hp"] <= 0:
+        raise IntentError(f"{other} is a derelict and can't sail")
+    who = changes.name(actor)
+    for ship in (pair.mine, pair.other):
+        _set(changes, ship, boarded=None)
+    changes.tick(ROUND)
+    if way == "command":
+        take(changes, pair, pcs, actor, spirits)
+        if old == "scuttle":
+            sink(changes, pair.mine)
+        else:
+            changes.notes.append(f"{mine} is left adrift.")
+        _go(changes, state, pair.other, pair.mine)
+        return f"{who} takes command of {other}"
+    if way == "scuttle":
+        sink(changes, pair.other)
+    _go(changes, state, pair.mine, pair.other)
+    return f"{who} scuttles {other}" if way == "scuttle" else f"{mine} casts off from {other}"
+
+
+def take(
+    changes: Changes, pair: Lashed, pcs: list[str], captain: str, spirits: Spirits | None
+) -> None:
+    """The party's crew mans the prize, and the prize's crew is put aboard the old ship."""
+    mine, theirs = pair.block, pair.theirs
+    crew, behind = pair.fits, mine["crew"] - pair.fits
+    blocks = [dict(changes[ship]["ship"]) for ship in (pair.mine, pair.other)]
+    crews = [{key: block.pop(key) for key in _CREWS if key in block} for block in blocks]
+    stores = {store: mine[store] for store in STORES if store in mine}
+    old, new = blocks
+    crew_left = min(theirs["crew"] + behind, mine["crew_max"])
+    left = {**old, **crews[1], **dict.fromkeys(stores, 0), "crew": crew_left}
+    changes.set(pair.mine, "ship", left)
+    manned = {**new, **crews[0], **stores, "crew": crew, "broken": False}
+    changes.set(pair.other, "ship", manned)
+    here = changes[pair.mine]
+    for key in (sailing.AT, "inside"):  # it lies where the ship it is lashed to does
+        if key in here:
+            changes.set(pair.other, key, here[key])
+    others.forget(changes, pair.other, IN_SIGHT_OF, SIGHTED)
+    for pc in pcs:
+        if pc in changes:
+            changes.set(pc, "own_ship", pair.other)
+            changes.set(pc, "captain", pc == captain)
+    changes.notes.append(
+        f"The party's crew, {crew} strong, mans {changes.name(pair.other)} and brings its stores."
+    )
+    if behind:
+        changes.notes.append(f"She has no room for {behind} of them, who stay behind.")
+    if boats := theirs["crew"] + behind - crew_left:
+        changes.notes.append(f"{boats} don't fit on {changes.name(pair.mine)} and take to boats.")
+    if crew < theirs["crew_min"]:
+        changes.notes.append(f"She is short-handed: she needs {theirs['crew_min']}.")
+    if spirits is not None:
+        yard.crew_event(spirits, changes, pair.other, "prize")
+
+
+def sink(changes: Changes, ship: str) -> None:
+    _set(changes, ship, hp=0, sunk=True)
+    others.forget(changes, ship, IN_SIGHT_OF, SIGHTED)
+    changes.notes.append(f"{changes.name(ship)} sinks. Those aboard take to the boats.")
+
+
+def _go(changes: Changes, state: JSON, ship: str, left: str) -> None:
+    """The party is aboard ``ship`` now, and the beaten stay with the ship it ``left``."""
+    scene = state.get("scene") or {}
+    if ships.ship_place(state, scene.get("location")) != ship:
+        changes.deltas.append(StateDelta("set", SCENE_TARGET, "location", ship))
+    for eid in scene.get("present") or ():
+        char = changes[eid]
+        gave_up = char.get("fled") is True or char.get("surrendered") is True
+        if gave_up or not sheet.can_fight(char, changes.clock):
+            if eid not in (state.get("party") or ()) and not char.get("companion"):
+                changes.deltas.append(StateDelta("remove", SCENE_TARGET, "present", eid))
+                changes.set(eid, LAST_PLACE, left)
+
+
+def _set(changes: Changes, ship: str, **values: object) -> None:
+    changes.set(ship, "ship", {**dict(changes[ship].get("ship") or {}), **values})
+
+
+def _title(changes: Changes, eid: str) -> str:
+    return entity_title(changes[eid]) or eid

@@ -7,6 +7,9 @@ from pathlib import Path
 
 from aigm.core.terrain import Terrain
 from aigm.core.worldmap import parse_world_map
+from aigm.ruleset import IntentError
+from aigm.session import CampaignSession, fake_providers
+from aigm.session.sailing import Order
 from aigm.session.settings import SettingPack, load_setting_pack
 
 ROOT = Path(__file__).parent.parent / "playtests"
@@ -70,3 +73,40 @@ def sailing_saltreach(folder: Path) -> SettingPack:
         text = text.replace(row, f"{row}position = {{ x = {x}, y = {y} }}\n", 1)
     manifest.write_text(text + SHIP)
     return load_setting_pack(folder)
+
+
+def sail_in_sight(data: Path, name: str = "sail") -> CampaignSession:
+    """A campaign ``name`` with the party at sea, one ship in sight that it can catch within
+    hours, and the GM's turn about it played. ``data`` may hold the sample packs already."""
+    if not data.exists():
+        sailing_saltreach(data / "settings" / "saltreach")
+        shutil.copytree(ROOT / "rules" / "d20_dr-sample", data / "rules" / "sea")
+    for seed in range(200):
+        path = data / f"{name}.sqlite3"
+        path.unlink(missing_ok=True)
+        game = CampaignSession.create(
+            path,
+            "d20_dr",
+            "Ann",
+            seed,
+            providers_factory=fake_providers,
+            setting_id="saltreach",
+            rules_pack="sea",
+            data_dir=data,
+            start="own_ship",
+        )
+        order = Order("thorn_landing")
+        voyage = game.voyage(order, 0)
+        if voyage.stop == "met":
+            game.stop_ship(order, 0, voyage.track[-1][0])
+            assert (view := game.sea_view()) is not None and not view.sights  # the GM tells first
+            game.play_turn(view.tell)
+            assert (view := game.sea_view()) is not None
+            if [s.does for s in view.sights] == ["holds her course"]:
+                try:
+                    plan = game.plot(Order(chase=view.sights[0].id), view.clock)
+                    if "hour" in plan.takes:
+                        return game
+                except IntentError:
+                    pass
+    raise AssertionError("no voyage met a ship that the party can catch")

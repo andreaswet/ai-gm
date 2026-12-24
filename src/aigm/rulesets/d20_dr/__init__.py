@@ -16,7 +16,8 @@ from pathlib import Path
 
 from aigm.core import CLOCK_TARGET, hexes
 from aigm.core.board import Square, Ways, parse_square, square_name
-from aigm.core.state import IN_SIGHT_OF
+from aigm.core.state import IN_SIGHT_OF, SIGHTED
+from aigm.core.terrain import Terrain
 from aigm.dice import Dice
 from aigm.ruleset import (
     DANGER_WORDS,
@@ -52,6 +53,7 @@ from aigm.rulesets.d20_dr import (
     features,
     fight,
     growth,
+    others,
     panel,
     pets,
     sailing,
@@ -1187,7 +1189,7 @@ class D20DR:
             for key in (sailing.AT, "inside"):
                 if key in changes[near]:
                     changes.set(here, key, changes[near][key])
-            changes.deltas.append(StateDelta("remove", here, IN_SIGHT_OF))
+            others.forget(changes, here, IN_SIGHT_OF, SIGHTED)
         self._own(changes, here, self._pcs(state, action.actor), action.actor)
         name = changes.name(here)
         return Resolution(True, f"{who} takes command of {name}", deltas=changes.deltas)
@@ -1298,6 +1300,7 @@ class D20DR:
             if not aboard
             else self._cant_sail(name, block),
             "" if aboard else f"Go aboard {name}",
+            sailing.sights(changes, ship, self.pack.ships) if spot else (),
         )
 
     def give_ship(self, state: JSON, ship: str) -> list[StateDelta]:
@@ -1318,14 +1321,20 @@ class D20DR:
         assert self.pack.sea is not None and block is not None
         return self.pack.sea, changes, helm.ship, block
 
-    def sail(self, state: JSON, course: JSON, seed: int, until: int | None = None) -> Passage:
+    def sail(
+        self, state: JSON, course: JSON, chart: Terrain, seed: int, until: int | None = None
+    ) -> Passage:
         sea, changes, ship, block = self._under_sail(state)
         aboard = [eid for eid in state["scene"]["present"] if eid in changes]
-        return sailing.sail(sea, changes, ship, block, course, seed, until, aboard, self.pack.ships)
+        voyage = sailing.Voyage(sea, chart, self.pack.ships, changes, ship, block, course)
+        return voyage.sail(seed, until, aboard)
 
-    def arrival(self, state: JSON, course: JSON) -> int:
-        sea, changes, _, block = self._under_sail(state)
-        return sailing.arrival(sea, block, block, course, changes.clock)
+    def forecast(
+        self, state: JSON, course: JSON, chart: Terrain
+    ) -> tuple[tuple[int, int, int], ...]:
+        sea, changes, ship, block = self._under_sail(state)
+        voyage = sailing.Voyage(sea, chart, self.pack.ships, changes, ship, block, course)
+        return voyage.forecast()
 
     def _crew_morale(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         here, block = self._own_ship(action, state, changes)
@@ -1675,6 +1684,7 @@ class D20DR:
             fight_now = seafight.start(
                 sea, here, [enemy], pcs, env if isinstance(env, str) else None, dice
             )
+            others.forget(changes, enemy, SIGHTED)  # it has come alongside
             changes.notes.append(f"A sea fight with {changes.name(enemy)} begins.")
         sail = seafight.Sail(self.pack, sea, changes, copy.deepcopy(fight_now), dice)
         sail.fight["aboard"] = {here: pcs}

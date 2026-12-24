@@ -296,13 +296,16 @@ def _point(value: object) -> bool:
 
 
 def _course_ok(value: object) -> bool:
-    if not isinstance(value, dict) or set(value) != {"map", "way", "to", "unit", "done"}:
+    keys = {"map", "way", "to", "unit", "done"}
+    if not isinstance(value, dict) or set(value) - {"chase"} != keys:
+        return False
+    if not isinstance(value.get("chase", ""), str):
         return False
     way, unit = value["way"], value["unit"]
     return (
         isinstance(value["map"], str)
         and isinstance(way, list)
-        and len(way) >= 2
+        and len(way) >= (1 if "chase" in value else 2)  # a chase finds its way as it sails
         and all(map(_point, way))
         and (value["to"] is None or isinstance(value["to"], str))
         and isinstance(unit, list)

@@ -138,6 +138,12 @@ characters.
   drags the map when it is zoomed in, two fingers zoom it and a tap plots; a phone opens the map
   zoomed in on the ship. Points on the water need a mouse or a finger: they are extras, and a
   place's dot can be chosen with the keyboard.
+- Other ships in sight stand in the ship's panel as "In sight (N)", nearest first: a number, a
+  name, and below it how far off and in which direction, and what it is seen to do (D-248).
+  Picking one plots a course that closes in on it. The same numbers mark the ships on the map,
+  which opens near enough to tell them apart; markers that would overlap show as one, "×3".
+  Ships that sail as one stay one marker: the list tells them apart. Only four show at once, a
+  pick from under the fold among them. Any other course keeps away, so there is no button for it.
 - Before the ship leaves, the course line says how far, how long and when it arrives. When people
   who don't travel with the party are in the scene, "Who sails with you?" lists them unticked, and
   the main button says "Leave them and set sail" until all are ticked.

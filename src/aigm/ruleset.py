@@ -14,6 +14,7 @@ from aigm.dice import Dice, Roll
 
 if TYPE_CHECKING:
     from aigm.core.board import Square, Ways
+    from aigm.core.terrain import Terrain
 
 JSON = dict[str, Any]
 
@@ -848,6 +849,19 @@ class Travels(Protocol):
 
 
 @dataclass(frozen=True)
+class Sight:
+    """Another ship in sight of the party's (D-248)."""
+
+    id: str
+    name: str
+    point: tuple[int, int]
+    off: str
+    """Where it is seen, such as "6 miles north-east"."""
+    does: str
+    """What it is seen to do, in the player's words, such as "steers for you"."""
+
+
+@dataclass(frozen=True)
 class Helm:
     """The party's ship as it lies now, for a map with a chart (D-238)."""
 
@@ -868,6 +882,8 @@ class Helm:
     remedy: str = ""
     """What the party can do about that, as a button and as the words of a turn, if one thing
     would do ("Go aboard The Gull"). Not empty exactly when the party isn't aboard."""
+    sights: tuple[Sight, ...] = ()
+    """The ships in sight that the party can close in on, nearest first."""
 
 
 @dataclass(frozen=True)
@@ -886,6 +902,9 @@ class Passage:
     and at the end. Between two of them it goes at an even pace."""
     facts: tuple[tuple[int, tuple[tuple[str, str], ...]], ...] = ()
     """(clock, :attr:`Helm.facts`) each time they changed on the way."""
+    others: tuple[tuple[str, tuple[tuple[int, int, int], ...]], ...] = ()
+    """The place ID of each other ship in sight on the way, and its own ``track``, which ends
+    early when the ship is lost from sight."""
 
 
 @runtime_checkable
@@ -907,19 +926,26 @@ class Sails(Protocol):
 
     A course is ``map`` (its ID), ``way`` (points on its chart), ``to`` (the place ID at the
     end, or ``None`` for open water), ``unit`` (the map's unit: its name, and its length in
-    the chart's decimetres) and ``done``, the ruleset's own count of how far along it is."""
+    the chart's decimetres) and ``done``, the ruleset's own count of how far along it is.
+    With ``chase``, the ID of a ship in sight, the ruleset steers to come up with that ship
+    and keeps ``way`` itself. Other ships in sight move as the ruleset has them."""
 
     def helm(self, state: JSON) -> Helm | None:
         """The party's own ship, or ``None`` when it has none."""
         ...
 
-    def sail(self, state: JSON, course: JSON, seed: int, until: int | None = None) -> Passage:
+    def sail(
+        self, state: JSON, course: JSON, chart: Terrain, seed: int, until: int | None = None
+    ) -> Passage:
         """Sail ``course`` from now to the first event, or to the clock time ``until`` when
         that comes first. Raises :class:`IntentError` when the ship can't sail."""
         ...
 
-    def arrival(self, state: JSON, course: JSON) -> int:
-        """The clock time ``course`` would take the ship to its end, if nothing stops it."""
+    def forecast(
+        self, state: JSON, course: JSON, chart: Terrain
+    ) -> tuple[tuple[int, int, int], ...]:
+        """The :attr:`Passage.track` of ``course`` to its end, if nothing stops the ship.
+        Raises :class:`IntentError` when it would never come up with the ship it chases."""
         ...
 
     def give_ship(self, state: JSON, ship: str) -> list[StateDelta]:

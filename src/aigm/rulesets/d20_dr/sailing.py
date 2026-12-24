@@ -7,75 +7,87 @@ A voyage stopped many times must end as one sailed through. So the way sailed (`
 whole number, decimetres times the clock ticks in a day, that grows by the ship's decimetres a
 day each tick; the pace is read afresh at every full hour of the clock; stores go down at
 midnight; and the encounter die is thrown for the calendar day, from dice seeded with it.
+Other ships in sight, and the party's when it chases one, choose their way at each full hour.
 """
 
 from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import accumulate, pairwise
 
-from aigm.core.state import IN_SIGHT_OF
-from aigm.core.terrain import Point, along, bearing, distance
+from aigm.core.state import IN_SIGHT_OF, SIGHTED
+from aigm.core.terrain import Point, Terrain, along, distance
 from aigm.dice import Dice, Roll
-from aigm.ruleset import JSON, Passage, Resolution, StateDelta
-from aigm.rulesets.d20_dr import sheet, voyage, yard
+from aigm.ruleset import JSON, IntentError, Passage, Resolution, Sight, StateDelta
+from aigm.rulesets.d20_dr import others, sheet, voyage, yard
+from aigm.rulesets.d20_dr.others import Other, in_sight
 from aigm.rulesets.d20_dr.pets import free_id
-from aigm.rulesets.d20_dr.sea import HEADINGS, Sea
+from aigm.rulesets.d20_dr.sea import Sea
 from aigm.rulesets.d20_dr.sheet import DAY, HOUR, Changes
 from aigm.rulesets.d20_dr.ships import ShipType
 
 COURSE = "course"
 AT = "at"
+CHASE = 3 * DAY
+"""How long a chase may be forecast to take before it counts as hopeless."""
 
 
 @dataclass
 class _Run:
     """A ship under way: where it is along its course, and the clock."""
 
-    ends: list[int]
-    """The course's length up to the end of each straight stretch, counted as ``done`` is."""
-    headings: list[str]
+    way: list[Point]
     clock: int
     done: int
     pace: Callable[[str, int], int]
     """Decimetres a day on a heading, at a full hour."""
-    marks: list[tuple[int, int]] = field(default_factory=list)
-    """(clock, done) wherever the pace or the heading changed."""
+    chases: bool = False
+    gone: int = 0
+    """How far it has sailed in all, counted as ``done`` is."""
+    marks: list[tuple[int, int, int]] = field(default_factory=list)
+    """(clock, x, y) wherever the pace or the heading changed."""
+
+    @property
+    def point(self) -> Point:
+        return along(self.way, self.done // DAY)
 
     @property
     def arrived(self) -> bool:
-        return self.done >= self.ends[-1]
+        return not self.chases and self.done >= self.ends[-1]
+
+    @property
+    def ends(self) -> list[int]:
+        """The way's length up to the end of each straight stretch, counted as ``done`` is."""
+        return list(accumulate(distance(a, b) * DAY for a, b in pairwise(self.way))) or [0]
+
+    def steer(self, way: list[Point]) -> None:
+        self.way, self.done = way, 0
+
+    def ahead(self, clock: int) -> Point:
+        """Where it will be at ``clock`` if it holds its course."""
+        run = replace(self, marks=[])
+        run.hour(clock)
+        return run.point
 
     def hour(self, until: int | None) -> None:
         """Sail to the next full hour, to ``until`` or to the end, whichever is first."""
         stop = (self.clock // HOUR + 1) * HOUR
         stop = stop if until is None else min(stop, until)
-        while self.clock < stop and not self.arrived:
-            leg = next(i for i, end in enumerate(self.ends) if self.done < end)
-            pace = self.pace(self.headings[leg], self.clock // HOUR * HOUR)
-            ticks = min(-((self.done - self.ends[leg]) // pace), stop - self.clock)
-            self.marks.append((self.clock, self.done))
+        ends = self.ends
+        while self.clock < stop and self.done < ends[-1]:
+            leg = next(i for i, end in enumerate(ends) if self.done < end)
+            heading = others.compass(self.way[leg], self.way[leg + 1])
+            pace = self.pace(heading, self.clock // HOUR * HOUR)
+            ticks = min(-((self.done - ends[leg]) // pace), stop - self.clock)
+            self.marks.append((self.clock, *self.point))
             self.done += ticks * pace
+            self.gone += ticks * pace
             self.clock += ticks
-
-
-def _run(sea: Sea, held: JSON, block: JSON, course: JSON, clock: int) -> _Run:
-    way: list[Point] = [(x, y) for x, y in course["way"]]
-    stretch = sea.hex * course["unit"][1]
-    legs = [(a, b) for a, b in pairwise(way) if a != b]
-
-    def pace(heading: str, now: int) -> int:
-        return round(max(1, voyage.speed_on(sea, held, block, heading, now)[0]) * stretch)
-
-    return _Run(
-        list(accumulate(distance(a, b) * DAY for a, b in legs)) or [0],
-        [HEADINGS[round(bearing(a, b) / 45) % 8] for a, b in legs],
-        clock,
-        course["done"],
-        pace,
-    )
+        if self.chases and self.clock < stop:  # it waits there for the ship it closes in on
+            self.marks.append((self.clock, *self.point))
+            self.clock = stop
 
 
 def _met(sea: Sea, seed: int, ship: str, day: int) -> tuple[Dice, int | None]:
@@ -88,36 +100,6 @@ def _met(sea: Sea, seed: int, ship: str, day: int) -> tuple[Dice, int | None]:
         return dice, None
     (hour,) = dice.roll(1, DAY // HOUR, label="hour of the encounter")
     return dice, day * DAY + hour * HOUR
-
-
-def _meet(
-    sea: Sea, types: Mapping[str, ShipType], changes: Changes, ship: str, held: JSON, dice: Dice
-) -> str:
-    """What is met (D-246): a meeting of the pack's that the party hasn't had, in words for
-    the game master, or "" when none is left. Its ships become places in sight of ``ship``."""
-    fleet = [changes[eid].get("ship") for eid in changes.ids()]  # any ship the party has had
-    had = {m for block in fleet if isinstance(block, dict) for m in block.get("met", [])}
-    rows = [m for m in sea.meetings if m.id not in had]
-    seen = False
-    words = ""
-    if rows:
-        (n,) = dice.roll(1, sum(m.weight for m in rows), label="what is met")
-        reach = accumulate(m.weight for m in rows)
-        row = next(m for m, top in zip(rows, reach, strict=True) if n <= top)
-        held["met"] = [*held.get("met", []), row.id]
-        made = []
-        for kind, number in row.ships:
-            count = max(1, sheet.roll(dice, number, f"number of {types[kind].name}"))
-            for i in range(count):
-                eid = free_id(changes, kind)
-                label = types[kind].name + (f" {i + 1}" if count > 1 else "")
-                place = {"kind": "place", "scale": "area", "label": label, IN_SIGHT_OF: ship}
-                changes.create(eid, {**place, "ship": {"type": kind}})
-                made.append(f"{label} ({eid})")
-                seen = seen or "monster" not in types[kind].traits
-        words = row.text + (f" Its ships: {', '.join(made)}." if made else "")
-    changes.notes.append("A sail is sighted." if seen else "Something happens at sea.")
-    return words
 
 
 def ahead(course: JSON | None) -> tuple[Point, ...]:
@@ -148,90 +130,218 @@ def leave_chart(changes: Changes, ship: str) -> None:
         changes.set(ship, "ship", {**changes[ship]["ship"], COURSE: None})
 
 
-def arrival(sea: Sea, held: JSON, block: JSON, course: JSON, clock: int) -> int:
-    run = _run(sea, held, block, course, clock)
-    while not run.arrived:
-        run.hour(None)
-    return run.clock
-
-
-def sail(
-    sea: Sea,
-    changes: Changes,
-    ship: str,
-    block: JSON,
-    course: JSON,
-    seed: int,
-    until: int | None = None,
-    aboard: Sequence[str] = (),
-    types: Mapping[str, ShipType] | None = None,
-) -> Passage:
-    """Sail to the first event or to ``until``; see :meth:`aigm.ruleset.Sails.sail`. When
-    someone ``aboard`` bleeds to death, that is an event too."""
-    start, name, notes = changes.clock, changes.name(ship), changes.notes
-    yard.stamp(changes, ship)
-    if changes[ship].pop("inside", None) is not None:
-        changes.deltas.append(StateDelta("remove", ship, "inside"))  # out of every land's region
-    for eid in changes.ids():
-        if changes[eid].get(IN_SIGHT_OF) == ship:  # what was met falls behind
-            changes.deltas.append(StateDelta("remove", eid, IN_SIGHT_OF))
-    held = dict(changes[ship].get("ship") or {})
-    run = _run(sea, held, {**block, **held}, course, start)
-    rolls: list[Roll] = []
-    facts = []
-    stop, met = "ordered", ""
-    dying = [due for eid in aboard if (due := sheet.dies_at(changes[eid])) and due > start]
-    last = min(t for t in (until, *dying) if t is not None) if dying else until
-    while stop == "ordered" and (last is None or run.clock < last):
-        run.hour(last)
-        now = run.clock
-        if run.arrived:
-            stop = "arrived"
-        elif now in dying:
-            stop = "event"
-        if now % HOUR:
-            continue
-        dice, at = _met(sea, seed, ship, (now - 1) // DAY) if sea.encounter else (Dice(0), None)
-        if now % DAY == 0:
-            if out := voyage.use_stores(held):
-                stop = "arrived" if run.arrived else "event"
-                notes += [f"The {store} has run out." for store in out]
-            facts.append((now, voyage.stores_left(held)))
-        if at == now:
-            stop = "met"
-            met = _meet(sea, types or {}, changes, ship, held, dice)
-        if at == now or (at is None and now % DAY == 0):
-            rolls += dice.log  # shown once the day's die is settled, so it gives nothing away
-
-    way: list[Point] = [(x, y) for x, y in course["way"]]
-    spot = along(way, run.done // DAY)
-    word, unit = course["unit"]
-    miles = round((run.done - course["done"]) / DAY / unit)
-    to = course["to"] if course["to"] in changes else None
-    if run.arrived:
-        held[COURSE] = None
-        if to is not None:
-            changes.set(ship, "inside", to)  # the people aboard stay in the ship
-        end = "reaches " + (changes.name(to) if to else "the spot it was bound for")
-        summary = f"{name} {end} after {miles} {word}"
-    else:
-        held[COURSE] = {**course, "done": run.done}
-        toward = f" toward {changes.name(to)}" if to else ""
-        summary = f"{name} sails {miles} {word}{toward}"
-    changes.set(ship, "ship", held)
-    if run.arrived and to is not None and changes[to].get("scale") == "location":
-        leave_chart(changes, ship)
-    else:
-        changes.set(ship, AT, {"map": course["map"], "point": list(spot)})
-    changes.tick(run.clock - start)
-    sheet.bleed_out(changes, aboard)
-    marks = [*run.marks, (run.clock, run.done)]
-    details = {"notes": notes, "stop": stop, **({"met": met} if met else {})}
-    return Passage(
-        Resolution(True, summary, deltas=changes.deltas, details=details),
-        tuple(rolls),
-        run.clock,
-        stop,
-        tuple((clock, *along(way, done // DAY)) for clock, done in marks),
-        tuple(facts),
+def sights(changes: Changes, ship: str, types: Mapping[str, ShipType]) -> tuple[Sight, ...]:
+    """The ships in sight of the party's at sea, nearest first."""
+    here, now = tuple(changes[ship][AT]["point"]), changes.clock
+    near = sorted(in_sight(changes, ship, types), key=lambda o: (o.far(now, here), o.id))
+    return tuple(
+        Sight(o.id, o.name, o.spot(now), o.off(now, here), others.DOES[o.mind].format("you"))
+        for o in near
     )
+
+
+@dataclass
+class Voyage:
+    """The party's ship ``ship`` on a course, among the ships in sight of it."""
+
+    sea: Sea
+    chart: Terrain
+    types: Mapping[str, ShipType]
+    changes: Changes
+    ship: str
+    block: JSON
+    course: JSON
+
+    def __post_init__(self) -> None:
+        self.held = dict(self.changes[self.ship].get("ship") or {})
+        self.fleet = in_sight(self.changes, self.ship, self.types)
+        self.quarry = next((o for o in self.fleet if o.id == self.course.get("chase")), None)
+        if self.course.get("chase") and self.quarry is None:
+            raise IntentError("that ship is no longer in sight")
+        stretch = self.sea.hex * self.course["unit"][1]
+
+        def pace(heading: str, now: int) -> int:
+            block = {**self.block, **self.held}
+            speed = voyage.speed_on(self.sea, self.held, block, heading, now)[0]
+            return round(max(1, speed) * stretch)
+
+        way: list[Point] = [(x, y) for x, y in self.course["way"]]
+        done, chases = self.course["done"], self.quarry is not None
+        self.run = _Run(way, self.changes.clock, done, pace, chases)
+
+    def _steer(self) -> None:
+        """Every ship that is due chooses its way until the next full hour."""
+        run, here = self.run, self.run.point
+        fresh = len(run.way) < 2
+        for other in self.fleet:
+            if other.due <= run.clock:
+                ahead = here if run.chases else run.ahead((run.clock // HOUR + 1) * HOUR)
+                other.steer(self.sea, self.chart, run.clock, here, ahead)
+                fresh = fresh or other is self.quarry
+            other.mark(run.clock)
+        if self.quarry is not None and fresh:
+            run.steer(others.by_water(self.chart, here, self.quarry.way[-1]))
+
+    def _far(self, other: Other) -> float:
+        return other.far(self.run.clock, self.run.point)
+
+    def forecast(self) -> tuple[tuple[int, int, int], ...]:
+        """See :meth:`aigm.ruleset.Sails.forecast`."""
+        run, quarry = self.run, self.quarry
+        self.fleet = [quarry] if quarry else []
+        last = run.clock + CHASE
+        while not run.arrived:
+            self._steer()
+            run.hour(None)
+            if quarry is not None:
+                far = self._far(quarry)
+                if far <= others.REACH:
+                    break
+                if far > others.SIGHT or run.clock > last:
+                    raise IntentError(f"{self.changes.name(self.ship)} can't catch {quarry.name}")
+        return (*run.marks, (run.clock, *run.point))
+
+    def sail(self, seed: int, until: int | None = None, aboard: Sequence[str] = ()) -> Passage:
+        """Sail to the first event or to ``until``; see :meth:`aigm.ruleset.Sails.sail`. When
+        someone ``aboard`` bleeds to death, that is an event too."""
+        sea, changes, ship, run, held = self.sea, self.changes, self.ship, self.run, self.held
+        start, name, notes = changes.clock, changes.name(ship), changes.notes
+        yard.stamp(changes, ship)
+        others.forget(changes, ship, "inside")  # out of every land's region
+        held.update(changes[ship].get("ship") or {})
+        spotted = {other.id for other in self.fleet}
+        for eid in changes.ids():
+            if changes[eid].get(IN_SIGHT_OF) == ship and eid not in spotted:
+                others.forget(changes, eid, IN_SIGHT_OF)  # what was beside it falls behind
+        gone: list[tuple[str, tuple[tuple[int, int, int], ...]]] = []
+        rolls: list[Roll] = []
+        facts = []
+        stop, met = "ordered", ""
+        dying = [due for eid in aboard if (due := sheet.dies_at(changes[eid])) and due > start]
+        last = min(t for t in (until, *dying) if t is not None) if dying else until
+        while stop == "ordered" and (last is None or run.clock < last):
+            self._steer()
+            run.hour(last)
+            now = run.clock
+            if run.arrived:
+                stop = "arrived"
+            elif now in dying:
+                stop = "event"
+            if now % HOUR:
+                continue
+            for other in list(self.fleet):
+                near = self._far(other) <= others.REACH and not run.arrived
+                if near and (other.mind == "hunts" or other is self.quarry):
+                    stop = "met"
+                    chased = other is self.quarry
+                    ends = (name, other.name) if chased else (other.name, name)
+                    notes.append(f"{ends[0]} comes up with {ends[1]}.")
+                    others.forget(changes, other.id, SIGHTED)
+                elif self._far(other) > others.SIGHT:
+                    if other is self.quarry and stop == "ordered":
+                        stop = "event"
+                    notes.append(f"{other.name} is lost from sight.")
+                    others.forget(changes, other.id, IN_SIGHT_OF, SIGHTED)
+                else:
+                    continue
+                gone.append((other.id, other.track(now)))
+                self.fleet.remove(other)
+            day = (now - 1) // DAY
+            dice, at = _met(sea, seed, ship, day) if sea.encounter else (Dice(0), None)
+            if now % DAY == 0:
+                if out := voyage.use_stores(held):
+                    stop = "event" if stop == "ordered" else stop
+                    notes += [f"The {store} has run out." for store in out]
+                facts.append((now, voyage.stores_left(held)))
+            if at == now:
+                stop = "met"
+                met = self._meet(dice)
+            if at == now or (at is None and now % DAY == 0):
+                rolls += dice.log  # shown once the day's die is settled, so it gives nothing away
+
+        track = (*run.marks, (run.clock, *run.point))
+        seen = [*gone, *((o.id, o.track(run.clock)) for o in self.fleet if o.marks)]
+        if self.quarry is not None and self.quarry not in self.fleet:
+            held[COURSE] = None
+        summary = self._end(stop)
+        changes.tick(run.clock - start)
+        sheet.bleed_out(changes, aboard)
+        details = {"notes": notes, "stop": stop, **({"met": met} if met else {})}
+        resolution = Resolution(True, summary, deltas=changes.deltas, details=details)
+        return Passage(resolution, tuple(rolls), run.clock, stop, track, tuple(facts), tuple(seen))
+
+    def _end(self, stop: str) -> str:
+        """Keep where every ship is now, and say how far the party's has come."""
+        changes, ship, run, course, held = (
+            self.changes, self.ship, self.run, self.course, self.held
+        )  # fmt: skip
+        name, (word, unit) = changes.name(ship), course["unit"]
+        miles = others.miles(run.gone / DAY / unit, word)
+        to = course["to"] if course["to"] in changes else None
+        if run.arrived:
+            held[COURSE] = None
+            if to is not None:
+                changes.set(ship, "inside", to)  # the people aboard stay in the ship
+            end = "reaches " + (changes.name(to) if to else "the spot it was bound for")
+            summary = f"{name} {end} after {miles}"
+        else:
+            if self.quarry is None or self.quarry in self.fleet:
+                held[COURSE] = {**course, "way": [list(p) for p in run.way], "done": run.done}
+            toward = f" toward {changes.name(to)}" if to else ""
+            summary = f"{name} sails {miles}{toward}"
+        changes.set(ship, "ship", held)
+        if run.arrived and to is not None and changes[to].get("scale") == "location":
+            leave_chart(changes, ship)
+            for other in self.fleet:
+                others.forget(changes, other.id, IN_SIGHT_OF, SIGHTED)
+        else:
+            changes.set(ship, AT, {"map": course["map"], "point": list(run.point)})
+            for other in self.fleet:
+                changes.set(other.id, SIGHTED, other.to_json(run.clock, run.point))
+        return summary
+
+    def _meet(self, dice: Dice) -> str:
+        """What is met (D-246): a meeting of the pack's that the party hasn't had, in words
+        for the game master, or "" when none is left. Its ships become places in sight, some
+        way off on the chart unless they are near at once (D-248)."""
+        sea, types, changes, held = self.sea, self.types, self.changes, self.held
+        fleet = [changes[eid].get("ship") for eid in changes.ids()]  # any ship the party has had
+        had = {m for block in fleet if isinstance(block, dict) for m in block.get("met", [])}
+        rows = [m for m in sea.meetings if m.id not in had]
+        seen = False
+        words = ""
+        if rows:
+            (n,) = dice.roll(1, sum(m.weight for m in rows), label="what is met")
+            reach = accumulate(m.weight for m in rows)
+            row = next(m for m, top in zip(rows, reach, strict=True) if n <= top)
+            held["met"] = [*held.get("met", []), row.id]
+            spot, mind, heading = None, row.mind, 0
+            if row.ships and mind != "near":
+                beast = any("monster" in types[kind].traits for kind, _ in row.ships)
+                minds = [mind] if mind else ["hunts"] if beast else list(others.DOES)
+                mind = minds[dice.roll(1, len(minds), label="what they want")[0] - 1]
+                miles = sum(dice.roll(2, 6, label="how far off"))
+                (bearing,) = dice.roll(1, 360, label="where")
+                (heading,) = dice.roll(1, 360, label="their heading")
+                unit = self.course["unit"][1]
+                spot = others.place(self.chart, self.run.point, miles, unit, bearing)
+            made = []
+            for kind, number in row.ships:
+                count = max(1, sheet.roll(dice, number, f"number of {types[kind].name}"))
+                for i in range(count):
+                    eid = free_id(changes, kind)
+                    label = types[kind].name + (f" {i + 1}" if count > 1 else "")
+                    place = {"kind": "place", "scale": "area", "label": label}
+                    place |= {IN_SIGHT_OF: self.ship, "ship": {"type": kind}}
+                    if spot is not None:
+                        speed, now = types[kind].speed, self.run.clock
+                        unit = tuple(self.course["unit"])
+                        since = now - HOUR  # so it chooses its way as the party sails on
+                        other = Other(eid, label, mind, heading, [spot], since, unit, speed)
+                        place[SIGHTED] = other.to_json(now, self.run.point)
+                    changes.create(eid, place)
+                    made.append(f"{label} ({eid})")
+                    seen = seen or "monster" not in types[kind].traits
+            words = row.text + (f" Its ships: {', '.join(made)}." if made else "")
+        changes.notes.append("A sail is sighted." if seen else "Something happens at sea.")
+        return words

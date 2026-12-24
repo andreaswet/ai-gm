@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% set campaign_title = name|replace("-", " ") %}
+{% from "_torn_map.html" import torn_map %}
 {% block title %}Map · {{ campaign_title }} · AI Game Master{% endblock %}
 {% block body_attributes %} class="single-page reading-page map-page{% if sea %} sea-page{% endif %}"{% endblock %}
 {% block content %}
@@ -57,8 +58,8 @@
       <div class="map-areas">
         {% for point in areas %}
         {% set goals = campaign_map.jobs.get(point.id, ()) %}
-        <a class="map-area" href="#map-place-{{ point.id }}" aria-label="{{ point.name }}, somewhere in this area{% if goals %}, job{% endif %}"
-           title="{{ point.name }} (somewhere in this area)" style="--x: {{ point.x }}%; --y: {{ point.y }}%; --r: {{ point.radius }}"></a>
+        <a class="map-area" href="#map-place-{{ point.id }}" aria-label="{{ point.name }}, somewhere in this area{% if point.pieces %}, torn map, {{ point.pieces[0] }} of {{ point.pieces[1] }} pieces found{% endif %}{% if goals %}, job{% endif %}"
+           title="{{ point.name }} (somewhere in this area{% if point.pieces %}, torn map, {{ point.pieces[0] }} of {{ point.pieces[1] }} pieces found{% endif %})" style="--x: {{ point.x }}%; --y: {{ point.y }}%; --r: {{ point.radius }}"></a>
         {% endfor %}
       </div>
       {% endif %}
@@ -129,6 +130,10 @@
           <article class="map-place" id="map-place-{{ point.id }}" tabindex="-1"{% if point == campaign_map.marker %} data-current{% endif %}>
             <h2>{{ point.name }}</h2>
             {% if point.radius %}<p class="map-place-area">Somewhere in this area</p>{% endif %}
+            {% if point.pieces %}
+            <p class="map-place-area">{{ torn_map(point.pieces) }}</p>
+            {% if point.held and point.pieces[0] < point.pieces[1] %}<ul class="map-pieces">{% for piece in point.held %}<li>{{ piece }}</li>{% endfor %}</ul>{% endif %}
+            {% endif %}
             <p>{{ point.description }}</p>
             {% for goal in campaign_map.jobs.get(point.id, ()) %}<p class="map-job-goal">Job: {{ goal }}</p>{% endfor %}
           </article>

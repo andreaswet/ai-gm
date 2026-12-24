@@ -79,7 +79,7 @@ from aigm.pipeline.rounds import (
     told_and_untold,
     untold,
 )
-from aigm.pipeline.sites import made_rumors
+from aigm.pipeline.sites import made_rumors, piece_count, torn_map
 from aigm.pipeline.story import latest_story
 from aigm.pipeline.threats import threat_line
 from aigm.ruleset import (
@@ -401,6 +401,10 @@ class MapPoint:
     stays shown on a map whose dots are hidden (D-103)."""
     radius: float = 0.0
     """A vague lead's soft circle, in percent of the picture's width, or 0 for a dot."""
+    pieces: tuple[int, int] | None = None
+    """Pieces held and in all of the map that leads here, when it is in pieces (D-256)."""
+    held: tuple[str, ...] = ()
+    """What each piece held is."""
 
 
 @dataclass(frozen=True)
@@ -581,8 +585,9 @@ class SessionSummary:
     """Each player character's sheet, the leader first (D-157)."""
     jobs: tuple[JobView, ...] = ()
     """The party's jobs, open ones first (D-064)."""
-    rumors: tuple[tuple[str, str], ...] = ()
-    """``(text, site)`` of each rumor the party has heard, in order (D-127)."""
+    rumors: tuple[tuple[str, str, tuple[int, int] | None], ...] = ()
+    """``(text, site, map pieces held and in all)`` of each rumor the party has heard, in
+    order (D-127, D-256)."""
     abilities: tuple[AbilityOwner, ...] = ()
     """Each party member with abilities (D-093)."""
     bonds: tuple[tuple[str, str, str, str, str], ...] = ()
@@ -1785,6 +1790,8 @@ class CampaignSession:
                     *world.percent(found[1]),
                     made=True,
                     radius=column * area["radius"] if isinstance(area, dict) else 0.0,
+                    pieces=piece_count(state, entity.id),
+                    held=tuple(torn[1]) if (torn := torn_map(state, entity.id)) else (),
                 )
         return made
 
@@ -2032,7 +2039,10 @@ class CampaignSession:
             player_id=lead,
             jobs=self._job_views(state),
             rumors=(
-                *heard_rumors(state, self.setting.rumors if self.setting else ()),
+                *(
+                    (*rumor, None)
+                    for rumor in heard_rumors(state, self.setting.rumors if self.setting else ())
+                ),
                 *made_rumors(state),
             ),
             abilities=self._abilities(state, waiting),

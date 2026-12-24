@@ -1,0 +1,4 @@
+{# How far a treasure map in pieces has come (D-256). #}
+{% macro torn_map(pieces) -%}
+{% if pieces[0] == pieces[1] %}Map whole: all {{ pieces[1] }} pieces found{% else %}Torn map: {{ pieces[0] }} of {{ pieces[1] }} pieces found{% endif %}
+{%- endmacro %}

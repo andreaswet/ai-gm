@@ -1,16 +1,21 @@
 """Quest sites the AI makes up, placed on the setting's map by code (D-217)."""
 
+import json
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+from aigm import registry
 from aigm.core import CAMPAIGN_TARGET, Entity, GameState
 from aigm.core.delta import apply_delta
 from aigm.core.hexes import distance
 from aigm.core.state import Scene
 from aigm.dice import BACKGROUND, Dice
+from aigm.llm import Completion, FakeProvider, Usage
 from aigm.llm.prompts import load_fragment
+from aigm.memory import MemoryStore
+from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.pipeline.charts import (
     AREA,
     LEAD,
@@ -24,13 +29,17 @@ from aigm.pipeline.charts import (
 from aigm.pipeline.sites import (
     FALSE_LEADS,
     LEARNED,
+    MAP_PIECES,
     SITES,
+    TORN,
     false_brief,
     false_leads,
     fits,
     learned_deltas,
     made_rumors,
+    map_lines,
     open_leads,
+    piece_deltas,
     site_deltas,
     vague_sites,
 )
@@ -139,7 +148,7 @@ def test_a_vague_rumor_shows_an_area_around_the_spot_not_the_spot(pack: SettingP
     brief = map_brief(state, pack.atlas, load_fragment("map", 1), "Where is the Pirate Hoard?")
     assert "- Pirate Hoard: somewhere around Thornkey," in brief
     assert made_rumors(state) == [
-        ("They say there is a cache on Thornkey.", "Pirate Hoard, somewhere around Thornkey")
+        ("They say there is a cache on Thornkey.", "Pirate Hoard, somewhere around Thornkey", None)
     ]
 
 
@@ -247,3 +256,173 @@ def test_a_vague_lead_puts_in_only_where_the_area_is_reached_the_same_way(
     action = with_route(Action("sail", "pc", {"to": "Hidden Cove"}), state, pack.atlas)
     assert action is not None and action.route is not None
     assert action.route["water"] is not None  # an inland shrine is no landing by sea
+
+
+FOUND_ONE = "Marra slides the torn north corner across the table"
+CORNERS = ("north corner", "south corner", "east corner", "west corner")
+
+
+def _torn(pack: SettingPack, pieces: int, seed: int = 4, kind: str = "cache") -> GameState:
+    state = _state(pack)
+    row = {**_site("Pirate Hoard", kind, "Thornkey", "vague"), "pieces": pieces}
+    return apply_delta(state, _made([row], state, pack, seed)[0])
+
+
+def _piece(
+    piece: object = CORNERS[0], site: object = "pirate_hoard", quote: str = FOUND_ONE
+) -> dict:
+    return {"site": site, "piece": piece, "quote": quote}
+
+
+def _get(state: GameState, pack: SettingPack, *rows: dict, seed: int = 1) -> tuple:
+    out = {MAP_PIECES: list(rows)}
+    deltas, bad = piece_deltas(out, state, pack.atlas, FOUND_ONE, Dice(seed))
+    for delta in deltas:
+        state = apply_delta(state, delta)
+    return state, [why for _, why in bad]
+
+
+@pytest.mark.parametrize("pieces", [2, 3, 4])
+def test_each_map_piece_shrinks_the_circle_and_the_last_gives_the_spot(
+    pack: SettingPack, pieces: int
+) -> None:
+    for seed in range(40):
+        state = _torn(pack, pieces, seed)
+        hoard = state.entities["pirate_hoard"].attrs
+        spot, area = tuple(hoard["at"]["hex"]), hoard[AREA]
+        assert area["radius"] == pieces + 1
+        for corner in CORNERS[: pieces - 1]:
+            before, (state, bad) = area, _get(state, pack, _piece(corner), seed=seed)
+            area = state.entities["pirate_hoard"].attrs[AREA]
+            assert bad == [] and vague_sites(state) == ["pirate_hoard"]
+            assert area["radius"] == before["radius"] - 1
+            assert 0 < distance(spot, tuple(area["hex"])) < area["radius"]
+            # the new circle lies inside the old one
+            assert distance(tuple(before["hex"]), tuple(area["hex"])) <= 1
+        state, bad = _get(state, pack, _piece(CORNERS[pieces - 1]))
+        assert bad == [] and vague_sites(state) == []
+        assert open_leads(state) == ["pirate_hoard"]
+        assert made_rumors(state)[0][1:] == ("Pirate Hoard", (pieces, pieces))
+
+
+def test_the_same_seed_gives_the_same_smaller_circle_in_secret(pack: SettingPack) -> None:
+    state = _torn(pack, 3)
+    out = {MAP_PIECES: [_piece()]}
+    dice = Dice(9)
+    first, _ = piece_deltas(out, state, pack.atlas, FOUND_ONE, dice)
+    again, _ = piece_deltas(out, state, pack.atlas, FOUND_ONE, Dice(9))
+    assert first == again and all(r.label.startswith(BACKGROUND) for r in dice.log)
+
+
+def test_map_pieces_that_dont_fit_are_refused(pack: SettingPack) -> None:
+    state = _torn(pack, 2)
+    plain = _made([_site("Old Camp", "camp", "Gull Island", "vague")], state, pack, 2)[0]
+    state = apply_delta(state, plain)
+    state, bad = _get(
+        state,
+        pack,
+        _piece(site="nowhere"),
+        _piece(site=["pirate_hoard"]),
+        _piece(site="old_camp"),
+        _piece(""),
+        _piece("one two three four five six seven eight nine"),
+        _piece(quote="a quote nobody said"),
+        _piece(),
+        _piece("North  Corner"),
+    )
+    assert bad[:3] == ["no map in pieces leads to that place"] * 3
+    assert "at most 8 words" in bad[3] and "at most 8 words" in bad[4]
+    assert "quote the narration" in bad[5] and "holds that piece already" in bad[6]
+    assert state.entities["pirate_hoard"].attrs[TORN] == {"of": 2, "held": ["north corner"]}
+    state, bad = _get(state, pack, _piece(CORNERS[1]), _piece(CORNERS[2]))
+    assert bad == ["the party holds every piece of that map"]
+    assert _get(state, pack, _piece(CORNERS[3]))[1] == bad
+
+
+def test_a_piece_found_after_the_spot_is_known_is_refused(pack: SettingPack) -> None:
+    state = apply_delta(_torn(pack, 3), StateDelta("set", "pirate_hoard", LEAD, "exact"))
+    assert _get(state, pack, _piece())[1] == ["the party knows that spot already"]
+
+
+def test_a_map_has_two_to_four_pieces_and_makes_the_lead_vague(pack: SettingPack) -> None:
+    row = _site("Pirate Hoard", "cache", "Thornkey", "exact")
+    for wrong in (1, 5, True, "3"):
+        rows = {SITES: [{**row, "pieces": wrong}]}
+        deltas, bad = site_deltas(rows, _state(pack), pack.atlas, Dice(1))
+        assert deltas == [] and "two to four pieces" in bad[0][1]
+    (made,) = _made([{**row, "pieces": 2}], _state(pack), pack, 1)
+    assert made.value[LEAD] == VAGUE and made.value[TORN] == {"of": 2, "held": []}
+
+
+def test_a_piece_doesnt_tell_the_spot_the_same_turn(pack: SettingPack) -> None:
+    rows = {LEARNED: [{"site": "pirate_hoard", "quote": FOUND_ONE}]}
+    state = _torn(pack, 3)
+    both = {**rows, MAP_PIECES: [_piece()]}
+    deltas, bad = learned_deltas(both, state, pack.atlas, FOUND_ONE)
+    assert deltas == [] and "doesn't tell the spot" in bad[0][1]
+    assert learned_deltas(rows, state, pack.atlas, FOUND_ONE)[0]  # told later, it counts
+
+
+def test_a_false_leads_map_still_ends_at_a_real_place(pack: SettingPack) -> None:
+    rows = {SITES: [{**_site("Pirate Hoard", "cache", "Thornkey"), "pieces": 2}]}
+    for seed in range(60):
+        state = _state(pack)
+        for delta in site_deltas(rows, state, pack.atlas, Dice(seed))[0]:
+            state = apply_delta(state, delta)
+        if false_leads(state):
+            break
+    state, _ = _get(state, pack, _piece(CORNERS[0]), _piece(CORNERS[1]))
+    assert false_leads(state) == ["pirate_hoard"] and vague_sites(state) == []
+    assert locate(state, pack.atlas, "pirate_hoard", known=True) is not None
+
+
+def test_the_ai_reads_which_pieces_are_held(pack: SettingPack) -> None:
+    state = _torn(pack, 2)
+    assert "holds 0 of 2 pieces" in map_lines(state)
+    state, _ = _get(state, pack, _piece())
+    assert "Pirate Hoard" in map_lines(state)
+    assert "holds 1 of 2 pieces: north corner" in map_lines(state)
+    assert map_lines(_get(state, pack, _piece(CORNERS[1]))[0]) == ""
+
+
+def test_a_turn_tells_of_a_torn_map_then_finds_its_pieces(
+    pack: SettingPack, tmp_path: Path
+) -> None:
+    state = _state(pack)
+    state.add(Entity("pc", "character", {"name": "Wren"}))
+    state.scene.present = ["pc"]
+    told = {**_site("Pirate Hoard", "cache", "Thornkey", "vague"), "pieces": 2}
+    turns = [
+        {"deltas": [], "scene": {}, SITES: [told], MAP_PIECES: [_piece()]},
+        {
+            "deltas": [],
+            "scene": {},
+            MAP_PIECES: [_piece()],
+            LEARNED: [{"site": "pirate_hoard", "quote": FOUND_ONE}],
+        },
+        {"deltas": [], "scene": {}, MAP_PIECES: [_piece(CORNERS[1])]},
+    ]
+    intent = json.dumps({"kind": "freeform", "actor": "pc", "params": {}})
+    providers = Providers(
+        FakeProvider([Completion(intent, Usage(1, 1, 0)) for _ in turns]),
+        FakeProvider([Completion(FOUND_ONE, Usage(1, 1, 0)) for _ in turns]),
+        FakeProvider([Completion(json.dumps(t), Usage(1, 1, 0)) for t in turns]),
+    )
+    held = []
+    with MemoryStore(tmp_path / "c.sqlite") as store:
+        pipeline = TurnPipeline(
+            registry.load("simple_d6"), providers, store, TurnPrompts.load(), "pc"
+        )
+        pipeline.atlas = pack.atlas
+        for seed, _ in enumerate(turns):
+            state = pipeline.run("I ask Marra about the map.", state, seed).state
+            attrs = state.entities["pirate_hoard"].attrs
+            held.append((attrs[TORN]["held"], attrs[LEAD]))
+    first, both = [CORNERS[0]], [CORNERS[0], CORNERS[1]]
+    assert held[0] == (first, VAGUE)
+    assert held[1] == (first, VAGUE)  # the same piece told again adds nothing
+    assert held[2] == (both, "exact")
+    asked = [c.messages[-1]["content"] for c in providers.extractor.calls]
+    assert "Treasure maps in pieces now:" not in asked[0]
+    assert "holds 1 of 2 pieces: north corner" in asked[1]
+    assert "Pieces of these maps are still missing" in str(providers.narrator.calls[1].messages)

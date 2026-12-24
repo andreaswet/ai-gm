@@ -8,7 +8,9 @@ any place, with its spot on the map under ``at``, and stays for good.
 
 Each site is a vague rumor (only an area is known, shown as a soft circle off the true
 spot) or an exact lead. A vague one becomes exact when the extractor quotes the narration
-telling the spot, or when the party gets there. Code rolls in secret, one time in six,
+telling the spot, or when the party gets there. A vague one may have a map in two to four
+pieces (D-256): each piece the party gets makes the circle smaller, and the last makes the
+lead exact. Code rolls in secret, one time in six,
 that a site's promise is false; only the narrator is told.
 """
 
@@ -21,7 +23,7 @@ from aigm.core.hexes import Hex, distance, neighbours
 from aigm.core.worldmap import Atlas, WorldMap
 from aigm.dice import BACKGROUND, Dice
 from aigm.pipeline.appointments import _quoted
-from aigm.pipeline.charts import AREA, AT, EXACT, LEAD, NEAR_NAME, VAGUE, here_on_map, locate
+from aigm.pipeline.charts import AREA, AT, EXACT, LEAD, NEAR_NAME, VAGUE, here_on_map, locate, vague
 from aigm.ruleset import JSON, StateDelta
 
 SITES = "quest_sites"
@@ -30,7 +32,8 @@ MAX_SITES = 3
 AREA_HEXES = 3
 """How far from a named place a site may lie, in hexes."""
 RADIUS = 2
-"""A vague lead's circle, in hexes; the true spot lies inside it."""
+"""A vague lead's circle, in hexes; the true spot lies inside it. A map in pieces starts
+wider, by one hex for each piece missing after the first."""
 FALSE_ONE_IN = 6
 """A made site's promise is false one time in this many (D-217)."""
 FALSE_LEADS = "false_leads"
@@ -39,6 +42,25 @@ FOUND = "lead_found"
 """Set once the party reaches a made site."""
 TOLD = "lead_told"
 """The rumor or job as the teller put it."""
+TORN = "lead_map"
+"""A vague lead's map in pieces (D-256): ``{"of": how many, "held": [what each piece the
+party holds is]}``."""
+PIECES = (2, 3, 4)
+PIECE_WORDS = 8
+MAP_PIECES = "map_pieces"
+MAP_PIECES_SCHEMA: JSON = {
+    "type": "array",
+    "description": "Pieces of a treasure map the party got hold of this turn.",
+    "items": {
+        "type": "object",
+        "required": ["site", "piece", "quote"],
+        "properties": {
+            "site": {"type": "string"},
+            "piece": {"type": "string"},
+            "quote": {"type": "string"},
+        },
+    },
+}
 LEARNED = "spots_learned"
 LEARNED_SCHEMA: JSON = {
     "type": "array",
@@ -78,6 +100,7 @@ SITES_SCHEMA: JSON = {
             "area": _TEXT,
             "lead": {"type": "string", "enum": [VAGUE, EXACT]},
             "told": _TEXT,
+            "pieces": {"type": "integer", "enum": list(PIECES)},
         },
     },
 }
@@ -153,6 +176,24 @@ def _region(state: GameState, atlas: Atlas, world: WorldMap, h: Hex) -> str | No
     return min(regions)[1] if regions else None
 
 
+def _circle(
+    world: WorldMap, spot: Hex, radius: int, name: str, dice: Dice, old: object = None
+) -> JSON:
+    """A circle around a centre off the spot, the spot inside it, and inside the ``old``
+    circle when there is one."""
+    middles = sorted(
+        (c, r)
+        for c in range(spot[0] - radius + 1, spot[0] + radius)
+        for r in range(spot[1] - radius + 1, spot[1] + radius)
+        if world.inside((c, r)) and 0 < distance(spot, (c, r)) < radius
+    )
+    if isinstance(old, dict):
+        (col, row), slack = old["hex"], old["radius"] - radius
+        middles = [m for m in middles if distance((col, row), m) <= slack] or middles
+    (mid,) = dice.roll(1, len(middles), label=BACKGROUND + f"area for {name}")
+    return {"hex": list(middles[mid - 1]), "radius": radius}
+
+
 def site_deltas(
     output: object, state: GameState, atlas: Atlas | None, dice: Dice
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
@@ -174,6 +215,7 @@ def site_deltas(
         data = row if isinstance(row, dict) else {}
         name, kind = str(data.get("name") or "").strip(), data.get("type")
         about, area = str(data.get("description") or "").strip(), data.get("area")
+        pieces = data.get("pieces")
         lead, told = data.get("lead"), " ".join(str(data.get("told") or "").split()[:60])
         sid = site_id(name)
         if (
@@ -194,6 +236,11 @@ def site_deltas(
         if lead not in (VAGUE, EXACT):
             bad.append((row, "a site's lead is vague (an area) or exact (the place)"))
             continue
+        if pieces is not None:
+            if type(pieces) is not int or pieces not in PIECES:
+                bad.append((row, "a treasure map has two to four pieces"))
+                continue
+            lead = VAGUE  # whoever needs a map doesn't know the spot
         if name.casefold() in names or not sid or sid in state.entities:
             bad.append((row, "a place by that name is already kept"))
             continue
@@ -221,16 +268,12 @@ def site_deltas(
             LEAD: lead,
             TOLD: told,
         }
-        if lead == VAGUE:  # a circle around a centre off the spot, the spot inside it
-            middles = sorted(
-                (c, r)
-                for c in range(spot[0] - RADIUS + 1, spot[0] + RADIUS)
-                for r in range(spot[1] - RADIUS + 1, spot[1] + RADIUS)
-                if world.inside((c, r)) and 0 < distance(spot, (c, r)) < RADIUS
-            )
-            (mid,) = dice.roll(1, len(middles), label=BACKGROUND + f"area for {name}")
-            value[AREA] = {"hex": list(middles[mid - 1]), "radius": RADIUS}
+        if lead == VAGUE:
+            radius = RADIUS + pieces - 1 if pieces else RADIUS
+            value[AREA] = _circle(world, spot, radius, name, dice)
             value[NEAR_NAME] = area.strip()
+            if pieces:
+                value[TORN] = {"of": pieces, "held": []}
         if (region := _region(state, atlas, world, spot)) is not None:
             value["inside"] = region
         deltas.append(StateDelta("create", sid, "", value))
@@ -252,20 +295,91 @@ def vague_sites(state: GameState) -> list[str]:
     ]
 
 
+def torn_map(state: GameState, site: object) -> tuple[int, list[str]] | None:
+    """How many pieces a place's map has and what each piece the party holds is, or
+    ``None`` when no map in pieces leads there (D-256)."""
+    entity = state.entities.get(site) if isinstance(site, str) else None
+    torn = entity.attrs.get(TORN) if entity is not None else None
+    return (torn["of"], list(torn["held"])) if isinstance(torn, dict) else None
+
+
+def map_lines(state: GameState) -> str:
+    """One line for each map with pieces missing: the place, and the pieces held."""
+    lines = []
+    for sid in vague_sites(state):
+        if (torn := torn_map(state, sid)) is not None:
+            of, held = torn
+            has = f": {'; '.join(held)}" if held else ""
+            title = display_name(sid, entity_title(state.entities[sid].attrs))
+            lines.append(f"- {title}: the party holds {len(held)} of {of} pieces{has}")
+    return "\n".join(lines)
+
+
+def piece_deltas(
+    output: object, state: GameState, atlas: Atlas | None, narration: str, dice: Dice
+) -> tuple[list[StateDelta], list[tuple[object, str]]]:
+    """Map pieces the party got, as the extractor quotes the narration (D-256): each makes
+    the circle smaller, and the last makes the lead exact. Rows refused come with why."""
+    rows = output.get(MAP_PIECES) if isinstance(output, dict) else None
+    bad: list[tuple[object, str]] = []
+    got: dict[str, list[str]] = {}
+    for row in rows if isinstance(rows, list) else []:
+        data = row if isinstance(row, dict) else {}
+        sid = data.get("site")
+        piece = " ".join(str(data.get("piece") or "").split())
+        torn = torn_map(state, sid)
+        if torn is None or not isinstance(sid, str):
+            bad.append((row, "no map in pieces leads to that place"))
+            continue
+        of, had = torn
+        held = [*had, *got.get(sid, [])]
+        if len(held) >= of:
+            bad.append((row, "the party holds every piece of that map"))
+        elif not vague(state, sid):
+            bad.append((row, "the party knows that spot already"))
+        elif not piece or len(piece.split()) > PIECE_WORDS:
+            bad.append((row, f"say which piece it is, in at most {PIECE_WORDS} words"))
+        elif piece.casefold() in (h.casefold() for h in held):
+            bad.append((row, "the party holds that piece already"))
+        elif not _quoted(data.get("quote"), narration):
+            bad.append((row, "quote the narration's words that give the piece"))
+        else:
+            got.setdefault(sid, []).append(piece)
+    deltas: list[StateDelta] = []
+    for sid, new in got.items():
+        of, had = torn_map(state, sid) or (0, [])
+        held = [*had, *new]
+        deltas.append(StateDelta("set", sid, TORN, {"of": of, "held": held}))
+        if len(held) == of:
+            deltas.append(StateDelta("set", sid, LEAD, EXACT))
+        elif atlas is not None and (found := locate(state, atlas, sid)) is not None:
+            attrs = state.entities[sid].attrs
+            name, radius = entity_title(attrs) or sid, RADIUS + of - len(held) - 1
+            area = _circle(*found, radius, name, dice, attrs.get(AREA))
+            deltas.append(StateDelta("set", sid, AREA, area))
+    return deltas, bad
+
+
 def learned_deltas(
     output: object, state: GameState, atlas: Atlas | None, narration: str
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
     """Vague leads made exact: the spot told in the narration, as the extractor quotes it,
-    or the party there. Rows refused come back with why."""
+    or the party there. A place a map piece is reported for this turn, even one refused, doesn't
+    have its spot told too (D-256). Rows refused come back with why."""
     deltas: list[StateDelta] = []
     bad: list[tuple[object, str]] = []
     open_ = set(vague_sites(state))
     rows = output.get(LEARNED) if isinstance(output, dict) else None
+    pieces = output.get(MAP_PIECES) if isinstance(output, dict) else None
+    pieces = pieces if isinstance(pieces, list) else []
+    pieced = [row.get("site") for row in pieces if isinstance(row, dict)]
     for row in rows if isinstance(rows, list) else []:
         data = row if isinstance(row, dict) else {}
         sid = data.get("site")
         if not isinstance(sid, str) or sid not in open_:
             bad.append((row, "only a vague lead's spot can be learned"))
+        elif sid in pieced:
+            bad.append((row, "a map piece makes the area smaller, it doesn't tell the spot"))
         elif not _quoted(data.get("quote"), narration):
             bad.append((row, "quote the narration's words that tell the spot"))
         else:
@@ -297,8 +411,15 @@ def false_leads(state: GameState) -> list[str]:
     return [s for s in listed if s in state.entities] if isinstance(listed, list) else []
 
 
-def made_rumors(state: GameState) -> list[tuple[str, str]]:
-    """``(what was told, where it points)`` of each made site, for the Jobs tab."""
+def piece_count(state: GameState, site: str) -> tuple[int, int] | None:
+    """``(held, in all)`` of a place's map in pieces, or ``None`` without one."""
+    torn = torn_map(state, site)
+    return (len(torn[1]), torn[0]) if torn is not None else None
+
+
+def made_rumors(state: GameState) -> list[tuple[str, str, tuple[int, int] | None]]:
+    """``(what was told, where it points, map pieces held and in all)`` of each made site,
+    for the Jobs tab."""
     out = []
     for e in state.entities.values():
         if e.kind != "place" or e.attrs.get(LEAD) not in (VAGUE, EXACT):
@@ -306,7 +427,9 @@ def made_rumors(state: GameState) -> list[tuple[str, str]]:
         where = entity_title(e.attrs) or e.id
         if e.attrs[LEAD] == VAGUE and (near := e.attrs.get(NEAR_NAME)):
             where = f"{where}, somewhere around {near}"
-        out.append((str(e.attrs.get(TOLD) or e.place_description or ""), where))
+        out.append(
+            (str(e.attrs.get(TOLD) or e.place_description or ""), where, piece_count(state, e.id))
+        )
     return out
 
 

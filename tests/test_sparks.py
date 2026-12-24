@@ -13,7 +13,7 @@ from aigm.pipeline.sparks import EXAMPLE_ROWS, pack_covers, spark_brief
 from aigm.session.settings import SettingPack, SettingPackError, load_setting_pack
 
 SALTREACH = Path(__file__).parent.parent / "playtests" / "settings" / "saltreach"
-GUIDE, EXAMPLES = load_fragment("sparks", 1), load_fragment("spark_examples", 1)
+GUIDE, EXAMPLES = load_fragment("sparks", 2), load_fragment("spark_examples", 1)
 
 
 @pytest.fixture(scope="module")

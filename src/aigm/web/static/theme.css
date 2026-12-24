@@ -2266,6 +2266,11 @@ details[open] > summary.group-head::after { content: "–"; }
 .free-text input, .free-text textarea { padding: var(--space-2) var(--space-3); border: var(--stroke) solid var(--rule); border-radius: var(--radius); background: var(--card); color: var(--ink); }
 .free-text .button { justify-self: start; }
 .free-text select { min-block-size: 2.75rem; padding: var(--space-2) var(--space-3); border: var(--stroke) solid var(--rule); border-radius: var(--radius); background: var(--card); color: var(--ink); }
+.plot-paces { margin: 0 0 var(--space-4); padding: 0; border: 0; }
+.plot-paces label { display: flex; align-items: center; gap: var(--space-2); min-block-size: 2.75rem; }
+.plot-paces input { flex: none; inline-size: 1.15rem; block-size: 1.15rem; margin: 0; accent-color: var(--red); }
+.plot-paces .section-note { margin: 0 0 var(--space-2); padding-inline-start: 1.75rem; }
+
 .past-people { gap: var(--space-3); margin-block-start: var(--space-3); }
 .past-people fieldset { display: grid; grid-template-columns: 4rem 1fr; align-items: center; gap: var(--space-2); margin: 0; padding: 0; border: 0; }
 .past-people fieldset > * { margin: 0; min-inline-size: 0; }

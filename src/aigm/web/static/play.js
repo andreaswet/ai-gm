@@ -205,6 +205,14 @@ document.querySelector("#open-orders")?.addEventListener("click", () => {
 document.querySelector("#open-rest")?.addEventListener("click", () => {
   document.querySelector("#rest").showModal();
 });
+document.querySelector("#open-plot")?.addEventListener("click", (event) => {
+  event.target.closest("details").open = false;
+  document.querySelector("#plot").showModal();
+});
+// The button that opened it is in the closed menu, so the focus goes to the cogwheel.
+document.querySelector("#plot")?.addEventListener("close", () => {
+  document.querySelector(".settings summary").focus();
+});
 document.querySelector("#open-data")?.addEventListener("click", () => {
   document.querySelector("#diagnostics").showModal();
 });

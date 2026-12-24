@@ -41,6 +41,7 @@ from aigm.session import (
     PAST,
     PAST_KINDS,
     PAST_MOST,
+    PLOT_PACES,
     PORTRAIT_LIMIT,
     RULES_ERROR_MESSAGE,
     SETTING_UPLOAD_LIMIT,
@@ -322,6 +323,7 @@ def create_app(
             rules=rules_choices(data_dir),
             settings=settings,
             max_party=MAX_PARTY,
+            paces=PLOT_PACES,
             error=error,
             status_code=status_code,
         )
@@ -453,6 +455,7 @@ def create_app(
         rules: Field = "",
         start: Field = "",
         build: Field = "",
+        plot: Field = "full",
         csrf: Field = "",
     ) -> Response:
         verify_form(request, csrf)
@@ -470,6 +473,7 @@ def create_app(
             ruleset not in available()
             or not 1 <= len(names) <= MAX_PARTY
             or any(len(n) > 100 for n in names)
+            or plot not in PLOT_PACES
         ):
             return campaign_list(
                 request,
@@ -488,7 +492,7 @@ def create_app(
                 data_dir=data_dir,
                 start=start or None,
                 build=build == "on",
-            )
+            ).set_plot(plot)
         except KeyError:  # a start from another setting, or with none (#233)
             return campaign_list(
                 request, error="Choose a start from the chosen setting.", status_code=400
@@ -646,6 +650,8 @@ def create_app(
             waiting=session.waiting(),
             ended=session.ended,
             telling_due=session.telling_due(),
+            plot=session.plot_pace(),
+            paces=PLOT_PACES,
             tell_error=tell_error,
             overfull=overfull,
             successors=session.successors(),
@@ -1512,6 +1518,20 @@ def create_app(
             except ValueError as exc:
                 return play_page(request, name, session, status_code=400, error=str(exc))
         return RedirectResponse(request.url_for("play", name=name).path, status_code=303)
+
+    @app.post("/campaigns/{name}/plot")
+    def change_plot(request: Request, name: str, plot: Field = "", csrf: Field = "") -> Response:
+        """The player sets how hard the plot pushes (D-277). No turn is played."""
+        verify_form(request, csrf)
+        with open_campaign(existing_campaign_path(name)) as session:
+            try:
+                session.set_plot(plot)
+            except TurnWaitingError:
+                return play_page(request, name, session, status_code=409, error=WAITING_MESSAGE)
+            except ValueError as exc:
+                return play_page(request, name, session, status_code=400, error=str(exc))
+        latest = f"{request.url_for('play', name=name).path}#latest-turn"
+        return RedirectResponse(latest, status_code=303)
 
     @app.post("/campaigns/{name}/pin")
     def pin_job(request: Request, name: str, job: Field = "", csrf: Field = "") -> Response:

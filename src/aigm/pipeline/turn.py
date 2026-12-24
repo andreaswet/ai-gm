@@ -256,6 +256,7 @@ from aigm.pipeline.orders import (
     persuaded,
     unmarked,
 )
+from aigm.pipeline.pace import pace_upkeep
 from aigm.pipeline.passages import passage_lines, passages_brief, with_waters, with_way
 from aigm.pipeline.paths import Waypoint, path_brief, path_refusal, trail_deltas
 from aigm.pipeline.people import (
@@ -284,13 +285,14 @@ from aigm.pipeline.plan import (
     Plan,
     hasten_deltas,
     plan_brief,
+    plan_day,
     plan_deltas,
     plan_schemas,
     plan_upkeep,
     plans_of,
 )
 from aigm.pipeline.plan import (
-    today as plan_day,
+    today as clock_day,
 )
 from aigm.pipeline.prep import ROLE as PREP
 from aigm.pipeline.prep import kinds_with, prep_deltas, prep_due, prep_schema, prep_slots
@@ -2220,6 +2222,9 @@ class TurnPipeline:
         # 3c''. The hidden plans' moves whose day has come (D-144), and the next adventure
         # written when none is live (D-195).
         clock_units = self.ruleset.clock_units()
+        if clock_units:  # the plans' own days, by how hard the plot pushes (D-277)
+            counted_days = pace_upkeep(new_state, clock_day(new_state, clock_units))
+            new_state = _apply_scene(self.ruleset, new_state, counted_days, turn, laid, dropped)
         moved_on = plan_upkeep(new_state, plans_of(new_state, self.hidden_plan), clock_units)
         new_state = _apply_scene(self.ruleset, new_state, moved_on, turn, laid, dropped)
         if clock_units:  # groups whose goal day has come, before prep gives new ones (#766)
@@ -2462,7 +2467,7 @@ class TurnPipeline:
         new_state = _apply_scene(self.ruleset, new_state, told, turn, laid, dropped)
         brief += changed_text
         if clock_units:  # the closing brief sees this turn's changes too (#767)
-            now = change_deltas(start, new_state, plans, plan_day(new_state, clock_units))
+            now = change_deltas(start, new_state, plans, clock_day(new_state, clock_units))
             preview = _apply_scene(self.ruleset, new_state, now, turn, [], [])
             brief += ending_brief(preview, plans, self.prompts.ending)
         stalled = move_due and new_state.scene.location == state.scene.location
@@ -3354,7 +3359,7 @@ class TurnPipeline:
         deeds += map_deltas(before, state, results)  # a fight that ended (D-249)
         state = _apply_scene(self.ruleset, state, deeds, turn, extracted, dropped)
         if clock_units:
-            day = plan_day(state, clock_units)
+            day = clock_day(state, clock_units)
             logged = change_deltas(before, state, plans_of(state, self.hidden_plan), day)
             state = _apply_scene(self.ruleset, state, logged, turn, extracted, dropped)
         return state

@@ -3507,3 +3507,17 @@ def test_a_line_with_several_acts_is_asked_about_once_before_it_is_played(
         played = client.post("/campaigns/first/turn", data={**line, "anyway": "1"}).text
         assert "You sit." in played and 'class="skipped"' in played
         assert 'id="ask-first"' not in played
+
+
+def test_how_hard_the_plot_pushes_is_chosen_and_changed(client: TestClient) -> None:
+    token = login(client)
+    data = {"csrf": token, "name": "calm", "ruleset": "simple_d6", "plot": "gentle"}
+    created = client.post("/campaigns", data=data, follow_redirects=False)
+    page = client.get(created.headers["location"])
+    assert "Plot: Gentle" in page.text
+    changed = client.post("/campaigns/calm/plot", data={"csrf": token, "plot": "off"})
+    assert changed.status_code == 200 and "Plot: Off" in changed.text
+    bad = client.post("/campaigns/calm/plot", data={"csrf": token, "plot": "loud"})
+    assert bad.status_code == 400
+    bad = client.post("/campaigns", data={**data, "name": "loud", "plot": "loud"})
+    assert bad.status_code == 400

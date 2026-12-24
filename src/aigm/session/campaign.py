@@ -72,6 +72,8 @@ from aigm.pipeline.extraction import LAST_PLACE, matters, shortened
 from aigm.pipeline.intent import START_FOE, place_foe_deltas
 from aigm.pipeline.items import ITEMS, carried
 from aigm.pipeline.jobs import OPEN, STATUSES, jobs, next_step
+from aigm.pipeline.pace import PACES, pace, set_pace
+from aigm.pipeline.plan import today
 from aigm.pipeline.prepared import heard_rumors, start_goal, start_rumors
 from aigm.pipeline.rounds import (
     is_telling,
@@ -1297,6 +1299,43 @@ class CampaignSession:
             store.save_turn(event, [after.entities[pc]])
             self._catch_up(store)
 
+    def plot_pace(self) -> str:
+        """How hard the hidden plot pushes (D-277)."""
+        return pace(self._state)
+
+    def set_plot(self, chosen: str) -> None:
+        """The player changes how hard the plot pushes, from today on. Saved as
+        :meth:`set_bond` saves, so undo and replay keep it; before the first turn but after
+        a voyage, with that voyage. Raises ``ValueError`` for an unknown choice."""
+        with self._open() as store:
+            if self._waiting_turn() is not None:
+                raise TurnWaitingError
+            units = self.ruleset.clock_units()
+            deltas = set_pace(self._state, chosen, today(self._state, units) if units else 0)
+            if not deltas:
+                return
+            if not self._state.turn:
+                latest = self._latest
+                if latest is not None and latest.sailed:
+                    # It counts the days sailed, so it goes with that voyage, undo included.
+                    last = max(n for n, leg in enumerate(latest.legs) if not leg.gear)
+                    legs, done = [*latest.legs], latest.legs[last].resolution
+                    done = replace(done, deltas=[*done.deltas, *deltas])
+                    legs[last] = replace(legs[last], resolution=done)
+                    self._latest = replace(latest, legs=legs)
+                    store.save_legs(self._latest, [])
+                    self._changed_past()
+                else:
+                    start = store.load_campaign()[3]
+                    store.replace_initial_state(apply_recorded_delta(start, *deltas))
+                self._state = apply_recorded_delta(self._state, *deltas)
+                return
+            turn = self._state.turn + 1
+            said = f"Plot: {PACES[chosen][0]}"
+            event = Event(turn, turn_seed(self._campaign_seed, turn), said, extracted=deltas)
+            store.save_turn(event, [])
+            self._catch_up(store)
+
     def suggest_bond(self, pc: str, other: str) -> str:
         """An AI suggestion for ``pc``'s starting line about ``other``; nothing is saved."""
         with self._lock:
@@ -2503,7 +2542,7 @@ class CampaignSession:
             item_changes=self._item_changes.get(event.turn, ()),
             sailed=_sailed(event),
             unread=tuple(unread_in(event, self._state.pcs(self._player_id))),
-            pressed=(event.action is not None or untold(event))
+            pressed=(event.action is not None or untold(event) or not event.llm_calls)
             and not any(call.role == "intent" for call in event.llm_calls),
             # No summary: the foes who went first left the hero unable to do it.
             result=(resolution.summary or "Nothing came of it")

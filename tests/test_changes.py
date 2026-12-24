@@ -56,6 +56,19 @@ def test_a_death_and_a_plan_move_get_lines_at_their_place_and_threat() -> None:
     assert "Mill (mill):\n- Day 2: Hob died" in changes_text(after)
 
 
+def test_a_move_still_to_play_out_gets_its_line_once_it_is_over() -> None:
+    before = _state("inn")
+    waits = copy.deepcopy(before)
+    waits.campaign = {PLAN: {"done": ["fire", "end"], "live": ["end"]}}
+    waits = _set(waits, change_deltas(before, waits, (PLAN_,), 4))
+    waits.scene.location = "mill"
+    assert "The deed is gone." not in return_brief(waits, "GUIDE")[0]
+    over = copy.deepcopy(waits)
+    over.campaign[PLAN] = {**over.campaign[PLAN], "shown": ["end"]}
+    over = _set(over, change_deltas(waits, over, (PLAN_,), 5))
+    assert changes(over)["mill"] == ["Day 4: The mill is burned.", "Day 5: The deed is gone."]
+
+
 def test_a_cleared_task_gets_a_line() -> None:
     before = _state()
     before.entities["mill"].attrs["tasks"] = [{"id": "gate", "name": "the gate", "status": "open"}]

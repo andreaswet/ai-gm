@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from string import Template
 
 from aigm.core import CAMPAIGN_TARGET, GameState, display_name, entity_title
+from aigm.pipeline.pace import FULL, OFF, held_days, pace
 from aigm.ruleset import JSON, ClockUnit, StateDelta
 
 PLAN = "plan"
@@ -141,6 +142,12 @@ def done_moves(state: GameState) -> set[str]:
     return set(_record(state)["done"])
 
 
+def settled_moves(state: GameState) -> set[str]:
+    """Moves that are over: done, and not still about to play out before the party."""
+    record = _record(state)
+    return {*record["done"]} - ({*record["live"]} - {*record["shown"]})
+
+
 def live_plans(state: GameState, pack: Plan | None) -> list[Plan]:
     """The plans not yet ended."""
     gone = ended(state)
@@ -196,16 +203,22 @@ def today(state: GameState, units: tuple[ClockUnit, ...]) -> int:
     return state.clock // units[-1].size + 1
 
 
+def plan_day(state: GameState, units: tuple[ClockUnit, ...]) -> int:
+    """The day the plans are at, behind the clock's while the plot was held back (D-277)."""
+    return today(state, units) - held_days(state)
+
+
 def plan_upkeep(
     state: GameState, plans: Sequence[Plan], units: tuple[ClockUnit, ...]
 ) -> list[StateDelta]:
     """Mark the moves whose day has come as done: live when the party is there, or for the
-    final move wherever the party is. A live move the party left is live no more. Then end
+    final move wherever the party is. A live move the party left is live no more, unless
+    the plot is off, when it waits where it stood (D-277). Then end
     the plans that are beaten or came to a head, and move up a written adventure plan whose
     final day passed without the party (D-195)."""
     if not plans or not units:
         return []
-    record, here, now = _record(state), _chain(state), today(state, units)
+    record, here, now = _record(state), _chain(state), plan_day(state, units)
     by_id = {m.id: m for plan in plans for m in plan.moves}
     for plan in plans:  # a dead foe ends the plan before any more of it happens
         foe = state.entities.get(plan.foe) if plan.foe else None
@@ -222,7 +235,7 @@ def plan_upkeep(
     record["live"] = [
         mid
         for mid in record["live"]
-        if mid in by_id and (by_id[mid].final or by_id[mid].place in here)
+        if mid in by_id and (by_id[mid].final or by_id[mid].place in here or pace(state) == OFF)
     ]
     written = [p.to_json() for p in written_plans(state)]
     for plan in plans:
@@ -294,6 +307,8 @@ def _plan_lines(
     record, here = _record(state), _chain(state)
     done = [m for m in plan.moves if m.id in record["done"]]
     live = [m for m in done if m.id in record["live"] and m.id not in record["shown"]]
+    if pace(state) == OFF:  # what already happened stays; nothing new plays out (D-277)
+        done, live = [m for m in done if m not in live], []
     lines = []
     for move in live:
         line = f"- Happening now ({move.id}): {move.what}"
@@ -379,10 +394,11 @@ def hasten_deltas(
 ) -> list[StateDelta]:
     """A failed roll (D-187's ``setback``: 1, or 2 at its worst) brings each live written
     adventure plan's moves still to come that many days closer, never before today, so the
-    other side gains on a party that stumbles (#769). A pack's plan keeps its dates."""
-    if setback not in (1, 2) or not units:
+    other side gains on a party that stumbles (#769). A pack's plan keeps its dates. Only
+    while the plot pushes at full (D-277)."""
+    if setback not in (1, 2) or not units or pace(state) != FULL:
         return []
-    record, now = _record(state), today(state, units)
+    record, now = _record(state), plan_day(state, units)
     gone = record["ended"]
     written = [p.to_json() for p in written_plans(state)]
     for row in written:

@@ -46,6 +46,11 @@ def away(prize: Prize | None) -> int:
     return prize[1]["crew"] if prize else 0
 
 
+def everyone(changes: Changes, block: JSON, types: Mapping[str, ShipType]) -> JSON:
+    """The block with the hands on the prize among its crew: they eat and share like the rest."""
+    return {**block, "crew": block["crew"] + away(brought(changes, block, types))}
+
+
 def homeless(block: JSON, prize: Prize | None) -> int:
     """How many of the hands on the prize find no room when they come back aboard."""
     return max(0, away(prize) - (block["crew_max"] - block["crew"]))

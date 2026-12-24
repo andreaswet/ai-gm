@@ -306,3 +306,18 @@ def test_mending_a_ship_first_never_earns_silver(rs, by):
         gain = convoy.hull(rs.pack.ships, after) - convoy.hull(rs.pack.ships, before)
         assert 0 <= gain <= cost
     assert after["hp"] == 40 and convoy.hull(rs.pack.ships, after) == 400
+
+
+def test_the_hands_on_the_prize_eat_and_share_like_the_rest(rs):
+    state = _in_port(rs, _brought(rs, {"unshared": 220, "food": 0, "water": 0, "rum": 0}))
+    for pc in ("ann", "bo"):
+        state["entities"][pc]["coins"] = {"silver": 110}
+    share = _button(rs, state, "port:share")
+    equal = [v for v, _ in share.options].index("equal")
+    assert ("Crew (20)", "200 silver") in share.option_lists[equal]
+    done = rs.resolve(Action("share_plunder", "ann", {"crew": "equal"}), state, Dice(1))
+    assert done.details["slip"] == [["Shared", "200 silver to the crew"]]
+    alone = _in_port(rs, _brought(rs, {"food": 0, "water": 0, "rum": 0}))
+    alone["entities"]["gull"]["ship"] |= {"brings": None, "crew": 20}
+    asked = _button(rs, alone, "port:stores"), _button(rs, state, "port:stores")
+    assert asked[0].option_rolls == asked[1].option_rolls != ()

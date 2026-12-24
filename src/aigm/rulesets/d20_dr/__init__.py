@@ -1622,7 +1622,8 @@ class D20DR:
         if why := nations.refuses(changes, here, "sells no stores to"):
             return Resolution(False, why)
         voyage.provision(changes, here, action.params)
-        cost = trade.stores_cost(self.pack.sea, block, action.params) if self.pack.sea else 0
+        crewed = convoy.everyone(changes, block, self.pack.ships)
+        cost = trade.stores_cost(self.pack.sea, crewed, action.params) if self.pack.sea else 0
         purse = self._purse(action, state, changes, here)
         had = purse.silver()
         purse.pay(cost, "that much")
@@ -2010,7 +2011,8 @@ class D20DR:
         here, block, sea = self._at_rest(action, state, changes)
         pcs = [pc for pc in self._pcs(state, action.actor) if pc in changes]
         purse = self._purse(action, state, changes, here)
-        shared = yard.share_plunder(sea.spirits, block, pcs, action.params, purse)
+        crewed = convoy.everyone(changes, block, self.pack.ships)
+        shared = yard.share_plunder(sea.spirits, crewed, pcs, action.params, purse)
         told = {"notes": changes.notes, "test_label": "", "slip": [["Shared", shared]]}
         summary = f"{changes.name(here)}: the plunder is divided"
         return Resolution(True, summary, deltas=changes.deltas, details=told)

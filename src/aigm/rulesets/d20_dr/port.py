@@ -50,15 +50,16 @@ def panel(state: JSON, actor: str, pack: RulesPack) -> Panel | None:
     block = ships.block(changes[ship], pack.ships)
     if block is None or block.get("sunk") or block.get("boarded"):
         return None
+    everyone = convoy.everyone(changes, block, pack.ships)
     money = purse(changes, ship, state.get("party") or (), actor)
     yard_sea = nations.prices(pack.sea, changes, ship)
     shut = nations.refuses(changes, ship)
     found = [
         *_sell(pack, changes, ship, block, shut),
         *_mend(yard_sea, block, money, shut, changes.clock),
-        _stores(pack.sea, block, money, shut),
+        _stores(pack.sea, everyone, money, shut),
         _upgrade(yard_sea, state, block, money, shut),
-        _share(block, len(money.who), money),
+        _share(everyone, len(money.who), money),
     ]
     buttons = tuple(replace(b, id=BUTTON + b.id) for b in found if b is not None)
     return Panel("Port", (), buttons, note=f"Silver: {money.silver():,}")

@@ -48,6 +48,10 @@ The human is not a programmer. Don't ask them to approve technical fixes.
 - Claude runs the `ui-ux` agent (`.claude/agents/ui-ux.md`) in plan mode before building a new or changed screen, and in check mode before opening a PR that changes `src/aigm/web/` or text a ruleset shows the player. The PR's "How I tested it" gives the verdict. No PR opens while it says FIX FIRST.
 - Codex reviews screen changes against the same guide.
 
+## Major 3D assets (D-324)
+- Study real references before building a major asset for the pirate game, and compare the result with them. The library, its study sheets and the list of concept art requests are in `reference-library/` in the project files.
+- Record each picture's source and licence when you add it. Never wait for a concept picture.
+
 ## Commands
 ```bash
 pip install -e ".[dev]"

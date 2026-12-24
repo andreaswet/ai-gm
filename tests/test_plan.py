@@ -328,7 +328,21 @@ def test_a_final_move_that_lost_someone_it_needs_never_plays_out() -> None:
     state = _run((END,), _people("inn"), 9)
     assert _record(state)["live"] == ["end"]
     state.entities["ada"].attrs["dead"] = True
-    assert _record(_run((END,), state, 10))["ended"] == {"pack": "beaten"}
+    record = _record(_run((END,), state, 10))
+    assert record["ended"] == {"pack": "beaten"}
+    assert (record["done"], record["stopped"]) == ([], ["end"])  # so its trace is never news
+
+
+def test_a_foe_killed_while_the_final_move_is_open_leaves_no_trace_of_it() -> None:
+    state, plan = _people("inn"), Plan("A lord.", (END,), (), foe="miller")
+    for day in (9, 9, 10):
+        state.clock = (day - 1) * DAY
+        for delta in plan_upkeep(state, [plan], UNITS):
+            state = apply_delta(state, delta)
+        state.entities["miller"].attrs["dead"] = True
+    record = _record(state)
+    assert record["ended"] == {"pack": "beaten"}
+    assert (record["done"], record["stopped"], record["live"]) == ([], ["end"], [])
 
 
 def test_a_move_does_not_move_someone_who_died_before_it_was_left() -> None:

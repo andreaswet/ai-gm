@@ -20,33 +20,37 @@ from aigm.rulesets.d20_dr.sheet import DAY, Changes
 VOYAGE = "voyage"
 
 
-def skill_now(sea: Sea | None, block: JSON, clock: int = 0) -> tuple[int, list[str]]:
-    """The crew's skill now, and why it differs from the ship's own number."""
-    total, why = int(block["skill"]), []
+def shape(sea: Sea | None, block: JSON, clock: int = 0) -> list[tuple[str, str, int]]:
+    """What raises or lowers the crew's skill now: in the game master's words, in a few words
+    for the player, and by how much."""
     if sea is None:
-        return total, why
-    sung = yard.boon(block, "skill", clock)
-    if sung:
-        total += sung
-        why.append(f"a song {sung:+d}")
-    low = yard.spirits_now(sea.spirits, block, clock)
-    if low:
-        total += low
-        why.append(f"low spirits {low:+d}")
+        return []
+    rows = [("a song", "a song", yard.boon(block, "skill", clock))]
+    rows.append(("low spirits", "low spirits", yard.spirits_now(sea.spirits, block, clock)))
     for store, change in sea.out_of:
         held = block.get(store)
-        if type(held) is int and held <= 0 and change:
-            total += change
-            why.append(f"out of {store} {change:+d}")
+        if type(held) is int and held <= 0:
+            rows.append((f"out of {store}", f"no {store}", change))
     for share, change in sea.damaged:  # lowest share first: the worst that applies
         if block["hp"] * 100 <= block["max_hp"] * share and change:
-            total += change
-            why.append(f"hull at {share}% or less {change:+d}")
+            rows.append((f"hull at {share}% or less", "hull damaged", change))
             break
-    if block["crew"] < block["crew_min"] and sea.short_handed:
-        total += sea.short_handed
-        why.append(f"short-handed {sea.short_handed:+d}")
-    return total, why
+    if block["crew"] < block["crew_min"]:
+        rows.append(("short-handed", "short-handed", sea.short_handed))
+    return [row for row in rows if row[2]]
+
+
+def skill_now(sea: Sea | None, block: JSON, clock: int = 0) -> tuple[int, list[str]]:
+    """The crew's skill now, and why it differs from the ship's own number."""
+    rows = shape(sea, block, clock)
+    total = int(block["skill"]) + sum(change for *_, change in rows)
+    return total, [f"{why} {change:+d}" for why, _, change in rows]
+
+
+def worse(sea: Sea | None, block: JSON, clock: int) -> str:
+    """Why the crew fights worse than it could, the worst first, for the player."""
+    rows = sorted(shape(sea, block, clock), key=lambda row: row[2])
+    return ", ".join(few for _, few, change in rows if change < 0)
 
 
 def destination(changes: Changes, ship: str, to: str) -> str | None:

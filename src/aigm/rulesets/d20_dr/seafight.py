@@ -19,7 +19,7 @@ The pack's ``[sea]`` table is read by :mod:`aigm.rulesets.d20_dr.sea`.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import product
 from typing import TYPE_CHECKING
 
@@ -31,6 +31,7 @@ from aigm.rulesets.d20_dr import fight, guns, sheet, ships, voyage, waters, yard
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
 from aigm.rulesets.d20_dr.sea import Sea
 from aigm.rulesets.d20_dr.sheet import Changes
+from aigm.rulesets.d20_dr.ships import ShipType
 from aigm.rulesets.d20_dr.waters import Lie
 
 if TYPE_CHECKING:
@@ -38,6 +39,7 @@ if TYPE_CHECKING:
 
 MOVES = ("ahead", "port", "starboard")
 FIRE = ("broadsides", "small_arms")
+GUNS = {"broadsides": "Broadside", "small_arms": "Small arms"}
 ORDERS = (
     *FIRE,
     "full_sail",
@@ -62,6 +64,10 @@ ORDER_ABILITY = {
 BEAM = (45.0, 135.0)
 """Broadsides fire within 45 degrees of straight off either side."""
 LEAST_ORDERS = 2
+
+
+def _harm(damage: int) -> str:
+    return f" · {damage} damage" if damage else " · no damage"
 
 
 # --- the board -------------------------------------------------------------------------
@@ -97,7 +103,7 @@ def _place(sea: Sea, party: str, foes: list[str]) -> dict[str, JSON]:
     return out
 
 
-def _hex(spot: JSON) -> Hex:
+def hex_of(spot: JSON) -> Hex:
     found = hexes.parse_hex(str(spot.get("at", "")))
     return found if found is not None else (0, 0)
 
@@ -121,6 +127,9 @@ class Sail:
     changes: Changes
     fight: JSON
     dice: Dice
+    told: list[tuple[str, str]] = field(default_factory=list)
+    """The round's result for the player: a row for each volley and each thing that befell a
+    ship, in order (D-295)."""
 
     @property
     def types(self) -> Mapping[str, ships.ShipType]:
@@ -194,25 +203,42 @@ class Sail:
 
     def taken(self, but: str) -> set[Hex]:
         return {
-            _hex(s) for sid, s in self.fight["ships"].items() if sid != but and self.afloat(sid)
+            hex_of(s) for sid, s in self.fight["ships"].items() if sid != but and self.afloat(sid)
         }
 
     # --- tests and damage ---
 
-    def test(
-        self, sid: str, order: str, by: str | None, rows: list[str], target: str | None = None
-    ) -> int | None:
-        """The ship's d20 test for ``order``; the natural roll, or ``None`` when it failed."""
+    def numbers(
+        self, sid: str, order: str, by: str | None, target: str | None = None
+    ) -> tuple[int, int]:
+        """What the ship adds to its d20 for ``order``, and the DR."""
         number, ability = ORDER_ABILITY[order]
         block = self.block(sid)
         bonus = self.skill(sid) if number == "skill" else block[number]
         if by is not None and by in self.changes:
             bonus += sheet.ability(self.changes[by], ability, self.changes.clock)
-        crew = self.sea.aboard(block)
-        dr = self.sea.dr + sum(s.dr_for(order) for s in crew)
+        dr = self.sea.dr + sum(s.dr_for(order) for s in self.sea.aboard(block))
         if order in FIRE:  # songs: steadier gunners, and a ship that is hard to hit
             dr += yard.boon(block, "attack_dr", self.changes.clock)
             dr += int((self.fight.get("guarded") or {}).get(target, 0)) if target else 0
+        return bonus, dr
+
+    def tell(self, sid: str, what: str, how: str, target: str | None = None) -> None:
+        """A row of the round's result: ours by what it is, an enemy's by its name too."""
+        name = self.changes.name(sid)
+        if sid != self.fight["party_ship"]:
+            what = f"{name}'s {what[0].lower()}{what[1:]}"
+        elif target is not None and len(self.fight["foes"]) > 1:
+            what += f" on {self.changes.name(target)}"
+        self.told.append((what, how))
+
+    def test(
+        self, sid: str, order: str, by: str | None, rows: list[str], target: str | None = None
+    ) -> int | None:
+        """The ship's d20 test for ``order``; the natural roll, or ``None`` when it failed."""
+        block = self.block(sid)
+        crew = self.sea.aboard(block)
+        bonus, dr = self.numbers(sid, order, by, target)
         label = f"{self.changes.name(sid)} {order.replace('_', ' ')}"
         for again in (False, True):
             (d20,) = self.dice.roll(1, 20, label=label + (" reroll" if again else ""))
@@ -241,9 +267,11 @@ class Sail:
         if d20 == 1:
             self.set_block(sid, misfired=sorted({*block["misfired"], order}))
             notes.append(f"{name}'s {order.replace('_', ' ')} misfire and must be repaired.")
+            self.tell(sid, GUNS[order], "misfire", target)
             return
         if d20 is None:
             notes.append(f"{name}'s {order.replace('_', ' ')} miss {aim}.")
+            self.tell(sid, GUNS[order], "miss", target)
             return
         damage = sheet.roll(self.dice, roll_of(block[order], order), f"{name} {order}")
         full, manned = self.cannons(sid)
@@ -261,6 +289,7 @@ class Sail:
         if sides:
             (soak,) = self.dice.roll(1, sides, label=f"{aim} hull")
             damage = max(0, damage - soak)
+        self.tell(sid, GUNS[order], ("crit" if d20 == 20 else "hit") + _harm(damage), target)
         self.hurt(target, damage, f"{name}'s {order.replace('_', ' ')}")
         if d20 == 20:
             self.falter(target, "a crit")
@@ -295,6 +324,7 @@ class Sail:
             if sides:
                 (soak,) = self.dice.roll(1, sides, label=f"{self.changes.name(other)} hull")
                 damage = max(0, damage - soak)
+            self.tell(one, "Ram", _harm(damage).removeprefix(" · "), other)
             self.hurt(other, damage, f"{name}'s ram")
 
     def hurt(self, sid: str, damage: int, source: str) -> None:
@@ -318,8 +348,10 @@ class Sail:
                 self.spot(sid)["sunk"] = True
                 self.set_block(sid, sunk=True)
                 notes.append(f"{name} is slain and sinks beneath the waves.")
+                self.told.append((name, "slain"))
             elif left == 0:
                 notes.append(f"{name} is a derelict: no speed and no crew actions.")
+                self.told.append((name, "a derelict"))
             elif left * 3 < block["max_hp"] <= block["hp"] * 3:
                 self.falter(sid, "a hull below a third")
             return
@@ -348,6 +380,7 @@ class Sail:
         ok = total >= self.sea.morale
         if not ok:
             self.set_block(sid, broken=True)
+            self.told.append((name, "surrenders"))
         self.changes.notes.append(
             f"{name}'s crew tests its morale after {why}: {total} with {bonus:+d}, "
             f"{self.sea.morale} needed. "
@@ -401,11 +434,13 @@ class Sail:
             self.spot(sid)["sunk"] = True
             self.set_block(sid, hp=0, sunk=True)
             self.changes.notes.append(f"{name} sinks.")
+            self.told.append((name, "sinks"))
         else:
             due = self.fight["round"] + rounds
             spot = self.spot(sid)
             spot["sinks_at"] = min(due, spot.get("sinks_at", due))
             self.changes.notes.append(f"{name} will sink in {rounds} round(s).")
+            self.told.append((name, "is going down"))
 
     # --- moving ---
 
@@ -413,10 +448,10 @@ class Sail:
         """Whether no move takes the ship to another hex, as in a corner of the shore. It may
         then turn where it lies."""
         spot, board, taken = self.spot(sid), self.board(), self.taken(sid)
-        at, facing = _hex(spot), int(spot.get("facing", 0))
+        at, facing = hex_of(spot), int(spot.get("facing", 0))
         speed, turns = self.speed_now(sid)
         moves = plans(min(speed, 1), turns)
-        return all(_walk(board, taken, at, facing, plan) is None for plan in moves)
+        return all(walk(board, taken, at, facing, plan) is None for plan in moves)
 
     def move(
         self, sid: str, moves: list[str], extra_hexes: int, extra_turns: int, ramming: bool = False
@@ -446,13 +481,14 @@ class Sail:
             self.changes.notes.append(f"{self.changes.name(sid)} makes only {speed} hex(es).")
         moves = _cut(moves, speed)
         board, taken = self.board(), self.taken(sid)
-        at, facing, turned_here, moved = _hex(spot), int(spot.get("facing", 0)), False, 0
+        at, facing, turned_here, moved = hex_of(spot), int(spot.get("facing", 0)), False, 0
         for step in moves:
             if step == "ahead":
                 nxt = hexes.neighbour(at, facing)
                 if not board.inside(nxt):
                     spot["gone"] = True
                     self.changes.notes.append(f"{self.changes.name(sid)} sails off and away.")
+                    self.told.append((self.changes.name(sid), "gets clear"))
                     return moved + 1
                 if not board.is_open(nxt) or nxt in taken:
                     by = f" by {tag}" if (tag := board.tag(nxt)) else ""
@@ -497,7 +533,7 @@ def plans(speed: int, most_turns: int = 2) -> list[list[str]]:
     return found
 
 
-def _score(sail: Sail, sid: str, at: Hex, facing: int, foe: Hex) -> tuple[int, int]:
+def score(sail: Sail, sid: str, at: Hex, facing: int, foe: Hex) -> tuple[int, int]:
     block = sail.block(sid)
     distance = hexes.distance(at, foe)
     if "monster" in sail.traits(sid):
@@ -515,17 +551,17 @@ def enemy_turn(sail: Sail, sid: str, party: str) -> None:
     if not sail.able(sid):
         return
     spot, block = sail.spot(sid), sail.block(sid)
-    foe = _hex(sail.spot(party))
+    foe = hex_of(sail.spot(party))
     board, taken = sail.board(), sail.taken(sid)
     best: tuple[tuple[int, int], list[str]] | None = None
     if not spot.get("anchored"):
         for plan in plans(*sail.speed_now(sid)):
-            end = _walk(board, taken, _hex(spot), int(spot.get("facing", 0)), plan)
+            end = walk(board, taken, hex_of(spot), int(spot.get("facing", 0)), plan)
             if end is None:
                 continue
-            score = _score(sail, sid, *end, foe)
-            if best is None or score < best[0]:
-                best = (score, plan)
+            rated = score(sail, sid, *end, foe)
+            if best is None or rated < best[0]:
+                best = (rated, plan)
     if best is not None:
         sail.move(sid, best[1], 0, 0)
     elif not spot.get("anchored"):
@@ -534,12 +570,16 @@ def enemy_turn(sail: Sail, sid: str, party: str) -> None:
         spot["moved"] = 0
     if not sail.afloat(sid):
         return
-    at, facing = _hex(spot), int(spot.get("facing", 0))
+    at, facing = hex_of(spot), int(spot.get("facing", 0))
     if "monster" in sail.traits(sid):
         if hexes.distance(at, foe) <= 1 and "ram" in block:
             sail.ram(sid, party)
         return
     in_range = hexes.distance(at, foe) <= sail.range()
+    guns = [order for order in FIRE if order in block]
+    if guns and set(guns) <= set(block["misfired"]):
+        _repair(sail, sid, None)  # else neither ship could ever end the fight
+        return
     for order in FIRE:
         if not sail.afloat(party):
             break
@@ -555,7 +595,7 @@ def enemy_turn(sail: Sail, sid: str, party: str) -> None:
         block = sail.block(sid)
 
 
-def _walk(
+def walk(
     board: HexBoard, taken: set[Hex], at: Hex, facing: int, plan: list[str]
 ) -> tuple[Hex, int] | None:
     for step in plan:
@@ -755,27 +795,35 @@ def party_turn(sail: Sail, actor: str, params: JSON, pcs: list[str]) -> None:
             if target is not None:
                 sail.falter(target, "being boarded")
                 sail.fight["boarded"] = target
+                sail.told.append(("Boarded", sail.changes.name(target)))
                 lies = beside(sail.spot(party), sail.spot(target))
-                sail.set_block(party, boarded=target, lies=lies)  # until they cast off
-                sail.set_block(target, boarded=party)
-                fights = sail.able(target) or sail.derelict(target)
-                sail.changes.notes.append(
-                    f"The crew boards {sail.changes.name(target)}: "
-                    + (
-                        "the fight goes on hand to hand, person against person. "
-                        f"{sail.block(target)['crew']} of her crew are aboard."
-                        if fights
-                        else "its crew has surrendered, so there is no fight on deck."
-                    )
-                )
+                lash(sail.changes, sail.types, party, target, lies)
                 return
+
+
+def lash(
+    changes: Changes, types: Mapping[str, ShipType], party: str, target: str, lies: JSON
+) -> None:
+    """Lash the party's ship to the one it boards, until they cast off."""
+    theirs = ships.block(changes[target], types) or {}
+    changes.set(party, "ship", {**changes[party]["ship"], "boarded": target, "lies": lies})
+    changes.set(target, "ship", {**changes[target]["ship"], "boarded": party})
+    changes.notes.append(
+        f"The crew boards {changes.name(target)}: "
+        + (
+            "its crew has surrendered, so there is no fight on deck."
+            if theirs.get("broken")
+            else "the fight goes on hand to hand, person against person. "
+            f"{theirs['crew']} of her crew are aboard."
+        )
+    )
 
 
 def beside(ours: JSON, theirs: JSON) -> JSON:
     """How a ship alongside lies: off the starboard side or port, and whether the bows point
     opposite ways. The map of the fight on deck is laid out by it (D-261)."""
     facing = int(ours.get("facing", 0))
-    off = (hexes.bearing(_hex(ours), _hex(theirs)) - facing * 60) % 360
+    off = (hexes.bearing(hex_of(ours), hex_of(theirs)) - facing * 60) % 360
     turned = (int(theirs.get("facing", 0)) - facing) % 6
     return {"starboard": off < 180, "against": turned in (2, 3, 4)}
 
@@ -785,6 +833,7 @@ def _steady(sail: Sail, party: str) -> bool:
     total = sum(sail.dice.roll(2, 6, label="morale")) + sail.skill(party) + sail.nerve(party)
     if total < sail.sea.morale:
         sail.changes.notes.append(f"Morale {total}: the crew is frozen with terror.")
+        sail.told.append(("Your crew", "frozen with terror"))
         return False
     sail.fight.pop("terrified")
     sail.changes.notes.append(f"Morale {total}: the crew masters its fear.")
@@ -831,8 +880,8 @@ def _alongside(sail: Sail, party: str, target: object, order: str) -> str | None
     foes = [f for f in sail.fight["foes"] if sail.afloat(f)]
     if order == "ram":
         foes = [f for f in foes if not sail.block(f).get("broken")]
-    at = _hex(sail.spot(party))
-    touching = [f for f in foes if hexes.distance(at, _hex(sail.spot(f))) <= 1]
+    at = hex_of(sail.spot(party))
+    touching = [f for f in foes if hexes.distance(at, hex_of(sail.spot(f))) <= 1]
     if target is None and len(touching) == 1:
         target = touching[0]
     if target in sail.fight["foes"] and target not in foes:
@@ -892,7 +941,7 @@ def _party_fire(sail: Sail, party: str, order: str, target: object, by: str | No
         raise IntentError(f"the {order.replace('_', ' ')} misfired and need repair first")
     if sail.silent(party, order):
         raise IntentError(f"{sail.changes.name(party)} has no cannons the crew can fire")
-    at, aim = _hex(sail.spot(party)), _hex(sail.spot(target))
+    at, aim = hex_of(sail.spot(party)), hex_of(sail.spot(target))
     if hexes.distance(at, aim) > sail.range():
         raise IntentError(f"{sail.changes.name(target)} is out of range")
     if order == "broadsides" and not in_arc(at, int(sail.spot(party).get("facing", 0)), aim):
@@ -906,20 +955,23 @@ def _repair(sail: Sail, party: str, by: str | None) -> None:
     sail.changes.notes.extend(rows)
     if not ok:
         sail.changes.notes.append("The repairs come to nothing.")
+        sail.tell(party, "Repair", "failed")
         return
     block = sail.block(party)
     if block["misfired"]:
         sail.set_block(party, misfired=[])
         sail.changes.notes.append("The misfired guns are fixed.")
+        sail.tell(party, "Repair", "guns fixed")
         return
     cap = block["max_hp"] // 2
     healed = sail.dice.roll(1, 6, label="repair")[0]
     hp_now = max(block["hp"], min(cap, block["hp"] + healed))
     sail.set_block(party, hp=hp_now)
     sail.changes.notes.append(f"Repairs bring the hull to {hp_now} HP (at most {cap} at sea).")
+    sail.tell(party, "Repair", f"hull at {hp_now}")
 
 
-def _side(off: float) -> str:
+def side_of(off: float) -> str:
     """Where a bearing relative to the bow points: ahead, astern, or a side."""
     if off <= BEAM[0] or off >= 360 - BEAM[0]:
         return "ahead"
@@ -931,7 +983,7 @@ def _side(off: float) -> str:
 def snapshot(sail: Sail) -> str:
     """Where every ship is, for the narrator and the next turn's moves."""
     party = sail.fight["party_ship"]
-    home = _hex(sail.spot(party))
+    home = hex_of(sail.spot(party))
     facing = int(sail.spot(party).get("facing", 0))
     lines = []
     head = "Ships: "
@@ -942,7 +994,7 @@ def snapshot(sail: Sail) -> str:
     for sid, spot in sail.fight["ships"].items():
         if not sail.afloat(sid):
             continue
-        block, at = sail.block(sid), _hex(spot)
+        block, at = sail.block(sid), hex_of(spot)
         state = " (anchored)" if spot.get("anchored") else ""
         state += " (derelict)" if block["hp"] <= 0 else ""
         state += " (surrendered)" if sid != party and block.get("broken") else ""
@@ -957,7 +1009,7 @@ def snapshot(sail: Sail) -> str:
         if sid != party:
             off = (hexes.bearing(home, at) - facing * 60) % 360
             aimed = " (in the broadside arc)" if in_arc(home, facing, at) else ""
-            line += f", {hexes.distance(home, at)} hexes {_side(off)}{aimed}"
+            line += f", {hexes.distance(home, at)} hexes {side_of(off)}{aimed}"
         lines.append(line)
     return head + "; ".join(lines) + "."
 

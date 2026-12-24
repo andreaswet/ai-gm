@@ -56,6 +56,7 @@ from aigm.ruleset import (
 from aigm.rulesets import mishaps, telling
 from aigm.rulesets.d20_dr import (
     aims,
+    captain,
     captives,
     casting,
     convoy,
@@ -2087,6 +2088,19 @@ class D20DR:
         cast_off = any(isinstance(o, dict) and o.get("order") == "cast_off" for o in orders)
         if mine.get("boarded") or cast_off:
             return self._lashed(here, mine.get("boarded"), cast_off, fight_now, changes)
+        prize = params.get("target")
+        if not fight_now and prize in changes and prize != here and _boards(params):
+            theirs = ships.block(changes[prize], self.pack.ships)
+            if theirs is not None and not theirs.get("sunk") and captain.given_up(theirs):
+                lies = {"starboard": True, "against": False}
+                seafight.lash(changes, self.pack.ships, here, prize, lies)
+                changes.tick(1)
+                told = {"test_label": "", "slip": [["Boarded", changes.name(prize)]]}
+                if theirs.get("broken"):  # no one resists: the looting begins (D-305)
+                    told = {**LOOTED, **told}
+                summary = f"{who} boards {changes.name(prize)}"
+                details = {"notes": changes.notes, **told}
+                return Resolution(True, summary, deltas=changes.deltas, details=details)
         pcs = [pc for pc in panel.party_here(state, action.actor) if pc in changes]
         if fight_now and not fight_now.get("sea"):
             return Resolution(False, f"{who} is in a fight on deck, not at the helm")
@@ -2115,6 +2129,7 @@ class D20DR:
             lies = sailing.lie(changes, here, enemy, self.pack.ships)
             fight_now = seafight.start(sea, here, [enemy], pcs, env, dice, action.waters, lies)
             others.forget(changes, enemy, SIGHTED)  # it has come alongside
+            changes.set(enemy, IN_SIGHT_OF, here)
             changes.notes.append(f"A sea fight with {changes.name(enemy)} begins.")
             board = hexes.HexBoard.from_json(fight_now["board"])
             if seen := waters.around(board, fight_now["ships"]):
@@ -2136,6 +2151,7 @@ class D20DR:
                 seafight.storm(sail)
             else:
                 weathered = False
+        able = sorted(crew, key=lambda pc: pc != action.actor)
         party_first = seafight.initiative(sail, here)
         foes = [f for f in sail.fight["foes"] if sail.afloat(f)]
         if not party_first:
@@ -2147,7 +2163,7 @@ class D20DR:
         elif party_first and not weathered:
             rolled = len(dice.log)
             try:
-                seafight.party_turn(sail, action.actor, params, crew)
+                seafight.party_turn(sail, action.actor, captain.orders(sail, params, able), crew)
             except IntentError as exc:
                 if len(dice.log) == rolled:
                     raise  # nothing rolled yet: the player can fix the turn
@@ -2156,7 +2172,7 @@ class D20DR:
             changes.notes.append(f"{changes.name(here)} is a derelict: the turn is lost.")
         else:
             try:  # the enemy's shots stand even when they spoil the party's plan
-                seafight.party_turn(sail, action.actor, params, crew)
+                seafight.party_turn(sail, action.actor, captain.orders(sail, params, able), crew)
             except IntentError as exc:
                 changes.notes.append(f"The crew can't carry out the orders: {exc}.")
         if party_first:
@@ -2173,8 +2189,13 @@ class D20DR:
             changes.notes.append("The sea fight is over.")
         else:
             changes.notes.append(seafight.snapshot(sail))
+        for foe in sail.fight["foes"]:  # who sailed off is no longer alongside
+            if foe in changes and (sail.spot(foe).get("gone") or sail.spot(here).get("gone")):
+                others.forget(changes, foe, IN_SIGHT_OF)
         summary = f"{who} commands the ship's turn"
-        return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
+        told = {"test_label": "", "slip": sail.told or [("Guns", "no shots fired")]}
+        details = {"notes": changes.notes, **told}
+        return Resolution(True, summary, deltas=changes.deltas, details=details)
 
     def _lashed(
         self, here: str, other: object, cast_off: bool, fight_now: object, changes: Changes
@@ -3057,8 +3078,20 @@ class D20DR:
         return panel.luck_bar(character)
 
     def tells_now(self, before: JSON, now: JSON, results: list[Resolution]) -> bool:
-        """At the end of a round or at a big moment (D-253)."""
+        """At the end of a round or at a big moment (D-253). A round at sea is a single press,
+        so there it waits for the big moments (D-295)."""
+        if (now.get("fight") or {}).get("sea") and (before.get("fight") or {}).get("sea"):
+            return telling.big_moment(before, now) or self._hull_halved(before, now)
         return telling.round_over(before, now) or telling.big_moment(before, now)
+
+    def _hull_halved(self, before: JSON, now: JSON) -> bool:
+        """Whether a ship's hull has fallen to half, or to nothing."""
+
+        def worn(state: JSON, sid: str) -> int:
+            block = ships.block(state["entities"].get(sid) or {}, self.pack.ships)
+            return 0 if block is None else (block["hp"] * 2 <= block["max_hp"]) + (not block["hp"])
+
+        return any(worn(now, sid) > worn(before, sid) for sid in now["fight"]["ships"])
 
     def resolve_compelled(self, action: Action, state: JSON, dice: Dice) -> Resolution | None:
         """What a hero who is out cold does instead of what the player wrote (D-302): nothing
@@ -3308,6 +3341,13 @@ def _party(state: JSON) -> list[str]:
 
 
 SOLO_HERO = "player"  # the engine's id for the lone player character
+
+
+def _boards(params: JSON) -> bool:
+    """Whether a ship's turn is to board, by button or by order."""
+    orders = params.get("orders")
+    listed = [o.get("order") for o in orders if isinstance(o, dict)] if orders else []
+    return params.get("way") == "board" or "board" in listed
 
 
 def _heroes(state: JSON) -> list[str]:

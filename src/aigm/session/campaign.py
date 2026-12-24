@@ -1832,7 +1832,8 @@ class CampaignSession:
             name = entity_title(state.entities[eid].attrs) if eid in state.entities else ""
             name = name or eid
             party = bool(m.get("party"))
-            markers.append(HexMarker(eid, name, name[:1].upper(), party, at, int(m["facing"])))
+            mark = name.removeprefix("The ")[:1].upper()
+            markers.append(HexMarker(eid, name, mark, party, at, int(m["facing"])))
         board = HexBoard.from_json(data["board"])
         return HexView(board, tuple(markers), str(data.get("note") or ""))
 

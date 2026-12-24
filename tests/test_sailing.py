@@ -367,6 +367,16 @@ def test_a_ship_that_falls_behind_leaves_the_map_when_it_is_lost(
     assert not after.places_in_sight(after.place_chain("gull"))
 
 
+def test_ships_lost_from_sight_together_share_one_line(pack: SettingPack, rules: D20DR) -> None:
+    state = _with(_state(pack, rules), "holds", (12, 0), "cog")
+    for n in (2, 3):
+        attrs = {**state.entities["other"].attrs, "label": f"Other {n}"}
+        state.entities[f"other{n}"] = Entity(f"other{n}", "place", attrs)
+    _, done = _sail(_calm(0, rules), state, _course(pack, rules, state, "gullhaven"))
+    lost = [n for n in done.resolution.details["notes"] if "lost from sight" in n]
+    assert lost == ["Other and 2 more are lost from sight."]
+
+
 def test_the_party_can_run_down_a_slower_ship_and_not_a_faster_one(
     pack: SettingPack, rules: D20DR
 ) -> None:

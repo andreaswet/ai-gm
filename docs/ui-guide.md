@@ -178,9 +178,20 @@ characters.
 - The People page starts with the setting's nations, if it has any: name, one word for how
   it stands with the party, and one line on what a low or high standing does (D-256). They have no portrait and
   no profile. Groups the story names are not listed. A ship's flag is part of its name.
-- The ship's crew and cannons stand first, each with its most ("Crew: 9 of 10", "Cannons: 5 of 8 ·
-  weaker broadsides"), with a few words only when a broadside is weakened. A boat without cannons
-  has no such line (D-266). Then come the stores.
+- The ship's hull, crew and cannons stand first, each with its most ("Hull: 14 of 30", "Crew: 9 of
+  10", "Cannons: 5 of 8 · weaker broadsides"), with a few words only when a broadside is weakened. A
+  boat without cannons has no such line (D-266). "Fights worse: no rum, low spirits" follows only
+  when it is so, the worst reason first and without numbers (D-295). Then come the stores.
+- A sea fight has a docked panel (D-295). "At a glance" stands above the buttons with two ships,
+  and under them with more, so the actions stay in view. It has a row per ship, ours first:
+  name, a hull bar, and for an enemy how far off she is, on which side and whether "guns bear". Under "Fights worse: …" come at most six buttons, each a whole round: Broadside, Close in,
+  Board and Ram, then Repair and Break away. Only the first two carry a number, the chance to hit.
+  The folded panel on a phone keeps both hulls in its line. With ships alongside and no fight the
+  same panel has "Attack", or "Board" for one that has given up.
+- The strip of a round at sea has a row per volley, in order: "Broadside: hit · 7 damage",
+  "Fluyt 1's small arms: miss", "Fluyt 1: surrenders". Rows of a strip without a test stand
+  under each other.
+- The opening text leaves the Play tab once the party has sailed; the Story tab keeps it (D-295).
 - The ship's hold stands after her stores ("Hold: 5 of 6 full · sugar 3, rum 2"), the most first.
   A ship that carries no cargo has no such line (D-264).
 - A notorious party sees its number among the ship's stores, after them and before the weather

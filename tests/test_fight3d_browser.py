@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
 
 import pytest
 from fights3d import duel, stand_in
@@ -24,6 +26,14 @@ FRAMES = """async () => {
 }"""
 
 
+@contextmanager
+def _server(folder: Path, build: fight3d.Build | None) -> Iterator[str]:
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(fight3d, "built", lambda: build)
+        with serving(folder) as address:
+            yield address
+
+
 @pytest.fixture(scope="module")
 def fights(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     folder = tmp_path_factory.mktemp("fights")
@@ -32,11 +42,8 @@ def fights(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
         duel(folder, f"{ruleset}-long", ruleset, foes=3, hp=40)
     duel(folder, "d20-foes-first", "d20", foes=3, hp=40)
     duel(folder, "pair", "d20_dr", hp=40, mate=True)
-    build = fight3d.built(stand_in(folder / "view"))
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(fight3d, "built", lambda: build)
-        with serving(folder) as address:
-            yield address
+    with _server(folder, fight3d.built(stand_in(folder / "view"))) as address:
+        yield address
 
 
 @pytest.fixture(scope="module")
@@ -45,7 +52,7 @@ def real_fights(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     folder = tmp_path_factory.mktemp("real")
     for ruleset in ("d20", "d20_dr"):
         duel(folder, ruleset, ruleset, hp=1)
-    with serving(folder) as address:
+    with _server(folder, BUILT) as address:
         yield address
 
 

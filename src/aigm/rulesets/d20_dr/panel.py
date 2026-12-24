@@ -22,7 +22,17 @@ from aigm.ruleset import (
     Panel,
     PanelRow,
 )
-from aigm.rulesets.d20_dr import aims, captain, effects, fight, hands, port, prizes, sheet
+from aigm.rulesets.d20_dr import (
+    aims,
+    captain,
+    captives,
+    effects,
+    fight,
+    hands,
+    port,
+    prizes,
+    sheet,
+)
 from aigm.rulesets.d20_dr.ground import UNIT, Ground
 from aigm.rulesets.d20_dr.sheet import Changes
 
@@ -303,6 +313,8 @@ def press(rules: D20DR, actor: str, button: str, option: str | None, state: JSON
         return port.press(actor, button, option)
     if button.startswith(prizes.BUTTON):
         way = button.removeprefix(prizes.BUTTON)
+        if way == captives.JOIN:
+            return Action("captives", actor, {"way": way})
         if way == "cast_off" and option == "bring":
             way = option
         key = {"command": "old", "cargo": "what"}.get(way)

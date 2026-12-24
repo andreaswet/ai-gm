@@ -38,6 +38,8 @@ from aigm.rulesets.d20_dr.trade import buy, fair, split
 WORKS = ("hull", "armor", "careen")
 BY = ("crew", "shipwright")
 EVENTS = ("prize", "shore_leave")
+LEAVE_DAYS = 3
+"""How long shore leave takes, so that it isn't had for nothing (D-297)."""
 STAMPS = ("careened", "prize_at", "shared_at")
 
 
@@ -127,7 +129,9 @@ def crew_event(spirits: Spirits | None, changes: Changes, ship: str, event: obje
     gain = spirits.taken if event == "prize" else spirits.shore_leave
     held["spirits"] = max(0, min(back + gain, -lost))
     changes.set(ship, "ship", held)
-    what = "A prize is taken" if event == "prize" else "Shore leave"
+    if event == "shore_leave":
+        changes.tick(LEAVE_DAYS * DAY)
+    what = "A prize is taken" if event == "prize" else f"Shore leave of {LEAVE_DAYS} days"
     changes.notes.append(f"{what}: the crew's spirits lift.")
 
 

@@ -22,4 +22,4 @@
 
 **Why:** a ship is the biggest thing pirates took, and leaving every one of them adrift felt wrong. This rules out a price the GM makes up, a ship worth more than everything else at sea, and a prize that costs nothing to bring home.
 
-**Status:** accepted
+**Status:** accepted; the hands she takes amended by D-297

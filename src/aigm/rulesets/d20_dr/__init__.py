@@ -764,8 +764,17 @@ class D20DR:
                     },
                 },
                 {
+                    "description": "Hire new hands for the party ship's crew in port, at the "
+                    "rules' fixed price. count: how many, or left out for all it has room "
+                    "and silver for.",
+                    "properties": {
+                        "kind": {"const": "hire_crew"},
+                        "params": {"properties": {"count": {"type": "integer"}}},
+                    },
+                },
+                {
                     "description": "Something that lifts the crew's spirits: a prize taken, "
-                    "or shore leave in port.",
+                    "or shore leave in port, which takes a few days.",
                     "properties": {
                         "kind": {"const": "crew_event"},
                         "params": {"properties": {"event": {"enum": list(yard.EVENTS)}}},
@@ -936,6 +945,7 @@ class D20DR:
             "sell_prize": self._sell_prize,
             "cannons": self._cannons,
             "crew_event": self._crew_event,
+            "hire_crew": self._hire_crew,
             "crew_specialist": self._crew_specialist,
             "sing": self._sing,
             "use_relic": self._use_relic,
@@ -1476,6 +1486,10 @@ class D20DR:
         away = convoy.away(convoy.brought(changes, block, self.pack.ships))
         summary = captives.release(changes, here, block, way, count, away)
         told: JSON = {"notes": changes.notes}
+        if way == captives.JOIN:  # as a press it is settled like the rest of that panel
+            joined = captives.held(block) - captives.held(changes[here]["ship"])
+            slip = [["Joined", f"{joined} prisoner{'' if joined == 1 else 's'}"]]
+            told |= {**(LOOTED if block.get("boarded") else SETTLED), "slip": slip}
         if way == captives.HAND_OVER and self.pack.sea is not None:
             handed = captives.held(block) - captives.held(changes[here]["ship"])
             told["pays_most"] = most = handed * self.pack.sea.ransom
@@ -2063,7 +2077,24 @@ class D20DR:
         if event == "shore_leave" and not yard.in_port(changes, here):
             raise IntentError("shore leave is taken in port")
         yard.crew_event(sea.spirits, changes, here, event)
-        return self._done(here, "the crew's spirits", changes)
+        done = self._done(here, "the crew's spirits", changes)
+        if event == "shore_leave":
+            slip = [["Shore leave", f"{yard.LEAVE_DAYS} days"]]
+            done.details.update(slip=slip, test_label="")
+        return done
+
+    def _hire_crew(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+        here, block, sea = self._at_rest(action, state, changes)
+        if not yard.in_port(changes, here):
+            raise IntentError("new hands are hired in port")
+        if why := nations.refuses(changes, here, "lets nobody sign on with"):
+            return Resolution(False, why)
+        purse = self._purse(action, state, changes, here)
+        had = purse.silver()
+        room = captives.berths(block, convoy.away(convoy.brought(changes, block, self.pack.ships)))
+        count = trade.hire(sea, block, room, action.params.get("count"), purse)
+        got = ("Hired", f"{count} hand{'' if count == 1 else 's'}")
+        return self._paid(f"{changes.name(here)}: new hands", changes, purse, had, got)
 
     def _share_plunder(
         self, action: Action, state: JSON, changes: Changes, dice: Dice

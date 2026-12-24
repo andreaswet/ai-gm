@@ -243,7 +243,7 @@ def test_spirits_sink_without_prizes_and_lift_with_them(rs):
     leave = _apply(state, _do(rs, state, "crew_event", event="shore_leave"))
     assert _ship(leave)["spirits"] == 2
     prize = _apply(leave, _do(rs, leave, "crew_event", event="prize"))
-    assert _ship(prize)["prize_at"] == 30 * DAY and _ship(prize)["spirits"] == 3  # capped
+    assert _ship(prize)["prize_at"] == 33 * DAY and _ship(prize)["spirits"] == 3  # capped
     state["entities"]["gull"]["inside"] = "sea"
     with pytest.raises(IntentError, match="in port"):
         _do(rs, state, "crew_event", event="shore_leave")

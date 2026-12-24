@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from aigm.ruleset import JSON, Action, Button, IntentError, Panel
-from aigm.rulesets.d20_dr import convoy, hold, nations, ships, trade, yard
+from aigm.rulesets.d20_dr import captives, convoy, hold, nations, ships, trade, yard
 from aigm.rulesets.d20_dr.pack import RulesPack
 from aigm.rulesets.d20_dr.purse import UNSHARED, Purse, purse
 from aigm.rulesets.d20_dr.sea import STORES, Sea, Upgrade
@@ -20,6 +20,8 @@ BUTTON = "port:"
 ALL = "*"
 PRIZE = "@prize"
 """The options of the sell button that are no single goods."""
+JOIN, HIRE, LEAVE = "join", "hire", "leave"
+"""The options of the crew button that share no silver."""
 STAY = 365
 """More days than any work on a hull takes: until it is whole or the silver is gone."""
 STORES_DAYS = (10, 30)
@@ -59,7 +61,7 @@ def panel(state: JSON, actor: str, pack: RulesPack) -> Panel | None:
         *_mend(yard_sea, block, money, shut, changes.clock),
         _stores(pack.sea, everyone, money, shut),
         _upgrade(yard_sea, state, block, money, shut),
-        _share(everyone, len(money.who), money),
+        *_crew(pack.sea, changes, block, everyone, money, shut),
     ]
     buttons = tuple(replace(b, id=BUTTON + b.id) for b in found if b is not None)
     return Panel("Port", (), buttons, note=f"Silver: {money.silver():,}")
@@ -78,6 +80,12 @@ def press(actor: str, button: str, option: str | None) -> Action:
         return Action("provision", actor, dict.fromkeys(STORES, int(option or 0)))
     if what == "upgrade":
         return Action("upgrade_ship", actor, {"upgrade": option})
+    if option == JOIN:
+        return Action("captives", actor, {"way": captives.JOIN})
+    if option == HIRE:
+        return Action("hire_crew", actor, {})
+    if option == LEAVE:
+        return Action("crew_event", actor, {"event": "shore_leave"})
     return Action("share_plunder", actor, {"crew": option})
 
 
@@ -262,24 +270,56 @@ def _brings(up: Upgrade) -> tuple[tuple[str, str], ...]:
     return (*out, *((("Ram dice", f"×{up.ram_times}"),) if up.ram_times > 1 else ()))
 
 
-def _share(block: JSON, pcs: int, money: Purse) -> Button | None:
+def _crew(
+    sea: Sea, changes: Changes, block: JSON, everyone: JSON, money: Purse, shut: str
+) -> list[Button]:
+    """One button for all that has to do with the crew. ``everyone`` is the ship's block with
+    the hands aboard a prize."""
+    away = everyone["crew"] - block["crew"]
+    room = captives.berths(block, away)
+    rows: list[tuple[str, str, str]] = []
+    no: list[Button] = []
+    if joining := captives.joining(block, away):
+        rows.append((JOIN, "Let prisoners join", f"+{joining} crew"))
+    elif block.get(captives.WILLING):
+        no.append(Button(JOIN, "Let prisoners join", False, "No room for more crew"))
+    if room and sea.hire:
+        if count := 0 if shut else trade.hands(sea, room, money.silver()):
+            cost = _silver(count * sea.hire)
+            rows.append((HIRE, "Hire hands", f"+{count} crew · {cost}"))
+        else:
+            no.append(
+                Button(HIRE, "Hire hands", False, shut or f"Costs {_silver(sea.hire)} a hand")
+            )
+    low = yard.spirits_now(sea.spirits, block, changes.clock) < 0
+    if low and sea.spirits is not None and sea.spirits.shore_leave:
+        rows.append((LEAVE, "Shore leave", _days(yard.LEAVE_DAYS)))
+    shares = _shares(everyone, len(money.who), money)
+    lists = [*([()] * len(rows)), *(list_ for *_, list_ in shares)]
+    rows += [(value, label, says) for value, label, says, _ in shares]
+    if not rows:
+        return no
+    now = f"{everyone['crew']} of {block['crew_max']}" + " · low spirits" * low
+    return [_pick("crew", "Crew", rows, "", now, lists if shares else (), "Share"), *no]
+
+
+def _shares(
+    block: JSON, pcs: int, money: Purse
+) -> list[tuple[str, str, str, tuple[tuple[str, str], ...]]]:
+    """The ways to share the silver, as rows, each with the list its pop-up shows."""
     earned, crew = min(block.get(UNSHARED, 0), money.silver()), block["crew"]
-    rows, lists = [], []
-    for value, label in (("half", "Crew's half"), ("equal", "Equal shares")):
+    rows = []
+    for value, label in (("half", "Share, crew's half"), ("equal", "Share equally")):
         way = trade.split(earned, block, pcs, value == "half") if crew else None
         if way is None or not way.hand:
             continue
-        rows.append((value, label, f"You keep {_silver(way.party)}"))
-        lists.append(
-            (
-                (f"Crew ({crew})", _silver(way.crew)),
-                ("Each hand", _silver(way.hand)),
-                ("You keep", _silver(way.party)),
-            )
+        shown = (
+            (f"Crew ({crew})", _silver(way.crew)),
+            ("Each hand", _silver(way.hand)),
+            ("You keep", _silver(way.party)),
         )
-    if not rows:
-        return None
-    return _pick("share", "Share silver", rows, "", _silver(earned), lists, "Share")
+        rows.append((value, label, f"You keep {_silver(way.party)}", shown))
+    return rows
 
 
 def _too_dear(cost: int, money: Purse) -> str:

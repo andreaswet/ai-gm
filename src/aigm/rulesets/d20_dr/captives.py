@@ -38,6 +38,17 @@ def facts(block: JSON) -> tuple[tuple[str, str], ...]:
     return (("Prisoners", f"{held(block)} of {block['crew_max']}{willing}"),)
 
 
+def berths(block: JSON, away: int) -> int:
+    """How many more crew the ship holds; ``away`` of its crew are aboard a prize, and their
+    places are kept."""
+    return max(0, block["crew_max"] - block["crew"] - away)
+
+
+def joining(block: JSON, away: int) -> int:
+    """How many of the prisoners would sign on and have a place."""
+    return min(block.get(WILLING, 0), berths(block, away))
+
+
 def why_not(mine: JSON, theirs: JSON) -> str:
     """Why nobody of the other ship's crew can be captured, or empty."""
     if not theirs["crew"]:
@@ -80,7 +91,7 @@ def release(
     changes: Changes, ship: str, block: JSON, way: object, count: object, away: int = 0
 ) -> str:
     """Take prisoners into the crew, set them free or hand them over; returns it in one line.
-    ``away`` of the crew are aboard a prize, and their berths are kept."""
+    ``away`` is as in :func:`berths`."""
     if way not in WAYS:
         raise IntentError(f"way is one of {', '.join(WAYS)}")
     name, most, crew = changes.name(ship), held(block), block["crew"]
@@ -89,9 +100,8 @@ def release(
     if way == JOIN:
         if not (most := block.get(WILLING, 0)):
             raise IntentError("none of the prisoners would sign on")
-        if not (berths := max(0, block["crew_max"] - crew - away)):
+        if not (most := joining(block, away)):
             raise IntentError(f"{name} has no room for more crew")
-        most = min(most, berths)
     count = most if count is None else count
     if type(count) is not int or not 1 <= count <= most:
         raise IntentError(f"count is a whole number from 1 to {most}")

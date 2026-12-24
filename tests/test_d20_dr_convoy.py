@@ -25,7 +25,7 @@ SEARCHED = {"looted": ["cabin"]}
 
 
 def _brought(rs: D20DR, mine: dict | None = None, theirs: dict | None = None) -> dict:
-    """The Raven sails along with six of the Gull's twenty."""
+    """The Raven sails along with three of the Gull's twenty."""
     theirs = {"hp": 21, "crew": 9, **SEARCHED, **CARGO, **(theirs or {})}
     return _press(rs, _state(rs, mine, theirs), "prize:cast_off", "bring")
 
@@ -50,7 +50,7 @@ def test_casting_off_asks_whether_to_bring_her_in(rs):
     ask = _button(rs, state, "prize:cast_off")
     assert ask.confirm == (
         "She is damaged and sells for 280 silver in port, cargo included. "
-        "Bringing her in takes 6 of your 20 crew."
+        "Bringing her in takes 3 of your 20 crew."
     )
     assert ask.options == (
         ("bring", "Yes, and bring her in"),
@@ -61,7 +61,7 @@ def test_casting_off_asks_whether_to_bring_her_in(rs):
 
 @pytest.mark.parametrize(
     ("crew", "why"),
-    [(4, "Needs 6 crew, you have 4"), (6, "Takes all 6 of your crew; one must stay")],
+    [(2, "Needs 3 crew, you have 2"), (3, "Takes all 3 of your crew; one must stay")],
 )
 def test_too_few_hands_can_only_leave_her(rs, crew, why):
     state = _state(rs, {"crew": crew})
@@ -83,7 +83,7 @@ def test_a_derelict_is_not_brought_in(rs):
 def test_some_of_the_crew_sail_her_along(rs):
     after = _brought(rs)
     gull, raven = _ship(rs, after, "gull"), _ship(rs, after, "raven")
-    assert (gull["crew"], raven["crew"], gull["brings"]) == (14, 6, "raven")
+    assert (gull["crew"], raven["crew"], gull["brings"]) == (17, 3, "raven")
     assert gull["boarded"] is None and raven["boarded"] is None and raven["broken"] is False
     assert (
         "in_sight_of" not in after["entities"]["raven"] and "at" not in after["entities"]["raven"]
@@ -117,11 +117,11 @@ def test_bringing_another_leaves_the_first_adrift(rs):
     }
     state["entities"]["gull"]["ship"]["boarded"] = "crow"
     ask = _button(rs, state, "prize:cast_off")
-    assert ask.confirm.endswith("takes 6 of your 20 crew and leaves The Raven adrift.")
+    assert ask.confirm.endswith("takes 3 of your 20 crew and leaves The Raven adrift.")
     after = _press(rs, state, "prize:cast_off", "bring")
     assert _ship(rs, after, "gull")["brings"] == "crow"
     crews = [_ship(rs, after, ship)["crew"] for ship in ("gull", "crow", "raven")]
-    assert crews == [14, 6, 0]
+    assert crews == [17, 3, 0]
     assert after["entities"]["raven"]["at"] == after["entities"]["gull"]["at"]
 
 
@@ -129,10 +129,10 @@ def test_taking_command_can_bring_the_old_ship_along(rs):
     state = _state(rs, {"crew": 15, "hp": 12, "spirits": 0}, {"hp": 21, "crew": 9, **SEARCHED})
     ask = _button(rs, state, "prize:command")
     assert ask.options[0] == ("bring", "Yes, and bring The Gull in")
-    assert "Bringing The Gull in takes 6 of your 15 crew." in ask.confirm
+    assert "Bringing The Gull in takes 3 of your 15 crew." in ask.confirm
     after = _press(rs, state, "prize:command", "bring")
     raven, gull = _ship(rs, after, "raven"), _ship(rs, after, "gull")
-    assert (raven["crew"], gull["crew"], raven["brings"]) == (9, 6, "gull")
+    assert (raven["crew"], gull["crew"], raven["brings"]) == (12, 3, "gull")
     assert not gull.get("brings") and after["entities"]["ann"]["own_ship"] == "raven"
     sold = _press(rs, _in_port_as(rs, after, "raven"), "port:sell", "@prize")
     assert sold["entities"]["ann"]["coins"]["silver"] == 100 + 100
@@ -164,13 +164,14 @@ def test_hands_without_room_cannot_sail_the_next_prize(rs):
     ships = state["entities"]
     ships["third"] = copy.deepcopy(ships["gull"])
     ships["third"]["name"] = "The Third"
-    ships["third"]["ship"].update(type="cog", hp=21, crew=0, broken=True, boarded="raven")
+    third = {"type": "cog", "hp": 21, "crew": 0, "crew_min": 9, "crew_max": 20}
+    ships["third"]["ship"].update(**third, broken=True, boarded="raven")
     ships["raven"]["ship"]["boarded"] = "third"
     ask = _button(rs, state, "prize:cast_off")
     assert not ask.options
-    with pytest.raises(IntentError, match="Needs 6 crew, you have 4"):
+    with pytest.raises(IntentError, match="Needs 5 crew, you have 4"):
         rs.resolve(Action("prize", "ann", {"way": "bring"}), state, Dice(1))
-    ships["third"]["ship"].update(type="skiff", hp=12)
+    ships["third"]["ship"].update(type="skiff", hp=12, crew_min=1)
     ask = _button(rs, state, "prize:cast_off").confirm
     assert (
         "Bringing her in takes 1 of your 4 crew and leaves The Gull adrift. "
@@ -200,7 +201,7 @@ def test_she_is_sold_in_port_with_what_is_aboard(rs):
     )
     done = rs.resolve(rs.press("ann", "port:sell", "@prize", state), state, Dice(1))
     assert done.details["pays_most"] == 0  # the story pays nothing on top
-    assert done.details["slip"] == [["Sold", "The Raven · 280 silver"], ["Crew", "6 back aboard"]]
+    assert done.details["slip"] == [["Sold", "The Raven · 280 silver"], ["Crew", "3 back aboard"]]
     after = _press(rs, state, "port:sell", "@prize")
     gull = _ship(rs, after, "gull")
     assert after["entities"]["ann"]["coins"]["silver"] == 380 and gull["unshared"] == 280
@@ -241,8 +242,8 @@ def test_prisoners_dont_take_the_berths_of_the_hands_away(rs):
     state = _brought(rs, {"captives": 9, "willing": 9, "crew": 18})
     changes = Changes(state)
     block = _ship(rs, state, "gull")
-    captives.release(changes, "gull", block, "join", None, 6)
-    assert changes["gull"]["ship"]["crew"] == 14  # and six more aboard the Raven
+    captives.release(changes, "gull", block, "join", None, 3)
+    assert changes["gull"]["ship"]["crew"] == 17  # and three more aboard the Raven
 
 
 def test_when_the_partys_ship_sinks_it_goes_on_aboard_the_prize(rs):
@@ -317,7 +318,7 @@ def test_the_hands_on_the_prize_eat_and_share_like_the_rest(rs):
     state = _in_port(rs, _brought(rs, {"unshared": 220, "food": 0, "water": 0, "rum": 0}))
     for pc in ("ann", "bo"):
         state["entities"][pc]["coins"] = {"silver": 110}
-    share = _button(rs, state, "port:share")
+    share = _button(rs, state, "port:crew")
     equal = [v for v, _ in share.options].index("equal")
     assert ("Crew (20)", "200 silver") in share.option_lists[equal]
     done = rs.resolve(Action("share_plunder", "ann", {"crew": "equal"}), state, Dice(1))

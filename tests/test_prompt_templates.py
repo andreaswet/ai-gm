@@ -168,6 +168,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "captured.v1.md",
         "keepsakes.v1.md",
         "keepsakes_report.v1.md",
+        "let_go.v1.md",
         "spark_examples.v1.md",
         "piece.v1.md",
         "shut.v1.md",

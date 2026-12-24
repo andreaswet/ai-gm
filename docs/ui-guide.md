@@ -187,7 +187,9 @@ characters.
   name, a hull bar, and for an enemy how far off she is, on which side and whether "guns bear". Under "Fights worse: …" come at most six buttons, each a whole round: Broadside, Close in,
   Board and Ram, then Repair and Break away. Only the first two carry a number, the chance to hit.
   The folded panel on a phone keeps both hulls in its line. With ships alongside and no fight the
-  same panel has "Attack", or "Board" for one that has given up.
+  same panel has "Attack", or "Board" for one that has given up. A ship that hunts the party says
+  "hunts you" in her row; then "Break away" follows with the chance as its one number ("65% to
+  escape"), the rests are gone, and the Map tab says in one sentence why it won't sail (D-298).
 - The strip of a round at sea has a row per volley, in order: "Broadside: hit · 7 damage",
   "Fluyt 1's small arms: miss", "Fluyt 1: surrenders". Rows of a strip without a test stand
   under each other.

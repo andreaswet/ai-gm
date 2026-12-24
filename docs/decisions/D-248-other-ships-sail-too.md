@@ -14,4 +14,4 @@
 
 **Why:** Andreas agreed on 2026-12-23 to "ships, creatures and weather you meet on the way". A sail on the horizon is only a choice when it is somewhere, wants something, and can be outrun or not. This rules out chases that the GM narrates or decides, and other ships moving by the minute, which would make a voyage depend on when it is stopped.
 
-**Status:** accepted
+**Status:** accepted; a hunter alongside no longer falls behind for free (D-298)

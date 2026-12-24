@@ -15,7 +15,7 @@ from aigm.core.hexes import distance as hexes_between
 from aigm.core.terrain import Point, Terrain
 from aigm.core.worldmap import Atlas, WorldMap
 from aigm.pipeline.charts import locate, named_place, vague, with_route
-from aigm.ruleset import JSON, Action, Helm, Ruleset, Sails
+from aigm.ruleset import JSON, Action, Helm, Pursuers, Ruleset, Sails
 
 HARBOUR = 50
 """How far from a place, in the map's unit, a ship may still lie at it: the pack's spot for a
@@ -131,9 +131,13 @@ def with_way(
 
 def with_waters(action: Action, state: GameState, atlas: Atlas | None, ruleset: Ruleset) -> Action:
     """``action`` with the chart round the party's own ship, when it is aimed at another place,
-    such as an enemy ship, and no fight is on (D-252)."""
+    such as an enemy ship, and no fight is on (D-252), or when a ship that hunts the party lies
+    alongside, since running from it can end in a fight (D-298)."""
+    if state.fight is not None or atlas is None:
+        return action
     target = state.entities.get(str(action.params.get("target")))
-    if state.fight is not None or atlas is None or target is None or target.kind != "place":
+    hunted = isinstance(ruleset, Pursuers) and ruleset.pursuers(state.to_json())
+    if not hunted and (target is None or target.kind != "place"):
         return action
     helm = helm_of(ruleset, state, atlas)
     spot = ship_spot(state, atlas, helm) if helm is not None else None

@@ -20,7 +20,7 @@ from aigm.core import (
     entity_title,
     estimate_tokens,
 )
-from aigm.core.state import IN_SIGHT_OF, KIND_KEY, SIGHTED
+from aigm.core.state import HUNTING, IN_SIGHT_OF, KIND_KEY, SIGHTED
 from aigm.llm import Message
 from aigm.memory import EntityRecord, EventRecord, RetrievedMemory
 from aigm.pipeline.story import capped
@@ -66,6 +66,13 @@ def _scene_places(state: GameState) -> tuple[tuple[Entity, ...], tuple[Entity, .
     return chain, (*inside, *state.places_in_sight(chain))
 
 
+def _seen(place: JSON) -> str:
+    """What a place in sight does, in words: a ship at sea, on its way or alongside."""
+    if at := place.get(SIGHTED):
+        return at["seen"]
+    return "alongside, and won't let the party's ship sail on" if place.get(HUNTING) else ""
+
+
 def _render_scene(state: GameState, board: str | None = None, *, opening: bool = False) -> str:
     """The scene as JSON for a prompt; ``board`` is the fight board as text (D-120).
 
@@ -86,7 +93,7 @@ def _render_scene(state: GameState, board: str | None = None, *, opening: bool =
         return ref
 
     in_sight = [
-        {**place_ref(place), **({"seen": at["seen"]} if (at := place.attrs.get(SIGHTED)) else {})}
+        {**place_ref(place), **({"seen": seen} if (seen := _seen(place.attrs)) else {})}
         for place in nearby
         if IN_SIGHT_OF in place.attrs
     ]

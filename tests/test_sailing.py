@@ -97,6 +97,13 @@ def _sail(rules: D20DR, state: GameState, held: dict, seed: int = 5, until: int 
     return state, done
 
 
+def _let_go(state: GameState) -> GameState:
+    """The ships alongside no longer hunt the party (D-298)."""
+    for entity in state.entities.values():
+        entity.attrs.pop("hunting", None)
+    return state
+
+
 def _calm(seed: int, rules: D20DR) -> D20DR:
     """The same rules with no encounter die."""
     assert rules.pack.sea is not None
@@ -153,7 +160,7 @@ def _whole(rules: D20DR, state: GameState, held: dict, seed: int, cuts: random.R
     met = []
     while True:
         until = None if cuts is None else state.clock + cuts.choice((1, 7, 600, 5000, 14400, 40000))
-        state, done = _sail(rules, state, held, seed, until)
+        state, done = _sail(rules, _let_go(state), held, seed, until)
         if done.stop != "ordered":
             met.append((done.clock, done.stop))
         if done.stop == "arrived":
@@ -351,11 +358,23 @@ def test_a_faster_hunter_comes_up_and_a_slower_one_falls_behind(
             assert distance(track[-1][1:], done.track[-1][1:]) <= CHARTS["isles"].unit
             near = after.places_in_sight(after.place_chain("gull"))
             assert [e.id for e in near] == ["other"] and "sighted" not in near[0].attrs
-            onward, _ = _sail(rules, after, after.entities["gull"].attrs["ship"]["course"])
+            course = after.entities["gull"].attrs["ship"]["course"]
+            with pytest.raises(IntentError, match="Other lies alongside and won't let you go"):
+                _sail(rules, after, course)  # it hunts the party: no getting away for free
+            onward, _ = _sail(rules, _let_go(after), course)
             assert not onward.places_in_sight(onward.place_chain("gull"))
         else:
             assert done.stop == "arrived"
             assert not after.places_in_sight(after.place_chain("gull"))
+
+
+def test_running_from_a_hunter_is_played_on_the_chart(pack: SettingPack, rules: D20DR) -> None:
+    rules = _calm(0, rules)
+    state = _with(_state(pack, rules), "hunts", (8, 3))
+    after, _ = _sail(rules, state, _course(pack, rules, state, "gullhaven"))
+    run = Action("ship_turn", "ann", {"way": "away"})
+    assert with_waters(run, after, pack.atlas, rules).waters is not None  # it may end in a fight
+    assert with_waters(run, _let_go(after), pack.atlas, rules).waters is None
 
 
 def test_a_ship_that_falls_behind_leaves_the_map_when_it_is_lost(

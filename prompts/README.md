@@ -46,6 +46,7 @@ Only the version each role loads is kept; git has the history of earlier ones
 | `captured` v1 | none. A fragment: code adds it to the narrator's brief on the turn the party takes a beaten ship's crew prisoner (D-290). |
 | `keepsakes` v1 | `who` (each beaten person here with a personal item that has no name yet). A fragment: code adds it to the narrator's brief once the fight is over (D-291). |
 | `keepsakes_report` v1 | `who`. A fragment: code adds it to the extractor's message for the same people, with a `keepsakes` field; the ruleset refuses money, gear, relics, powers and people (D-291). |
+| `let_go` v1 | `ships`. A fragment: code adds it to the extractor's message while ships that hunt the party lie alongside, with a `let_go` field; the ruleset takes only those (D-298). |
 | `piece` v1 | `count`, `item` (the goal's piece). A fragment, not a template: code fills it and adds it to the narrator's resolution brief when the party is at a site where code hid a piece not yet taken (D-127). |
 | `find` v1 | `item` (the special find's name in the items list), `what` (its category and what code knows of it). A fragment: code adds it to the narrator's brief while a special find the party can see has no name yet (D-134). |
 | `named` v1 | `finds` (each special find here without a name, with what is still open). A fragment: code adds it to the extractor's message, with the `named_finds` field, while such a find is here (D-134). |

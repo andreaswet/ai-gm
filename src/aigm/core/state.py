@@ -27,6 +27,8 @@ IN_SIGHT_OF = "in_sight_of"
 SIGHTED = "sighted"
 """On a place in sight at sea: where it is on the chart and what it does, kept by the ruleset
 (D-248). ``seen`` puts that in words for the game master."""
+HUNTING = "hunting"
+"""On a place in sight at sea that lies alongside: it won't let the party go (D-298)."""
 PLACE_SCALES = ("region", "location", "area")
 
 

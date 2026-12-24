@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 
 from aigm.core.standing import FLAG, friendly
-from aigm.core.state import IN_SIGHT_OF, SIGHTED
+from aigm.core.state import HUNTING, IN_SIGHT_OF, SIGHTED
 from aigm.core.terrain import Point, Terrain, along, bearing, distance
 from aigm.ruleset import JSON, StateDelta
 from aigm.rulesets.d20_dr import ships
@@ -149,7 +149,8 @@ def in_sight(changes: Changes, ship: str, types: Mapping[str, ShipType]) -> list
 
 
 def forget(changes: Changes, eid: str, *keys: str) -> None:
-    for key in keys:
+    """Take ``keys`` off a place. A ship out of sight hunts no more (D-298)."""
+    for key in (*keys, *([HUNTING] if IN_SIGHT_OF in keys else [])):
         if changes[eid].pop(key, None) is not None:
             changes.deltas.append(StateDelta("remove", eid, key))
 

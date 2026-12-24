@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from aigm.core import Entity, GameState, Leg, apply_delta
 from aigm.dice import Dice
 from aigm.pipeline.items import item_deltas
-from aigm.ruleset import ITEM_WEAR, GearItem, GearPage, IntentError, Resolution
+from aigm.ruleset import ITEM_WEAR, GearItem, GearPage, IntentError, Resolution, StateDelta
 from aigm.rulesets.d20_dr import D20DR, with_rules_pack
 from aigm.session import CampaignSession, TurnWaitingError, fake_providers
 from aigm.session.inventory import HeroGear, sentence_with
@@ -139,6 +139,50 @@ def test_dropping_and_picking_up_repairs_nothing(rs: D20DR) -> None:
     state = after.to_json()
     assert _thing(rs.gear_page("bo", state), "Ring vest").state == "Damaged"
     assert not state["entities"]["quay"]["items"] and not state["entities"]["quay"][ITEM_WEAR]
+
+
+def test_a_gun_stays_as_ready_as_it_was_when_it_changes_hands(rs: D20DR) -> None:
+    state = _state(rs, weapon="Hand cannon", loaded=["Hand cannon"], items={})
+    ann, bo, quay = (state["entities"][eid] for eid in ("ann", "bo", "quay"))
+    _press(rs, state, "gear:stow:hand")
+    assert not ann["loaded"]
+    _press(rs, state, "gear:give:Hand cannon", "bo")
+    assert not ann[ITEM_WEAR]
+    done = rs.resolve(rs.press("bo", "gear:wear:Hand cannon", None, state), state, Dice(1))
+    assert StateDelta("set", "bo", "loaded", ["Hand cannon"]) in done.deltas
+    bo.update(items={}, item_wear={})
+
+    ann.update(weapon="Hand cannon", reloading={"Hand cannon": 1})  # half reloaded
+    _press(rs, state, "gear:stow:hand")
+    _press(rs, state, "gear:drop:Hand cannon")
+    assert not ann["reloading"] and quay[ITEM_WEAR] == {"Hand cannon": 1}
+
+
+def test_one_loaded_gun_of_two_stays_one(rs: D20DR) -> None:
+    two = {"weapon": "Hand cannon", "loaded": ["Hand cannon"], "items": {"Hand cannon": 1}}
+    state = _state(rs, **two)
+    ann, bo = (state["entities"][eid] for eid in ("ann", "bo"))
+    _press(rs, state, "gear:wear:Hand cannon")
+    assert not ann["loaded"]  # the empty one is in hand, the loaded one in the pack
+    _press(rs, state, "gear:wear:Hand cannon")
+    assert ann["loaded"] == ["Hand cannon"] and not ann[ITEM_WEAR]
+    _press(rs, state, "gear:stow:hand")
+    _press(rs, state, "gear:give:Hand cannon", "bo")
+    assert bo[ITEM_WEAR] and not ann[ITEM_WEAR]
+
+
+def test_a_gun_put_away_before_the_page_existed_keeps_its_load(rs: D20DR) -> None:
+    state = _state(rs, loaded=["Hand cannon"], items={"Hand cannon": 1})
+    _press(rs, state, "gear:wear:Hand cannon")
+    assert state["entities"]["ann"]["loaded"] == ["Hand cannon"]
+    state = _state(rs, loaded=["Hand cannon"], items={"Hand cannon": 1})
+    _press(rs, state, "gear:give:Hand cannon", "bo")
+    assert not state["entities"]["ann"]["loaded"] and state["entities"]["bo"][ITEM_WEAR]
+
+
+def test_a_second_weapon_is_not_the_one_that_broke(rs: D20DR) -> None:
+    state = _state(rs, broken_weapons=["Spear"], items={"Spear": 1})
+    assert _thing(rs.gear_page("ann", state), "Spear").state == ""
 
 
 def test_a_name_with_a_point_in_it_moves_too(rs: D20DR) -> None:

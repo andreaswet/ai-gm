@@ -70,19 +70,27 @@ def habit_brief(
     events: Sequence[Event], state: GameState, pcs: Collection[str], moved: bool, template: str
 ) -> str:
     """The narrator's line about its worst habit, or nothing. ``events`` are the latest
-    turns, newest first; ``moved`` is whether this turn has already left their scene."""
+    turns, newest first; ``moved`` is whether this turn has already left their scene;
+    ``template`` holds one correction a line, after the habit's name."""
     last = next((e for e in events if e.narration), None)
     if last is None or not any(call.role == "narrator" for call in last.llm_calls):
         return ""
     scene = [] if moved else scene_tellings(events)
-    fix = (
-        _mouth(last, state, pcs)
-        or _phrases(scene, state)
-        or _openings(scene)
-        or _crowd(last.narration, state, pcs)
-        or _dashes(last.narration)
-    )
-    return "\n" + Template(template).safe_substitute(fix=fix) if fix else ""
+    habit: tuple[str, dict[str, object]] | None = None
+    if _mouth(last, state, pcs):
+        habit = "mouth", {}
+    elif used := _phrases(scene, state):
+        habit = "phrases", {"phrases": "; ".join(f'"{phrase}"' for phrase in used)}
+    elif words := _opening(scene):
+        habit = "openings", {"times": ALIKE, "words": words}
+    elif _crowd(last.narration, state, pcs):
+        habit = "crowd", {}
+    elif BANNED.search(last.narration):
+        habit = "dashes", {}
+    if habit is None:
+        return ""
+    fixes = dict(line.split(": ", 1) for line in template.splitlines() if line)
+    return "\n" + Template(fixes[habit[0]]).substitute(habit[1])
 
 
 def _plain(text: str) -> list[str]:
@@ -105,27 +113,19 @@ def _title(state: GameState, eid: str) -> str:
     return (entity_title(entity.attrs) if entity else None) or ""
 
 
-def _mouth(last: Event, state: GameState, pcs: Collection[str]) -> str:
+def _mouth(last: Event, state: GameState, pcs: Collection[str]) -> bool:
+    """Whether a player character says something the player never wrote."""
     names, written = _pc_names(state, pcs), f" {' '.join(_plain(last.player_input))} "
-    for line in _LINE.finditer(last.narration):
-        words = line["straight"] or line["curly"]
-        if " ".join(_plain(line["speaker"])) in names:
-            if f" {' '.join(_plain(words))} " not in written:
-                return (
-                    "it gave the player's character words the player never wrote. Their "
-                    "character says only what the player wrote; sum up anything else"
-                )
-    return ""
+    return any(
+        " ".join(_plain(line["speaker"])) in names
+        and f" {' '.join(_plain(line['straight'] or line['curly']))} " not in written
+        for line in _LINE.finditer(last.narration)
+    )
 
 
-def _phrases(tellings: Sequence[str], state: GameState) -> str:
+def _phrases(tellings: Sequence[str], state: GameState) -> list[str]:
     here = [state.scene.location, *state.scene.present]
-    names = {w for eid in here if eid for w in _plain(_title(state, eid))}
-    used = used_phrases(tellings, names)
-    if not used:
-        return ""
-    listed = "; ".join(f'"{phrase}"' for phrase in used)
-    return f"it used these again: {listed}. They are used up here: show something else, or nothing"
+    return used_phrases(tellings, {w for eid in here if eid for w in _plain(_title(state, eid))})
 
 
 def used_phrases(tellings: Sequence[str], names: Collection[str] = ()) -> list[str]:
@@ -162,19 +162,14 @@ def _sentences(telling: str) -> list[list[str]]:
     return [_plain(s) for s in SENTENCE_BREAK.split(prose)]
 
 
-def _openings(tellings: Sequence[str]) -> str:
+def _opening(tellings: Sequence[str]) -> str:
+    """The two words the last ``ALIKE`` tellings all opened with, if they did."""
     starts = [tuple(_plain(t)[:2]) for t in tellings[-ALIKE:]]
     if len(starts) < ALIKE or len(set(starts)) > 1 or len(starts[0]) < 2:
         return ""
-    return f'the last {ALIKE} tellings all opened with "{" ".join(starts[0])}". Open another way'
+    return " ".join(starts[0])
 
 
-def _crowd(telling: str, state: GameState, pcs: Collection[str]) -> str:
+def _crowd(telling: str, state: GameState, pcs: Collection[str]) -> bool:
     speakers = {" ".join(_plain(m["speaker"])) for m in _LINE.finditer(telling)}
-    if len(speakers - _pc_names(state, pcs)) <= SPEAKERS:
-        return ""
-    return "too many people spoke. Let the one the player deals with speak, and one more at most"
-
-
-def _dashes(telling: str) -> str:
-    return "it used dashes. Use commas, full stops or brackets" if BANNED.search(telling) else ""
+    return len(speakers - _pc_names(state, pcs)) > SPEAKERS

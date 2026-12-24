@@ -8,7 +8,7 @@ import pytest
 
 from aigm import registry
 from aigm.core import SCENE_TARGET, Entity, Event, GameState, LLMCall, Scene
-from aigm.llm import Completion, FakeProvider, Usage
+from aigm.llm import Completion, FakeProvider, Usage, load_fragment
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.pipeline.habits import habit_brief, scene_tellings, used_phrases
@@ -20,6 +20,7 @@ BACK = [
     "The apples are sour. Marta keeps a hand pressed to the small of her back, counting coins.",
     "Someone laughs by the well. She turns, hand pressed to the small of her back.",
 ]
+FIXES = load_fragment("habit", 1)
 MOVE = StateDelta("set", SCENE_TARGET, "location", "yard")
 
 
@@ -40,7 +41,7 @@ def _event(turn: int, text: str, said: str = "I wait.", **more: object) -> Event
 
 def _brief(*tellings: str, said: str = "I wait.", moved: bool = False) -> str:
     events = [_event(i, text, said) for i, text in enumerate(tellings, 1)][::-1]
-    return habit_brief(events, _state(), ["pc"], moved, "$fix")
+    return habit_brief(events, _state(), ["pc"], moved, FIXES)
 
 
 @pytest.mark.parametrize(
@@ -94,7 +95,7 @@ def test_dashes() -> None:
 
 def test_only_the_worst_habit_is_corrected() -> None:
     both = _brief(BACK[0], f'{BACK[1]} The rain \u2014 stops.\n\nYou: "Never."')
-    assert "never wrote" in both and "again" not in both and "dashes" not in both
+    assert "never wrote" in both and "used these again" not in both and "dashes" not in both
 
 
 def test_the_scene_begins_with_the_turn_the_party_arrived_on() -> None:
@@ -104,7 +105,7 @@ def test_the_scene_begins_with_the_turn_the_party_arrived_on() -> None:
 
 def test_the_opening_and_other_words_by_code_are_not_judged() -> None:
     opening = Event(1, 1, "", narration="The rain \u2014 stops.")
-    assert habit_brief([opening], _state(), ["pc"], False, "$fix") == ""
+    assert habit_brief([opening], _state(), ["pc"], False, FIXES) == ""
 
 
 def test_a_turn_puts_the_correction_in_the_next_brief() -> None:

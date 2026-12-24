@@ -17,6 +17,10 @@ the party saw and which news it heard, on the campaign record under ``plan``.
 - The narrator sees only what code released: clues where the party is, done moves, and
   who is behind them once a move is out. Never the whole plan.
 
+A move may change people (D-332): who dies in it and who goes where. Code does that when the
+move happens without the party; when they are there, the story decides. A move that needs
+someone who is dead, or follows one that never came, is stopped and never happens.
+
 A campaign may run several plans at once (D-195): the pack's, and the plans the prep step
 wrote, kept on the campaign record under ``plans``. Each is an ``adventure`` or a slower
 ``campaign`` threat. Code marks a plan ended when its foe is dead (beaten) or its final move
@@ -32,6 +36,8 @@ from dataclasses import dataclass
 from string import Template
 
 from aigm.core import CAMPAIGN_TARGET, GameState, display_name, entity_title
+from aigm.pipeline.deaths import dead, died_deltas
+from aigm.pipeline.extraction import HOME, LAST_PLACE
 from aigm.pipeline.pace import FULL, OFF, held_days, pace
 from aigm.ruleset import JSON, ClockUnit, StateDelta
 
@@ -44,7 +50,8 @@ LAYERS = (ADVENTURE, CAMPAIGN)
 PACK = "pack"
 """The ID of a setting pack's own plan."""
 BEATEN, HEAD, WON = "beaten", "came to a head", "won"
-"""How a plan ended: its foe died, its final move was shown, or its final day passed."""
+"""How a plan ended: its foe died or its final move was stopped, its final move was shown,
+or its final day passed."""
 
 
 @dataclass(frozen=True)
@@ -55,6 +62,18 @@ class Move:
     what: str
     trace: str
     final: bool = False
+    needs: tuple[str, ...] = ()
+    """Who must be alive for it to happen, besides those in ``dies`` and ``goes`` (D-332)."""
+    after: str | None = None
+    """An earlier move it follows from: if that one was stopped, so is this."""
+    dies: tuple[str, ...] = ()
+    goes: tuple[tuple[str, str], ...] = ()
+    """People and the place each is at from then on."""
+
+    @property
+    def changed(self) -> tuple[str, ...]:
+        """The people it changes."""
+        return (*self.dies, *(who for who, _ in self.goes))
 
     def to_json(self) -> JSON:
         row: JSON = {"id": self.id, "day": self.day, "place": self.place}
@@ -123,8 +142,19 @@ def written_plans(state: GameState) -> list[Plan]:
 
 
 def plans_of(state: GameState, pack: Plan | None) -> tuple[Plan, ...]:
-    """Every plan the campaign runs: the pack's first, then the written ones."""
-    return ((pack,) if pack else ()) + tuple(written_plans(state))
+    """Every plan the campaign runs: the pack's first, then the written ones.
+
+    None is written while a pack's plan runs, so one that has not begun in a campaign with
+    written plans came with a later version of the pack. It stays out, or every move
+    whose day is long past, and every death in it, would come at once (D-332)."""
+    written = tuple(written_plans(state))
+    if pack is None:
+        return written
+    record = _record(state)
+    begun = {m.id for m in pack.moves} & {*record["done"], *record["stopped"]}
+    if written and not begun and pack.id not in record["ended"]:
+        return written
+    return (pack, *written)
 
 
 def ended(state: GameState) -> dict[str, str]:
@@ -173,7 +203,7 @@ fight; then it counts as shown, so a missed report can't replay it for good (#83
 def _record(state: GameState) -> JSON:
     record = (state.campaign or {}).get(PLAN)
     record = record if isinstance(record, dict) else {}
-    keys = ("done", "live", "shown", "heard", "offered")
+    keys = ("done", "live", "shown", "heard", "offered", "stopped")
     kept: JSON = {k: list(record.get(k, [])) for k in keys}
     for key in ("ended", "finished"):
         value = record.get(key)
@@ -183,8 +213,10 @@ def _record(state: GameState) -> JSON:
 
 def _stored(record: JSON) -> JSON:
     """The record as saved: no ``ended`` or ``finished`` until a plan has ended, as before
-    D-195, and no ``offered`` until a move was offered (#836, D-211)."""
-    return {k: v for k, v in record.items() if k not in ("ended", "finished", "offered") or v}
+    D-195, and no ``offered`` until a move was offered (#836, D-211) or ``stopped`` until
+    one was."""
+    late = ("ended", "finished", "offered", "stopped")
+    return {k: v for k, v in record.items() if k not in late or v}
 
 
 def _set(state: GameState, record: JSON, plans: list[JSON] | None = None) -> StateDelta:
@@ -208,6 +240,27 @@ def plan_day(state: GameState, units: tuple[ClockUnit, ...]) -> int:
     return today(state, units) - held_days(state)
 
 
+def _stopped(state: GameState, move: Move, record: JSON) -> bool:
+    """Whether ``move`` can no longer happen: it follows a stopped one, or needs the dead."""
+    return move.after in record["stopped"] or any(
+        dead(state, who) for who in (*move.needs, *move.changed)
+    )
+
+
+def _changes(state: GameState, move: Move) -> list[StateDelta]:
+    """What a move that happened without the party does to people. Whoever is with the party
+    is spared."""
+    away = {who for who in move.changed if who in state.entities} - {*state.scene.present}
+    deltas: list[StateDelta] = []
+    for who in move.dies:
+        if who in away:
+            deltas += died_deltas(state, who, move.what, move.place)
+    for who, place in move.goes:
+        if who in away:
+            deltas += [StateDelta("set", who, key, place) for key in (HOME, LAST_PLACE)]
+    return deltas
+
+
 def plan_upkeep(
     state: GameState, plans: Sequence[Plan], units: tuple[ClockUnit, ...]
 ) -> list[StateDelta]:
@@ -215,11 +268,14 @@ def plan_upkeep(
     final move wherever the party is. A live move the party left is live no more, unless
     the plot is off, when it waits where it stood (D-277). Then end
     the plans that are beaten or came to a head, and move up a written adventure plan whose
-    final day passed without the party (D-195)."""
+    final day passed without the party (D-195). A move that happened without the party
+    changes the people it names (D-332); while one of them is with the party elsewhere, it
+    waits."""
     if not plans or not units:
         return []
     record, here, now = _record(state), _chain(state), plan_day(state, units)
     by_id = {m.id: m for plan in plans for m in plan.moves}
+    unseen: list[Move] = []  # those that played out without the party
     for plan in plans:  # a dead foe ends the plan before any more of it happens
         foe = state.entities.get(plan.foe) if plan.foe else None
         if foe is not None and foe.attrs.get("dead") is True:
@@ -228,14 +284,29 @@ def plan_upkeep(
         if plan.id in record["ended"]:
             continue
         for move in plan.moves:
-            if move.id not in record["done"] and move.day <= now:
+            if move.id in (*record["done"], *record["stopped"]) or move.day > now:
+                continue
+            met = move.final or move.place in here
+            if _stopped(state, move, record):
+                record["stopped"].append(move.id)
+                if move.final:
+                    record["ended"][plan.id] = BEATEN
+            elif met or not any(who in state.scene.present for who in move.changed):
                 record["done"].append(move.id)
-                if move.final or move.place in here:
+                if met:
                     record["live"].append(move.id)
+                else:
+                    unseen.append(move)
+    was_live = record["live"]
     record["live"] = [
         mid
         for mid in record["live"]
         if mid in by_id and (by_id[mid].final or by_id[mid].place in here or pace(state) == OFF)
+    ]
+    unseen += [
+        by_id[mid]
+        for mid in was_live
+        if mid in by_id and mid not in (*record["live"], *record["shown"])
     ]
     written = [p.to_json() for p in written_plans(state)]
     for plan in plans:
@@ -256,6 +327,7 @@ def plan_upkeep(
             record["live"] = [mid for mid in record["live"] if mid != final.id]
         elif final.day < now:
             record["ended"][plan.id] = WON if plan.id != PACK else HEAD
+            unseen.append(final)
     was = _record(state)["ended"]
     for plan in plans:  # an adventure that ended this turn is a finished goal (D-159)
         if plan.layer == ADVENTURE and plan.id in record["ended"] and plan.id not in was:
@@ -265,7 +337,8 @@ def plan_upkeep(
     moved = written != [p.to_json() for p in written_plans(state)]
     if record == _record(state) and not moved:
         return []
-    return [_set(state, record, written if moved else None)]
+    changed = [d for move in unseen for d in _changes(state, move)]
+    return [_set(state, record, written if moved else None), *changed]
 
 
 def _name(state: GameState, pid: str) -> str:

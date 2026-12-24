@@ -8,12 +8,14 @@ from pathlib import Path
 import pytest
 
 from aigm import registry
-from aigm.core import Entity, GameState, Scene
+from aigm.core import Entity, GameState, Scene, apply_delta
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
+from aigm.pipeline.extraction import HOME, LAST_PLACE
 from aigm.pipeline.plan import (
     PLAN,
+    PLANS,
     Clue,
     Move,
     Offer,
@@ -22,6 +24,7 @@ from aigm.pipeline.plan import (
     plan_deltas,
     plan_schemas,
     plan_upkeep,
+    plans_of,
 )
 from aigm.session.settings import SettingPackError, load_setting_pack
 
@@ -156,6 +159,103 @@ def test_a_missed_live_move_counts_as_shown_after_two_turns_on_offer() -> None:
         assert offer.live == ("end",) and offer.lapse == ()
 
 
+PEOPLE = Plan(
+    "The bailiff wants the ford.",
+    (
+        Move("duel", 2, "ford", "Hob fights at the ford.", "A cap floats.", dies=("miller",)),
+        Move("flight", 3, "inn", "Ada flees.", "A shoe.", after="duel", goes=(("ada", "inn"),)),
+        Move("end", 5, "mill", "The bailiff takes the mill.", "New locks.", True, dies=("ada",)),
+    ),
+    foe="bailiff",
+)
+
+
+def _people(where: str) -> GameState:
+    state = _state(where)
+    state.scene = Scene(where, ["pc"])
+    for eid in ("ada", "bailiff"):
+        state.add(Entity(eid, "character", {"name": eid.title(), "home": "mill"}))
+    job = {"giver": "miller", "status": "accepted", "goal": "Fetch flour", "steps": []}
+    state.add(Entity("job", "job", job))
+    return state
+
+
+def _days(state: GameState, *days: int) -> GameState:
+    for day in days:
+        state.clock = (day - 1) * DAY
+        for delta in plan_upkeep(state, (PEOPLE,), UNITS):
+            state = apply_delta(state, delta)
+    return state
+
+
+def test_a_move_the_party_misses_changes_the_people_it_names() -> None:
+    state = _days(_people("inn"), 2)
+    hob = state.entities["miller"].attrs
+    assert hob["dead"] is True and hob[LAST_PLACE] == "ford"
+    assert state.entities["job"].attrs["status"] == "failed"  # nobody left to pay for it
+    state.scene = Scene("mill", ["pc"])
+    state = _days(state, 3)
+    ada = state.entities["ada"].attrs
+    assert (ada[HOME], ada[LAST_PLACE], ada.get("dead")) == ("inn", "inn", None)
+    # The final move is for the party to settle; only when its day passes does it play out.
+    state = _days(state, 5)
+    assert state.entities["ada"].attrs.get("dead") is None
+    state = _days(state, 6)
+    assert state.entities["ada"].attrs["dead"] is True
+    assert _record(state)["ended"] == {"pack": "came to a head"}
+
+
+def test_the_story_decides_a_move_that_happens_before_the_party() -> None:
+    state = _days(_people("ford"), 2)
+    assert _record(state)["live"] == ["duel"] and "dead" not in state.entities["miller"].attrs
+    _, offer = plan_brief(state, (PEOPLE,), [], GUIDE)
+    for delta in plan_deltas({"plan_shown": ["duel"]}, state, offer)[0]:
+        state = apply_delta(state, delta)
+    state.scene = Scene("inn", ["pc"])
+    assert "dead" not in _days(state, 2).entities["miller"].attrs  # the party saw to it
+    # Walking off without seeing it leaves him to it.
+    state = _days(_people("ford"), 2)
+    state.scene = Scene("inn", ["pc"])
+    assert _days(state, 2).entities["miller"].attrs["dead"] is True
+
+
+def test_a_move_waits_while_someone_it_changes_is_with_the_party() -> None:
+    state = _people("inn")
+    state.scene = Scene("inn", ["pc", "miller"])
+    state = _days(state, 2)
+    assert _record(state) == {} and "dead" not in state.entities["miller"].attrs
+    state.scene = Scene("inn", ["pc"])
+    assert _days(state, 2).entities["miller"].attrs["dead"] is True
+
+
+def test_a_move_that_needs_the_dead_never_comes_and_neither_does_what_follows() -> None:
+    state = _people("inn")
+    state.entities["miller"].attrs["dead"] = True
+    state = _days(state, 2, 3)
+    record = _record(state)
+    assert record["stopped"] == ["duel", "flight"] and record["done"] == []
+    assert plan_brief(state, (PEOPLE,), ["pc"], GUIDE)[0] == ""  # no trace and no news of it
+    state.entities["ada"].attrs["dead"] = True
+    assert _record(_days(state, 5))["ended"] == {"pack": "beaten"}  # its end can't come
+
+
+def test_a_plan_added_to_the_pack_stays_out_of_a_campaign_with_plans_of_its_own() -> None:
+    state = _people("inn")
+    assert plans_of(state, PEOPLE) == (PEOPLE,)
+    own = Plan("A smuggler wants the inn.", (Move("p1-m", 50, "inn", "x", "y"),), id="p1")
+    state.campaign = {PLANS: [own.to_json()]}
+    assert plans_of(state, PEOPLE) == (own,)
+    state.campaign = {PLANS: [own.to_json()], PLAN: {"done": ["duel"]}}
+    assert plans_of(state, PEOPLE) == (PEOPLE, own)  # it began here, and ran before the other
+
+
+def test_beating_the_person_behind_a_packs_plan_ends_it() -> None:
+    state = _people("inn")
+    state.entities["bailiff"].attrs["dead"] = True
+    state = _days(state, 5)
+    assert _record(state)["ended"] == {"pack": "beaten"} and _record(state)["done"] == []
+
+
 def test_a_pack_plan_loads_and_bad_ones_are_refused(tmp_path: Path) -> None:
     folder = tmp_path / "vale"
     folder.mkdir()
@@ -175,6 +275,29 @@ def test_a_pack_plan_loads_and_bad_ones_are_refused(tmp_path: Path) -> None:
         (Move("fire", 2, "mill", "Smoke.", "Ash.", True),),
         (Clue("mill", "A purse."),),
     )
+    folk = "".join(f'[[people]]\nid = "{p}"\nname = "{p}"\nhome = "mill"\n' for p in ("hob", "ada"))
+    more = plan.replace("[plan]\n", '[plan]\nfoe = "hob"\n').replace(
+        "final = true\n",
+        '[[plan.moves]]\nid = "flight"\nday = 3\nplace = "mill"\nwhat = "Off."\ntrace = "Gone."\n'
+        'after = "fire"\nneeds = ["hob"]\ndies = ["hob"]\ngoes = { ada = "mill" }\n',
+    )
+    (folder / "setting.toml").write_text(head + folk + more)
+    changed = load_setting_pack(folder).plan
+    assert changed is not None and changed.foe == "hob"
+    move = changed.moves[1]
+    assert (move.after, move.needs, move.dies) == ("fire", ("hob",), ("hob",))
+    assert move.goes == (("ada", "mill"),)
+    for good, wrong in (
+        ('foe = "hob"', 'foe = "nobody"'),
+        ('after = "fire"', 'after = "flight"'),
+        ('dies = ["hob"]', 'dies = ["mill"]'),
+        ('ada = "mill"', 'ada = "ada"'),
+        ('ada = "mill"', 'nobody = "mill"'),
+        ("needs =", "wants ="),
+    ):
+        (folder / "setting.toml").write_text(head + folk + more.replace(good, wrong))
+        with pytest.raises(SettingPackError):
+            load_setting_pack(folder)
     for bad in ("day = 2\n", 'place = "mill"\n'):
         (folder / "setting.toml").write_text(
             head + plan.replace(bad, bad.replace("2", "0").replace('"mill"', '"nowhere"'), 1)

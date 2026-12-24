@@ -48,7 +48,6 @@ def death_deltas(
     deltas: list[StateDelta] = []
     bad: list[tuple[object, str]] = []
     died: set[str] = set()
-    open_jobs = jobs(state, OPEN)
     for row in rows:
         info = row if isinstance(row, dict) else {}
         eid, cause = info.get("id"), info.get("cause")
@@ -63,15 +62,20 @@ def death_deltas(
         else:
             assert isinstance(eid, str)
             died.add(eid)
-            deltas.append(StateDelta("set", eid, "dead", True))
-            if eid in state.scene.present:
-                deltas.append(StateDelta("remove", SCENE_TARGET, "present", eid))
-                if state.scene.location:  # where they died, for the change record (#764)
-                    deltas.append(StateDelta("set", eid, LAST_PLACE, state.scene.location))
-            for jid, job in open_jobs.items():
-                if job.get("giver") == eid:
-                    deltas.append(StateDelta("set", jid, "status", "failed"))
-                    deltas.append(
-                        StateDelta("set", jid, "reason", f"The giver died: {' '.join(words)}")
-                    )
+            here = state.scene.location if eid in state.scene.present else None
+            deltas += died_deltas(state, eid, " ".join(words), here)
     return deltas, bad
+
+
+def died_deltas(state: GameState, eid: str, cause: str, place: str | None) -> list[StateDelta]:
+    """``eid`` dead: out of the scene, last seen at ``place``, their open jobs failed."""
+    deltas = [StateDelta("set", eid, "dead", True)]
+    if eid in state.scene.present:
+        deltas.append(StateDelta("remove", SCENE_TARGET, "present", eid))
+    if place:  # where they died, for the change record (#764)
+        deltas.append(StateDelta("set", eid, LAST_PLACE, place))
+    for jid, job in jobs(state, OPEN).items():
+        if job.get("giver") == eid:
+            deltas.append(StateDelta("set", jid, "status", "failed"))
+            deltas.append(StateDelta("set", jid, "reason", f"The giver died: {cause}"))
+    return deltas

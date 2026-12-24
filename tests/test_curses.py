@@ -166,6 +166,16 @@ def test_a_task_a_move_of_the_plan_or_someone_come_home_can_lift_it() -> None:
         assert "lifted" in _on(state, DAY, curse)[0].campaign[CURSE]
 
 
+def test_someone_with_the_party_is_where_the_party_is() -> None:
+    curse = Curse("vale", "x", "y", ends=When(at={"lord": "crypt"}))
+    state = _state()
+    state.party = ["lord"]  # once one of the pack's people, now the hero
+    state.entities["lord"].attrs[LAST_PLACE] = "crypt"  # and left as it was then
+    assert (_on(state, 0, curse)[0].campaign or {}) == {}
+    state.scene.location, state.entities["lord"].attrs[LAST_PLACE] = "crypt", "mill"
+    assert "lifted" in _on(state, 0, curse)[0].campaign[CURSE]
+
+
 def test_the_rite_that_ends_it_ends_it_on_the_same_turn() -> None:
     usage = Usage(0, 0, 0.0)
     rite = {"id": "rite", "name": "Say the rite", "roll": "agility", "successes": 1}

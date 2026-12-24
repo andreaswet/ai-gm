@@ -15,7 +15,7 @@ from aigm.core.state import LAST_PLACE, WAS_HERO
 from aigm.pipeline.deaths import dead
 from aigm.pipeline.extraction import HOME
 from aigm.pipeline.intent import WAITING_FOE
-from aigm.pipeline.when import When
+from aigm.pipeline.when import When, whereabouts
 from aigm.ruleset import JSON, START_FOE, ClockUnit, Rises, Ruleset, StateDelta
 
 CURSE = "curse"
@@ -45,13 +45,6 @@ def sunsets(clock: int, units: tuple[ClockUnit, ...]) -> int:
     return (clock - dusk) // units[-1].size + 1
 
 
-def _lies_at(state: GameState, eid: str) -> str | None:
-    """Where a body is: with the party while it is in the scene, else where it was last."""
-    if eid in state.scene.present:
-        return state.scene.location
-    return state.entities[eid].attrs.get(LAST_PLACE)
-
-
 def is_lifted(state: GameState) -> bool:
     return "lifted" in _record(state)
 
@@ -75,7 +68,7 @@ def _fallen(
         and dead(state, eid)
         and eid not in up.union(pcs)
         and WAS_HERO not in who.attrs
-        and curse.region in {p.id for p in state.place_chain(_lies_at(state, eid))}
+        and curse.region in {p.id for p in state.place_chain(whereabouts(state, eid))}
         and (eid in curse.returns or (RISEN_FROM not in who.attrs and ruleset.can_rise(who.attrs)))
     }
 
@@ -116,7 +109,7 @@ def curse_deltas(
         attrs, back = state.entities[eid].attrs, curse.returns.get(eid)
         if state.fight or fell >= sunsets(state.clock, units):
             continue
-        if back is None and _lies_at(state, eid) != here:
+        if back is None and whereabouts(state, eid) != here:
             continue
         del died[eid]
         name, up = entity_title(attrs) or eid, eid

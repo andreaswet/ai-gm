@@ -43,6 +43,14 @@ class When:
         )
 
 
+def whereabouts(state: GameState, eid: str) -> str | None:
+    """Where someone is: with the party while they are in the scene, dead or alive, else where
+    they were last seen. A player character's last place isn't kept up (D-032)."""
+    if eid in (*state.scene.present, *state.party):
+        return state.scene.location
+    person = state.entities.get(eid)
+    return person.attrs.get(LAST_PLACE) if person else None
+
+
 def _around(state: GameState, who: str) -> set[str]:
-    person = state.entities.get(who)
-    return {p.id for p in state.place_chain(person.attrs.get(LAST_PLACE))} if person else set()
+    return {p.id for p in state.place_chain(whereabouts(state, who))}

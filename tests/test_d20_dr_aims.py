@@ -93,7 +93,7 @@ def test_one_who_holds_a_spot_comes_after_whoever_hurts_it_from_afar(rs):
 
 def test_one_foe_stays_by_the_leader_until_the_leader_falls(rs):
     state = _state(rs, "A2", "K2", WIDE, foe={"leader": True, "name": "Boss", **GUN})
-    state, notes, _ = _foes(rs, _more(state, guard=("N2", {}), other=("L3", {})))
+    state, notes, _ = _foes(rs, _more(state, guard=("N2", {}), other=("O3", {})))
     assert [_aim(state, e) for e in ("foe", "guard", "other")] == [
         "keep_distance",
         "protect",
@@ -141,6 +141,19 @@ def test_a_runner_with_a_hero_beside_it_stays_and_a_cornered_one_strikes(rs):
         state, notes, told = _foes(rs, state)
         assert "Thug is cornered." in notes and not state["entities"]["foe"].get("fled")
         assert "foe" in {a["attacker"] for a in told.details["attacks"]}
+
+
+def test_a_runner_does_not_stop_to_treat_its_wounds(rs):
+    state = _broken(rs)
+    state["entities"]["foe"] |= {"hp": 3, "items": {rs.pack.treatment.items[0]: 1}}
+    state, notes, _ = _foes(rs, state)
+    assert _where(state, "foe") == "K2" and state["entities"]["foe"]["hp"] == 3
+    state["fight"]["aims"]["foe"] = {"aim": "close_in"}
+    state["entities"]["foe"][FOE_BREAKS] = "never"
+    told = rs.resolve_attacks(
+        Action("freeform", "pc", foes=(Foe("foe"),)), Resolution(True, ""), state, Dice(5)
+    )
+    assert "instead of attacking" in " ".join(told.details["notes"])
 
 
 def test_the_fight_ends_at_once_when_every_foe_left_runs(rs):

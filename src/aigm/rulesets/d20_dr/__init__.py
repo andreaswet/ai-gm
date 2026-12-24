@@ -2547,7 +2547,8 @@ class D20DR:
             options = fight.foe_attacks(changes[foe.id], self.pack)
             up = self._standing(changes, foe.id)
             if up and not self._skipping(changes[foe.id], changes.clock):
-                if self._foe_treats(changes, foe.id, dice):
+                running = aims.running(fight_now, foe.id)  # no time to stop for its wounds
+                if not running and self._foe_treats(changes, foe.id, dice):
                     continue
             for _ in range(fight.per_round(changes[foe.id])):
                 if not self._standing(changes, foe.id) or self._skipping(

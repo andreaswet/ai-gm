@@ -44,18 +44,25 @@ def settle(
     aims: dict[str, JSON] = copy.deepcopy(fight_now.get("aims") or {})
     up = [f for f in foes if f in ground.standing()]
     leader = next((f for f in up if changes[f].get("leader") is True), None)
+    fresh = [f for f in up if f not in aims]
+    for eid in fresh:
+        aim = changes[eid].get(FOE_AIM) or _own(pack, changes, ground, eid)
+        aims[eid] = {"aim": aim}
+        if aim == HOLD:
+            aims[eid]["post"] = list(ground.at[eid])
+        elif aim == PROTECT and leader != eid:
+            aims[eid]["ward"] = leader
+    if leader is not None and not any(r.get("ward") == leader for r in aims.values()):
+        free = [
+            f
+            for f in fresh
+            if f != leader and aims[f]["aim"] == CLOSE_IN and not changes[f].get(FOE_AIM)
+        ]
+        if free:  # the nearest stays by the leader
+            guard = min(free, key=lambda f: apart(ground.board, ground.at[f], ground.at[leader]))
+            aims[guard] = {"aim": PROTECT, "ward": leader}
     for eid in up:
-        row = aims.get(eid)
-        if row is None:
-            aim = changes[eid].get(FOE_AIM) or _own(pack, changes, ground, eid)
-            guarded = any(r.get("ward") == leader for r in aims.values())
-            if aim == CLOSE_IN and leader not in (None, eid) and not guarded:
-                aim = changes[eid].get(FOE_AIM) or PROTECT  # one of them stays by the leader
-            row = aims[eid] = {"aim": aim}
-            if aim == HOLD:
-                row["post"] = list(ground.at[eid])
-            elif aim == PROTECT and leader != eid:
-                row["ward"] = leader
+        row = aims[eid]
         if row["aim"] == PROTECT:
             ward = row.get("ward")
             if ward not in up or aims.get(ward, {}).get("aim") == RUN:

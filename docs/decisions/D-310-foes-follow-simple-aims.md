@@ -8,8 +8,8 @@
 - **Close in:** as before. The aim of most foes.
 - **Keep its distance:** it stays half a round's walk from every hero where it can still shoot, and backs away when one comes near. A hero who chases it always catches it. The aim of a foe whose first listed attack is a shot.
 - **Hold:** it goes at most two squares from its spot to strike. Once hurt by a player character, with nobody it can strike from there, it closes in for the rest of the fight, so it can't be shot down for free.
-- **Protect:** the same, about its side's leader instead of a spot. One foe a fight who would otherwise close in does this when its side has a leader. When the leader falls, runs or gives up, it goes back to what its weapon says.
-- **Run:** a foe who loses heart and flees runs instead of vanishing. The hero has one turn to stop it. It is gone at the end of that turn unless a hero stands beside it, and a foe with a hero still beside it after running fights back. When every foe left is running, all get away at once and the fight is over, so no fight gets longer.
+- **Protect:** the same, about its side's leader instead of a spot. When a side has a leader, the nearest foe who would otherwise close in does this, one a fight. When the leader falls, runs or gives up, it goes back to what its weapon says.
+- **Run:** a foe who loses heart and flees runs instead of vanishing. The hero has one turn to stop it. It is gone at the end of that turn unless a hero stands beside it, and a foe with a hero still beside it after running fights back. It doesn't stop to treat its wounds (D-283). When every foe left is running, all get away at once and the fight is over, so no fight gets longer.
 
 A setting may name the first four with `aim` on a foe row. A foe's `purpose` is a free line for the narrator, so code does not read an aim out of it.
 

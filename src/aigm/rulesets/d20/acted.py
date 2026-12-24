@@ -37,31 +37,38 @@ def with_acts(action: Action, state: JSON, result: Resolution) -> Resolution:
 def _acts(action: Action, state: JSON, result: Resolution) -> list[JSON]:
     from aigm.rulesets.d20 import _applied  # the package itself imports this module
 
-    look = fights.look_at(state.get("fight"), state["entities"].__getitem__)
-    if look is None:
+    def look() -> acts.Look | None:
+        return fights.look_at(state.get("fight"), state["entities"].__getitem__)
+
+    if (began := look()) is None:
         return []
-    watch = acts.Watch(fights.WAYS, look)
+    watch = acts.Watch(fights.WAYS, began)
     for blow in _free(action, result.details):  # struck at as they broke away, before the walk
         watch.attack(*blow)
     waiting = blows(action, result.details)
+    struck = False  # whether any of them has been told
     # The deltas of the foes who went first come before the action's own.
     for delta in result.deltas[result.details.get("pre_deltas", 0) :]:
-        state = _applied(state, [delta])
-        if delta.target == FIGHT_TARGET:
-            look = fights.look_at(state.get("fight"), state["entities"].__getitem__)
-            if not watch.only_moved(look, action.actor):
-                while waiting:
-                    watch.attack(*waiting.pop(0))
-            watch.see(look)
-        elif delta.path == "hp" and [delta.target, True] in [b[1:3] for b in waiting]:
+        if delta.path == "hp" and [delta.target, True] in [b[1:3] for b in waiting]:
+            if struck:  # whoever the last blow felled lies there before the next one
+                watch.see(look())
             landed = False
             while not landed:
                 blow = waiting.pop(0)
                 watch.attack(*blow)
                 landed = blow[1:3] == [delta.target, True]
+            struck = True
+        state = _applied(state, [delta])
+        if delta.target == FIGHT_TARGET:
+            if waiting and not struck and not watch.only_moved(look(), action.actor):
+                watch.attack(*waiting.pop(0))  # a blow that did something else than harm
+                struck = True
+            watch.see(look())
+    if struck:
+        watch.see(look())
     for blow in waiting:
         watch.attack(*blow)
-    watch.see(fights.look_at(state.get("fight"), state["entities"].__getitem__))
+    watch.see(look())
     return watch.acts
 
 

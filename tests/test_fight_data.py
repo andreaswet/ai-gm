@@ -560,3 +560,18 @@ def test_a_death_or_harm_before_the_action_is_told_in_d20_dr() -> None:
     assert (told[0]["do"], told[0]["who"]) == ("hurt", "pc") and told[0]["damage"] > 0
     struck = sum(a["damage"] for a in told if a["do"] == "attack")
     assert told[0]["damage"] + struck == lost
+
+
+def test_a_foe_falls_before_the_next_blow() -> None:
+    state = _state(DRAGONS, "P...F\n....F", "A1", "B1")
+    state["entities"]["orc"]["hp"] = 1
+    state["entities"]["imp"] = {**state["entities"]["orc"], "name": "Imp"}
+    state["scene"]["present"].append("imp")
+    fight = {**state["fight"], "cards": {"pc": 1, "orc": 2, "imp": 3}}
+    fight["fighters"] = [*fight["fighters"], "imp"]
+    state["fight"] = fights._with_at(fight, "imp", (0, 1))
+    state["entities"]["pc"].update(weapon="Sword", wp=10, abilities=["Double cut"])
+    params = {"target": "orc", "also": "imp", "abilities": ["Double cut"]}
+    result = DRAGONS.resolve(Action("attack", "pc", params), state, Faces(2))
+    told = [(a["do"], a.get("target") or a["who"]) for a in acts_in(result.details)]
+    assert told == [("attack", "orc"), ("fall", "orc"), ("attack", "imp"), ("fall", "imp")]

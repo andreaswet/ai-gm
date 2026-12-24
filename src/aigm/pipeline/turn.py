@@ -2829,8 +2829,8 @@ class TurnPipeline:
         acted = with_acts(output, broke)
         felt, bad_acts = relation_deltas(acted, new_state, pcs)
         # Big acts stay with them as memories, and one may be repaid once (D-273).
-        paid, bad_paid = repaid_deltas(output, new_state, owed, extractor_narration)
-        deeds, bad_deeds = memory_deltas(acted, apply_deltas(new_state, paid), felt, turn)
+        settled, bad_paid = repaid_deltas(output, new_state, owed, extractor_narration)
+        deeds, bad_deeds = memory_deltas(acted, apply_deltas(new_state, settled), felt, turn)
         bad_acts += [*bad_paid, *bad_deeds]
         # A group's standing moves with acts on it or its members (D-080).
         standing = group_deltas(acted, new_state, belonged, start)
@@ -2881,7 +2881,7 @@ class TurnPipeline:
             [
                 *learned,
                 *felt,
-                *paid,
+                *settled,
                 *deeds,
                 *standing,
                 *bonds,

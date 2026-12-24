@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
+from aigm import registry
 from aigm.core import Entity, GameState, Scene
 from aigm.core.delta import apply_deltas
+from aigm.llm import Completion, FakeProvider, Usage
+from aigm.memory import MemoryStore
+from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.pipeline.deeds import (
     KEPT,
     REMEMBERS,
@@ -18,6 +24,7 @@ from aigm.pipeline.deeds import (
 )
 from aigm.pipeline.minds import people_brief
 from aigm.pipeline.relations import relation_deltas
+from aigm.ruleset import Resolution, StateDelta
 
 SAVED = {"id": "tova", "kind": "defining act", "witness": "seen", "what": "You pulled me out."}
 
@@ -102,3 +109,18 @@ def test_someone_away_or_dead_is_not_offered() -> None:
     state = _state(_memory(1))
     state.scene.present.remove("tova")
     assert due(state, ["pc"], 9) is None
+
+
+def test_a_turn_whose_rules_take_coins_is_saved(monkeypatch) -> None:
+    ruleset = registry.load("d20_dr", Path(__file__).parents[1] / "playtests/rules/d20_dr-sample")
+    spend = StateDelta("set", "pc", "coins", {"silver": 4})
+    monkeypatch.setattr(ruleset, "resolve", lambda *_: Resolution(True, "pays", [spend]))
+    state = GameState(scene=Scene(None, ["pc"]))
+    attrs = {k: v for k, v in ruleset.new_character({"name": "Wren"}).items() if k != "kind"}
+    state.add(Entity("pc", "character", {**attrs, "coins": {"silver": 5}}))
+    replies = ('{"kind":"test","params":{"ability":"presence"}}', "You pay.", '{"deltas":[]}')
+    providers = Providers(*(FakeProvider([Completion(t, Usage(0, 0, 0.0))]) for t in replies))
+    with MemoryStore(":memory:") as memory:
+        pipeline = TurnPipeline(ruleset, providers, memory, TurnPrompts.load(), "pc")
+        after = pipeline.run("I pay the ferryman.", state, 1).state
+    assert after.entities["pc"].attrs["coins"] == {"silver": 4}

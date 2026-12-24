@@ -305,13 +305,13 @@ def _upkeep(state: GameState, plans: Sequence[Plan], now: int) -> list[StateDelt
     for plan in plans:  # a dead foe ends the plan before any more of it happens
         if _gone(state, plan.foe, ()):
             record["ended"].setdefault(plan.id, BEATEN)
-    for move in [by_id[mid] for mid in record["live"] if mid in by_id]:
-        if move.final or move.place in here or off:
-            continue
-        record["live"].remove(move.id)
-        if move.id not in record["shown"]:
-            record["done"].remove(move.id)  # left before it played out: settled below
     record["live"] = [mid for mid in record["live"] if mid in by_id]
+    unshown = [mid for mid in record["live"] if mid not in record["shown"]]
+    if not off:  # still open: settled afresh below, as things stand today
+        for key in ("live", "done"):
+            record[key] = [mid for mid in record[key] if mid not in unshown]
+        here_or_final = {m.id for m in by_id.values() if m.final or m.place in here}
+        record["live"] = [mid for mid in record["live"] if mid in here_or_final]
     for plan, move in [] if off else [(p, m) for p in plans for m in p.moves]:
         over = (*record["done"], *record["stopped"])
         if plan.id in record["ended"] or move.id in over or move.day > now:
@@ -362,11 +362,15 @@ def _upkeep(state: GameState, plans: Sequence[Plan], now: int) -> list[StateDelt
         if plan.layer == ADVENTURE:  # one that ended this turn is a finished goal (D-159)
             record["finished"][plan.id] = state.turn
         for move in plan.moves if record["ended"][plan.id] == BEATEN else ():
-            if move.id in record["live"] and move.id not in record["shown"]:
-                record["done"].remove(move.id)  # still open and unseen: it never happened,
-                record["stopped"].append(move.id)  # so it leaves no trace
+            if move.id in unshown or move.id in {*record["live"]} - {*record["shown"]}:
+                # Still open and unseen: it never happened, so it leaves no trace.
+                record["done"] = [mid for mid in record["done"] if mid != move.id]
+                record["stopped"] = [*dict.fromkeys([*record["stopped"], move.id])]
     over = {m.id for plan in plans if plan.id in record["ended"] for m in plan.moves}
     record["live"] = [mid for mid in record["live"] if mid not in over]  # traces stay
+    for key in ("live", "done"):  # those settled afresh keep their places
+        old = _record(state)[key]
+        record[key].sort(key=lambda mid, old=old: old.index(mid) if mid in old else len(old))
     moved = written != [p.to_json() for p in written_plans(state)]
     if record == _record(state) and not moved:
         return []

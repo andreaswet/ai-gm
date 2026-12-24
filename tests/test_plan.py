@@ -333,6 +333,15 @@ def test_a_final_move_that_lost_someone_it_needs_never_plays_out() -> None:
     assert (record["done"], record["stopped"]) == ([], ["end"])  # so its trace is never news
 
 
+def test_an_open_move_stops_once_someone_it_needs_dies_there() -> None:
+    ambush = Move("ambush", 2, "ford", "Ada ambushes Hob.", "An arrow.", needs=("ada",))
+    state = _run((ambush, END), _people("ford"), 2)
+    assert _record(state)["live"] == ["ambush"]
+    state.entities["ada"].attrs["dead"] = True
+    record = _record(_run((ambush, END), state, 2))
+    assert (record["live"], record["done"], record["stopped"]) == ([], [], ["ambush"])
+
+
 @pytest.mark.parametrize("move", [END, replace(END, final=False, place="inn")])
 def test_a_foe_killed_while_a_move_is_open_and_unseen_leaves_no_trace_of_it(move: Move) -> None:
     state, plan = _people("inn"), Plan("A lord.", (move,), (), foe="miller")

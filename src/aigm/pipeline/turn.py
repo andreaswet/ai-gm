@@ -425,6 +425,8 @@ from aigm.pipeline.unread import (
     unread_brief,
     unread_parts,
 )
+from aigm.pipeline.voices import companions as talkers
+from aigm.pipeline.voices import voices_brief, voices_deltas
 from aigm.pipeline.wants import want_deltas
 from aigm.ruleset import (
     JSON,
@@ -613,6 +615,8 @@ class TurnPrompts:
     """The places still shut to the party, added to the narrator's brief (D-127)."""
     unread: str = field(default_factory=lambda: load_fragment("unread", 1))
     """Parts of the message nobody acted on, for the narrator's brief (D-270)."""
+    voices: str = field(default_factory=lambda: load_fragment("voices", 1))
+    """Whose turn it is among the companions, and small moments, one line each (D-274)."""
     repay: str = field(default_factory=lambda: load_fragment("repay", 1))
     """Someone present may pay the player back for what they did (D-273)."""
     undone: str = field(default_factory=lambda: load_fragment("undone", 1))
@@ -2297,7 +2301,7 @@ class TurnPipeline:
         alerted, alert_text = alert_deltas(new_state, units, noise, began)  # D-220
         new_state = _apply_scene(self.ruleset, new_state, alerted, turn, laid, dropped)
         brief += threat_text + alert_text + arrivals_brief(arrival_lines)
-        omen = None
+        omen = asked_for = None
         if isinstance(intent_out, dict) and isinstance(intent_out.get("omen"), dict):
             if omen_open(state, self.omens, self.goal, units):
                 omen = roll_row(self.omens, dice, "omen")
@@ -2311,7 +2315,7 @@ class TurnPipeline:
             if resolution is not None and not resolution.success:
                 log.info("turn %d: no new place: the action failed", turn)
             elif (place_table := region_table(state, self.new_places)) is not None:
-                rolled = roll_table(place_table, self.tables, dice, "new place")
+                asked_for = rolled = roll_table(place_table, self.tables, dice, "new place")
                 brief += "\n" + Template(self.prompts.new_place).safe_substitute(text=rolled)
             else:
                 log.warning("turn %d: refused a new place: no table here", turn)
@@ -2326,6 +2330,7 @@ class TurnPipeline:
             if rolled_ask is None:
                 log.info("turn %d: no table roll for %r", turn, intent_out["table"])
             else:
+                asked_for = rolled_ask
                 text, cards = rolled_ask
                 here = new_state.scene.location
                 if cards and here in new_state.entities:
@@ -2515,6 +2520,22 @@ class TurnPipeline:
             session = self.ruleset.session_of(acting, new_state.to_json())
         scene_text, bond_marks = bond_scene(new_state, new_state.pcs(self.player_id), session, dice)
         brief += scene_text
+        # Companions take turns speaking, with a small moment now and then (D-274).
+        # Nothing else set up by code: an arrival, a plan's move, a return, a danger, a table.
+        events = (plan_offer.live, return_text, errand_text, threat_text, alert_text, changed_text)
+        events += (arrival_lines, tells, caught, met, omen, asked_for, ask_about, scene_text, owed)
+        moved = new_state.scene.location != state.scene.location
+        still = quiet_now and not moved and not any(events)
+        now_json = new_state.to_json()
+        silent = [  # asleep, knocked out or otherwise unable to do a thing
+            eid
+            for eid in talkers(new_state)
+            if self.ruleset.cannot_act(Action("wait", eid), now_json) is not None
+        ]
+        voices, small_moment = voices_brief(
+            new_state, player_input, still, turn, dice, self.prompts.voices, silent
+        )
+        brief += voices
         # What the player did, for the models: the presses told, when there are no words.
         did = player_input or "; ".join(e.player_input for e in untold)
         done_now = [*presses, *([resolution] if resolution else [])]
@@ -2928,6 +2949,8 @@ class TurnPipeline:
         )
         dropped += [DroppedDelta(row, reason) for row, reason in bad_focus]
         new_state = _apply_scene(self.ruleset, new_state, focused, turn, extracted, dropped)
+        spoke = voices_deltas(new_state, extractor_narration, turn if small_moment else None)
+        new_state = _apply_scene(self.ruleset, new_state, spoke, turn, extracted, dropped)
         # What the narration put in the party's way, kept where the turn ended (D-192).
         # Never for a character who can't act, nor when a handover was refused.
         met_now = claimed_deltas(intent_data, new_state, bool(bad_items) or blocked is not None)

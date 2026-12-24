@@ -84,7 +84,8 @@ breaks between words unless one word is wider than the column.
 | Inner scrolling | None for 8 items or fewer. |
 | One line of a list row | Name, one number, one state word. Details open on tap. |
 | Choice explanation | One line per choice. |
-| Button sub-line | One line; reasons go in a fold (D-165). |
+| Button sub-line | One line. Reasons show where the button opens its targets, or in a fold for buttons pressed directly (D-287). |
+| A job in the Jobs list | One line: goal, state and steps done; a pinned one adds its next step (D-287). |
 | Cut-off content | Never. If something can overflow, it scrolls with a visible edge, or it folds. |
 
 On the Inventory page a tile's name keeps three lines and may then end in "…": the full name
@@ -303,6 +304,14 @@ characters.
 - The Inventory page is a sail hung on a ship's wall (D-250). Its surfaces, brass and cloth
   are tokens of their own at the top of `theme.css`, and its item and figure pictures are in
   one folder, `static/items/`, so either can be replaced without touching the page.
+- The pirate game gets a look of its own as its screens are rebuilt (D-322). Each one uses one
+  flat panel material, sailcloth in light and tarred canvas in dark, with no leather, gilt or
+  scrolls. Brass marks only the chosen thing, the focus and the main button; red only harm and
+  foes. IM Fell English is for names and headings, Source Serif 4 for the story and every
+  number. Only icons and buttons have outlines. A screen not yet rebuilt keeps the rules above,
+  and so do the other settings.
+- Shape as well as colour tells who is who on the 3D board: a double ring for the hero who
+  acts, a single one for friends, a broken one for foes (D-322).
 - Check every changed screen in both themes.
 
 ## 8. Readable and reachable

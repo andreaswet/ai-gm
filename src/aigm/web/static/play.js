@@ -546,27 +546,6 @@ document.querySelectorAll("[data-dice-turn]").forEach((button) => {
   });
 });
 
-// Newer and Older step through the cards: close this one, open the next.
-dicePanel?.addEventListener("click", (event) => {
-  const step = event.target.closest("[data-step]");
-  if (!step) return;
-  const cards = [...dicePanel.querySelectorAll(".roll-card")];
-  const here = cards.indexOf(step.closest(".roll-card"));
-  const next = cards[here + Number(step.dataset.step)];
-  if (!next) return;
-  cards[here].open = false;
-  next.open = true;
-  next.scrollIntoView({ block: "nearest" });
-  next.querySelector("summary").focus();
-});
-
-// The first card has no newer roll and the last no older one.
-const rollCards = dicePanel ? dicePanel.querySelectorAll(".roll-card") : [];
-if (rollCards.length) {
-  rollCards[0].querySelector('[data-step="-1"]').disabled = true;
-  rollCards[rollCards.length - 1].querySelector('[data-step="1"]').disabled = true;
-}
-
 // Tapping a hero's portrait picks who acts this turn; tapping them again goes back to whoever
 // the words name. The pick is the composer's actor field; the page may start with one.
 const actor = document.querySelector("#actor");

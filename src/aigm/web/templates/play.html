@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_fight_reasons.html" import explained_by, loose_reasons, pick_reasons %}
 {% from "_story_turn.html" import at_sea, story_turn %}
 {% from "_dice_panel.html" import dice_panel %}
 {% from "_roll_show.html" import roll_show %}
@@ -606,119 +607,17 @@
           {% endfor %}
         </p>
         {% endif %}
-        {% macro press_form(button, value=none, look="button secondary") %}
-        <form class="fight-button" method="post" action="{{ url_for('press', name=name).path }}" data-turn>
-          <input type="hidden" name="csrf" value="{{ session.csrf }}">
-          <input type="hidden" name="after" value="{{ summary.turn if summary is defined else '' }}">
-          <input type="hidden" name="button" value="{{ button.id }}">
-          {% if panel_actor %}<input type="hidden" name="actor" value="{{ panel_actor }}">{% endif %}
-          {% if value is not none %}<input type="hidden" name="option" value="{{ value }}">{% endif %}
-          <button class="{{ look }}" type="submit">{{ caller() }}</button>
-        </form>
-        {% endmacro %}
-        {% if turn_of %}
-        {# One line of who acts in which order: a short name, HP and a mark once acted (#451).
-           The short name keeps a trailing number, so two foes of one kind stay apart. #}
-        <ol class="fight-strip" aria-label="Order this round">
-          {% for row in panel.rows %}
-          <li class="{{ 'is-actor' if row.id == me }}{{ ' acted' if row.acted }}{{ ' down' if row.hp and row.hp[0] == 0 }}" title="{{ row.name }}">
-            {% set tail = row.name.rsplit(" ", 1) %}<span class="strip-initial" aria-hidden="true">{{ row.name[:3] }}{% if tail|length == 2 and tail[1].isdigit() %} {{ tail[1] }}{% endif %}</span><span class="strip-name" aria-hidden="true">{{ row.name }}</span><span class="visually-hidden">{{ row.name }}{% if row.id == me %}, acting now{% endif %}</span>
-            {% if row.hp %}<span class="strip-hp">{{ row.hp[0] }}<span class="strip-hp-unit" aria-hidden="true"> HP</span><span class="visually-hidden"> of {{ row.hp[1] }} HP</span></span>{% endif %}
-            {% if row.acted %}<span class="strip-acted" aria-hidden="true">✓</span><span class="visually-hidden">, has acted</span>{% endif %}
-          </li>
-          {% endfor %}
-        </ol>
-        {% endif %}
-        {# One short button per action; one with several targets opens a row of targets below it.
-           The ruleset sorts them into attacks, defence and the rest (D-200). #}
-        {% set live = panel.buttons|selectattr("enabled")|list %}
-        {% set other = ["", "end"] %}
-        {% set grouped = live|rejectattr("group", "in", other)|list %}
-        {% for gid, gname in (("attack", "Attacks"), ("defend", "Defence"), ("", "Other moves")) %}
-        {% set group_buttons = live|selectattr("group", "in", [gid] if gid else other)|list %}
-        {% if group_buttons %}
-        {# When every button in the group aims at the same one target, it is named once (D-200). #}
-        {% set ns = namespace(target=none, same=group_buttons|length > 1) %}
-        {% for b in group_buttons %}{% if b.options|length != 1 or (ns.target is not none and ns.target != b.options[0][1]) %}{% set ns.same = false %}{% elif ns.target is none %}{% set ns.target = b.options[0][1] %}{% endif %}{% endfor %}
-        {% set shared = ns.target if ns.same else none %}
-        <div class="fight-group fight-group-{{ gid or 'other' }}"{% if grouped or shared %} role="group" aria-labelledby="fight-group-{{ gid or 'other' }}"{% endif %}>
-        {% if grouped or shared %}<h3 class="fight-group-name" id="fight-group-{{ gid or 'other' }}">{% if grouped %}{{ gname }}{% if shared %} on {{ shared }}{% endif %}{% else %}Target: {{ shared }}{% endif %}</h3>{% endif %}
-        <div class="fight-actions">
-        {% for button in group_buttons %}
-        {% if button.options|length > 1 or button.confirm or button.option_lists|select|list %}
-        <details class="fight-pick" name="fight-pick">
-          <summary class="button secondary"><span>{{ button.label }}{% if button.roll %}<span class="fight-roll">{{ button.roll }}</span>{% endif %}</span></summary>
-          {% if button.confirm %}<p class="fight-confirm">{{ button.confirm }}</p>{% endif %}
-          <div class="fight-targets" role="group" aria-label="{{ button.label }}: pick one">
-          {% for value, label in button.options %}
-          {% set sum = button.option_rolls[loop.index0] %}
-          {% set brings = button.option_lists[loop.index0] %}
-          {% if brings %}
-          {# What it brings is listed in a pop-up before anything happens (D-290). #}
-          {% set pop = "brings-" ~ button.id|replace(":", "-") ~ "-" ~ loop.index %}
-          <button class="button secondary" type="button" data-opens="{{ pop }}" aria-haspopup="dialog">{{ label }}{% if sum %}<span class="fight-roll">{{ sum }}</span>{% endif %}</button>
-          <dialog class="brings" id="{{ pop }}" aria-labelledby="{{ pop }}-name">
-            <h2 id="{{ pop }}-name">{{ label }}</h2>
-            <dl>
-              {% for thing, amount in brings %}<div><dt>{{ thing }}</dt><dd>{{ amount }}</dd></div>{% endfor %}
-            </dl>
-            <div class="brings-foot">
-              <form method="dialog"><button class="button secondary">Cancel</button></form>
-              {% call press_form(button, value, "button") %}{{ button.go }}{% endcall %}
-            </div>
-          </dialog>
-          {% else %}
-          {% call press_form(button, value) %}{{ label }}{% if sum %}<span class="fight-roll">{{ sum }}</span>{% endif %}{% endcall %}
-          {% endif %}
-          {% endfor %}
-          </div>
-        </details>
-        {% elif button.options %}
-        {% call press_form(button, button.options[0][0]) %}{{ button.label }}{% if not shared %}<span class="fight-target">{{ button.options[0][1] }}</span>{% endif %}{% if button.roll %}<span class="fight-roll">{{ button.roll }}</span>{% endif %}{% endcall %}
-        {% else %}
-        {% call press_form(button) %}{{ button.label }}{% if button.roll %}<span class="fight-roll">{{ button.roll }}</span>{% endif %}{% endcall %}
-        {% endif %}
-        {% endfor %}
-        </div>
-        </div>
-        {% endif %}
-        {% endfor %}
-        {# Why each roll has its boons and banes: one row per distinct reason list (D-165). #}
-        {% set whys = namespace(rows={}) %}
-        {% for button in panel.buttons if button.enabled %}
-        {% if button.why %}{% if whys.rows.setdefault(button.why, []).append(button.label) %}{% endif %}{% endif %}
-        {% for value, label in button.options %}{% set why = button.option_whys[loop.index0] %}
-        {% if why and whys.rows.setdefault(why, []).append(button.label ~ " · " ~ label) %}{% endif %}
-        {% endfor %}
-        {% endfor %}
-        {% if whys.rows %}
-        <details class="fight-locked">
-          <summary>Why these rolls ({{ whys.rows|length }})</summary>
-          <ul>
-          {% for why, labels in whys.rows.items() %}
-            <li><strong>{{ labels|join(", ") }}:</strong> <span class="fight-why">{{ why }}</span></li>
-          {% endfor %}
-          </ul>
-        </details>
-        {% endif %}
-        {% if locked %}
-        <details class="fight-locked">
-          <summary>Not possible now ({{ locked|length }})</summary>
-          <ul>
-          {% for button in locked %}
-            <li><strong>{{ button.label }}:</strong> <span class="fight-why">{{ button.reason }}</span></li>
-          {% endfor %}
-          </ul>
-        </details>
-        {% endif %}
-        </section>
+        {# Without a turn order, and with everyone in the same state, the list only repeats the
+           people beside it: then it is one closed line under the buttons (D-287). #}
+        {% set same = not (turn_of or panel.docked or rest_panel) and panel.rows|map(attribute="detail")|unique|list|length < 2 %}
+        {% macro fighters() %}
         {# One turn order section: who acts in which order, HP, and each one's position; whoever
            acts now is red with a pointer. On a wide screen it sits above the buttons (D-200). #}
         {% if panel.rows or panel.log %}
         {% set rows_name = "Turn order" if turn_of else "At a glance" if panel.docked else "Who is here" %}
-        <details class="fight-status" data-wide-open>
-          <summary>{{ rows_name }}</summary>
-          <h3 class="kicker">{{ rows_name }}</h3>
+        <details class="fight-status"{% if not same %} data-wide-open{% endif %}>
+          <summary>{{ rows_name }}{% if same %} ({{ panel.rows|length }}){% endif %}</summary>
+          {% if not same %}<h3 class="kicker">{{ rows_name }}</h3>{% endif %}
           <ol class="fight-order">
             {% for row in panel.rows %}
             <li{% if turn_of and row.id == turn_of %} class="is-actor" aria-current="true"{% endif %}>
@@ -743,6 +642,100 @@
           {% endif %}
         </details>
         {% endif %}
+        {% endmacro %}
+        {% macro press_form(button, value=none, look="button secondary", said="") %}
+        <form class="fight-button" method="post" action="{{ url_for('press', name=name).path }}" data-turn>
+          <input type="hidden" name="csrf" value="{{ session.csrf }}">
+          <input type="hidden" name="after" value="{{ summary.turn if summary is defined else '' }}">
+          <input type="hidden" name="button" value="{{ button.id }}">
+          {% if panel_actor %}<input type="hidden" name="actor" value="{{ panel_actor }}">{% endif %}
+          {% if value is not none %}<input type="hidden" name="option" value="{{ value }}">{% endif %}
+          <button class="{{ look }}" type="submit"{{ said }}>{{ caller() }}</button>
+        </form>
+        {% endmacro %}
+        {% if turn_of %}
+        {# One line of who acts in which order: a short name, HP and a mark once acted (#451).
+           The short name keeps a trailing number, so two foes of one kind stay apart. #}
+        <ol class="fight-strip" aria-label="Order this round">
+          {% for row in panel.rows %}
+          <li class="{{ 'is-actor' if row.id == me }}{{ ' acted' if row.acted }}{{ ' down' if row.hp and row.hp[0] == 0 }}" title="{{ row.name }}">
+            {% set tail = row.name.rsplit(" ", 1) %}<span class="strip-initial" aria-hidden="true">{{ row.name[:3] }}{% if tail|length == 2 and tail[1].isdigit() %} {{ tail[1] }}{% endif %}</span><span class="strip-name" aria-hidden="true">{{ row.name }}</span><span class="visually-hidden">{{ row.name }}{% if row.id == me %}, acting now{% endif %}</span>
+            {% if row.hp %}<span class="strip-hp">{{ row.hp[0] }}<span class="strip-hp-unit" aria-hidden="true"> HP</span><span class="visually-hidden"> of {{ row.hp[1] }} HP</span></span>{% endif %}
+            {% if row.acted %}<span class="strip-acted" aria-hidden="true">✓</span><span class="visually-hidden">, has acted</span>{% endif %}
+          </li>
+          {% endfor %}
+        </ol>
+        {% endif %}
+        {# One short button per action; one with several targets opens a row of targets below it.
+           The ruleset sorts them into attacks, defence and the rest (D-200). #}
+        {% set live = panel.buttons|selectattr("enabled")|list %}
+        {% set other = ["", "end"] %}
+        {# A heading that would stand alone tells nothing apart (D-287). #}
+        {% set grouped = live|rejectattr("group", "in", other)|list and live|map(attribute="group")|map("replace", "end", "")|unique|list|length > 1 %}
+        {% for gid, gname in (("attack", "Attacks"), ("defend", "Defence"), ("", "Other moves")) %}
+        {% set group_buttons = live|selectattr("group", "in", [gid] if gid else other)|list %}
+        {% if group_buttons %}
+        {# When every button in the group aims at the same one target, it is named once (D-200). #}
+        {% set ns = namespace(target=none, same=group_buttons|length > 1) %}
+        {% for b in group_buttons %}{% if b.options|length != 1 or (ns.target is not none and ns.target != b.options[0][1]) %}{% set ns.same = false %}{% elif ns.target is none %}{% set ns.target = b.options[0][1] %}{% endif %}{% endfor %}
+        {% set shared = ns.target if ns.same else none %}
+        <div class="fight-group fight-group-{{ gid or 'other' }}"{% if grouped or shared %} role="group" aria-labelledby="fight-group-{{ gid or 'other' }}"{% endif %}>
+        {% if grouped or shared %}<h3 class="fight-group-name" id="fight-group-{{ gid or 'other' }}">{% if grouped %}{{ gname }}{% if shared %} on {{ shared }}{% endif %}{% else %}Target: {{ shared }}{% endif %}</h3>{% endif %}
+        <div class="fight-actions">
+        {% for button in group_buttons %}
+        {% if button.options|length > 1 or button.confirm or button.option_lists|select|list %}
+        <details class="fight-pick" name="fight-pick">
+          <summary class="button secondary"><span>{{ button.label }}{% if button.roll %}<span class="fight-roll">{{ button.roll }}</span>{% endif %}</span></summary>
+          {% if button.confirm %}<p class="fight-confirm">{{ button.confirm }}</p>{% endif %}
+          <div class="fight-targets" role="group" aria-label="{{ button.label }}: pick one">
+          {% for value, label in button.options %}
+          {% set sum = button.option_rolls[loop.index0] %}
+          {% set brings = button.option_lists[loop.index0] %}
+          {% if brings %}
+          {# What it brings is listed in a pop-up before anything happens (D-290). #}
+          {% set pop = "brings-" ~ button.id|replace(":", "-") ~ "-" ~ loop.index %}
+          <button class="button secondary" type="button" data-opens="{{ pop }}" aria-haspopup="dialog"{{ explained_by(button, loop.index0) }}>{{ label }}{% if sum %}<span class="fight-roll">{{ sum }}</span>{% endif %}</button>
+          <dialog class="brings" id="{{ pop }}" aria-labelledby="{{ pop }}-name">
+            <h2 id="{{ pop }}-name">{{ label }}</h2>
+            <dl>
+              {% for thing, amount in brings %}<div><dt>{{ thing }}</dt><dd>{{ amount }}</dd></div>{% endfor %}
+            </dl>
+            <div class="brings-foot">
+              <form method="dialog"><button class="button secondary">Cancel</button></form>
+              {% call press_form(button, value, "button") %}{{ button.go }}{% endcall %}
+            </div>
+          </dialog>
+          {% else %}
+          {% call press_form(button, value, said=explained_by(button, loop.index0)) %}{{ label }}{% if sum %}<span class="fight-roll">{{ sum }}</span>{% endif %}{% endcall %}
+          {% endif %}
+          {% endfor %}
+          </div>
+          {{ pick_reasons(button) }}
+        </details>
+        {% elif button.options %}
+        {% call press_form(button, button.options[0][0]) %}{{ button.label }}{% if not shared %}<span class="fight-target">{{ button.options[0][1] }}</span>{% endif %}{% if button.roll %}<span class="fight-roll">{{ button.roll }}</span>{% endif %}{% endcall %}
+        {% else %}
+        {% call press_form(button) %}{{ button.label }}{% if button.roll %}<span class="fight-roll">{{ button.roll }}</span>{% endif %}{% endcall %}
+        {% endif %}
+        {% endfor %}
+        </div>
+        </div>
+        {% endif %}
+        {% endfor %}
+        {{ loose_reasons(panel.buttons, "fight-locked") }}
+        {% if locked %}
+        <details class="fight-locked">
+          <summary>Not possible now ({{ locked|length }})</summary>
+          <ul>
+          {% for button in locked %}
+            <li><strong>{{ button.label }}:</strong> <span class="fight-why">{{ button.reason }}</span></li>
+          {% endfor %}
+          </ul>
+        </details>
+        {% endif %}
+        {% if same %}{{ fighters() }}{% endif %}
+        </section>
+        {% if not same %}{{ fighters() }}{% endif %}
         </div>
       {% if rest_panel %}</dialog>{% else %}</details>{% endif %}
       {% endif %}
@@ -847,9 +840,15 @@
         </header>
         {% macro job_row(job) %}
           <li class="job job-{{ job.status }}{% if job.pinned %} job-pinned{% endif %}" data-news="job:{{ job.id }}:{{ job.goal }}">
-            <p class="kicker"><span data-news-tag hidden>New · </span>{% if job.pinned %}Pinned · {% endif %}{{ job.status|capitalize }} · from {{ job.giver }}</p>
-            <h3>{{ job.goal }}</h3>
-            {% if job.pinned and job.next_step %}<p class="job-next">Next: {{ job.next_step }}</p>{% endif %}
+            {# One line a job; a pinned one adds its next step. The rest opens on a press (D-287). #}
+            <details name="job">
+            {% set counted = job.steps if job.status in ("offered", "accepted") else () %}
+            <summary>
+              <span class="job-goal">{{ job.goal }}</span>
+              <span class="job-state"><span data-news-tag hidden>New · </span>{{ "Pinned" if job.pinned else job.status|capitalize }}{% if counted %} · {{ counted|selectattr(2)|list|length }} of {{ counted|length }}<span class="visually-hidden"> steps done</span>{% endif %}</span>
+              {% if job.pinned and job.next_step %}<span class="job-next">Next: {{ job.next_step }}</span>{% endif %}
+            </summary>
+            <p class="job-giver">From {{ job.giver }}</p>
             {% if job.place and job.status in ("offered", "accepted") %}
             <p class="job-place">Leads to {{ job.place }}</p>
             {% if job.map_link %}<p class="job-map-link"><a href="{{ url_for('campaign_map', name=name).path }}{% if job.map_link[1] %}?whole=true{% endif %}#map-place-{{ job.map_link[0] }}">Show on the map</a></p>{% endif %}
@@ -881,6 +880,7 @@
               {% endif %}
             </div>
             {% endif %}
+            </details>
           </li>
         {% endmacro %}
         {% set finished = summary.jobs|rejectattr("status", "in", ("offered", "accepted"))|list %}

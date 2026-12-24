@@ -2682,12 +2682,12 @@ class TurnPipeline:
         made, bad_sites = site_deltas(output, new_state, atlas, dice)
         dropped += [DroppedDelta(row, reason) for row, reason in bad_sites]
         new_state = _apply_scene(self.ruleset, new_state, made, turn, extracted, dropped)
-        # A vague lead's spot told, or a made site reached (D-217).
         # Map pieces first (D-257): on the way the map is off, but a piece still counts.
-        pieces, bad_pieces = piece_deltas(output, new_state, self.atlas, narration, dice)
+        pieces, bad_pieces = piece_deltas(output, new_state, self.atlas, extractor_narration, dice)
         dropped += [DroppedDelta(row, reason) for row, reason in bad_pieces]
         new_state = _apply_scene(self.ruleset, new_state, pieces, turn, extracted, dropped)
-        sharpened, bad_spots = learned_deltas(output, new_state, atlas, narration)
+        # A vague lead's spot told, or a made site reached (D-217).
+        sharpened, bad_spots = learned_deltas(output, new_state, atlas, extractor_narration)
         dropped += [DroppedDelta(row, reason) for row, reason in bad_spots]
         new_state = _apply_scene(self.ruleset, new_state, sharpened, turn, extracted, dropped)
         # Jobs people offer, accepted only in the player's own words (D-064). The giver's

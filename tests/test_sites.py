@@ -392,8 +392,10 @@ def test_a_turn_tells_of_a_torn_map_then_finds_its_pieces(
     state.add(Entity("pc", "character", {"name": "Wren"}))
     state.scene.present = ["pc"]
     told = {**_site("Pirate Hoard", "cache", "Thornkey", "vague"), "pieces": 2}
+    marra = {"kind": "character", "name": "Marra", "label": "the tavern keeper"}
+    new = {"op": "create", "target": "teller", "path": "", "value": marra}
     turns = [
-        {"deltas": [], "scene": {}, SITES: [told], MAP_PIECES: [_piece()]},
+        {"deltas": [new], "scene": {}, SITES: [told], MAP_PIECES: [_piece()]},
         {
             "deltas": [],
             "scene": {},
@@ -408,17 +410,21 @@ def test_a_turn_tells_of_a_torn_map_then_finds_its_pieces(
         FakeProvider([Completion(FOUND_ONE, Usage(1, 1, 0)) for _ in turns]),
         FakeProvider([Completion(json.dumps(t), Usage(1, 1, 0)) for t in turns]),
     )
-    held = []
+    held, told_by = [], []
     with MemoryStore(tmp_path / "c.sqlite") as store:
         pipeline = TurnPipeline(
             registry.load("simple_d6"), providers, store, TurnPrompts.load(), "pc"
         )
         pipeline.atlas = pack.atlas
-        for seed, _ in enumerate(turns):
-            state = pipeline.run("I ask Marra about the map.", state, seed).state
+        pipeline.names = {"Marra": ("Bess",)}  # a quote is checked as it was told
+        for seed, _ in enumerate(turns, 1):
+            result = pipeline.run("I ask about the map.", state, seed)
+            state = result.state
+            told_by.append(result.event.narration.split()[0])
             attrs = state.entities["pirate_hoard"].attrs
             held.append((attrs[TORN]["held"], attrs[LEAD]))
     first, both = [CORNERS[0]], [CORNERS[0], CORNERS[1]]
+    assert told_by[0] == "Bess"  # renamed this turn, and the piece still counts
     assert held[0] == (first, VAGUE)
     assert held[1] == (first, VAGUE)  # the same piece told again adds nothing
     assert held[2] == (both, "exact")

@@ -75,6 +75,7 @@ KEYS = frozenset(
         "lies",
         "voyage",
         "dry",
+        "ashore",
         "course",
         "hold",
         "loot",
@@ -283,7 +284,7 @@ def _value_ok(key: str, value: object, types: Mapping[str, ShipType]) -> bool:
     if key == "course":
         return value is None or _course_ok(value)
     whole = ("careened", "prize_at", "shared_at", "spirits", "captives", "willing", "unshared")
-    if key in whole:
+    if key in (*whole, "ashore"):
         return type(value) is int and value >= 0
     if key == "sells":
         return value is None or type(value) is int and value >= 0

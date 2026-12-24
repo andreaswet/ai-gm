@@ -265,8 +265,9 @@ characters.
   drawer opens with one line, "Silver: 1,240", and a button for each thing the ship can use
   now, six at most: "Sell cargo" ("Sell prize", or "Sell" when there are both; D-293), "Mend ship" (hull, armor and cleaning), "Take on stores",
   "Upgrade ship", "Crew" and "Wounds". "Crew" ("8 of 10 · low spirits") holds "Let prisoners join",
-  "Hire hands", "Shore leave" and the two ways to share the silver, only those of use now
-  (D-297). A button with nothing to do is not there; one that costs too much
+  "Hire hands", "Shore leave", "Take hands ashore" ("4 fight beside you") or "Send hands back",
+  and the two ways to share the silver, only those of use now (D-297, D-340). Hands
+  ashore count as crew: "9 of 10 · 4 ashore". A button with nothing to do is not there; one that costs too much
   is under "Not possible now" with its price. Every row to pick says what it costs or brings. A
   pop-up lists the goods, an upgrade's effects or who gets what before it happens, its last row
   is the sum, and its button says "Sell", "Buy" or "Share". After a press the turn shows a strip with what the

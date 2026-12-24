@@ -822,6 +822,16 @@ class D20DR:
                     },
                 },
                 {
+                    "description": "Some of the ship's crew go ashore with the party, where "
+                    "they fight beside it, or go back aboard. Taking them needs the ship at "
+                    "hand. count: how many are to be with the party, 0 to send them all back, "
+                    "or left out for as many as may.",
+                    "properties": {
+                        "kind": {"const": "landing_party"},
+                        "params": {"properties": {"count": {"type": "integer"}}},
+                    },
+                },
+                {
                     "description": "Something that lifts the crew's spirits: a prize taken, "
                     "or shore leave in port, which takes a few days.",
                     "properties": {
@@ -1001,6 +1011,7 @@ class D20DR:
             "cannons": self._cannons,
             "crew_event": self._crew_event,
             "hire_crew": self._hire_crew,
+            "landing_party": self._landing_party,
             "crew_specialist": self._crew_specialist,
             "sing": self._sing,
             "use_relic": self._use_relic,
@@ -1628,6 +1639,7 @@ class D20DR:
         if (held := sailing.held_course(changes, here, block)) and not action.params.get("to"):
             return self._set_course(changes, here, block, held)
         sailing.leave_chart(changes, here)
+        hands.back(changes, here)
         voyage.sail_day(
             *(self.pack.sea, changes, here, block, action.params, dice, action.route),
             prize=convoy.brought(changes, block, self.pack.ships),
@@ -1727,6 +1739,8 @@ class D20DR:
         self, state: JSON, course: JSON, chart: Terrain, seed: int, until: int | None = None
     ) -> Passage:
         sea, changes, ship, block = self._under_sail(state)
+        if hands.back(changes, ship):
+            block[hands.ASHORE] = 0
         aboard = [eid for eid in state["scene"]["present"] if eid in changes]
         held = (sea, chart, self.pack.ships, changes, ship, block, course, seed)
         return sailing.Voyage(*held, self.pack.rest.starving_loss).sail(until, aboard)
@@ -2167,6 +2181,31 @@ class D20DR:
         count = trade.hire(sea, block, room, action.params.get("count"), purse)
         got = ("Hired", f"{count} hand{'' if count == 1 else 's'}")
         return self._paid(f"{changes.name(here)}: new hands", changes, purse, had, got)
+
+    def _landing_party(
+        self, action: Action, state: JSON, changes: Changes, dice: Dice
+    ) -> Resolution:
+        count = action.params.get("count")
+        if type(count) is int and count == 0:  # they find their own way back from anywhere
+            here, there = hands.with_party(changes, action.actor, self.pack)
+            if state.get("fight") or not there:
+                raise IntentError("none of the crew can be sent back now")
+            slip, what = ["Back aboard", hands.count_of(hands.back(changes, here))], "hands back"
+        else:
+            here, block, _ = self._at_rest(action, state, changes)
+            there = hands.land(changes, here, block, count)
+            slip, what = ["Ashore", hands.count_of(there)], "hands ashore"
+        told = {**SETTLED, "notes": changes.notes, "slip": [slip]}
+        summary = f"{changes.name(here)}: {what}"
+        return Resolution(True, summary, deltas=changes.deltas, details=told)
+
+    def company(self, state: JSON) -> str:
+        changes, heroes = Changes(state), _heroes(state)
+        found = (hands.with_party(changes, pc, self.pack) for pc in heroes)
+        ship, count = next((f for f in found if f[1]), ("", 0))
+        if not count or state.get("fight"):  # in a fight they are among the fighters
+            return ""
+        return f"{count} of {changes.name(ship)}'s crew"
 
     def _share_plunder(
         self, action: Action, state: JSON, changes: Changes, dice: Dice
@@ -2621,6 +2660,9 @@ class D20DR:
                     prizes.end_aboard(changes, state, action.actor, self.pack, ground)
                 fight.end_fight_conditions(self.pack, changes, changes.ids())
                 hands.leave(changes, self.pack)
+                if beaten and (own := hands.with_party(changes, action.actor, self.pack))[1]:
+                    hands.back(changes, own[0])
+                    changes.notes.append("What is left of the landing party flees to the ship.")
             elif not going:
                 changes.tick(1)
                 fight_now = next_round(fight_now)

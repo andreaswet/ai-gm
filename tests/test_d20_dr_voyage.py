@@ -95,6 +95,12 @@ def test_a_voyage_runs_a_day_at_a_time_and_arrives(rs):
     assert after["ship"]["voyage"] is None and after["inside"] == "rot"
 
 
+def test_who_is_ashore_comes_aboard_when_the_ship_sails(rs):
+    state = _state(rs, crew=9, ashore=3)
+    after = _apply(state, _do(rs, state, "sail", to="Port Rot", hexes=5, heading="south"))
+    assert (after["entities"]["gull"]["ship"]["ashore"], _ship(after)["crew"]) == (0, 9)
+
+
 def test_slow_headings_cost_a_hex_a_day(rs):
     state = _state(rs, food=5, water=5, rum=5)
     day = _do(rs, state, "sail", to="Far Isle", hexes=9, heading="east")

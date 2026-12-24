@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from aigm.ruleset import JSON, Action, Button, IntentError, Panel
-from aigm.rulesets.d20_dr import captives, convoy, hold, nations, ships, trade, yard
+from aigm.rulesets.d20_dr import captives, convoy, hands, hold, nations, ships, trade, yard
 from aigm.rulesets.d20_dr.pack import RulesPack
 from aigm.rulesets.d20_dr.purse import UNSHARED, Purse, purse
 from aigm.rulesets.d20_dr.sea import STORES, Sea, Upgrade
@@ -20,7 +20,7 @@ BUTTON = "port:"
 ALL = "*"
 PRIZE = "@prize"
 """The options of the sell button that are no single goods."""
-JOIN, HIRE, LEAVE = "join", "hire", "leave"
+JOIN, HIRE, LEAVE, LAND, BACK = "join", "hire", "leave", "land", "back"
 """The options of the crew button that share no silver."""
 STAY = 365
 """More days than any work on a hull takes: until it is whole or the silver is gone."""
@@ -84,6 +84,8 @@ def press(actor: str, button: str, option: str | None) -> Action:
         return Action("captives", actor, {"way": captives.JOIN})
     if option == HIRE:
         return Action("hire_crew", actor, {})
+    if option in (LAND, BACK):
+        return Action("landing_party", actor, {"count": 0} if option == BACK else {})
     if option == LEAVE:
         return Action("crew_event", actor, {"event": "shore_leave"})
     return Action("share_plunder", actor, {"crew": option})
@@ -113,7 +115,7 @@ def _pick(
     """A button with ``rows`` of (option, label, what it costs or brings) to pick from. One
     row alone is done by the button itself, which then says what that costs."""
     if len(rows) == 1 and not lists:
-        roll = rows[0][2]
+        roll = rows[0][2] or roll
     return Button(
         id,
         label,
@@ -294,12 +296,19 @@ def _crew(
     low = yard.spirits_now(sea.spirits, block, changes.clock) < 0
     if low and sea.spirits is not None and sea.spirits.shore_leave:
         rows.append((LEAVE, "Shore leave", _days(yard.LEAVE_DAYS)))
+    if ashore := block.get(hands.ASHORE):
+        rows.append((BACK, "Send hands back", ""))
+    elif landing := hands.can_land(block):
+        rows.append(
+            (LAND, "Take hands ashore", f"{landing} fight{'s' * (landing == 1)} beside you")
+        )
     shares = _shares(everyone, len(money.who), money)
     lists = [*([()] * len(rows)), *(list_ for *_, list_ in shares)]
     rows += [(value, label, says) for value, label, says, _ in shares]
     if not rows:
         return no
-    now = f"{everyone['crew']} of {block['crew_max']}" + " · low spirits" * low
+    now = f"{everyone['crew']} of {block['crew_max']}"
+    now += (f" · {ashore} ashore" if ashore else "") + " · low spirits" * low
     return [_pick("crew", "Crew", rows, "", now, lists if shares else (), "Share"), *no]
 
 

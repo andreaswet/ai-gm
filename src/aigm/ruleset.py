@@ -1088,6 +1088,15 @@ class FightTelling(Protocol):
 
 
 @runtime_checkable
+class Company(Protocol):
+    """Optional: nameless helpers who walk with the party (D-340)."""
+
+    def company(self, state: JSON) -> str:
+        """Who they are, such as "4 of The Gull's crew", or "" when there are none."""
+        ...
+
+
+@runtime_checkable
 class Walks(Protocol):
     """Optional: walks between places on a map to scale take time (D-335). A ruleset with
     journeys of its own leaves this out."""

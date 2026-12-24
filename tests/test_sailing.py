@@ -410,6 +410,7 @@ def test_the_days_weather_changes_a_ships_speed(pack: SettingPack, rules: D20DR)
         after, done = _sail(under, state, held, seed, HOUR * 6)
         taken[words] = after.entities["gull"].attrs["ship"]["course"]["done"]
         assert done.resolution.details["weather"] == words
+        assert [r.label for r in done.rolls] == ["weather"]  # logged, whatever it was
         assert under.weather(state.to_json(), seed) == words
         assert under.forecast(state.to_json(), held, CHARTS["isles"], seed)[-1][0] > 0
     assert taken["Dead calm"] == 0
@@ -445,9 +446,14 @@ def test_a_storm_is_seen_coming_and_never_sinks_a_ship(pack: SettingPack, rules:
         held = _course(pack, under, state, None, *(corner, OPEN) * 4)
         state, done = _sail(under, state, held, seed)
         assert (done.stop, done.clock) == ("warned", DAY)
+        assert [r.label for r in done.rolls] == ["weather"]  # only the day it sailed
         assert "a storm will break" in done.resolution.details["notes"][-1]
         gull = state.entities["gull"].attrs["ship"]
+        early = _sail(under, state, gull["course"], seed, DAY + HOUR)[1]
+        assert [r.label for r in early.rolls] == ["weather"]  # the hour isn't given away
         state, done = _sail(under, state, gull["course"], seed)
+        labels = [r.label for r in done.rolls]
+        assert labels[:3] == ["weather", "hour of the storm", "crew in the storm"]
         assert done.stop == "event" and 6 * HOUR <= done.clock - DAY < DAY
         notes = done.resolution.details["notes"]
         assert notes[0] == "A storm breaks over The Gull."

@@ -297,7 +297,6 @@ class Voyage:
             sky = self._sky(now)
             if now == sky.breaks and not run.arrived:
                 notes += self._storm(sky)
-                rolls += sky.dice.log
                 stop = "event" if stop == "ordered" else stop
             elif now % DAY == 0 and sky.breaks and stop == "ordered":
                 stop = "warned"
@@ -311,6 +310,12 @@ class Voyage:
                 met = self._meet(dice)
             if at == now or (at is None and now % DAY == 0):
                 rolls += dice.log  # shown once the day's die is settled, so it gives nothing away
+
+        for day in range(start // DAY, (run.clock - 1) // DAY + 1) if sea.weather else ():
+            sky = self._sky(day * DAY)
+            # The hour of a storm still to come stays hidden from a ship at sea.
+            hidden = not run.arrived and sky.breaks is not None and sky.breaks > run.clock
+            rolls += sky.dice.log[:-1] if hidden else sky.dice.log
 
         track = (*run.marks, (run.clock, *run.point))
         seen = [*gone, *((o.id, o.track(run.clock)) for o in self.fleet if o.marks)]

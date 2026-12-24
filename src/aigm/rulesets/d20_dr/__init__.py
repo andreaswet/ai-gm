@@ -3399,11 +3399,14 @@ class D20DR:
         return Resolution(True, " ".join(changes.notes), changes.deltas, details)
 
     def catch_up(self, state: JSON, dice: Dice) -> Resolution | None:
-        """Summoned creatures leave at dawn, and luck rolled daily is rolled anew (D-341)."""
+        """Summoned creatures leave at dawn, luck rolled daily is rolled anew (D-341), and the
+        hurt who are no heroes heal (D-343)."""
         changes = Changes(state)
         present = (state.get("scene") or {}).get("present") or []
         casting.dismiss(changes, _party(state), list(present))
         casting.dawn(self.pack, changes, _heroes(state), dice, harmless=True)
+        if not state.get("fight"):
+            defeat.mend(changes, self.pack, _heroes(state), present, dice)
         if not changes.deltas:
             return None
         return Resolution(True, "", changes.deltas, {"notes": changes.notes})

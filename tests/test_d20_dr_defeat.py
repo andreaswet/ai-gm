@@ -274,3 +274,18 @@ def test_a_new_wound_starts_its_own_count(rs) -> None:
     hurt = Changes({"entities": {"foe": foe}, "clock": 9 * DAY})
     sheet.take_damage(hurt, "foe", 2, Dice(1), rs.pack, pc=False)
     assert hurt["foe"]["_mended"] == 9
+
+
+def test_a_dawn_on_the_road_heals_before_the_next_action(rs) -> None:
+    """A walk moves the clock after the upkeep, and the next action may start a fight."""
+    mate = {"kind": "character", "name": "Mate", "hp": 0, "max_hp": 6, "_mended": 0}
+    state = {
+        "entities": {"mate": mate},
+        "party": ["pc"],
+        "scene": {"location": None, "present": ["pc", "mate"]},
+        "clock": DAY + 600,
+    }
+    done = rs.catch_up(state, Dice(1))
+    assert next(d.value for d in done.deltas if d.path == "hp") > 0
+    assert done.details["notes"] == ["Mate is back on their feet."]
+    assert rs.catch_up({**state, "fight": {"first": "pcs", "round": 1}}, Dice(1)) is None

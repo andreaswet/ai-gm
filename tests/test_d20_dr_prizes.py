@@ -225,9 +225,13 @@ def test_the_gm_picks_the_goods_once_and_code_counts_them(rs):
         assert rs.hold_to_fill(waiting) is None
 
 
-@pytest.mark.parametrize(
-    "what", ["slaves", "African slaves", "Slave-made sugar", "four prisoners", "Captive", "women"]
+PEOPLE = (
+    *("slaves", "African slaves", "Slave-made sugar", "four prisoners", "Captive", "women"),
+    *("captured crew", "passengers", "Spanish soldiers", "seamen", "a crewman", "natives"),
 )
+
+
+@pytest.mark.parametrize("what", PEOPLE)
 def test_people_are_never_cargo(rs, what):
     after, refused = _fill(rs, _state(rs), (what, 1))
     assert "people are never cargo" in refused[0]
@@ -238,7 +242,10 @@ def test_people_are_never_cargo(rs, what):
 
 
 def test_things_made_for_people_may_be_cargo(rs):
-    goods = ("sailors' clothes", "cannons", "women's shoes", "manacles")
+    goods = (
+        *("sailors' clothes", "cannons", "women's shoes", "manacles"),
+        *("crew rations", "pirate flags", "ottoman rugs", "talismans"),
+    )
     assert not _fill(rs, _state(rs), *((what, 1) for what in goods))[1]
 
 

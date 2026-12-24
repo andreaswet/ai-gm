@@ -16,8 +16,12 @@ UNNAMED = "cargo"
 NAME_MOST = 40
 """The most letters in the name of a cargo."""
 _PEOPLE = re.compile(
-    r"slave|\b(captives?|prisoners?|hostages?|people|persons?|m[ae]n|wom[ae]n|child(ren)?"
-    r"|boys?|girls?|servants?|sailors?|labou?rers?|humans?)\b(?!['’])",
+    r"slave|\b(captives?|prisoners?|hostages?|convicts?|passengers?|castaways?|stowaways?"
+    r"|refugees?|people|persons?|humans?|child(ren)?|boys?|girls?|servants?|labou?rers?"
+    r"|(wo|sea|crew|fisher|noble|gentle|work)?m[ae]n|crews?(?! (rations|provisions|supplies))"
+    # As one word before another these may describe a thing: a pirate flag, sailor knives.
+    r"|sailors|soldiers|marines|pirates|officers|workers|natives|settlers|colonists|families"
+    r"|nobles|priests|monks|nuns)\b(?!['’])",
     re.IGNORECASE,
 )
 

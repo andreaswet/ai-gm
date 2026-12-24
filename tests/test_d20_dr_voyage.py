@@ -124,6 +124,13 @@ def test_the_encounter_die_tells_the_gm(rs):
     assert "Something is met at sea today: the GM brings it in (D-119)." in met.details["notes"]
 
 
+@pytest.mark.parametrize("to, dry", [("Port Rot", None), ("The sea", {"water": 2})])
+def test_only_a_harbour_ends_the_thirst(rs, to, dry):
+    state = _state(rs, food=5, water=0, rum=5, dry={"water": 1})
+    after = _apply(state, _do(rs, state, "sail", to=to, hexes=1, heading="south"))
+    assert after["entities"]["gull"]["ship"]["dry"] == dry
+
+
 def test_stores_run_out_and_lower_crew_skill(rs):
     state = _state(rs, food=1, water=5, rum=1)
     day = _do(rs, state, "sail", to="Port Rot", hexes=9, heading="south")

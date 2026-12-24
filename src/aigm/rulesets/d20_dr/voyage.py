@@ -245,8 +245,8 @@ def sail_day(
         notes += toll.words(changes)
     arrived = trip["done"] >= trip["hexes"]
     held[VOYAGE] = None if arrived else trip
-    if arrived:
-        held[DRY] = None  # there is water ashore
+    if arrived and trip["to"] in changes and changes[trip["to"]].get("scale") == "location":
+        held[DRY] = None  # there is water ashore, not in a region of sea
     changes.set(ship, "ship", held)
     port = changes.name(trip["to"]) if trip["to"] in changes else trip["to"]
     if arrived:

@@ -24,13 +24,13 @@ from string import Template
 
 from aigm.core import SCENE_TARGET, GameState
 from aigm.core.names import entity_title
-from aigm.dice import BACKGROUND, Dice
+from aigm.dice import Dice
 from aigm.llm import load_fragment
 from aigm.pipeline.appointments import _quoted
 from aigm.pipeline.companions import LADDER, bond
 from aigm.pipeline.deaths import dead
 from aigm.pipeline.orders import REFUSES
-from aigm.ruleset import JSON, ClockUnit, Errands, Ruleset, StateDelta, Tasks
+from aigm.ruleset import JSON, ClockUnit, Errands, Ruleset, StateDelta
 
 ERRAND = "errand"
 """A person's errand while they are away, kept by code."""
@@ -46,12 +46,6 @@ OUTCOMES = {
     "failed": "it failed; trouble may follow them",
 }
 
-TWISTS = {"part": ("false", None, None), "failed": ("hurt", "followed", None)}
-"""What an outcome may turn into, each as likely, with ``None`` for no more than it was."""
-NEWS = ("ask", "scout")
-"""The kinds of errand that bring news, which can be wrong."""
-HURT_DIE = 6
-"""HP somebody hurt on an errand loses, never the last one."""
 MISLED = "misled"
 """Wrong news somebody brought back and believes: ``what`` and ``until``, kept by code."""
 MISLED_DAYS = 7
@@ -250,22 +244,17 @@ def _twist(
     made: set[str],
     lines: Mapping[str, str],
 ) -> tuple[list[StateDelta], str]:
-    """What an errand that didn't go well turned into: the changes and the narrator's words,
-    or nothing (D-275). The die is a hidden one, so it gives no wrong news away."""
-    twists = TWISTS.get(outcome)
-    if twists is None or (outcome == "part" and record["kind"] not in NEWS):
-        return [], ""
-    (roll,) = dice.roll(1, len(twists), f"{BACKGROUND}how the errand turned out")
-    twist, who = twists[roll - 1], _name(state, eid)
+    """What the ruleset says an errand that didn't go well turned into: the changes and the
+    narrator's words, or nothing (D-275)."""
+    assert isinstance(ruleset, Errands)
+    twist, cost = ruleset.errand_mishap(eid, record["kind"], outcome, state.to_json(), dice)
+    who = _name(state, eid)
     if twist == "false":
         until = state.clock + MISLED_DAYS * units[-1].size
         news = {"what": f"{record['what']} ({record['where']})", "until": until}
-        return [StateDelta("set", eid, MISLED, news)], (lines[twist])
-    if twist == "hurt" and isinstance(ruleset, Tasks):
-        (lost,) = dice.roll(1, HURT_DIE, f"{BACKGROUND}hurt on the errand")
-        wound = ruleset.task_points(eid, {"hp": lost}, state.to_json(), most=True)
-        if wound:
-            return wound, lines[twist]
+        return [StateDelta("set", eid, MISLED, news)], lines[twist]
+    if twist == "hurt":
+        return cost, lines[twist]
     if twist == "followed":
         numbers = itertools.count(1)
         ids = (f"follower_{n}" for n in numbers)

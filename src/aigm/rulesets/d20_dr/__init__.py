@@ -51,7 +51,7 @@ from aigm.ruleset import (
     StoryOnly,
     UnknownTargetError,
 )
-from aigm.rulesets import telling
+from aigm.rulesets import mishaps, telling
 from aigm.rulesets.d20_dr import (
     captives,
     casting,
@@ -280,6 +280,12 @@ class D20DR:
         else:
             outcome = "part" if roll + bonus >= ERRAND_DR - 4 else "failed"
         return outcome, f"rolled {roll}{bonus:+d} against DR {ERRAND_DR}"
+
+    def errand_mishap(
+        self, person: str, kind: str, outcome: str, state: JSON, dice: Dice
+    ) -> tuple[str, list[StateDelta]]:
+        """Wrong news, a wound or a follower, one in three each (D-275)."""
+        return mishaps.errand_mishap(self, person, kind, outcome, state, dice)
 
     def hired(self, person: str, state: JSON) -> bool:
         """These rules keep no hires (D-149)."""

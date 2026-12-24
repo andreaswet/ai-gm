@@ -5,7 +5,7 @@
 **Amends:** D-149 (done, part done, failed, held).
 
 **Decision:**
-- The ruleset's roll stays as it was, so an errand is done, and somebody is held, as often as before. Only what didn't go well gets a second, seeded die.
+- The ruleset's roll stays as it was, so an errand is done, and somebody is held, as often as before. Only what didn't go well gets a second, seeded die, which the ruleset rolls too (`errand_mishap`).
 - **Part done, when they were sent for news** (ask around or scout): one in three times the news is wrong. They believe it. The narrator tells it as they do, with one small thing that doesn't fit, and is reminded for seven days so it doesn't forget. The player is never told, and the die doesn't show among the turn's rolls.
 - **Failed:** one in three times they come back hurt, up to 6 HP through the ruleset and never the last one. One in three times a stranger followed them, who is a person in the scene kept by code. Otherwise it only failed, as before.
 

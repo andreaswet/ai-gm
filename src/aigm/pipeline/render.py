@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import replace
 
 from aigm.core import (
@@ -66,7 +66,13 @@ def _scene_places(state: GameState) -> tuple[tuple[Entity, ...], tuple[Entity, .
     return chain, (*inside, *state.places_in_sight(chain))
 
 
-def _render_scene(state: GameState, board: str | None = None, *, opening: bool = False) -> str:
+def _render_scene(
+    state: GameState,
+    board: str | None = None,
+    *,
+    opening: bool = False,
+    hunting: Collection[str] = (),
+) -> str:
     """The scene as JSON for a prompt; ``board`` is the fight board as text (D-120).
 
     The scene's summary is the adventure's opening text, so it goes out only when
@@ -85,10 +91,15 @@ def _render_scene(state: GameState, board: str | None = None, *, opening: bool =
             ref["description"] = description
         return ref
 
+    def seen(place: Entity) -> JSON:
+        """What it does, in words: a ship at sea, on its way or alongside."""
+        if at := place.attrs.get(SIGHTED):
+            return {"seen": at["seen"]}
+        holds = "alongside, and won't let the party's ship sail on"
+        return {"seen": holds} if place.id in hunting else {}
+
     in_sight = [
-        {**place_ref(place), **({"seen": at["seen"]} if (at := place.attrs.get(SIGHTED)) else {})}
-        for place in nearby
-        if IN_SIGHT_OF in place.attrs
+        {**place_ref(place), **seen(place)} for place in nearby if IN_SIGHT_OF in place.attrs
     ]
     return json.dumps(
         {

@@ -31,6 +31,7 @@ from aigm.rulesets.d20_dr import (
     hands,
     port,
     prizes,
+    pursuit,
     sheet,
 )
 from aigm.rulesets.d20_dr.ground import UNIT, Ground
@@ -267,7 +268,9 @@ def panel(rules: D20DR, actor: str, state: JSON) -> Panel | None:
         return replace(harbour, buttons=(*harbour.buttons, *_wounds(treat, rest)))
     beside = captain.alongside(rules.pack, state, actor)
     if beside is not None:
-        return replace(beside, buttons=(*beside.buttons, *_wounds(treat, rest)))
+        changes = Changes(state)  # no one rests while a ship hunts them (D-298)
+        hunted = pursuit.hunters(rules.pack, changes, changes[actor]["own_ship"])
+        return replace(beside, buttons=(*beside.buttons, *_wounds(treat, () if hunted else rest)))
     if treat is None:
         return None
     return Panel("Wounds", rows, (treat, *rest))
@@ -277,6 +280,8 @@ def _wounds(treat: Button | None, rest: Sequence[Button]) -> tuple[Button, ...]:
     """Treating and resting as one button, where the ship's needs stand beside them."""
     if treat is None:
         return ()
+    if not rest:
+        return (treat,)
     options = [(f"treat:{eid}", f"Treat {name}") for eid, name in treat.options if treat.enabled]
     options += [(one.id, one.label) for one in rest]
     hurt = Button("wounds", "Wounds", options=tuple(options), roll=f"{len(treat.options)} hurt")

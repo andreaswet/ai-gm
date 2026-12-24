@@ -314,6 +314,7 @@ from aigm.pipeline.prepared import (
     rumors_heard_schema,
 )
 from aigm.pipeline.promises import intent_deltas, promise_deltas, with_acts
+from aigm.pipeline.pursuers import LET_GO, LET_GO_SCHEMA, hunting, let_go_deltas, pursuers_text
 from aigm.pipeline.questions import RECENT_ASKED, Shown, question_slots
 from aigm.pipeline.relations import (
     group_deltas,
@@ -685,6 +686,8 @@ class TurnPrompts:
     """Beaten people with a personal item nobody has named, for the narrator (D-291)."""
     keepsakes_report: str = field(default_factory=lambda: load_fragment("keepsakes_report", 1))
     """How to report it, for the extractor (D-291)."""
+    let_go: str = field(default_factory=lambda: load_fragment("let_go", 1))
+    """How to report that a ship that hunts the party lets it go, for the extractor (D-298)."""
     clue: str = field(default_factory=lambda: load_fragment("clue", 1))
     """A clue the party holds and where it leads, added to the narrator's brief (D-138)."""
     grimoire: str = field(default_factory=lambda: load_fragment("grimoire", 1))
@@ -1014,7 +1017,12 @@ class TurnPipeline:
         turn = state.turn + 1
         dice = Dice(seed)
         calls: list[LLMCall] = []
-        scene_text = _render_scene(state, self._board_text(state), opening=turn == 1)
+        scene_text = _render_scene(
+            state,
+            self._board_text(state),
+            opening=turn == 1,
+            hunting=hunting(state, self.ruleset),
+        )
         recent, untold = told_and_untold(self.memory, RECENT_TURNS)
 
         data: Any = None
@@ -1646,7 +1654,7 @@ class TurnPipeline:
         try:
             prompt = (
                 self.prompts.foe_choice.render(
-                    scene=_render_scene(state),
+                    scene=_render_scene(state, hunting=hunting(state, self.ruleset)),
                     question=turn.question,
                     foe=turn.name,
                     options=options,
@@ -1654,7 +1662,7 @@ class TurnPipeline:
                 )
                 if turn.question
                 else self.prompts.foe.render(
-                    scene=_render_scene(state),
+                    scene=_render_scene(state, hunting=hunting(state, self.ruleset)),
                     foe=turn.name,
                     targets=options,
                     waits="\n".join(f"wait:{eid}: {name}" for eid, name in turn.waits)
@@ -2656,7 +2664,10 @@ class TurnPipeline:
         narrator_slots = {
             "player_input": did,
             "scene": _render_scene(
-                new_state, self._board_text(new_state), opening=new_state.turn == 1
+                new_state,
+                self._board_text(new_state),
+                opening=new_state.turn == 1,
+                hunting=hunting(new_state, self.ruleset),
             ),
             "brief": brief,
             "people": people_brief(new_state, pcs_now, minds, sheets=not apart) or "(none)",
@@ -2680,7 +2691,11 @@ class TurnPipeline:
         extractor_messages = self.prompts.extractor.render(
             player_input=did,
             narration=narration,
-            scene=_render_scene(new_state, opening=new_state.turn == 1),
+            scene=_render_scene(
+                new_state,
+                opening=new_state.turn == 1,
+                hunting=hunting(new_state, self.ruleset),
+            ),
             clock=clock_text(new_state.clock, self.ruleset.clock_units()),
             entities=json.dumps(
                 extractor_entities(new_state, hits, lead_sites(new_state, self.rumors)),
@@ -2707,6 +2722,10 @@ class TurnPipeline:
             offered[KEEPSAKES] = KEEPSAKES_SCHEMA
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + own}
+        if hunted := pursuers_text(new_state, self.ruleset, self.prompts.let_go):
+            offered[LET_GO] = LET_GO_SCHEMA
+            last = extractor_messages[-1]
+            extractor_messages[-1] = {**last, "content": last["content"] + hunted}
         if law_open(new_state, self.ruleset):  # the law is here, or a fine is owed (D-143)
             offered["law"] = LAW_SCHEMA
             last = extractor_messages[-1]
@@ -2990,8 +3009,10 @@ class TurnPipeline:
         bonds, bad_bonds = companion_deltas(output, apply_deltas(new_state, felt), pcs)
         # What the beaten had on them, named before anyone takes it (D-291).
         own, bad_own = keepsake_deltas(output, new_state, self.ruleset)
-        dropped += [DroppedDelta(row, reason) for row, reason in bad_own]
-        new_state = _apply_scene(self.ruleset, new_state, own, turn, extracted, dropped)
+        # Ships that hunted the party and gave up on it in the story (D-298).
+        freed, bad_freed = let_go_deltas(output, new_state, self.ruleset)
+        dropped += [DroppedDelta(row, reason) for row, reason in [*bad_own, *bad_freed]]
+        new_state = _apply_scene(self.ruleset, new_state, [*own, *freed], turn, extracted, dropped)
         # Items change hands only through code (D-055, issue #271).
         units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
         spent = spent_by_rules(start, new_state, self._gear(start), self._gear(new_state))

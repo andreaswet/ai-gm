@@ -77,6 +77,7 @@ from aigm.rulesets.d20_dr import (
     pets,
     port,
     prizes,
+    pursuit,
     sailing,
     seafight,
     shanty,
@@ -808,6 +809,12 @@ class D20DR:
                         "kind": {"const": "ship_turn"},
                         "params": {
                             "properties": {
+                                "way": {
+                                    "const": "away",
+                                    "description": "Only to run from the ships alongside "
+                                    "that won't let the party's sail on: nothing else is "
+                                    "needed then.",
+                                },
                                 "target": {"type": "string"},
                                 "environment": {"type": "string"},
                                 "winds": {
@@ -1498,6 +1505,15 @@ class D20DR:
             changes.notes.append(f"Whoever takes them pays the party at most {most} silver in all.")
         return Resolution(True, summary, deltas=changes.deltas, details=told)
 
+    def pursuers(self, state: JSON) -> tuple[str, ...]:
+        here = ships.ship_place(state, (state.get("scene") or {}).get("location"))
+        if here is None or state.get("fight"):
+            return ()
+        return tuple(pursuit.hunters(self.pack, Changes(state), here))
+
+    def let_go(self, ship: str, state: JSON) -> list[StateDelta]:
+        return pursuit.let_go(state, ship)
+
     def ship_holds(self, state: JSON) -> tuple[ShipHold, ...]:
         return prizes.ship_holds(Changes(state), state, _heroes(state)[0], self.pack)
 
@@ -1539,15 +1555,16 @@ class D20DR:
             raise IntentError(f"{changes.name(here)} lies on the sea bed")
         return here, block
 
-    def _cant_sail(self, name: str, block: JSON) -> str:
+    def _cant_sail(self, changes: Changes, ship: str, block: JSON) -> str:
         """Why a ship can't sail for now, or empty."""
+        name = changes.name(ship)
         if block.get("boarded"):
             return f"{name} is lashed to another ship: cast off or take command first"
         if block["hp"] <= 0:
             return f"{name} is a derelict and can't sail"
         if block.get("broken"):
             return f"{name}'s crew has broken and takes no orders"
-        return ""
+        return pursuit.held(self.pack, changes, ship)
 
     def _sail(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         if self.pack.sea is None:
@@ -1555,7 +1572,7 @@ class D20DR:
         here, block = self._own_ship(action, state, changes)
         if state.get("fight"):
             return Resolution(False, f"{changes.name(here)} can't sail on mid-fight")
-        if why := self._cant_sail(changes.name(here), block):
+        if why := self._cant_sail(changes, here, block):
             return Resolution(False, why)
         if self.pack.sea.hex and "course" in (action.route or {}):  # on a chart (D-238)
             return self._set_course(changes, here, block, (action.route or {})["course"])
@@ -1630,7 +1647,7 @@ class D20DR:
             if state.get("fight")
             else f"The party is not aboard {name}"
             if not aboard
-            else self._cant_sail(name, block),
+            else self._cant_sail(changes, ship, block),
             "" if aboard else f"Go aboard {name}",
             sailing.sights(changes, ship, self.pack.ships) if spot else (),
         )
@@ -2147,9 +2164,20 @@ class D20DR:
             return Resolution(False, f"{who} is in a fight on deck, not at the helm")
         crew = [pc for pc in pcs if self._cannot_act(pc, changes) is None]
         seafight.check_turn(params, crew, seafight.extra_orders(sea, mine))
-        started = not fight_now
+        started, caught, ran = not fight_now, "", None
+        if started and params.get("way") == "away":
+            if not pursuit.hunters(self.pack, changes, here):
+                raise IntentError("no ship hunts the party here: sail on from the Map tab")
+            if mine["hp"] <= 0 or mine.get("broken"):
+                return Resolution(False, self._cant_sail(changes, here, mine))
+            caught, ran = pursuit.flee(self.pack, changes, here, dice)
+            if not caught:
+                changes.tick(1)
+                summary = f"{changes.name(here)} breaks away"
+                details = {"notes": changes.notes, "test_label": "", "slip": [ran]}
+                return Resolution(True, summary, deltas=changes.deltas, details=details)
         if not fight_now:
-            target = params.get("target")
+            target = caught or params.get("target")
             enemy = ships.ship_place(state, target)
             if enemy is None or enemy != target or enemy == here:
                 raise IntentError("name the enemy ship to start a sea fight")
@@ -2193,13 +2221,14 @@ class D20DR:
             else:
                 weathered = False
         able = sorted(crew, key=lambda pc: pc != action.actor)
-        party_first = seafight.initiative(sail, here)
+        # Caught running, the party has spent the round and faces her guns first (D-298).
+        party_first = not caught and seafight.initiative(sail, here)
         foes = [f for f in sail.fight["foes"] if sail.afloat(f)]
         if not party_first:
             changes.notes.append("The enemy acts first.")
             for foe in foes:
                 seafight.enemy_turn(sail, foe, here)
-        if not sail.afloat(here):
+        if caught or not sail.afloat(here):
             pass
         elif party_first and not weathered:
             rolled = len(dice.log)
@@ -2230,11 +2259,14 @@ class D20DR:
             changes.notes.append("The sea fight is over.")
         else:
             changes.notes.append(seafight.snapshot(sail))
+        if sail.spot(here).get("gone"):  # nor does any other hunter follow (D-298)
+            pursuit.leave(self.pack, changes, here)
         for foe in sail.fight["foes"]:  # who sailed off is no longer alongside
             if foe in changes and (sail.spot(foe).get("gone") or sail.spot(here).get("gone")):
                 others.forget(changes, foe, IN_SIGHT_OF)
         summary = f"{who} commands the ship's turn"
-        told = {"test_label": "", "slip": sail.told or [("Guns", "no shots fired")]}
+        told_now = [*([ran] if ran else []), *(sail.told or [("Guns", "no shots fired")])]
+        told = {"test_label": "", "slip": told_now}
         details = {"notes": changes.notes, **told}
         return Resolution(True, summary, deltas=changes.deltas, details=details)
 
@@ -2267,6 +2299,9 @@ class D20DR:
             raise IntentError(f"unknown rest {length!r}")
         if state.get("fight"):
             return Resolution(False, f"{changes.name(action.actor)} can't rest mid-fight")
+        here = ships.ship_place(state, (state.get("scene") or {}).get("location"))
+        if here is not None and (why := pursuit.held(self.pack, changes, here)):
+            return Resolution(False, f"No one can rest: {why}")
         rest = self.pack.rest
         resters = [
             pc

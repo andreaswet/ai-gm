@@ -18,7 +18,7 @@ from aigm.core.hexes import Hex
 from aigm.core.state import IN_SIGHT_OF, SIGHTED
 from aigm.dice import Dice
 from aigm.ruleset import JSON, Action, Bar, Button, IntentError, Panel, PanelRow
-from aigm.rulesets.d20_dr import fight, seafight, ships, voyage, yard
+from aigm.rulesets.d20_dr import fight, pursuit, seafight, ships, voyage, yard
 from aigm.rulesets.d20_dr.guns import BROADSIDES
 from aigm.rulesets.d20_dr.sheet import Changes
 
@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from aigm.rulesets.d20_dr.seafight import Sail
 
 BUTTON = "sea:"
+AWAY = BUTTON + "away"
 WAYS = ("broadside", "close", "board", "ram", "repair", "away", "wait")
 
 
@@ -329,7 +330,7 @@ def _buttons(sail: Sail, actor: str) -> tuple[Button, ...]:
         )
     )
     clear = "clear this round" if _way_out(sail) else ""
-    out.append(Button(BUTTON + "away", "Break away", roll=clear))
+    out.append(Button(AWAY, "Break away", roll=clear))
     return tuple(out)
 
 
@@ -384,6 +385,8 @@ def alongside(pack: RulesPack, state: JSON, actor: str) -> Panel | None:
     beaten = [eid for eid, block in beside.items() if given_up(block)]
     names = {eid: changes.name(eid) for eid in beside}
     state_of = {e: "surrendered" if beside[e].get("broken") else "derelict" for e in beaten}
+    hunting = pursuit.hunters(pack, changes, mine)
+    state_of |= dict.fromkeys(hunting, "hunts you")
     rows = [_hull(mine, changes.name(mine), ours)]
     rows += [_hull(eid, names[eid], block, state_of.get(eid, "")) for eid, block in beside.items()]
     fresh = [eid for eid in beside if eid not in beaten]
@@ -393,6 +396,9 @@ def alongside(pack: RulesPack, state: JSON, actor: str) -> Panel | None:
             out.append(Button(f"{BUTTON}{way}:{eids[0]}", label))
         elif eids:
             out.append(Button(BUTTON + way, label, options=tuple((e, names[e]) for e in eids)))
+    if hunting and ours["hp"] > 0 and not ours.get("broken"):
+        odds = pursuit.chance(pack, changes, mine)
+        out.append(Button(AWAY, "Break away", roll=f"{odds}% to escape"))
     one = next(iter(names.values()))
     heading = f"{one} alongside" if len(beside) == 1 else f"{len(beside)} ships alongside"
     return Panel(heading, tuple(rows), tuple(out), docked=True)

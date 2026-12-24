@@ -15,7 +15,7 @@ from aigm.core.delta import ENTITY_ID, PlaceLinkError
 from aigm.core.events import delta_to_json
 from aigm.core.names import entity_title
 from aigm.core.standing import STANDING
-from aigm.core.state import IN_SIGHT_OF, LAST_PLACE, SIGHTED
+from aigm.core.state import HUNTING, IN_SIGHT_OF, LAST_PLACE, SIGHTED
 from aigm.pipeline.apply import _apply_checked, _is_place_create
 from aigm.ruleset import ALLY, FOE_AIM, FOE_BREAKS, FOE_PURPOSE, JSON, Ruleset, StateDelta
 
@@ -43,6 +43,7 @@ CODE_ONLY = (
     "at",  # a made place's spot on a world map, picked by code (D-217)
     IN_SIGHT_OF,  # what is met at sea (D-246, D-248)
     SIGHTED,
+    HUNTING,
     "lead",  # a made place's lead and what was told of it (D-217)
     "lead_area",
     "lead_near",

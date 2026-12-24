@@ -1190,6 +1190,19 @@ class ShipHold:
 
 
 @runtime_checkable
+class Pursuers(Protocol):
+    """Optional: ships that won't let the party's sail on (D-298)."""
+
+    def pursuers(self, state: JSON) -> tuple[str, ...]:
+        """The place IDs of those alongside, outside a fight."""
+        ...
+
+    def let_go(self, ship: str, state: JSON) -> list[StateDelta]:
+        """One of them gives up on the party."""
+        ...
+
+
+@runtime_checkable
 class CargoHolds(Protocol):
     """Optional: ships whose cargo the GM picks and code counts (D-264, D-268)."""
 

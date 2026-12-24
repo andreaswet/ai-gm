@@ -18,7 +18,7 @@ from dataclasses import dataclass, field, replace
 from itertools import accumulate, pairwise
 
 from aigm.core.standing import FLAG, friendly
-from aigm.core.state import IN_SIGHT_OF, SIGHTED
+from aigm.core.state import HUNTING, IN_SIGHT_OF, SIGHTED
 from aigm.core.terrain import Point, Terrain, along, bearing, distance
 from aigm.dice import Dice, Roll
 from aigm.ruleset import JSON, IntentError, Passage, Resolution, Sight, StateDelta
@@ -340,6 +340,8 @@ class Voyage:
                     ends = (name, other.name) if chased else (other.name, name)
                     notes.append(f"{ends[0]} comes up with {ends[1]}.")
                     others.forget(changes, other.id, SIGHTED)
+                    if other.mind == "hunts":  # it won't let the party go for free (D-298)
+                        changes.set(other.id, HUNTING, True)
                     self.beside[other.id] = other.lie(now, run.point)
                 elif self._far(other) > self._sight():
                     if other is self.quarry and stop == "ordered":

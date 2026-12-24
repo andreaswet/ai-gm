@@ -395,6 +395,15 @@ def test_prisoners_sign_on_go_free_or_are_handed_over(rs):
         _hand(rs, after, way="free")
 
 
+def test_the_player_is_warned_of_prisoners_left_behind(rs):
+    state = _state(rs, {"captives": 20}, {"type": "skiff", "crew": 1})
+    room = rs.pack.ships["skiff"].crew_max
+    warned = _button(rs, state, "prize:command").confirm
+    assert f"She has room for only {room} of your 20 prisoners." in warned
+    after = _press(rs, state, "prize:command", "adrift")
+    assert _ship(rs, after, "raven")["captives"] == room
+
+
 def test_prisoners_come_along_when_the_party_takes_command(rs):
     state = _state(rs, {"captives": 7, "willing": 2}, {"crew": 3})
     after = _press(rs, state, "prize:command", "adrift")

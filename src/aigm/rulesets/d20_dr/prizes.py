@@ -410,6 +410,9 @@ def _lost_by_command(pair: Lashed, mine: str) -> list[str]:
     said, crew, cargo = [], pair.block["crew"], pair.block["cargo"]
     if pair.fits < crew:
         said.append(f"She has room for only {pair.fits} of your {crew} crew.")
+    prisoners = captives.held(pair.block)
+    if (berths := pair.theirs["crew_max"]) < prisoners:
+        said.append(f"She has room for only {berths} of your {prisoners} prisoners.")
     if (room := max(0, hold.free(pair.theirs))) < cargo:
         said.append(
             f"She has room for {room} of your {cargo} cargo; the rest stays on {mine}."

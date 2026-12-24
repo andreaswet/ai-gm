@@ -117,6 +117,7 @@ from aigm.ruleset import (
     BREAK_POINTS,
     CREATURE_WORDS,
     DANGER_WORDS,
+    FIGHTS_AS,
     ITEM_NAMES,
     JSON,
     START_FOE,
@@ -2229,7 +2230,8 @@ class D20:
         char = changes[foe.id]
         if "attack" in char or "foe_kind" in char:
             return
-        kind = foe.kind or ""
+        own = char.get(FIGHTS_AS)  # the setting's person has their own sheet (D-334)
+        kind = (own if own in self.pack.foes else foe.kind) or ""
         if self.pack.foes and kind not in self.pack.foes:
             fallback = next(k for k, s in self.pack.foes.items() if s.creature != "monster")
             logger.warning("no foe sheet %r for %r; using %r", foe.kind, foe.id, fallback)

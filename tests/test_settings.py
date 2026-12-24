@@ -308,6 +308,17 @@ def test_running_campaign_gains_new_pack_places_on_load(pack: Path, tmp_path: Pa
     assert [p.id for p in reopened.scene_snapshot().place_chain] == ["saltgate", "saltmarch"]
 
 
+def test_a_person_may_name_the_foe_sheet_they_fight_with(pack: Path) -> None:
+    manifest = pack / "setting.toml"
+    person = '\n[[people]]\nid = "brin"\nname = "Brin"\nhome = "alderbank"\nfights_as = '
+    text = manifest.read_text()
+    manifest.write_text(text + person + '"reeve"\n')
+    assert load_setting_pack(pack).people[-1].attrs["fights_as"] == "reeve"
+    manifest.write_text(text + person + "3\n")
+    with pytest.raises(SettingPackError, match="fights_as"):
+        load_setting_pack(pack)
+
+
 def test_a_grown_pack_skips_places_under_a_made_up_place_with_the_same_id() -> None:
     region = Entity("saltmarch", "place", {"scale": "region"})
     town = Entity("saltgate", "place", {"scale": "location", "inside": "saltmarch"})

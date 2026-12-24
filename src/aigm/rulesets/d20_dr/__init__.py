@@ -23,6 +23,7 @@ from aigm.dice import BACKGROUND, Dice
 from aigm.ruleset import (
     ALLY,
     DANGER_WORDS,
+    FIGHTS_AS,
     FOE_BREAKS,
     ITEM_WEAR,
     JSON,
@@ -912,7 +913,7 @@ class D20DR:
 
     def _foe_kinds(self) -> JSON:
         """The foe kinds the intent AI picks from on a foe's first fight (D-054)."""
-        foes = self.pack.gear.foes
+        foes = {k: foe for k, foe in self.pack.gear.foes.items() if not foe.unique}
         if not foes:
             return {}
         return {
@@ -1043,7 +1044,8 @@ class D20DR:
         if sheet.hp(char) is not None:
             return
         name = changes.name(foe.id)
-        kind = self.pack.gear.foes.get(foe.kind or "")
+        foes = self.pack.gear.foes
+        kind = foes.get(char.get(FIGHTS_AS) or "") or foes.get(foe.kind or "")
         if kind is not None:
             values = fight.foe_values(kind, max(1, sheet.roll(dice, kind.hp, f"{name} HP")))
             for key, value in values.items():

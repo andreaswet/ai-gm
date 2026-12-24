@@ -61,6 +61,16 @@ def test_a_new_foe_gets_the_sheet_of_the_kind_the_ai_names() -> None:
     assert "attack" not in sheet and "danger" not in sheet
 
 
+def test_a_settings_person_has_their_own_sheet_whatever_kind_the_ai_names() -> None:
+    boss = {"kind": "character", "name": "Holm", "fights_as": "reeve"}
+    for foe in (Foe("boss"), Foe("boss", kind="cutpurse")):
+        assert _sheet(_fight(_state(boss=boss), foe), "boss")["foe_kind"] == "reeve"
+    lost = _state(boss={**boss, "fights_as": "not in the pack"})
+    assert _sheet(_fight(lost, Foe("boss", kind="marsh-hound")), "boss")["foe_kind"] == (
+        "marsh-hound"
+    )
+
+
 def test_a_sheet_brings_its_optional_entries() -> None:
     state = _state(boss={"kind": "character", "name": "Reeve Holm"})
     sheet = _sheet(_fight(state, Foe("boss", kind="reeve")), "boss")

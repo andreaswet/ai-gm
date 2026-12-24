@@ -31,6 +31,10 @@ so dropping and picking up repairs nothing (D-250)."""
 START_FOE = "start_foe"
 """The attribute holding a start foe's kind from the rules pack (D-129)."""
 
+FIGHTS_AS = "fights_as"
+"""The attribute holding the foe kind from the rules pack that a setting's person fights as,
+whatever kind the GM gives them (D-334)."""
+
 START_DISTANCE = "start_distance"
 """The attribute holding how far, in meters, a start foe stands when the fight begins (#620)."""
 

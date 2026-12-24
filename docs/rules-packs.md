@@ -97,7 +97,9 @@ lower case, with spaces and other signs turned into hyphens. A kin called
 - `[disease]` (issue #363) gives `damage = [dice, sides]`, the sick `condition`
   and an optional `herbs` item that gives a carer a boon. Each
   `[diseases.<name>]` has a `virulence`.
-- `[foes.<kind>]` (D-054) is a foe sheet. A monster's sheet has six `attacks` rows,
+- `[foes.<kind>]` (D-054) is a foe sheet. A setting's person can fight with one
+  (`fights_as` in the setting pack, D-334); in a d20_dr pack `unique = true` keeps such a
+  sheet out of the list the GM picks from for others. A monster's sheet has six `attacks` rows,
   rolled by code. A row has `text` and may have `damage` and `type`, `effect`
   (`knock_down`, `push` with meters, `condition`, `fear`, `poison`, `disease`, `held`,
   or `rally`: the others on its side get a boon on attacks until its next turn, D-208),

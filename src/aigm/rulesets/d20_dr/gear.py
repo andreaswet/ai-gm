@@ -13,7 +13,8 @@
   never breaks), ``armor``, ``dr_to_hit``, ``dr_to_defend``, ``per_round`` attacks, the
   ``attacks`` rows (``name``, ``damage``, ``gun``, ``range`` in feet, ``area``, ``on_hit``,
   ``text``),
-  ``creature``, ``leader``, ``rise``, ``terrify``, ``text``.
+  ``creature``, ``leader``, ``rise``, ``terrify``, ``text``, ``unique`` (one person's own
+  sheet, which the GM isn't offered for anyone else).
 - Weapons may have an ``on_hit`` row too. Conditions, ``on_hit``, ``rise`` and ``terrify``:
   see :mod:`aigm.rulesets.d20_dr.effects`.
 """
@@ -112,6 +113,8 @@ class FoeSheet:
     wears: str = ""
     """The armor it has on, by the pack's name (D-291)."""
     penniless: bool = False
+    unique: bool = False
+    """One person's own sheet, so the GM isn't offered it for anyone else (D-334)."""
 
 
 @dataclass(frozen=True)
@@ -284,4 +287,5 @@ def _foe(
         terrify=read_on_hit(row.get("terrify"), f"{where}.terrify", conditions),
         wears=wears,
         penniless=_bool(row, "penniless", where),
+        unique=_bool(row, "unique", where),
     )

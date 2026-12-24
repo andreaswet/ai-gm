@@ -45,6 +45,13 @@ def sunsets(clock: int, units: tuple[ClockUnit, ...]) -> int:
     return (clock - dusk) // units[-1].size + 1
 
 
+def _lies_at(state: GameState, eid: str) -> str | None:
+    """Where a body is: with the party while it is in the scene, else where it was last."""
+    if eid in state.scene.present:
+        return state.scene.location
+    return state.entities[eid].attrs.get(LAST_PLACE)
+
+
 def is_lifted(state: GameState) -> bool:
     return "lifted" in _record(state)
 
@@ -68,7 +75,7 @@ def _fallen(
         and dead(state, eid)
         and eid not in up.union(pcs)
         and WAS_HERO not in who.attrs
-        and curse.region in {p.id for p in state.place_chain(who.attrs.get(LAST_PLACE))}
+        and curse.region in {p.id for p in state.place_chain(_lies_at(state, eid))}
         and (eid in curse.returns or (RISEN_FROM not in who.attrs and ruleset.can_rise(who.attrs)))
     }
 
@@ -80,7 +87,7 @@ def death_notes(
     units: tuple[ClockUnit, ...],
     pcs: Collection[str],
 ) -> list[StateDelta]:
-    """Keep by which sunset each of the dead fell."""
+    """Keep by which sunset each of the dead fell. Run it before time moves on."""
     return _noted(state, _fallen(state, curse, ruleset, units, pcs))
 
 
@@ -109,7 +116,7 @@ def curse_deltas(
         attrs, back = state.entities[eid].attrs, curse.returns.get(eid)
         if state.fight or fell >= sunsets(state.clock, units):
             continue
-        if back is None and attrs.get(LAST_PLACE) != here:
+        if back is None and _lies_at(state, eid) != here:
             continue
         del died[eid]
         name, up = entity_title(attrs) or eid, eid
@@ -121,7 +128,8 @@ def curse_deltas(
             while up in state.entities:
                 up += "_"
             foe = {"kind": "character", **_risen(eid, name, curse.rises_as, here)}
-            deltas.append(StateDelta("remove", eid, LAST_PLACE))
+            if LAST_PLACE in attrs:
+                deltas.append(StateDelta("remove", eid, LAST_PLACE))
             deltas.append(StateDelta("create", up, "", foe))
         lies, stands = eid in state.scene.present, back in (None, here)
         if lies and not (stands and up == eid):  # no body lies there now

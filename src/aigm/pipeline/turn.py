@@ -2149,6 +2149,15 @@ class TurnPipeline:
             rows = _also_rows(also, parts)
             resolution = replace(resolution, details={**resolution.details, "also": rows})
 
+        # Who fell on cursed land just now, before a later round or a walk passes a sunset
+        # (D-336). It is part of the result, which is all that a press in a fight saves.
+        if resolution is not None and not telling:
+            party, units = new_state.pcs(self.player_id), self.ruleset.clock_units()
+            fell = death_notes(new_state, self.curse, self.ruleset, units, party)
+            noted: list[StateDelta] = []
+            new_state = _apply_scene(self.ruleset, new_state, fell, turn, noted, dropped)
+            resolution = replace(resolution, deltas=[*resolution.deltas, *noted])
+
         # A press in a fight, or one for plain business, is settled here, with no model call.
         # The rest of the turn is played once, over all of them, when the GM tells them
         # (D-253, D-294).

@@ -2,6 +2,7 @@
 
 import json
 import shutil
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -83,7 +84,11 @@ def test_who_dies_there_gets_up_once_the_sun_has_set() -> None:
 def test_one_killed_in_a_fight_leaves_no_body_behind() -> None:
     state = _state()
     state.scene.present += ["miller", "lord"]  # where a fight leaves its dead
-    state = _killed(_killed(state, "miller", 0), "lord", 0)
+    del state.entities["miller"].attrs[LAST_PLACE]  # nothing but the scene says where
+    for eid in ("miller", "lord"):
+        state.entities[eid].attrs["dead"] = True
+    for delta in death_notes(state, CURSE_, DR, UNITS, ["pc"]):
+        state = apply_delta(state, delta)
     state, names = _on(state, DUSK)
     assert names == ["The miller"] and state.scene.present == ["pc", "miller_risen"]
     state = _killed(state, "miller", DUSK)  # the body is seen again after all
@@ -226,6 +231,33 @@ def test_a_killed_man_gets_up_in_a_campaign_until_the_curse_ends(tmp_path: Path)
     game, sent = turn(kill, {})
     assert "The fog tears open" in sent
     assert "The fog tears open" not in turn(kill, {})[1]  # told once
+
+
+def test_a_kill_in_a_fight_is_noted_with_the_press_that_did_it(tmp_path: Path) -> None:
+    path = tmp_path / "c.sqlite3"
+    given = {"providers_factory": fake_providers, "data_dir": _data(tmp_path)}
+    CampaignSession.create(
+        path, "d20_dr", "Ann", 2, setting_id="brackenreach", rules_pack="sample", **given
+    )
+    with sqlite3.connect(path) as db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        state["scene"] |= {"location": "east_landing", "present": ["player", "osk_ferryman"]}
+        state["entities"]["osk_ferryman"] |= {"hp": 1, "max_hp": 1, "foe_kind": "wolf"}
+        state["entities"]["player"] |= {"hp": 90, "max_hp": 90}
+        state["fight"] = {"first": "pcs", "round": 1, "foes": ["osk_ferryman"]}
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    game = CampaignSession.open(path, **given)
+    for _ in range(30):
+        game.press_turn("attack", "osk_ferryman")
+        if game._state.entities["osk_ferryman"].attrs.get("dead"):
+            break
+        if game.telling_due():
+            game.tell()
+    # Before the fight is told, so a sunset that passes until then counts.
+    assert game.telling_due() and game._state.campaign[CURSE] == {"died": {"osk_ferryman": 0}}
+    again = CampaignSession.open(path, **given)
+    assert again._state.campaign[CURSE] == {"died": {"osk_ferryman": 0}}
 
 
 @pytest.mark.parametrize(

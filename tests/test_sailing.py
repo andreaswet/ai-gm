@@ -213,10 +213,106 @@ def test_stores_go_down_at_midnight_and_running_out_stops_the_ship(
     held = _course(pack, rules, state, "thorn_landing")
     after, done = _sail(rules, state, held)
     assert (done.stop, done.clock) == ("event", DAY)
-    assert done.resolution.details["notes"] == ["The food has run out."]
+    assert done.resolution.details["notes"] == [
+        "The food has run out. The crew starts to die in 8 days."
+    ]
     ship = after.entities["gull"].attrs["ship"]
     assert (ship["food"], ship["water"]) == (0, 89)
     assert "inside" not in after.entities["gull"].attrs  # out of the harbour and its island
+
+
+def _dry(pack: SettingPack, rules: D20DR, **stores: int) -> tuple[GameState, dict]:
+    """The Gull with little left aboard, on a long course over open sea."""
+    state = _state(pack, rules, **{"food": 90, "water": 90, "rum": 90, **stores})
+    state.entities["ann"].attrs["hp"] = 6
+    corner = pack.atlas.maps["isles"].point((13, 0))  # type: ignore[union-attr]
+    held = _course(pack, rules, state, None, *(corner, (100000, 100000)) * 12)
+    assert held is not None
+    return state, held
+
+
+def _crew(rules: D20DR, state: GameState) -> int:
+    ship = state.entities["gull"].attrs["ship"]
+    return ship.get("crew", rules.pack.ships["cog"].crew_max)
+
+
+def _on(rules: D20DR, state: GameState, until: int | None = None):
+    """The ship holds its course."""
+    return _sail(rules, state, state.entities["gull"].attrs["ship"]["course"], until=until)
+
+
+def test_the_crew_dies_of_thirst_after_a_warning(pack: SettingPack, rules: D20DR) -> None:
+    rules = _calm(0, rules)
+    state, held = _dry(pack, rules, water=1)
+    crew = _crew(rules, state)
+    dry, done = _sail(rules, state, held)
+    assert (done.stop, done.clock) == ("event", DAY)
+    assert done.resolution.details["notes"] == [
+        "The water has run out. The crew starts to die in 3 days."
+    ]
+    helm = helm_of(rules, dry, pack.atlas)
+    assert helm is not None and ("Water", "none, deaths in 3 days") in helm.facts
+    dying, done = _on(rules, dry)
+    assert (done.stop, done.clock) == ("event", 4 * DAY)  # two whole days without cost nothing
+    first = -(-crew // 5)
+    assert _crew(rules, dying) == crew - first
+    assert f"{first} of the crew" in done.resolution.details["notes"][0]
+    assert 1 <= dying.entities["ann"].attrs["hp"] < 6
+    helm = helm_of(rules, dying, pack.atlas)
+    assert helm is not None and ("Water", "none, the crew is dying") in helm.facts
+    # Going on is the player's choice; the characters suffer but live.
+    last, done = _on(rules, dying, dying.clock + 30 * DAY)
+    assert f"{crew - first} of the crew die of thirst." in done.resolution.details["notes"]
+    helm = helm_of(rules, last, pack.atlas)
+    assert helm is not None and ("Water", "none") in helm.facts
+    assert _crew(rules, last) == 0 and last.entities["ann"].attrs["hp"] == 1
+
+
+def test_the_hands_on_a_prize_die_of_thirst_too(pack: SettingPack, rules: D20DR) -> None:
+    rules = _calm(0, rules)
+    state, held = _dry(pack, rules, water=0)
+    ship = {"type": "cog", "crew": 5}
+    raven = {"name": "The Raven", "scale": "area", "ship": ship}
+    state.entities["raven"] = Entity("raven", "place", raven)
+    state.entities["gull"].attrs["ship"] |= {"brings": "raven", "crew": 10}
+
+    def hands(state: GameState) -> tuple[int, int]:
+        return _crew(rules, state), state.entities["raven"].attrs["ship"]["crew"]
+
+    dying, _ = _sail(rules, state, held)
+    assert hands(dying) == (8, 4)  # one in five of fifteen
+    last, done = _on(rules, dying, dying.clock + 30 * DAY)
+    assert hands(last) == (0, 0)
+    assert "12 of the crew die of thirst." in done.resolution.details["notes"]
+
+
+def test_hunger_is_slower_and_water_ends_the_thirst(pack: SettingPack, rules: D20DR) -> None:
+    rules = _calm(0, rules)
+    state, held = _dry(pack, rules, food=0)
+    crew = _crew(rules, state)
+    after, done = _sail(rules, state, held)
+    assert (done.stop, done.clock) == ("event", 8 * DAY)
+    assert _crew(rules, after) == crew - -(-crew // 10)
+    assert "of hunger." in done.resolution.details["notes"][0]
+    after.entities["gull"].attrs["ship"]["food"] = 20
+    fed, done = _on(rules, after, after.clock + 5 * DAY)
+    assert _crew(rules, fed) == _crew(rules, after)
+    assert not fed.entities["gull"].attrs["ship"]["dry"]
+
+
+def test_thirst_is_over_in_port_and_the_same_however_often_the_ship_stops(
+    pack: SettingPack, rules: D20DR
+) -> None:
+    rules = _calm(0, rules)
+    state, held = _dry(pack, rules, water=0)
+    whole, _ = _on(rules, _sail(rules, state, held)[0], 8 * DAY)
+    cut, _ = _sail(rules, state, held, until=40001)
+    while cut.clock < 8 * DAY:
+        cut, _ = _on(rules, cut, min(cut.clock + 40001, 8 * DAY))
+    assert whole.to_json() == cut.to_json()
+    state = _state(pack, rules, water=0)
+    after, done = _sail(rules, state, _course(pack, rules, state, "thorn_landing"))
+    assert done.stop == "arrived" and not after.entities["gull"].attrs["ship"]["dry"]
 
 
 def test_a_day_ends_even_when_the_ship_arrives_at_midnight(pack: SettingPack, rules: D20DR) -> None:

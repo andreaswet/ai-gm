@@ -9,15 +9,23 @@ run out lowers the crew's skill, as does a battered hull or too small a crew.
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+
 from aigm.core import entity_title
 from aigm.core.state import PLACE_SCALES
 from aigm.dice import Dice
 from aigm.ruleset import JSON, IntentError
-from aigm.rulesets.d20_dr import yard
+from aigm.rulesets.d20_dr import sheet, yard
+from aigm.rulesets.d20_dr.rolls import Roll
 from aigm.rulesets.d20_dr.sea import HEADINGS, STORES, Sea
 from aigm.rulesets.d20_dr.sheet import DAY, Changes
 
-VOYAGE = "voyage"
+VOYAGE, DRY = "voyage", "dry"
+WITHOUT = {"water": (2, 5), "food": (7, 10)}
+"""The stores a crew can't live without (D-299): how many days it lasts with none, and of how
+many one then dies each day."""
 
 
 def shape(sea: Sea | None, block: JSON, clock: int = 0) -> list[tuple[str, str, int]]:
@@ -112,24 +120,96 @@ def speed_on(sea: Sea, held: JSON, block: JSON, heading: str, clock: int) -> tup
 
 
 def stores_left(block: JSON) -> tuple[tuple[str, str], ...]:
-    """The days of each store, for the player."""
-    return tuple(
-        (store.capitalize(), f"{days} day{'' if days == 1 else 's'}")
-        for store in STORES
-        if type(days := block.get(store, 0)) is int
-    )
+    """The days of each store, for the player, and when the crew dies for want of one."""
+    out = []
+    for store in STORES:
+        days = block.get(store, 0)
+        if type(days) is not int:
+            continue
+        words = _days(days)
+        if not days and store in WITHOUT:
+            due = _due(block, store)
+            words = f"none, deaths in {_days(due)}" if due > 0 else "none, the crew is dying"
+            words = words if block["crew"] else "none"
+        out.append((store.capitalize(), words))
+    return tuple(out)
+
+
+def _days(count: int) -> str:
+    return f"{count} day{'' if count == 1 else 's'}"
+
+
+def _due(held: JSON, store: str) -> int:
+    """In how many days the first of the crew dies without ``store``."""
+    return WITHOUT[store][0] + 1 - (held.get(DRY) or {}).get(store, 0)
 
 
 def use_stores(held: JSON) -> list[str]:
-    """Take a day of each store from a ship's block; returns the ones that just ran out."""
-    out = []
+    """Take a day of each store from a ship's block, and count the days without; returns what
+    to say of the ones that just ran out."""
+    notes, dry = [], dict(held.get(DRY) or {})
     for store in STORES:
         left = held.get(store, 0)
         left = left if type(left) is int else 0
         held[store] = max(0, left - 1)
+        if store in WITHOUT:
+            dry[store] = 0 if left else dry.get(store, 0) + 1
         if left == 1:
-            out.append(store)
-    return out
+            dies = f" The crew starts to die in {_days(_due({}, store))}." if store in dry else ""
+            notes.append(f"The {store} has run out.{dies}")
+    held[DRY] = {store: days for store, days in dry.items() if days} or None
+    return notes
+
+
+@dataclass
+class Toll:
+    """What thirst and hunger cost on one stretch of a voyage (D-299), told in one line each."""
+
+    dead: Counter[str] = field(default_factory=Counter)
+    """Of the crew, by the cause."""
+    lost: Counter[tuple[str, str]] = field(default_factory=Counter)
+    """The HP of each character, by the cause."""
+
+    def day(
+        self, changes: Changes, held: JSON, crew: int, prize: tuple[str, JSON] | None,
+        aboard: Sequence[str], loss: Roll, dice: Dice,
+    ) -> bool:  # fmt: skip
+        """A day too long without water or food costs lives in the ``crew`` and among its hands
+        on the ``prize``, and HP of the characters ``aboard``, who live. Returns whether it is
+        the first such day."""
+        lacks = {store: _due(held, store) for store in WITHOUT if _due(held, store) <= 0}
+        if not lacks:
+            return False
+        away = prize[1]["crew"] if prize else 0
+        dead = max(-(-(crew + away) // WITHOUT[store][1]) for store in lacks)
+        if prize:  # she loses her share of them
+            there = dead * away // max(1, crew + away)
+            block = {**(changes[prize[0]].get("ship") or {}), "crew": away - there}
+            changes.set(prize[0], "ship", block)
+            held["crew"] = crew - (dead - there)
+        else:
+            held["crew"] = crew - dead
+        cause = "thirst" if "water" in lacks else "hunger"
+        self.dead[cause] += dead
+        for eid in aboard:
+            hp = sheet.hp(changes[eid]) or 0
+            if hp > 1:
+                lost = min(hp - 1, sheet.roll(dice, loss, f"{changes.name(eid)} {cause}"))
+                changes.set(eid, "hp", hp - lost)
+                self.lost[eid, cause] += lost
+        return 0 in lacks.values()
+
+    def words(self, changes: Changes) -> list[str]:
+        died = [
+            f"{dead} of the crew {'dies' if dead == 1 else 'die'} of {cause}."
+            for cause, dead in self.dead.items()
+            if dead
+        ]
+        hurt = [
+            f"{changes.name(eid)} loses {lost} HP to {cause}."
+            for (eid, cause), lost in self.lost.items()
+        ]
+        return died + hurt
 
 
 def sail_day(
@@ -140,24 +220,33 @@ def sail_day(
     params: JSON,
     dice: Dice,
     route: JSON | None = None,
-    beside: JSON | None = None,
+    prize: tuple[str, JSON] | None = None,
+    aboard: Sequence[str] = (),
+    loss: Roll | None = None,
 ) -> bool:
-    """One day at sea; returns whether the ship arrived. With the ship whose block is
-    ``beside`` it keeps company, so the slower of the two sets the pace."""
+    """One day at sea; returns whether the ship arrived. With a ``prize``, her ID and
+    block, it keeps company, so the slower of the two sets the pace."""
     trip = plan(changes, ship, block, params, route)
     notes, name = changes.notes, changes.name(ship)
     yard.stamp(changes, ship)
     hull = changes[ship].get("ship") or {}
     speed, foul = speed_on(sea, hull, block, trip["heading"], changes.clock)
-    if beside is not None:
-        speed = min(speed, speed_on(sea, beside, beside, trip["heading"], changes.clock)[0])
+    if prize is not None:
+        hers = speed_on(sea, prize[1], prize[1], trip["heading"], changes.clock)[0]
+        speed = min(speed, hers)
     if foul:
         notes.append(f"A foul hull: speed {foul:+d} until careened.")
     trip["done"] = min(trip["hexes"], trip["done"] + speed)
     held = dict(changes[ship].get("ship") or {})
-    notes += [f"The {store} has run out." for store in use_stores(held)]
+    notes += use_stores(held)
+    if loss is not None:
+        toll = Toll()
+        toll.day(changes, held, block["crew"], prize, aboard, loss, dice)
+        notes += toll.words(changes)
     arrived = trip["done"] >= trip["hexes"]
     held[VOYAGE] = None if arrived else trip
+    if arrived and trip["to"] in changes and changes[trip["to"]].get("scale") == "location":
+        held[DRY] = None  # there is water ashore, not in a region of sea
     changes.set(ship, "ship", held)
     port = changes.name(trip["to"]) if trip["to"] in changes else trip["to"]
     if arrived:

@@ -35,7 +35,7 @@ from typing import Any
 from aigm.ruleset import JSON, StateDelta
 from aigm.rulesets.d20_dr import hold
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
-from aigm.rulesets.d20_dr.sea import HEADINGS
+from aigm.rulesets.d20_dr.sea import HEADINGS, STORES
 
 WEAPONS = ("broadsides", "small_arms", "ram")
 COUNTS = (
@@ -74,6 +74,7 @@ KEYS = frozenset(
         "sells",
         "lies",
         "voyage",
+        "dry",
         "course",
         "hold",
         "loot",
@@ -288,6 +289,12 @@ def _value_ok(key: str, value: object, types: Mapping[str, ShipType]) -> bool:
         return value is None or type(value) is int and value >= 0
     if key == "luck":
         return type(value) is int and value >= 0
+    if key == "dry":  # the days without a store (D-299)
+        return value is None or (
+            isinstance(value, dict)
+            and set(value) <= set(STORES)
+            and all(type(days) is int and days > 0 for days in value.values())
+        )
     if key == "songs":
         return _songs_ok(value)
     if key == "boons":

@@ -19,6 +19,7 @@ const COLOURS := {
 	"mud": Color("66503a"), "road": Color("a08a68"), "gravel": Color("948b7c"),
 	"stone": Color("8f887c"), "rock": Color("857c70"), "cave": Color("6d665e"),
 	"snow": Color("dfe4e6"), "ice": Color("bcd6de"), "deck": Color("a17a4e"),
+	"hold": Color("80603f"), "cabin": Color("8f6a45"),
 	"floorboards": Color("a17a4e"), "hall": Color("a08a6c"), "cramped": Color("7d6a50"),
 	"door": Color("7a5b3c"), "ascent": Color("a9977a"),
 }

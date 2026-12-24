@@ -64,6 +64,7 @@ KEYS = frozenset(
         "upgrades",
         "sunk",
         "boarded",
+        "lies",
         "voyage",
         "course",
         "broken",
@@ -242,6 +243,12 @@ def _value_ok(key: str, value: object, types: Mapping[str, ShipType]) -> bool:
         return type(value) is bool
     if key == "boarded":
         return value is None or isinstance(value, str)
+    if key == "lies":  # how the ship it is lashed to lies: see :func:`seafight.beside`
+        return (
+            isinstance(value, dict)
+            and set(value) == {"starboard", "against"}
+            and all(type(v) is bool for v in value.values())
+        )
     if key == "voyage":
         return value is None or _voyage_ok(value)
     if key == "course":

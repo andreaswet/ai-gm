@@ -1,0 +1,251 @@
+# Deck plans of two made-up ship types, for tests and the sea play-test (D-261).
+# Bows to the left. "?" is water; "_" is no deck. A square is about 1.5 m, a level half that.
+title = "{ours} and {theirs}, lashed together"
+tags = { "=" = "plank", w = "deep_water", h = "hold", d = "deck", f = "foredeck", q = "quarterdeck", c = "cabin", x = "hatch" }
+sea = "w"
+sea_level = 2
+debris = ["splinters", "splinters", "fallen_spar"]
+
+[counts_as]
+deep_water = "water"
+hull = "wall"
+bulkhead = "wall"
+cabin_door = "door"
+cabin_window = "window"
+mast = "tree"
+cannon = "half_wall"
+crate = "half_wall"
+barrel = "half_wall"
+table = "half_wall"
+wheel = "half_wall"
+splinters = "rough"
+fallen_spar = "half_wall"
+
+# One deck over a hold, raised a little at the stern.
+[plans.cog]
+fits = ["ghost_cog"]
+grid = """
+????hhhhhhhhhhh
+??hhhhhhhhhhhhh
+?hhhhhhhhhhhhhh
+??hhhhhhhhhhhhh
+????hhhhhhhhhhh
+"""
+[[plans.cog.floors]]
+grid = """
+____ddddddddqqq
+__dddddxddddqqq
+ddddddddddddqqq
+__ddddddddxdqqq
+____ddddddddqqq
+"""
+heights = """
+000044444444566
+004444444444566
+444444444444566
+004444444444566
+000044444444566
+"""
+[plans.cog.edges]
+hull = [
+    "E1n", "E1w", "F1n", "G1n", "H1n", "I1n", "J1n", "K1n", "L1n", "M1n", "N1n", "O1n", "O1e",
+    "C2n", "C2w", "D2n", "O2e", "B3n", "B3s", "B3w", "O3e", "C4s", "C4w", "D4s", "O4e", "E5s",
+    "E5w", "F5s", "G5s", "H5s", "I5s", "J5s", "K5s", "L5s", "M5s", "N5s", "O5e", "O5s",
+  ]
+rail = [
+    "E1/1n", "E1/1w", "F1/1n", "G1/1n", "H1/1n", "I1/1n", "J1/1n", "K1/1n", "L1/1n", "M1/1n",
+    "N1/1n", "O1/1n", "O1/1e", "C2/1n", "C2/1w", "D2/1n", "O2/1e", "A3/1n", "A3/1s", "A3/1w",
+    "B3/1n", "B3/1s", "O3/1e", "C4/1s", "C4/1w", "D4/1s", "O4/1e", "E5/1s", "E5/1w", "F5/1s",
+    "G5/1s", "H5/1s", "I5/1s", "J5/1s", "K5/1s", "L5/1s", "M5/1s", "N5/1s", "O5/1e", "O5/1s",
+  ]
+[plans.cog.links]
+ladder = [["H2", "H2/1"], ["K4", "K4/1"]]
+[[plans.cog.objects]]
+at = "G3"
+name = "mast"
+[[plans.cog.objects]]
+at = "G3/1"
+name = "mast"
+[[plans.cog.objects]]
+at = "F1/1"
+name = "cannon"
+[[plans.cog.objects]]
+at = "J1/1"
+name = "cannon"
+[[plans.cog.objects]]
+at = "F5/1"
+name = "cannon"
+[[plans.cog.objects]]
+at = "J5/1"
+name = "cannon"
+[[plans.cog.objects]]
+at = "D2"
+name = "barrel"
+[[plans.cog.objects]]
+at = "L1"
+name = "barrel"
+[[plans.cog.objects]]
+at = "M2"
+name = "barrel"
+[[plans.cog.objects]]
+at = "I5"
+name = "crate"
+[[plans.cog.objects]]
+at = "J5"
+name = "crate"
+[[plans.cog.objects]]
+at = "E4"
+name = "crate"
+[[plans.cog.objects]]
+at = "N3/1"
+name = "wheel"
+
+# A hold, a gun deck with the captain's cabin at the stern, and the quarterdeck above it.
+[plans.warship]
+grid = """
+?????hhhhhhhhhhhhhhhhh
+???hhhhhhhhhhhhhhhhhhh
+?hhhhhhhhhhhhhhhhhhhhh
+?hhhhhhhhhhhhhhhhhhhhh
+?hhhhhhhhhhhhhhhhhhhhh
+???hhhhhhhhhhhhhhhhhhh
+?????hhhhhhhhhhhhhhhhh
+"""
+[[plans.warship.floors]]
+grid = """
+_____fddddddddddcccccc
+___fffddddddddddcccccc
+_fffffxdddddddddcccccc
+ffffffddddddddddcccccc
+_fffffddddddxdddcccccc
+___fffddddddddddcccccc
+_____fddddddddddcccccc
+"""
+heights = """
+0000054444444444444444
+0006654444444444444444
+0666654444444444444444
+6666654444444444444444
+0666654444444444444444
+0006654444444444444444
+0000054444444444444444
+"""
+[[plans.warship.floors]]
+grid = """
+________________qqqqqq
+________________qqqqqq
+________________qqqqqq
+________________qqqqqq
+________________qqqqqq
+________________qqqqqq
+________________qqqqqq
+"""
+heights = """
+0000000000000000888888
+0000000000000000888888
+0000000000000000888888
+0000000000000000888888
+0000000000000000888888
+0000000000000000888888
+0000000000000000888888
+"""
+[plans.warship.edges]
+hull = [
+    "F1n", "F1w", "G1n", "H1n", "I1n", "J1n", "K1n", "L1n", "M1n", "N1n", "O1n", "P1n", "Q1n",
+    "R1n", "S1n", "T1n", "U1n", "V1n", "V1e", "D2n", "D2w", "E2n", "V2e", "B3n", "B3w", "C3n",
+    "V3e", "B4w", "V4e", "B5s", "B5w", "C5s", "V5e", "D6s", "D6w", "E6s", "V6e", "F7s", "F7w",
+    "G7s", "H7s", "I7s", "J7s", "K7s", "L7s", "M7s", "N7s", "O7s", "P7s", "Q7s", "R7s", "S7s",
+    "T7s", "U7s", "V7e", "V7s", "Q1/1n", "R1/1n", "T1/1n", "U1/1n", "V1/1n", "V1/1e", "V2/1e",
+    "V6/1e", "Q7/1s", "R7/1s", "T7/1s", "U7/1s", "V7/1e", "V7/1s",
+  ]
+rail = [
+    "F1/1n", "F1/1w", "G1/1n", "H1/1n", "I1/1n", "J1/1n", "K1/1n", "L1/1n", "M1/1n", "N1/1n",
+    "O1/1n", "P1/1n", "D2/1n", "D2/1w", "E2/1n", "B3/1n", "B3/1w", "C3/1n", "A4/1n", "A4/1s",
+    "A4/1w", "B5/1s", "B5/1w", "C5/1s", "D6/1s", "D6/1w", "E6/1s", "F7/1s", "F7/1w", "G7/1s",
+    "H7/1s", "I7/1s", "J7/1s", "K7/1s", "L7/1s", "M7/1s", "N7/1s", "O7/1s", "P7/1s", "Q1/2n",
+    "Q1/2w", "R1/2n", "S1/2n", "T1/2n", "U1/2n", "V1/2n", "V1/2e", "V2/2e", "Q3/2w", "V3/2e",
+    "Q4/2w", "V4/2e", "Q5/2w", "V5/2e", "V6/2e", "Q7/2s", "Q7/2w", "R7/2s", "S7/2s", "T7/2s",
+    "U7/2s", "V7/2e", "V7/2s",
+  ]
+bulkhead = [
+    "Q1w", "Q2w", "Q3w", "Q5w", "Q6w", "Q7w", "Q1/1w", "Q2/1w", "Q3/1w", "Q5/1w", "Q6/1w",
+    "Q7/1w",
+  ]
+cabin_door = [
+    "Q4w", "Q4/1w",
+  ]
+cabin_window = [
+    "S1/1n", "V3/1e", "V4/1e", "V5/1e", "S7/1s",
+  ]
+[plans.warship.links]
+ladder = [["G3", "G3/1"], ["M5", "M5/1"]]
+stairs = [["P2/1", "Q2/2"], ["P6/1", "Q6/2"]]
+[[plans.warship.objects]]
+at = "I4"
+name = "mast"
+[[plans.warship.objects]]
+at = "I4/1"
+name = "mast"
+[[plans.warship.objects]]
+at = "O4"
+name = "mast"
+[[plans.warship.objects]]
+at = "O4/1"
+name = "mast"
+[[plans.warship.objects]]
+at = "H1/1"
+name = "cannon"
+[[plans.warship.objects]]
+at = "K1/1"
+name = "cannon"
+[[plans.warship.objects]]
+at = "N1/1"
+name = "cannon"
+[[plans.warship.objects]]
+at = "H7/1"
+name = "cannon"
+[[plans.warship.objects]]
+at = "K7/1"
+name = "cannon"
+[[plans.warship.objects]]
+at = "N7/1"
+name = "cannon"
+[[plans.warship.objects]]
+at = "J2"
+name = "crate"
+[[plans.warship.objects]]
+at = "K2"
+name = "crate"
+[[plans.warship.objects]]
+at = "J3"
+name = "crate"
+[[plans.warship.objects]]
+at = "N6"
+name = "crate"
+[[plans.warship.objects]]
+at = "O6"
+name = "crate"
+[[plans.warship.objects]]
+at = "T2"
+name = "crate"
+[[plans.warship.objects]]
+at = "F5"
+name = "barrel"
+[[plans.warship.objects]]
+at = "F6"
+name = "barrel"
+[[plans.warship.objects]]
+at = "L1"
+name = "barrel"
+[[plans.warship.objects]]
+at = "S6"
+name = "barrel"
+[[plans.warship.objects]]
+at = "T6"
+name = "barrel"
+[[plans.warship.objects]]
+at = "T4/1"
+name = "table"
+[[plans.warship.objects]]
+at = "R4/2"
+name = "wheel"

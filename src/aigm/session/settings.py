@@ -12,6 +12,7 @@ from pathlib import Path
 from threading import Lock
 
 from aigm.core.board import MAP_FIELDS, Board, BoardError, parse_board
+from aigm.core.decks import Decks, parse_decks
 from aigm.core.delta import DeltaError, validate_place
 from aigm.core.mapmaker import COAST, Kind, parse_kind
 from aigm.core.standing import ADJECTIVE, PORTS, RIVALS, STANDING
@@ -239,6 +240,8 @@ class SettingPack:
     """The powers that hold its ports, as groups in the world (D-256)."""
     place_kinds: tuple[Kind, ...] = ()
     """The kinds of place code makes fight maps of, each from its own file (D-245)."""
+    decks: Decks | None = None
+    """The ships' deck plans, for boarding fights (D-261)."""
 
     @property
     def has_map_tab(self) -> bool:
@@ -571,6 +574,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
     lore = load_lore(folder, errors)
     atlas = _atlas(folder, data.get("maps", []), [p.id for p in places], errors)
     place_kinds = _place_kinds(folder, data.get("place_kinds", []), places, atlas, errors)
+    decks = _decks(folder, data["decks"], errors) if "decks" in data else None
     if errors:
         raise SettingPackError(f"Setting {folder.name!r}", tuple(errors))
     assert name is not None
@@ -611,6 +615,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
         atlas=atlas,
         sparks=sparks,
         place_kinds=place_kinds,
+        decks=decks,
         nations=nations,
     )
 
@@ -682,6 +687,21 @@ def _place_kinds(
 def _place_kind(kind_id: str, text: str) -> Kind:
     """A kind from its file's text, kept between page loads: a pack is read afresh for each."""
     return parse_kind(kind_id, tomllib.loads(text))
+
+
+def _decks(folder: Path, name: object, errors: list[str]) -> Decks | None:
+    """Optional ``decks``: the file of the ships' deck plans, see :mod:`aigm.core.decks`."""
+    for text in _own_files(folder, "decks", [name], errors).values():
+        try:
+            return _deck_plans(text)
+        except ValueError as exc:
+            errors.append(str(exc))
+    return None
+
+
+@lru_cache(maxsize=8)
+def _deck_plans(text: str) -> Decks:
+    return parse_decks(tomllib.loads(text))
 
 
 def _atlas(folder: Path, files: object, place_ids: list[str], errors: list[str]) -> Atlas | None:

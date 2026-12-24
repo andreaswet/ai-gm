@@ -54,8 +54,8 @@ def test_the_panel_waits_beside_the_story_until_the_party_chooses(rs):
         ("Scuttle", True),
     ]
     assert [(r.id, r.detail) for r in shown.rows] == [
-        ("raven", "taken, hull 40 of 40"),
-        ("gull", "your ship, hull 40 of 40"),
+        ("raven", "taken, hull 40 of 40, crew 20"),
+        ("gull", "your ship, hull 40 of 40, crew 20"),
     ]
     for way in ("prize:command", "prize:scuttle"):  # hard to take back, so asked first
         assert next(b for b in shown.buttons if b.id == way).confirm
@@ -91,8 +91,8 @@ def test_winning_the_fight_on_deck_takes_the_ship(rs):
     action = Action("rest", "ann", {}, (Foe("mate"),))
     result = rs.resolve_attacks(action, None, state, Dice(1))
     assert "The Raven is taken." in result.details["notes"]
-    block = next(d.value for d in result.deltas if d.target == "raven" and d.path == "ship")
-    assert block["broken"] is True
+    block = [d.value for d in result.deltas if d.target == "raven" and d.path == "ship"][-1]
+    assert block["broken"] is True and block["crew"] == 19  # the mate is dead
 
 
 def test_casting_off_frees_both_ships_and_leaves_the_beaten_behind(rs):

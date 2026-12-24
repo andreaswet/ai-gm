@@ -7,10 +7,11 @@ does the whole of each. One that isn't taken can only be cast off from.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from aigm.core import decks
 from aigm.core.delta import SCENE_TARGET
 from aigm.core.names import entity_title
 from aigm.core.state import IN_SIGHT_OF, LAST_PLACE, SIGHTED
@@ -21,6 +22,7 @@ from aigm.rulesets.d20_dr.sheet import ROUND, Changes
 from aigm.rulesets.d20_dr.ships import ShipType
 
 if TYPE_CHECKING:
+    from aigm.rulesets.d20_dr.ground import Ground
     from aigm.rulesets.d20_dr.pack import RulesPack
 
 BUTTON = "prize:"
@@ -74,6 +76,59 @@ def lashed(
     return Lashed(mine, block, other, theirs)
 
 
+def ships_of(pair: Lashed, changes: Changes, state: JSON) -> decks.Lashed:
+    """The two ships as the map of a fight across them needs them (D-261)."""
+
+    def ship(place: str, block: JSON) -> decks.Ship:
+        worn = 100 * (block["max_hp"] - block["hp"]) // block["max_hp"]
+        return decks.Ship(place, block["type"], _title(changes, place), worn)
+
+    lies = pair.block.get("lies") or {}
+    here = ships.ship_place(state, (state.get("scene") or {}).get("location"))
+    return decks.Lashed(
+        ship(pair.mine, pair.block),
+        ship(pair.other, pair.theirs),
+        starboard=lies.get("starboard", True),
+        against=lies.get("against", False),
+        aboard=here == pair.other,
+    )
+
+
+def losses(
+    changes: Changes,
+    state: JSON,
+    actor: str,
+    pack: RulesPack,
+    fight_now: JSON,
+    foes: Sequence[str],
+) -> JSON:
+    """The dead among ``foes`` are taken off the other ship's crew; the fight that is
+    returned keeps who was counted. Heroes and companions are no part of a crew's number."""
+    pair = lashed(changes, state, actor, pack.ships)
+    counted = fight_now.get("lost") or []
+    fresh = [eid for eid in foes if eid not in counted and sheet.is_dead(changes[eid])]
+    if pair is None or not fresh:
+        return fight_now
+    left = max(0, pair.theirs["crew"] - len(fresh))
+    _set(changes, pair.other, crew=left)
+    changes.notes.append(f"{changes.name(pair.other)} has {left} of her crew left.")
+    return {**fight_now, "lost": [*counted, *fresh]}
+
+
+def end_aboard(changes: Changes, state: JSON, actor: str, pack: RulesPack, ground: Ground) -> None:
+    """When a fight across two ships ends, the party is on the ship the hero stands on."""
+    pair = lashed(changes, state, actor, pack.ships)
+    if pair is None or actor not in ground.at:
+        return
+    both = ships_of(pair, changes, state)
+    over = decks.on_theirs(ground.board, ground.at[actor], both)
+    if over is None or ground.board.id != both.map_id or over == both.aboard:
+        return
+    ship = pair.other if over else pair.mine
+    changes.deltas.append(StateDelta("set", SCENE_TARGET, "location", ship))
+    changes.notes.append(f"The party is aboard {changes.name(ship)}.")
+
+
 def won(changes: Changes, state: JSON, actor: str, pack: RulesPack) -> None:
     """A fight on deck ends with no enemy standing: the ship lashed to the party's is taken."""
     pair = lashed(changes, state, actor, pack.ships)
@@ -122,7 +177,11 @@ def panel(state: JSON, actor: str, types: Mapping[str, ShipType]) -> Panel | Non
         ),
     )
     rows = tuple(
-        PanelRow(eid, _title(changes, eid), f"{detail}, hull {block['hp']} of {block['max_hp']}")
+        PanelRow(
+            eid,
+            _title(changes, eid),
+            f"{detail}, hull {block['hp']} of {block['max_hp']}, crew {block['crew']}",
+        )
         for eid, block, detail in (
             (pair.other, pair.theirs, "taken" if pair.taken else "not taken"),
             (pair.mine, pair.block, "your ship"),

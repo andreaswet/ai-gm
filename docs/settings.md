@@ -516,6 +516,38 @@ Leave out `fits` to offer the kind everywhere. A piece may have `edges`, `floors
 `bush`, `rough` or `water` for the rules. A layout needs open ground with something to hide
 behind, and heights if someone should be able to stand higher.
 
+### Ships' decks
+
+Name one file of deck plans in `setting.toml`, `decks = "decks.toml"`, and a boarding is fought
+across both ships (D-261). The [sample](../playtests/settings/saltreach/decks.toml) shows two
+whole ships.
+
+```toml
+title = "{ours} and {theirs}, lashed together"   # what the map is called
+tags = { "=" = "plank", w = "deep_water", h = "hold", d = "deck" }
+counts_as = { deep_water = "water", hull = "wall", cannon = "half_wall", splinters = "rough" }
+# "=" names the planks; code lays them, so no plan draws one
+sea = "w"                     # which letter is the water round the ships
+sea_level = 2                 # levels the water lies above the hold's floor
+debris = ["splinters"]        # strewn about a ship by how much of its hull is lost
+
+[plans.sloop]                 # a ship type of the rules pack
+fits = ["tartane"]            # other types that use the same plan
+grid = """..."""              # the hold, bow to the left; ? is water
+edges = { hull = ["C1n"], rail = ["C1/1n"] }
+links = { ladder = [["D3", "D3/1"]] }
+objects = [{ at = "F1/1", name = "cannon" }]
+[[plans.sloop.floors]]        # the decks above it; _ is no deck
+grid = """..."""
+heights = """..."""
+```
+
+Every hold and deck must be reached by ladders, stairs or steps. Code lays the planks where both
+ships have an open side on the same floor, at most two levels apart, so give the main decks of all
+plans about the same height, and too far above the water to step down
+into it: a map where someone could walk into the water is refused. A plan is at most 38 squares long and 18 wide. A ship type without a
+plan is boarded without this map, as before.
+
 ### Made-up people, rumors and quests
 
 With `[sparks]`, the AI makes up the people, rumors, jobs and sea quests of any

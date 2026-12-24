@@ -22,7 +22,7 @@ static func of(name: String, kind: String, setting: String, edge := false) -> Me
 	var key := "%s/%s/%s/%s" % [setting, name, kind, edge]
 	if not _made.has(key):
 		var model := _model([setting + "/" + name, setting + "/" + kind, "shared/" + name, "shared/" + kind])
-		_made[key] = model if model != null else _plain_edge(kind) if edge else _plain(name, kind)
+		_made[key] = model if model != null else _plain_edge(name, kind) if edge else _plain(name, kind)
 	return _made[key]
 
 
@@ -69,14 +69,16 @@ static func _plain(name: String, kind: String) -> Mesh:
 
 
 ## Something on the line between two squares, along x.
-static func _plain_edge(kind: String) -> Mesh:
+static func _plain_edge(name: String, kind: String) -> Mesh:
 	var out := Builder.new()
+	var ship := name.contains("hull") or name.contains("bulkhead") or name.contains("cabin")
+	var stuff := WOOD.darkened(0.15) if ship else STONE
 	match kind:
 		"wall":
-			out.box(Vector3(SIDE + 0.2, WALL + 0.5, 0.2), Vector3(0, WALL / 2.0 - 0.25, 0), STONE)
+			out.box(Vector3(SIDE + 0.2, WALL + 0.5, 0.2), Vector3(0, WALL / 2.0 - 0.25, 0), stuff)
 		"window":
-			out.box(Vector3(SIDE + 0.2, 1.0, 0.2), Vector3(0, 0.0, 0), STONE)
-			out.box(Vector3(SIDE + 0.2, 0.15, 0.2), Vector3(0, WALL - 0.075, 0), STONE)
+			out.box(Vector3(SIDE + 0.2, 1.0, 0.2), Vector3(0, 0.0, 0), stuff)
+			out.box(Vector3(SIDE + 0.2, 0.15, 0.2), Vector3(0, WALL - 0.075, 0), stuff)
 			for x: float in [-0.7, 0.0, 0.7]:
 				out.box(Vector3(0.12, 0.6, 0.12), Vector3(x, 0.8, 0), DARK_WOOD)
 		"door", "open_door":
@@ -91,7 +93,7 @@ static func _plain_edge(kind: String) -> Mesh:
 				out.box(Vector3(0.09, 0.75, 0.09), Vector3(x, 0.37, 0), DARK_WOOD)
 			out.box(Vector3(SIDE, 0.09, 0.12), Vector3(0, 0.75, 0), WOOD)
 		_:
-			out.box(Vector3(SIDE, 1.0, 0.3), Vector3(0, 0.2, 0), STONE)
+			out.box(Vector3(SIDE, 1.0, 0.3), Vector3(0, 0.2, 0), stuff)
 	return out.mesh()
 
 

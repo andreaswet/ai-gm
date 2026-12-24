@@ -735,18 +735,29 @@ def party_turn(sail: Sail, actor: str, params: JSON, pcs: list[str]) -> None:
             if target is not None:
                 sail.falter(target, "being boarded")
                 sail.fight["boarded"] = target
-                sail.set_block(party, boarded=target)  # lashed together until they cast off
+                lies = beside(sail.spot(party), sail.spot(target))
+                sail.set_block(party, boarded=target, lies=lies)  # until they cast off
                 sail.set_block(target, boarded=party)
                 fights = sail.able(target) or sail.derelict(target)
                 sail.changes.notes.append(
                     f"The crew boards {sail.changes.name(target)}: "
                     + (
-                        "the fight goes on hand to hand, person against person."
+                        "the fight goes on hand to hand, person against person. "
+                        f"{sail.block(target)['crew']} of her crew are aboard."
                         if fights
                         else "its crew has surrendered, so there is no fight on deck."
                     )
                 )
                 return
+
+
+def beside(ours: JSON, theirs: JSON) -> JSON:
+    """How a ship alongside lies: off the starboard side or port, and whether the bows point
+    opposite ways. The map of the fight on deck is laid out by it (D-261)."""
+    facing = int(ours.get("facing", 0))
+    off = (hexes.bearing(_hex(ours), _hex(theirs)) - facing * 60) % 360
+    turned = (int(theirs.get("facing", 0)) - facing) % 6
+    return {"starboard": off < 180, "against": turned in (2, 3, 4)}
 
 
 def _steady(sail: Sail, party: str) -> bool:

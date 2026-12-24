@@ -760,6 +760,7 @@ def test_upload_installs_a_setting_with_a_world_map(client: TestClient, tmp_path
     payload = BytesIO()
     with zipfile.ZipFile(payload, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.write(saltreach / "setting.toml", "saltreach/setting.toml")
+        archive.write(saltreach / "decks.toml", "saltreach/decks.toml")
         chart = (  # and the fine chart ships sail on (D-238)
             '\n[terrain]\nfile = "isles.terrain"\nwidth = 2\nheight = 1\n'
             "cell_metres = 1500\nunit_metres = 1609.344\n"
@@ -769,7 +770,8 @@ def test_upload_installs_a_setting_with_a_world_map(client: TestClient, tmp_path
     uploaded = _upload_setting(client, token, payload.getvalue())
     assert uploaded.status_code == 303, uploaded.text
     root = tmp_path / "campaigns" / "settings" / "saltreach"
-    assert {f.name for f in root.iterdir()} == {"setting.toml", "isles.toml", "isles.terrain"}
+    files = {"setting.toml", "decks.toml", "isles.toml", "isles.terrain"}
+    assert {f.name for f in root.iterdir()} == files
 
 
 def test_a_place_made_in_play_shows_on_a_map_with_hidden_dots(

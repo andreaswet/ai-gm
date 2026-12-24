@@ -42,6 +42,7 @@ from aigm.core import (
     hexes,
 )
 from aigm.core.board import Board, board_for_place, describe, generic_board
+from aigm.core.decks import Decks, Lashed, lash, man
 from aigm.core.mapmaker import Kind, ask_schema, make_map, read_ask, start_again
 from aigm.core.names import entity_title
 from aigm.core.worldmap import Atlas
@@ -404,6 +405,7 @@ from aigm.ruleset import (
     ONWARD,
     TYPED,
     Action,
+    Boardings,
     Choice,
     ClockUnit,
     Coins,
@@ -791,6 +793,7 @@ class TurnPipeline:
     boards: Sequence[Board] = ()
     """The setting's fight boards (D-120)."""
     place_kinds: Sequence[Kind] = ()
+    decks: Decks | None = None
     """The kinds of place code makes fight maps of (D-245)."""
     place_notes: Mapping[str, str] = field(default_factory=dict)
     """The setting's hidden GM notes by place ID (D-127)."""
@@ -1822,6 +1825,8 @@ class TurnPipeline:
         earlier fights (D-249)."""
         if state.fight is not None or self._place_board(state) is not None:
             return []
+        if self._lashed(state) is not None:
+            return []
         made = {kind.id for kind in self._kinds(state)} | kept_maps(state).keys()
         ready = {b.environment for b in self.boards if b.environment is not None}
         return [*sorted(made | ready), *([OTHER] if made else [])]
@@ -1832,7 +1837,7 @@ class TurnPipeline:
             return []
         if state.fight is not None or self.ruleset.board_ways() is None:
             return []
-        if self._place_board(state) is not None:
+        if self._place_board(state) is not None or self._lashed(state) is not None:
             return []
         names = spot_names(state, self.atlas)
         return [kind for kind in self.place_kinds if not kind.fits or kind.fits & names]
@@ -1840,6 +1845,15 @@ class TurnPipeline:
     def _place_board(self, state: GameState) -> Board | None:
         chain = [place.id for place in state.place_chain(state.scene.location)]
         return board_for_place(self.boards, chain)
+
+    def _lashed(self, state: GameState) -> Lashed | None:
+        """The two ships a fight here would be fought across, when both have a deck plan."""
+        if self.decks is None or not isinstance(self.ruleset, Boardings):
+            return None
+        pair = self.ruleset.lashed_ships(state.to_json(), state.pcs(self.player_id)[0])
+        if pair is None or not {pair.ours.type, pair.theirs.type} <= self.decks.plans.keys():
+            return None
+        return pair
 
     def _fight_board(
         self,
@@ -1853,25 +1867,33 @@ class TurnPipeline:
         """The board a fight that begins now is fought on: the place's, else one that code
         makes of the kind the AI as GM named, else a ready one of that environment (D-040,
         D-120, D-245); ``None`` when a fight is already on, nobody fights or there is none.
-        A place that was fought on keeps its map (D-249)."""
+        Two ships lashed together come before all of these (D-261). A place that was fought
+        on keeps its map (D-249)."""
         if not foes or state.fight is not None:
             return None
+        ways = self.ruleset.board_ways() if isinstance(self.ruleset, FightBoards) else None
+        fighting = [
+            pc
+            for pc in state.pcs(self.player_id)
+            if pc in state.scene.present and state.entities[pc].attrs.get("dead") is not True
+        ]
+        sides = (max(len(fighting), 1), len(foes))
+        pair = self._lashed(state)
+        if pair is not None and self.decks is not None and ways is not None:
+            known = kept_maps(state, pair.theirs.place).get(pair.map_id)
+            board = man(known, pair, sides, ways) if known is not None else None
+            board = board or lash(self.decks, pair, sides, ways, dice)
+            if board is not None:
+                return board.to_json()
         board = self._place_board(state)
         if board is not None:
-            board = kept_maps(state, board).get(board.id, board)
+            board = kept_maps(state, board.place).get(board.id, board)
         else:
             named = data.get("board") if isinstance(data, dict) else None
             named = dict(named) if isinstance(named, dict) else {}
             if surprise:  # whoever strikes by surprise ambushes, whatever the GM wrote
                 side = "foes" if any(f.id in surprise for f in foes) else "party"
                 named["start"] = f"{side}_ambush"
-            fighting = [
-                pc
-                for pc in state.pcs(self.player_id)
-                if pc in state.scene.present and state.entities[pc].attrs.get("dead") is not True
-            ]
-            sides = (max(len(fighting), 1), len(foes))
-            ways = self.ruleset.board_ways() if isinstance(self.ruleset, FightBoards) else None
             environment = named.get("environment")
             if environment is not None and environment not in self._environments(state):
                 log.warning("turn %d: refused board environment %r", turn, environment)

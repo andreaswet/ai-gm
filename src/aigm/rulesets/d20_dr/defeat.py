@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
+from aigm import goods
 from aigm.core.delta import SCENE_TARGET
 from aigm.dice import BACKGROUND, Dice
 from aigm.ruleset import FOE_PURPOSE, JSON, StateDelta
@@ -82,13 +83,14 @@ def _take(changes: Changes, pc: str, foe: str, *, silver: int, pack: bool) -> st
         for eid, change in ((pc, -taken), (foe, taken)):
             held = (changes[eid].get("coins") or {}).get("silver", 0)
             changes.set(eid, "coins", {"silver": held + change})
-    carried = {k: n for k, n in (changes[pc].get("items") or {}).items() if n} if pack else {}
-    if carried:
-        held = dict(changes[foe].get("items") or {})
+    carried = goods.carried(changes[pc]) if pack else {}
+    if carried:  # with its wear and the name the story gave it
+        ours, theirs = goods.goods(changes[pc]), goods.goods(changes[foe])
         for item, count in carried.items():
-            held[item] = held.get(item, 0) + count
-        changes.set(foe, "items", held)
-        changes.set(pc, "items", {})
+            goods.hand_over(ours, theirs, item, count)
+        for eid, now in ((pc, ours), (foe, theirs)):
+            for field, value in goods.changed(changes[eid], now).items():
+                changes.set(eid, field, value)
     things = [f"{taken} silver"] * bool(taken) + [
         k if n == 1 else f"{n} {k}" for k, n in carried.items()
     ]

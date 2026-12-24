@@ -8,7 +8,7 @@ import pytest
 from test_d20_dr_ground import SAMPLE, _state
 
 from aigm.dice import Dice
-from aigm.ruleset import Action, Foe, Resolution
+from aigm.ruleset import ITEM_NAMES, ITEM_WEAR, Action, Foe, Resolution
 from aigm.rulesets.d20_dr import D20DR, defeat, with_rules_pack
 from aigm.rulesets.d20_dr.sheet import DAY, Changes, is_out
 
@@ -90,6 +90,24 @@ def test_robbed_loses_the_pack_and_the_purse_but_not_what_is_in_hand(rs) -> None
     assert foe["coins"] == {"silver": 60} and foe["items"] == {"Rope": 2, "Torch": 2}
     assert after["fight"] is None and "foe" not in after["scene"]["present"]
     assert _up(after) == ["mate"] and after["clock"] == 3  # the first to wake
+
+
+def test_what_is_stolen_keeps_its_wear_and_its_name(rs) -> None:
+    state = _beaten(rs, foe_purpose=PURPOSES[defeat.ROBBED])
+    known = {ITEM_WEAR: {"Rope": [1]}, ITEM_NAMES: {"Rope": "Old Bess"}}
+    state["entities"]["pc"] |= known
+    after, _ = _round(rs, state, _seed_for(state, defeat.ROBBED))
+    pc, foe = after["entities"]["pc"], after["entities"]["foe"]
+    assert {f: foe[f] for f in known} == known and not pc[ITEM_WEAR] and not pc[ITEM_NAMES]
+
+
+@pytest.mark.parametrize("creature", ["animal", "monster"])
+def test_a_beast_without_a_sheet_of_its_own_takes_nothing_either(rs, creature) -> None:
+    state = _beaten(rs)
+    state["entities"]["foe"] = {"kind": "character", "name": "Wolf"}
+    changes = Changes(state)
+    rs._first_fight(changes, Foe("foe", creature=creature), Dice(1))
+    assert {defeat._pick(changes, ["foe"], Dice(s))[1] for s in range(30)} == {defeat.LEFT}
 
 
 def test_taken_prisoner_until_the_captor_falls_or_is_left_behind(rs) -> None:

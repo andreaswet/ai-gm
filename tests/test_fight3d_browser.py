@@ -54,6 +54,7 @@ def real_fights(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     folder = tmp_path_factory.mktemp("real")
     for ruleset in ("d20", "d20_dr"):
         duel(folder, ruleset, ruleset, hp=1)
+    duel(folder, "d20_dr-still", "d20_dr", hp=1)
     with _server(folder, BUILT) as address:
         yield address
 
@@ -173,6 +174,23 @@ def test_the_keyboard_does_what_a_click_does(page: object) -> None:
     assert page.evaluate("document.activeElement.matches('#f3-walk > summary')")
 
 
+def test_a_walk_from_a_shut_fold_keeps_the_focus_in_the_bar(page: object) -> None:
+    """With many moves the walk lies in "Other moves", which is shut again after it."""
+    _open(page, "d20-long")
+    moves = page.locator(".f3-pick > summary", has_text="Other moves")
+    moves.focus()
+    page.keyboard.press("Enter")
+    walk = page.get_by_text("Walk to a square")
+    walk.wait_for()  # the fold has been placed
+    walk.press("Enter")
+    page.get_by_label("Square").select_option("B1")
+    _shot(page, "desktop", "fight3d-walk-in-moves")
+    page.get_by_role("button", name="Walk there").press("Enter")
+    page.wait_for_function(IDLE)
+    assert "stands on B1" in page.locator("#f3-said").text_content()
+    assert page.evaluate("document.activeElement.textContent").startswith("Other moves")
+
+
 def test_a_click_on_another_hero_picks_who_acts(page: object) -> None:
     fight = _open(page, "pair")
     assert fight["actor"] == "player" and page.get_by_role("link", name="Tam").is_visible()
@@ -286,25 +304,28 @@ def test_a_browser_without_3d_is_sent_to_the_flat_board(page: object) -> None:
 # --- the view itself -----------------------------------------------------------------------
 
 
-def _find(page: object, square: str, who: str = "") -> tuple[float, float]:
-    """Where in the window a square lies, or who stands on it. The mouse feels its way: the view
-    says what it points at, and the next try is that many squares nearer."""
+def _look(page: object, x: float, y: float) -> dict[str, str]:
+    """What the view says lies under the mouse there."""
     page.evaluate("""() => {
       if (window.pointedAt) return;
       const { point } = fightHost;
       fightHost.point = (text) => { window.pointedAt = JSON.parse(text || "{}"); point(text); };
     }""")
+    page.mouse.move(x, y)
+    page.evaluate(FRAMES)  # so the view has looked, however slowly it draws
+    return page.evaluate("window.pointedAt") or {}
+
+
+def _find(
+    page: object, square: str, who: str = "", stands: dict[str, str] | None = None
+) -> tuple[float, float]:
+    """Where in the window a square lies, or who stands on it. The mouse feels its way: the view
+    says what it points at, and the next try is that many squares nearer."""
     column, row = parse_square(square)
+    stands = stands or {figure["id"]: figure["at"] for figure in _fight(page)["figures"]}
     x, y = 550.0, 380.0
-
-    def look(x: float, y: float) -> dict[str, str]:
-        page.mouse.move(x, y)
-        page.evaluate(FRAMES)  # so the view has looked, however slowly it draws
-        return page.evaluate("window.pointedAt") or {}
-
-    stands = {figure["id"]: figure["at"] for figure in _fight(page)["figures"]}
     for _ in range(25):
-        at = look(x, y)
+        at = _look(page, x, y)
         here = at.get("square") or stands.get(at.get("who"))
         if here == square:
             break
@@ -316,9 +337,21 @@ def _find(page: object, square: str, who: str = "") -> tuple[float, float]:
     # Whoever stands there stands up from the middle of the square.
     for up in range(0, 140, 20):
         for side in (0, 25, -25, 50, -50):
-            if look(x + side, y - up) == ({"who": who} if who else {"square": square}):
+            if _look(page, x + side, y - up) == ({"who": who} if who else {"square": square}):
                 return x + side, y - up
     raise AssertionError(f"the mouse found no {who or square}")
+
+
+def _width(page: object, spot: tuple[float, float], who: str) -> int:
+    """How far to both sides of there the mouse still finds the figure."""
+    x, y = spot
+    out = 0
+    for way in (-10, 10):
+        far = way
+        while abs(far) < 200 and _look(page, x + far, y) == {"who": who}:
+            far += way
+        out += abs(far)
+    return out
 
 
 @real
@@ -343,6 +376,29 @@ def test_the_real_view_is_played_with_the_mouse(real_page: object, ruleset: str)
         page.wait_for_function(IDLE)
     page.get_by_role("heading", name="The fight is over").wait_for()
     _shot(page, "desktop", f"fight3d-real-{ruleset}")
+
+
+@real
+def test_a_last_blow_nobody_watched_still_leaves_its_mark(real_page: object) -> None:
+    """The fight is over and its data is empty, but the foe lies on the ground."""
+    page = real_page
+    _open(page, "d20_dr-still")
+    page.emulate_media(reduced_motion="reduce")  # nothing is acted out
+    stood = 0
+    for _ in range(40):
+        fight = _fight(page)
+        if fight["map"] is None:
+            break
+        stands = {figure["id"]: figure["at"] for figure in fight["figures"]}
+        if fight["targets"].get("orc"):
+            stood = stood or _width(page, _find(page, stands["orc"], "orc"), "orc")
+            page.evaluate("fightHost.press(JSON.stringify({ who: 'orc' }))")
+        else:
+            page.get_by_role("button", name="End").click()
+        page.wait_for_function(IDLE)
+    lies = _width(page, _find(page, stands["orc"], "orc", stands), "orc")
+    _shot(page, "desktop", "fight3d-real-still")
+    assert lies > stood * 1.3  # wider than one who stands
 
 
 @real

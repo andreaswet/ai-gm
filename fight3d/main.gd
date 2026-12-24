@@ -35,6 +35,9 @@ var _acting := false
 var _skip := false  # to the end
 var _hurry := false  # past this close shot
 var _pace := 1.0
+var _new := true  # nothing has been shown yet
+var _watch: Array[Vector3] = []  # what is to be in sight once the page's panels are known
+var _end: Array[Vector3] = []  # where the fight ended
 var _done := {}  # the events acted out ahead of their place
 var _landed := 0  # when the last blow did, in milliseconds
 
@@ -82,7 +85,7 @@ func _light() -> void:
 # -- what the page asks for -------------------------------------------------------------------
 
 
-## Shows the fight as it stands. Without a map the fight is over, and all stays as it was.
+## Shows the fight as it stands. Without a map the fight is over: all stays as its end left it.
 func _on_settle(args: Array) -> void:
 	_settle(JSON.parse_string(args[0]))
 
@@ -110,15 +113,24 @@ func _on_fit(args: Array) -> void:
 	var left := float(args[0])
 	var above := float(args[1])
 	camera.clear_part = Rect2(left, above, maxf(0.2, float(args[2]) - left), maxf(0.2, float(args[3]) - above))
+	if _new:
+		camera.frame(_watch)
+	elif _watch:
+		camera.ensure(_watch)
+	_new = false
+	_watch = []
+	_moved = true
 
 
 func _settle(now: Dictionary) -> void:
+	_watch = []
 	if now.map == null:
+		_finish(now.events)
+		fight.actor = null
 		fight.reach = []
 		fight.targets = {}
 		_draw_marks()
 		return
-	var first := fight.is_empty()
 	fight = now
 	_build(now)
 	var here := {}
@@ -133,17 +145,41 @@ func _settle(now: Dictionary) -> void:
 		if not here.has(id):
 			_remove(id)
 	ground.show_floor(_floor_shown())
-	if first:
-		var spots: Array[Vector3] = []
+	if _new:
 		for who: Figure in figures.values():
 			who.still()
-			spots.append(who.position)
+			_watch.append(who.position)
 		camera.limits = Rect2(0, 0, ground.columns * Ground.SIDE, ground.rows * Ground.SIDE)
-		camera.frame(spots)
 	elif figures.has(str(now.actor)):
-		camera.ensure([figures[str(now.actor)].position])
+		_watch.append(figures[str(now.actor)].position)
 	_moved = true
 	_draw_marks()
+
+
+## Puts everyone where these events leave them, for a fight whose end wasn't watched: it is
+## over, so there are no figures in its data. What was acted out already changes nothing.
+func _finish(events: Array) -> void:
+	for event: Dictionary in events:
+		var who: Figure = figures.get(event.get("who", ""))
+		if not who:
+			continue
+		match event["do"]:
+			"move", "climb":
+				who.square = event.path[-1]
+				who.position = ground.place(Ground.parse(who.square))
+			"fall":
+				who.lie(event.how)
+			"rise":
+				who.lie("")
+			"leave":
+				_remove(event.who)
+	if events:
+		_end = []
+	for event: Dictionary in events:
+		var who: Figure = figures.get(event.get("who", ""))
+		if who:
+			_end.append(who.position)
+	_watch = _end.duplicate()
 
 
 func _build(now: Dictionary) -> void:

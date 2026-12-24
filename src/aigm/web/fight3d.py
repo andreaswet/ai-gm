@@ -20,9 +20,7 @@ BUILD = Path(__file__).parent / "fight3d"
 """Where ``fight3d/build.py`` puts the built view. It is made, never committed."""
 MEDIA = {".js": "text/javascript", ".wasm": "application/wasm", ".pck": "application/octet-stream"}
 AT_ONCE = 6
-"""Buttons shown at once (UI guide, section 4)."""
-ATTACKS_FIRST = 4
-"""Attacks shown at once when there are more buttons than that."""
+"""Buttons shown at once, folds and all (UI guide, section 4)."""
 
 
 @dataclass(frozen=True)
@@ -47,28 +45,42 @@ def media_type(file: str) -> str:
 
 @dataclass(frozen=True)
 class Group:
-    """Buttons of the action bar that lie behind one fold, or none (``title`` empty)."""
+    """Buttons of the action bar that lie behind one fold, or none (``title`` empty).
+    ``walk`` is the page's own "Walk to a square", which goes with the moves."""
 
     title: str
     buttons: tuple[Button, ...]
+    walk: bool = False
+
+    @property
+    def size(self) -> int:
+        return len(self.buttons) + self.walk
 
 
-def bar(buttons: tuple[Button, ...]) -> list[Group]:
+def bar(buttons: tuple[Button, ...], walk: bool = False, beside: int = 0) -> list[Group]:
     """The buttons that can be pressed, as the action bar shows them: all of them when they
-    are few, else the first attacks and what ends the turn, and a fold for each other kind."""
+    are few. Else a fold for each other kind, what ends the turn, and as many attacks as there
+    is room for. ``beside`` is how many more buttons stand in the same bar."""
     live = [b for b in buttons if b.enabled]
-    kinds = {k: tuple(b for b in live if b.group == k) for k in ("attack", "defend", "", "end")}
-    if len(live) <= AT_ONCE:
-        return [Group("", tuple(b for kind in kinds.values() for b in kind))]
-    attacks = kinds["attack"]
-    groups = (
-        Group("", attacks[:ATTACKS_FIRST]),
-        Group("More attacks", attacks[ATTACKS_FIRST:]),
-        Group("Defence", kinds["defend"]),
-        Group("Other moves", kinds[""]),
-        Group("", kinds["end"]),
+    attacks, defences, others, end = (
+        tuple(b for b in live if b.group == kind) for kind in ("attack", "defend", "", "end")
     )
-    return [group for group in groups if group.buttons]
+    if len(live) + walk + beside <= AT_ONCE:
+        groups = [Group("", (*attacks, *defences, *others), walk), Group("", end)]
+    else:
+        folds = [
+            g for g in (_fold("Defence", defences), _fold("Other moves", others, walk)) if g.size
+        ]
+        room = AT_ONCE - beside - len(folds) - len(end)
+        first = attacks if len(attacks) <= room else attacks[: room - 1]
+        more = _fold("More attacks", attacks[len(first) :])
+        groups = [Group("", first), more, *folds, Group("", end)]
+    return [group for group in groups if group.size]
+
+
+def _fold(title: str, buttons: tuple[Button, ...], walk: bool = False) -> Group:
+    """One thing alone needs no fold: it takes no more room than the fold would."""
+    return Group(title if len(buttons) + walk > 1 else "", buttons, walk)
 
 
 def hud(session: CampaignSession, since: int | None, actor: str | None) -> dict[str, object]:
@@ -94,7 +106,7 @@ def hud(session: CampaignSession, since: int | None, actor: str | None) -> dict[
         "ended": session.ended,
         "telling_due": session.telling_due(),
         "panel": panel,
-        "groups": bar(panel.buttons) if panel else [],
+        "groups": bar(panel.buttons, bool(data["reach"]), bool(summary.abilities)) if panel else [],
         "locked": [b for b in panel.buttons if not b.enabled] if panel else [],
         "chances": {
             (row["button"], row["option"]): row["chance"]

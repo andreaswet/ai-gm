@@ -157,9 +157,18 @@ function place(hud, next) {
   data = next;
   view?.settle(JSON.stringify(next));
   chosen = null;
-  if (focus) (now.querySelector(focus) ?? now.querySelector("#f3-result"))?.focus({ preventScroll: true });
+  if (focus) (inSight(now.querySelector(focus)) ?? now.querySelector("#f3-result"))?.focus({ preventScroll: true });
   fit();
   mark();
+}
+
+// A control in a shut fold can't have the focus: the fold's own button then has it.
+function inSight(control) {
+  let out = control;
+  for (let fold = control?.closest("details:not([open])"); fold; fold = fold.parentElement.closest("details:not([open])")) {
+    out = fold.querySelector(":scope > summary");
+  }
+  return out;
 }
 
 function focusKey(root) {

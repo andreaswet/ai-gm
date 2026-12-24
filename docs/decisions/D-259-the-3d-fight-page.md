@@ -12,6 +12,7 @@
 - **A turn that waits for the player's choice shows what it has done so far.** Its blows are in the fight data although nothing is saved yet, so the player sees their own blow land before they pick a parry. Meanwhile no square is in reach and nobody can be aimed at.
 - **The low, close shot** is for a blow that fells its target or takes at least half of all its health. It shows the die, the damage and the target's health, and can be skipped, as can the whole round.
 - **`end` is a fourth group of buttons:** the one that ends the turn. The ruleset names it, and the action bar keeps it in sight.
+- **The bar shows six buttons at most, folds counted.** When there are more, what ends the turn stays, each other kind gets one fold, and the attacks take what room is left. "Walk to a square" goes with the moves.
 - **Reach is given in the map's unit,** with what is left after the walk, so the page does no sums.
 - **The Godot project lies in `fight3d/`,** and `fight3d/build.py` builds it with a fixed Godot version, checked by fingerprint. The result, about 10 MB, is never committed. CI builds it for the browser tests, and the Dockerfile builds it for the app. A server without it shows the flat board only, which is also what a phone or a browser without WebGL 2 gets.
 - **Looks are found by name:** the setting's model for the thing, the setting's general one for its kind, the shared ones, then a plain shape. So far there are plain shapes only.

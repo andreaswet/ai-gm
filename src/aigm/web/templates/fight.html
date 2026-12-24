@@ -39,6 +39,21 @@
 {% elif button.options %}{{ press_form(button, button.options[0][0]) }}
 {% else %}{{ press_form(button) }}{% endif %}
 {% endmacro %}
+{# The keyboard's way to do what a click on the ground does. #}
+{% macro walk() %}
+<details class="f3-pick" id="f3-walk"><summary class="button secondary">Walk to a square</summary>
+  <form class="f3-sheet" id="walk" method="post" action="{{ url_for('press', name=name).path }}" data-turn>
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    <input type="hidden" name="after" value="{{ summary.turn }}">
+    <input type="hidden" name="button" value="walk_to">
+    <input type="hidden" name="actor" value="{{ actor or '' }}">
+    <label class="field-label" for="walk-square">Square</label>
+    <select id="walk-square" name="option">
+      {% for row in data.reach|sort(attribute="cost") %}<option value="{{ row.at }}">{{ row.at }} · {{ row.cost }} {{ data.map.unit }}</option>{% endfor %}
+    </select>
+    <button class="button" type="submit">Walk there</button>
+  </form></details>
+{% endmacro %}
 {% block page %}
 <main id="fight3d" data-build="{{ url_for('fight_3d_file', version=fight3d_version, file='index').path if has_fight3d else '' }}"{% if test %} data-test{% endif %}>
   <canvas id="fight-canvas" aria-hidden="true" tabindex="-1"></canvas>
@@ -116,26 +131,11 @@
         <div class="f3-actions">
           {% for group in groups %}
           {% if group.title %}
-          <details class="f3-pick"><summary class="button secondary">{{ group.title }} ({{ group.buttons|length }})</summary>
-            <div class="f3-sheet f3-actions">{% for button in group.buttons %}{{ action(button) }}{% endfor %}</div></details>
-          {% else %}{% for button in group.buttons %}{{ action(button) }}{% endfor %}{% endif %}
+          <details class="f3-pick"><summary class="button secondary">{{ group.title }} ({{ group.size }})</summary>
+            <div class="f3-sheet f3-actions">{% for button in group.buttons %}{{ action(button) }}{% endfor %}{% if group.walk %}{{ walk() }}{% endif %}</div></details>
+          {% else %}{% for button in group.buttons %}{{ action(button) }}{% endfor %}{% if group.walk %}{{ walk() }}{% endif %}{% endif %}
           {% endfor %}
           {% if summary.abilities %}<button class="button secondary" type="button" data-opens="abilities" aria-haspopup="dialog">Abilities</button>{% endif %}
-          {% if data.reach %}
-          {# The keyboard's way to do what a click on the ground does. #}
-          <details class="f3-pick" id="f3-walk"><summary class="button secondary">Walk to a square</summary>
-            <form class="f3-sheet" id="walk" method="post" action="{{ url_for('press', name=name).path }}" data-turn>
-              <input type="hidden" name="csrf" value="{{ session.csrf }}">
-              <input type="hidden" name="after" value="{{ summary.turn }}">
-              <input type="hidden" name="button" value="walk_to">
-              <input type="hidden" name="actor" value="{{ actor or '' }}">
-              <label class="field-label" for="walk-square">Square</label>
-              <select id="walk-square" name="option">
-                {% for row in data.reach|sort(attribute="cost") %}<option value="{{ row.at }}">{{ row.at }} · {{ row.cost }} {{ data.map.unit }}</option>{% endfor %}
-              </select>
-              <button class="button" type="submit">Walk there</button>
-            </form></details>
-          {% endif %}
         </div>
       </section>
       {% endif %}

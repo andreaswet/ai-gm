@@ -46,13 +46,24 @@ func frame(spots: Array[Vector3]) -> void:
 		_far += 1.0
 
 
-## Slides so that all these are in sight; stays put when they are already.
+## Slides so that all these are in sight; stays put when they are already. It is judged by where
+## the camera comes to rest, as it may still be on its way there.
 func ensure(spots: Array[Vector3]) -> void:
-	if spots.all(_in_sight):
-		return
-	_aim = Vector3.ZERO
-	for spot in spots:
-		_aim += spot / spots.size()
+	var now := [_aim_now, _far_now, _part_now, _closeness]
+	_aim_now = _aim
+	_far_now = _far
+	_part_now = clear_part
+	_closeness = 0.0
+	_place()
+	if not spots.all(_in_sight):
+		_aim = Vector3.ZERO
+		for spot in spots:
+			_aim += spot / spots.size()
+	_aim_now = now[0]
+	_far_now = now[1]
+	_part_now = now[2]
+	_closeness = now[3]
+	_place()
 
 
 ## Whether someone who stands there is well inside the free part of the window.

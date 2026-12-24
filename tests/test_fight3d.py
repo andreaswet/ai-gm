@@ -9,6 +9,7 @@ import json
 import re
 from collections.abc import Iterator
 from html import unescape
+from itertools import product
 from pathlib import Path
 
 import pytest
@@ -73,22 +74,35 @@ def _buttons(attacks: int, defences: int, others: int) -> tuple[Button, ...]:
 
 
 def test_few_buttons_all_show_and_what_ends_the_turn_comes_last() -> None:
-    (only,) = fight3d.bar(tuple(reversed(_buttons(2, 1, 2))))
-    assert only.title == "" and len(only.buttons) == 6
-    assert only.buttons[0].group == "attack" and only.buttons[-1].group == "end"
+    groups = fight3d.bar(tuple(reversed(_buttons(2, 1, 1))), walk=True)
+    assert [(g.title, len(g.buttons), g.walk) for g in groups] == [("", 4, True), ("", 1, False)]
+    assert groups[0].buttons[0].group == "attack" and groups[1].buttons[0].group == "end"
 
 
 def test_many_buttons_leave_the_attacks_in_front_and_fold_the_rest() -> None:
     off = Button("no", "No", enabled=False, reason="not now", group="attack")
-    groups = fight3d.bar((off, *_buttons(6, 2, 3)))
-    assert [(g.title, len(g.buttons)) for g in groups] == [
-        ("", 4),
-        ("More attacks", 2),
+    groups = fight3d.bar((off, *_buttons(6, 2, 3)), walk=True)
+    assert [(g.title, g.size) for g in groups] == [
+        ("", 2),
+        ("More attacks", 4),
         ("Defence", 2),
-        ("Other moves", 3),
+        ("Other moves", 4),
         ("", 1),
     ]
     assert off not in [b for g in groups for b in g.buttons]
+
+
+@pytest.mark.parametrize("walk", [True, False])
+@pytest.mark.parametrize("beside", [0, 1])
+def test_the_bar_never_shows_more_than_six_buttons(walk: bool, beside: int) -> None:
+    """Folds and the page's own buttons count too (UI guide, section 4)."""
+    for attacks, defences, others in product(range(9), range(4), range(9)):
+        buttons = _buttons(attacks, defences, others)
+        groups = fight3d.bar(buttons, walk, beside)
+        assert sum(1 if g.title else g.size for g in groups) + beside <= fight3d.AT_ONCE
+        assert sorted(b.id for g in groups for b in g.buttons) == sorted(b.id for b in buttons)
+        assert sum(g.walk for g in groups) == walk
+        assert all(g.size > 1 for g in groups if g.title)
 
 
 # --- the built view's files ----------------------------------------------------------------

@@ -306,6 +306,7 @@ from aigm.pipeline.relations import (
     group_deltas,
     groups_brief,
     nations_brief,
+    priced_acts,
     relation_deltas,
     relationship,
     step,
@@ -2827,10 +2828,10 @@ class TurnPipeline:
             was_here=was_here,
         )
         acted = with_acts(output, broke)
-        felt, bad_acts = relation_deltas(acted, new_state, pcs)
+        felt, bad_acts, counted = priced_acts(acted, new_state, pcs)
         # Big acts stay with them as memories, and one may be repaid once (D-273).
         settled, bad_paid = repaid_deltas(output, new_state, owed, extractor_narration)
-        deeds, bad_deeds = memory_deltas(acted, apply_deltas(new_state, settled), felt, turn)
+        deeds, bad_deeds = memory_deltas(counted, apply_deltas(new_state, settled), turn)
         bad_acts += [*bad_paid, *bad_deeds]
         # A group's standing moves with acts on it or its members (D-080).
         standing = group_deltas(acted, new_state, belonged, start)

@@ -23,7 +23,7 @@ from aigm.pipeline.deeds import (
     repaid_deltas,
 )
 from aigm.pipeline.minds import people_brief
-from aigm.pipeline.relations import relation_deltas
+from aigm.pipeline.relations import priced_acts
 from aigm.ruleset import Resolution, StateDelta
 
 SAVED = {"id": "tova", "kind": "defining act", "witness": "seen", "what": "You pulled me out."}
@@ -42,10 +42,11 @@ def _state(*rows: dict) -> GameState:
     )
 
 
-def _after(state: GameState, *acts: dict, turn: int = 1) -> tuple[GameState, list]:
-    report = {"acts": list(acts)}
-    felt, _ = relation_deltas(report, state, ["pc"])
-    deeds, bad = memory_deltas(report, state, felt, turn)
+def _after(
+    state: GameState, *acts: dict, turn: int = 1, knows: object = None
+) -> tuple[GameState, list]:
+    felt, _, counted = priced_acts({"acts": list(acts), "knows": knows}, state, ["pc"])
+    deeds, bad = memory_deltas(counted, state, turn)
     return apply_deltas(state, [*felt, *deeds]), bad
 
 
@@ -64,6 +65,14 @@ def test_small_acts_hearsay_and_the_same_kindness_again_leave_none() -> None:
     helped = {**SAVED, "kind": "real help"}
     state = _after(_after(_state(), helped)[0], helped, turn=2)[0]
     assert len(memories(state, "tova")) == 1
+
+
+def test_only_the_act_that_changed_their_feelings_is_remembered() -> None:
+    betrayed = {**SAVED, "kind": "betrayal", "what": "You sold me out."}
+    state = _after(_state(), {**SAVED, "kind": "small help"}, betrayed)[0]
+    assert memories(state, "tova") == []  # code turned the second act down
+    met = [{"id": "tova", "first_meeting": "hostile"}]
+    assert memories(_after(_state(), SAVED, knows=met)[0], "tova") == []
 
 
 def test_a_big_act_needs_its_words() -> None:

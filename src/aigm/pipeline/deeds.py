@@ -6,14 +6,14 @@ meets is the memory. The narrator may let someone act on each memory once, and c
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from string import Template
 
 from aigm.core import GameState
 from aigm.core.names import entity_title
 from aigm.pipeline.appointments import QUOTE_LIMIT, _quoted
 from aigm.pipeline.deaths import dead
-from aigm.pipeline.relations import ACTS, BIG, WHAT_WORDS, price, relationship, start
+from aigm.pipeline.relations import ACTS, BIG, WHAT_WORDS
 from aigm.ruleset import JSON, StateDelta
 
 REMEMBERS = "remembers"
@@ -42,24 +42,17 @@ def memories(state: GameState, eid: str) -> list[JSON]:
 
 
 def memory_deltas(
-    report: object, state: GameState, felt: Collection[StateDelta], turn: int
+    counted: Iterable[JSON], state: GameState, turn: int
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
-    """A memory for each big act this turn that counted, and big acts reported without
-    words. ``felt`` are the relationship changes code made from the same acts."""
-    rows = report.get("acts") if isinstance(report, dict) else None
+    """A memory for each big act among ``counted``, the acts ``priced_acts`` accepted (one a
+    person at most), and the big acts reported without words."""
     deltas: list[StateDelta] = []
     bad: list[tuple[object, str]] = []
-    moved = {d.target for d in felt}
-    for row in rows if isinstance(rows, list) else []:
-        info = row if isinstance(row, dict) else {}
-        eid, kind = info.get("id"), info.get("kind")
-        if kind not in BIG or info.get("witness") != "seen" or eid not in moved:
+    for row in counted:
+        eid, kind = row["id"], row["kind"]
+        if kind not in BIG or row["witness"] != "seen":
             continue
-        moved.discard(eid)  # only their first act this turn counted
-        rel = relationship(state, eid) or start("curious") or {}
-        if not price(rel, kind, "seen")[0]:
-            continue  # the same kindness again
-        what = " ".join(str(info.get("what") or "").split())
+        what = " ".join(str(row.get("what") or "").split())
         if not what or len(what.split()) > WHAT_WORDS:
             bad.append((row, f"a big act needs what was done, in at most {WHAT_WORDS} words"))
             continue

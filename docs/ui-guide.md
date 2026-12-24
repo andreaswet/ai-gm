@@ -142,7 +142,7 @@ characters.
 - On a map with a chart the Map tab is where the party sails its own ship (D-238). From 80rem the
   map and the ship's panel sit side by side, so the whole map and the main button show without
   scrolling. One main button changes its words (Set sail, Pause, Sail on, Back to the story) and
-  keeps the focus. Clicks plot, also inside a vague rumor's circle, whose entry opens too (D-256);
+  keeps the focus. Clicks plot, also inside a vague rumor's circle, whose entry opens too (D-257);
   a drag moves the map, the wheel zooms. What was sailed shows under the latest turn as "At sea",
   with earlier stretches folded; what was sailed before the first turn shows under the opening, on
   the Play and Story tabs. On a touch screen one finger drags the map when it is zoomed in, two

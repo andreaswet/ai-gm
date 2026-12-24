@@ -402,7 +402,7 @@ class MapPoint:
     radius: float = 0.0
     """A vague lead's soft circle, in percent of the picture's width, or 0 for a dot."""
     pieces: tuple[int, int] | None = None
-    """Pieces held and in all of the map that leads here, when it is in pieces (D-256)."""
+    """Pieces held and in all of the map that leads here, when it is in pieces (D-257)."""
     held: tuple[str, ...] = ()
     """What each piece held is."""
 
@@ -587,7 +587,7 @@ class SessionSummary:
     """The party's jobs, open ones first (D-064)."""
     rumors: tuple[tuple[str, str, tuple[int, int] | None], ...] = ()
     """``(text, site, map pieces held and in all)`` of each rumor the party has heard, in
-    order (D-127, D-256)."""
+    order (D-127, D-257)."""
     abilities: tuple[AbilityOwner, ...] = ()
     """Each party member with abilities (D-093)."""
     bonds: tuple[tuple[str, str, str, str, str], ...] = ()

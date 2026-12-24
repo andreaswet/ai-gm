@@ -561,7 +561,7 @@ class TurnPrompts:
     false_leads: str = field(default_factory=lambda: load_fragment("false_leads", 1))
     sparks: str = field(default_factory=lambda: load_fragment("sparks", 2))
     torn_maps: str = field(default_factory=lambda: load_fragment("torn_maps", 1))
-    """Treasure maps with pieces missing, added to the narrator's brief (D-256)."""
+    """Treasure maps with pieces missing, added to the narrator's brief (D-257)."""
     spark_examples: str = field(default_factory=lambda: load_fragment("spark_examples", 1))
     """The map's distances and headings, added to the narrator's brief (D-217)."""
     """How to name the places the party's leads go to, added to the narrator's brief (D-177)."""
@@ -2507,7 +2507,7 @@ class TurnPipeline:
         if vague_sites(new_state):  # D-217
             offered[LEARNED] = LEARNED_SCHEMA
         torn = map_lines(new_state)
-        if torn or SITES in offered:  # a map told of this turn may come with a piece (D-256)
+        if torn or SITES in offered:  # a map told of this turn may come with a piece (D-257)
             offered[MAP_PIECES] = MAP_PIECES_SCHEMA
         if torn:
             last = extractor_messages[-1]
@@ -2683,7 +2683,7 @@ class TurnPipeline:
         dropped += [DroppedDelta(row, reason) for row, reason in bad_sites]
         new_state = _apply_scene(self.ruleset, new_state, made, turn, extracted, dropped)
         # A vague lead's spot told, or a made site reached (D-217).
-        # Map pieces first (D-256): on the way the map is off, but a piece still counts.
+        # Map pieces first (D-257): on the way the map is off, but a piece still counts.
         pieces, bad_pieces = piece_deltas(output, new_state, self.atlas, narration, dice)
         dropped += [DroppedDelta(row, reason) for row, reason in bad_pieces]
         new_state = _apply_scene(self.ruleset, new_state, pieces, turn, extracted, dropped)

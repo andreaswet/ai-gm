@@ -9,7 +9,7 @@ any place, with its spot on the map under ``at``, and stays for good.
 Each site is a vague rumor (only an area is known, shown as a soft circle off the true
 spot) or an exact lead. A vague one becomes exact when the extractor quotes the narration
 telling the spot, or when the party gets there. A vague one may have a map in two to four
-pieces (D-256): each piece the party gets makes the circle smaller, and the last makes the
+pieces (D-257): each piece the party gets makes the circle smaller, and the last makes the
 lead exact. Code rolls in secret, one time in six,
 that a site's promise is false; only the narrator is told.
 """
@@ -43,7 +43,7 @@ FOUND = "lead_found"
 TOLD = "lead_told"
 """The rumor or job as the teller put it."""
 TORN = "lead_map"
-"""A vague lead's map in pieces (D-256): ``{"of": how many, "held": [what each piece the
+"""A vague lead's map in pieces (D-257): ``{"of": how many, "held": [what each piece the
 party holds is]}``."""
 PIECES = (2, 3, 4)
 PIECE_WORDS = 8
@@ -297,7 +297,7 @@ def vague_sites(state: GameState) -> list[str]:
 
 def torn_map(state: GameState, site: object) -> tuple[int, list[str]] | None:
     """How many pieces a place's map has and what each piece the party holds is, or
-    ``None`` when no map in pieces leads there (D-256)."""
+    ``None`` when no map in pieces leads there (D-257)."""
     entity = state.entities.get(site) if isinstance(site, str) else None
     torn = entity.attrs.get(TORN) if entity is not None else None
     return (torn["of"], list(torn["held"])) if isinstance(torn, dict) else None
@@ -318,7 +318,7 @@ def map_lines(state: GameState) -> str:
 def piece_deltas(
     output: object, state: GameState, atlas: Atlas | None, narration: str, dice: Dice
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
-    """Map pieces the party got, as the extractor quotes the narration (D-256): each makes
+    """Map pieces the party got, as the extractor quotes the narration (D-257): each makes
     the circle smaller, and the last makes the lead exact. Rows refused come with why."""
     rows = output.get(MAP_PIECES) if isinstance(output, dict) else None
     bad: list[tuple[object, str]] = []
@@ -365,7 +365,7 @@ def learned_deltas(
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
     """Vague leads made exact: the spot told in the narration, as the extractor quotes it,
     or the party there. A place a map piece is reported for this turn, even one refused, doesn't
-    have its spot told too (D-256). Rows refused come back with why."""
+    have its spot told too (D-257). Rows refused come back with why."""
     deltas: list[StateDelta] = []
     bad: list[tuple[object, str]] = []
     open_ = set(vague_sites(state))

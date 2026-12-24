@@ -12,9 +12,10 @@ import pytest
 from charted import sailing_saltreach
 from fastapi.testclient import TestClient
 
-from aigm.core import Entity, GameState, Leg, apply_delta
+from aigm.core import Entity, Event, GameState, Leg, apply_delta
 from aigm.dice import Dice
 from aigm.pipeline.items import item_deltas
+from aigm.pipeline.passages import passage_lines
 from aigm.ruleset import ITEM_WEAR, GearItem, GearPage, IntentError, Resolution, StateDelta
 from aigm.rulesets.d20_dr import D20DR, with_rules_pack
 from aigm.session import CampaignSession, TurnWaitingError, fake_providers
@@ -465,6 +466,14 @@ def test_a_gear_leg_is_no_voyage() -> None:
     leg = Leg(Resolution(True, "Ann puts on the hat"), gear=True)
     assert Leg.from_json(leg.to_json()) == leg
     assert "gear" not in Leg(Resolution(True, "Sailed")).to_json()  # old records are unchanged
+
+
+def test_moving_gear_after_a_voyage_leaves_the_weather_in_the_story() -> None:
+    sailed = Leg(Resolution(True, "The Gull sails on", details={"weather": "Fog"}))
+    hat = Leg(Resolution(True, "Ann puts on the hat"), gear=True)
+    assert passage_lines(Event(1, 7, legs=[sailed, hat])) == [
+        "The Gull sails on. The weather now: Fog."
+    ]
 
 
 def test_the_storys_own_words_about_a_thing() -> None:

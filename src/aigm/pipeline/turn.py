@@ -463,6 +463,7 @@ from aigm.ruleset import (
     Departures,
     FailureCosts,
     FightBoards,
+    FightLeaving,
     Foe,
     FoeTurn,
     GMActionChoices,
@@ -2817,6 +2818,13 @@ class TurnPipeline:
         fresh = [e for e in new_state.entities if e not in start.entities]
         waiting = place_foe_deltas(new_state, self.place_foes, fresh)
         new_state = _apply_scene(self.ruleset, new_state, waiting, turn, extracted, dropped)
+        # A fight the party walked away from is over, on this same turn (D-304).
+        moved = new_state.scene.location != start.scene.location
+        if new_state.fight and moved and isinstance(self.ruleset, FightLeaving):
+            if (gone := self.ruleset.fight_left(new_state.to_json())) is not None:
+                new_state = _apply_scene(
+                    self.ruleset, new_state, gone.deltas, turn, extracted, dropped
+                )
         # Where the party now stands, on the trail too (D-184).
         if self.waypoints:
             walked = trail_deltas(new_state)

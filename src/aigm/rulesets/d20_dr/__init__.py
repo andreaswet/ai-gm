@@ -2369,6 +2369,9 @@ class D20DR:
         if isinstance(fight_now, dict) and fight_now.get("sea"):
             return changes, [], []  # a sea fight runs in its ship turns (D-124)
         foes = [f for f in action.foes if f.id in changes]
+        if fight_now:  # one in the fight stays in it, named this turn or not (D-133, D-304)
+            named = {f.id for f in foes}
+            foes += [Foe(e) for e in self._still_up(state, changes) if e not in named]
         for foe in foes:
             self._first_fight(changes, foe, dice)
         started = not fight_now and bool(foes)
@@ -2528,6 +2531,23 @@ class D20DR:
             and char.get("fled") is not True
             and char.get("surrendered") is not True
         )
+
+    def _still_up(self, state: JSON, changes: Changes) -> list[str]:
+        """The foes in the fight going on who can still fight and are in the scene."""
+        here = (state.get("scene") or {}).get("present") or []
+        fought = [f.id for f in _roster(state["fight"], [], changes)]
+        return [e for e in fought if e in here and self._standing(changes, e)]
+
+    def fight_left(self, state: JSON) -> Resolution | None:
+        """The party went elsewhere and no foe came along: the fight is over, and a ship
+        lashed to the party's isn't taken by it (D-304). A fight between ships goes on: its
+        foes are ships."""
+        changes, fight_now = Changes(state), state.get("fight")
+        if not fight_now or fight_now.get("sea") or self._still_up(state, changes):
+            return None
+        changes.deltas.append(StateDelta("set", "@fight", "", None))
+        fight.end_fight_conditions(self.pack, changes, changes.ids())
+        return Resolution(True, "The party got away from the fight.", changes.deltas)
 
     def _morale(
         self,

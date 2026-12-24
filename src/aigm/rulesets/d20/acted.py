@@ -73,6 +73,10 @@ def _blows(action: Action, details: JSON) -> Iterator[Blow]:
     how = "shot" if "ranged" in details else "strike"
     if isinstance(foe, str) and attack:
         yield action.actor, foe, attack["hit"], attack["damage"], how
+        if (back := (details.get("reaction") or {}).get("counter")) is not None:
+            yield foe, action.actor, True, back, "strike"  # a parry that strikes back
+        if blow := details.get("mishap_blow"):
+            yield blow["attacker"], action.actor, blow["hit"], blow["damage"], "strike"
     elif (move := details.get("maneuver")) in maneuvers.MANEUVERS:
         yield details["maneuver_actor"], foe, bool(details.get(move)), 0, move
     for key in ("ability_attack", "free_attack"):

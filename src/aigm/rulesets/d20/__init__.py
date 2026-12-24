@@ -2864,7 +2864,7 @@ class D20:
                         why = "its leader is down"
                     flee = {"target": "flee", "reason": why}
                     fight = self._give_up(
-                        changes, state, fight, foe.id, flee, dice, harm, defence_slip
+                        changes, state, fight, foe.id, flee, dice, harm, defence_slip, watch
                     )
                     gave_up.append({"name": name, "how": "flee", "reason": flee["reason"]})
                     log.append(f"{name} flees")
@@ -2891,7 +2891,7 @@ class D20:
                     fight = {**fight, "morale": {**asked, foe.id: [*asked.get(foe.id, []), why]}}
                     if pick.get("target") in ("flee", "surrender"):
                         fight = self._give_up(
-                            changes, state, fight, foe.id, pick, dice, harm, defence_slip
+                            changes, state, fight, foe.id, pick, dice, harm, defence_slip, watch
                         )
                         gave_up.append(
                             {"name": name, "how": pick["target"], "reason": pick.get("reason")}
@@ -3542,6 +3542,8 @@ class D20:
             watch.attack(foe.id, target, attacks[-1]["hit"], damage, how)
             if counter_damage:
                 watch.attack(target, foe.id, True, counter_damage)
+            if own := foe_mishap.get("mishap_blow"):  # its fumble let someone strike at it
+                watch.attack(own["attacker"], foe.id, own["hit"], own["damage"])
             see()
             if fight is not None and monster is not None and not extra_target:
                 fight, off = monsters.back_off(self, fight, changes[foe.id], foe.id, monster, start)
@@ -3776,6 +3778,7 @@ class D20:
         dice: Dice,
         harm: list[JSON],
         slip: list[list[str]],
+        watch: acts.Watch,
     ) -> JSON:
         """A foe surrenders, or flees: it breaks away with its movement, and the rule for
         leaving melee applies; once away it leaves the scene (D-035, issue #317)."""
@@ -3801,6 +3804,7 @@ class D20:
                     changes, {**state, "fight": fight}, fight, pc, eid, dice, harm, details
                 )
                 if blow is not None:
+                    watch.attack(pc, eid, blow["hit"], blow["damage"])
                     slip.append([blow["name"], f"free attack on {name}: {blow['damage']} damage"])
             slip.extend(details.get("slip", []))
             if not fights.can_fight(fight, eid, changes[eid]):
@@ -6589,6 +6593,7 @@ class D20:
                     if after is not fight:  # its hit effects too (D-140)
                         fight = after
                         deltas.append(StateDelta("set", FIGHT_TARGET, "", fight))
+                    details["reaction"]["counter"] = counter
                     details["harm"] = harm
                     summary += f"; {foe_name} strikes back"
                 details["defended"] = True

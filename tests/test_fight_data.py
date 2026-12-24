@@ -17,6 +17,7 @@ from test_d20_board import RS as DRAGONS
 from test_d20_legendary import RS as LEGENDS
 from test_d20_legendary import _state as _legendary_state
 from test_d20_legendary import _wield
+from test_d20_mishaps import _rules as _mishap_rules
 
 from aigm.core import Event, GameState
 from aigm.core.acts import AFTER, OWN, UPKEEP, acts_in
@@ -24,7 +25,7 @@ from aigm.core.board import parse_board, parse_square
 from aigm.dice import Dice, Roll
 from aigm.memory import MemoryStore
 from aigm.pipeline import TurnPrompts, replay
-from aigm.ruleset import Action, Foe, HitChances
+from aigm.ruleset import Action, Foe, HitChances, Resolution
 from aigm.rulesets.d20 import _applied
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20_dr import with_rules_pack
@@ -424,3 +425,55 @@ def test_the_chance_of_a_poisoned_blade_does_not_roll_for_ever() -> None:
     _wield(state, "Sting")
     chance = LEGENDS.hit_chance("pc", "attack", "bones", state)
     assert chance is not None and 0 < chance.percent <= 100
+
+
+def _attacks(details: dict) -> list[tuple]:
+    return [
+        (a["who"], a["target"], a["hit"], a["damage"])
+        for a in acts_in(details)
+        if a["do"] == "attack"
+    ]
+
+
+def test_a_blow_struck_back_is_an_attack_and_not_just_harm() -> None:
+    # The orc's parry shows a 1: it stops the blow and strikes back.
+    state = _state(DRAGONS, "P...F", "A1", "B1")
+    orc = {"foe_kind": "reeve", "weapon": "Spear", "skills": {"Blades": 14, "Evading": 9}}
+    state["entities"]["orc"].update(orc)
+    state["entities"]["pc"]["armor"] = None
+    press = DRAGONS.press("pc", "attack", "orc", state)
+    result = DRAGONS.resolve(DRAGONS.with_action_choice(press, "parry:Spear"), state, Faces(5, 1))
+    lost = 30 - _applied(state, result.deltas)["entities"]["pc"]["hp"]
+    assert lost > 0
+    assert _attacks(result.details) == [("pc", "orc", False, 0), ("orc", "pc", True, lost)]
+    assert "hurt" not in [a["do"] for a in acts_in(result.details)]
+
+
+def test_a_free_attack_after_a_mishap_is_an_attack() -> None:
+    rules = _mishap_rules("free_attack")
+    state = _state(rules, "P...F", "A1", "B1")
+    mine = rules.resolve(rules.press("pc", "attack", "orc", state), state, Faces(20, 5))
+    blow = mine.details["mishap_blow"]["damage"]
+    assert _attacks(mine.details) == [("pc", "orc", False, 0), ("orc", "pc", True, blow)]
+
+    # And the hero gets one when the orc fumbles.
+    state["entities"]["pc"]["weapon"] = "Sword"
+    state["entities"]["orc"].update(foe_kind="cutpurse", weapon="Club", skills={"Blades": 11})
+    del state["entities"]["orc"]["attack"], state["entities"]["orc"]["damage"]
+    hold = rules.press("pc", "hold", None, state)
+    stub = Resolution(True, "")
+    after = rules.resolve_attacks(hold, stub, state, Faces(20, 5), "after")
+    first, second = _attacks(after.details)
+    assert first[:3] == ("orc", "pc", False) and second[:3] == ("pc", "orc", True)
+
+
+def test_a_blow_at_a_foe_who_runs_is_an_attack() -> None:
+    state = _state(DRAGONS, "P...F", "A1", "B1")
+    rook = {"foe_kind": "cutpurse", "creature": "humanoid", "weapon": "Club", "hp": 7}
+    state["entities"]["orc"].update(rook, skills={"Blades": 11, "Evading": 12})
+    state["entities"]["pc"]["weapon"] = "Sword"
+    picks = {"targets": [{"foe": "orc", "target": "flee", "phase": "after"}]}
+    hold = DRAGONS.press("pc", "hold", None, state)
+    after = DRAGONS.resolve_attacks(hold, Resolution(True, "", [], picks), state, Faces(20, 5))
+    ((who, target, hit, _),) = _attacks(after.details)
+    assert (who, target, hit) == ("pc", "orc", True)

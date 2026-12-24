@@ -314,7 +314,7 @@ from aigm.pipeline.prepared import (
     rumors_heard_schema,
 )
 from aigm.pipeline.promises import intent_deltas, promise_deltas, with_acts
-from aigm.pipeline.pursuers import LET_GO, LET_GO_SCHEMA, let_go_deltas, pursuers_text
+from aigm.pipeline.pursuers import LET_GO, LET_GO_SCHEMA, hunting, let_go_deltas, pursuers_text
 from aigm.pipeline.questions import RECENT_ASKED, Shown, question_slots
 from aigm.pipeline.relations import (
     group_deltas,
@@ -1017,7 +1017,12 @@ class TurnPipeline:
         turn = state.turn + 1
         dice = Dice(seed)
         calls: list[LLMCall] = []
-        scene_text = _render_scene(state, self._board_text(state), opening=turn == 1)
+        scene_text = _render_scene(
+            state,
+            self._board_text(state),
+            opening=turn == 1,
+            hunting=hunting(state, self.ruleset),
+        )
         recent, untold = told_and_untold(self.memory, RECENT_TURNS)
 
         data: Any = None
@@ -1649,7 +1654,7 @@ class TurnPipeline:
         try:
             prompt = (
                 self.prompts.foe_choice.render(
-                    scene=_render_scene(state),
+                    scene=_render_scene(state, hunting=hunting(state, self.ruleset)),
                     question=turn.question,
                     foe=turn.name,
                     options=options,
@@ -1657,7 +1662,7 @@ class TurnPipeline:
                 )
                 if turn.question
                 else self.prompts.foe.render(
-                    scene=_render_scene(state),
+                    scene=_render_scene(state, hunting=hunting(state, self.ruleset)),
                     foe=turn.name,
                     targets=options,
                     waits="\n".join(f"wait:{eid}: {name}" for eid, name in turn.waits)
@@ -2659,7 +2664,10 @@ class TurnPipeline:
         narrator_slots = {
             "player_input": did,
             "scene": _render_scene(
-                new_state, self._board_text(new_state), opening=new_state.turn == 1
+                new_state,
+                self._board_text(new_state),
+                opening=new_state.turn == 1,
+                hunting=hunting(new_state, self.ruleset),
             ),
             "brief": brief,
             "people": people_brief(new_state, pcs_now, minds, sheets=not apart) or "(none)",
@@ -2683,7 +2691,11 @@ class TurnPipeline:
         extractor_messages = self.prompts.extractor.render(
             player_input=did,
             narration=narration,
-            scene=_render_scene(new_state, opening=new_state.turn == 1),
+            scene=_render_scene(
+                new_state,
+                opening=new_state.turn == 1,
+                hunting=hunting(new_state, self.ruleset),
+            ),
             clock=clock_text(new_state.clock, self.ruleset.clock_units()),
             entities=json.dumps(
                 extractor_entities(new_state, hits, lead_sites(new_state, self.rumors)),

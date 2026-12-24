@@ -21,7 +21,8 @@ LET_GO_SCHEMA: JSON = {
 }
 
 
-def _hunting(state: GameState, ruleset: object) -> tuple[str, ...]:
+def hunting(state: GameState, ruleset: object) -> tuple[str, ...]:
+    """The place IDs of the ships that won't let the party's go now."""
     return ruleset.pursuers(state.to_json()) if isinstance(ruleset, Pursuers) else ()
 
 
@@ -29,7 +30,7 @@ def pursuers_text(state: GameState, ruleset: object, guide: str) -> str:
     """The extractor's part on them, or nothing."""
     ships = [
         f"- {eid}: {entity_title(state.entities[eid].attrs) or eid}"
-        for eid in _hunting(state, ruleset)
+        for eid in hunting(state, ruleset)
     ]
     return "\n\n" + Template(guide).substitute(ships="\n".join(ships)) if ships else ""
 
@@ -41,7 +42,7 @@ def let_go_deltas(
     named = report.get(LET_GO) if isinstance(report, dict) else None
     if not isinstance(named, list) or not isinstance(ruleset, Pursuers):
         return [], []
-    hunting = _hunting(state, ruleset)
-    gone = [eid for eid in hunting if eid in named]
+    held = hunting(state, ruleset)
+    gone = [eid for eid in held if eid in named]
     deltas = [delta for eid in gone for delta in ruleset.let_go(eid, state.to_json())]
-    return deltas, [(eid, "no ship that hunts the party") for eid in named if eid not in hunting]
+    return deltas, [(eid, "no ship that hunts the party") for eid in named if eid not in held]

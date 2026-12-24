@@ -15,7 +15,8 @@ from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
-from aigm.pipeline.pursuers import let_go_deltas, pursuers_text
+from aigm.pipeline.pursuers import hunting, let_go_deltas, pursuers_text
+from aigm.pipeline.render import _render_scene
 from aigm.ruleset import Action, IntentError
 from aigm.rulesets.d20_dr import D20DR, pursuit, with_rules_pack
 from aigm.rulesets.d20_dr.sheet import Changes
@@ -60,7 +61,11 @@ def test_no_one_rests_while_a_ship_hunts_them(rs):
     assert labels == ["Attack", "Break away", "Treat wounds"]
     rest = Action("rest", "ann", {"length": "short"})
     assert "won't let you go" in rs.resolve(rest, state, Dice(1)).summary
+    # Nor when the ship is in no state to run (Codex on #1069).
+    state["entities"]["gull"]["ship"]["broken"] = True
+    assert list(_buttons(_panel(rs, state))) == ["Attack", "Treat wounds"]
     state["entities"]["raven"].pop("hunting")
+    assert "Wounds" in _buttons(_panel(rs, state))
     assert rs.resolve(rest, state, Dice(1)).success
 
 
@@ -103,6 +108,16 @@ def test_caught_running_the_party_faces_her_guns_first(rs):
 def test_running_from_no_one_is_no_turn(rs):
     with pytest.raises(IntentError, match="no ship hunts the party"):
         rs.resolve(Action("ship_turn", "ann", {"way": "away"}), _met(rs), Dice(1))
+
+
+def test_the_models_hear_that_she_hunts_only_while_she_does(rs):
+    def told(state: dict) -> str:
+        now = GameState.from_json(state)
+        return _render_scene(now, hunting=hunting(now, rs))
+
+    assert "won't let the party's ship sail on" in told(_hunted(rs))
+    for theirs in ({"broken": True}, {"hp": 0}):
+        assert "won't let" not in told(_hunted(rs, theirs=theirs))
 
 
 def test_a_talk_that_ends_well_frees_the_ship(rs):

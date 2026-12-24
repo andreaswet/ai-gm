@@ -69,5 +69,5 @@ Add `[pricing.intent]`, `[pricing.narrator]`, and `[pricing.extractor]` tables
 to that file, each with `input_per_million` and `output_per_million` set to
 the configured model's USD rates per million tokens. Anthropic roles cache their
 fixed prompt for an hour; set `cache_read_per_million` and
-`cache_write_per_million` too so cached tokens are priced right (they default
-to the input rate).
+`cache_write_per_million` (the one-hour rate) too so cached tokens are priced
+right (they default to the input rate). Five-minute writes are priced in code.

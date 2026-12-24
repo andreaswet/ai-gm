@@ -7,6 +7,7 @@
 # checked 2026-12-23. Update them here when the provider changes them.
 # Cache rates are for the 1-hour prompt cache the Anthropic adapter uses:
 # writes cost 2x input; reads cost 0.1x on Haiku 5.5 and 0.05x on Sonnet 5.6.
+# Its 5-minute writes are priced in code, at 1.25x input (#824).
 
 [models]
 intent = "anthropic:claude-haiku-5-5"

@@ -131,6 +131,18 @@ def test_now_and_then_someone_is_on_the_way(tmp_path: Path) -> None:
     assert 0 < sum(met) < 12
 
 
+def test_a_table_with_nothing_for_the_hour_still_brings_someone(tmp_path: Path) -> None:
+    data = _data(tmp_path, extra=MEETS.replace("Larks sing.", "Bats fly.").replace("day", "night"))
+    told = []
+    for seed in range(1, 13):
+        (tmp_path / "c.sqlite3").unlink(missing_ok=True)
+        _game(tmp_path, data, seed)
+        _, sent = _go(tmp_path / "c.sqlite3", data, GOES, "reedcross")
+        assert "Owls hunt." not in sent and "Bats fly." not in sent
+        told.append(sent.count("The party meets someone or something now."))
+    assert 0 < sum(told) < 12 and set(told) == {0, 1}
+
+
 def test_the_map_tab_says_how_long_the_walk_is(tmp_path: Path) -> None:
     game = _game(tmp_path, _data(tmp_path))
     view = game.map_view()

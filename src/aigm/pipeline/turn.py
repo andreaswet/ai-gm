@@ -401,6 +401,7 @@ from aigm.pipeline.story import (
 from aigm.pipeline.tables import (
     NEW_PLACE_SCHEMA,
     OMEN_SCHEMA,
+    OWN_ENCOUNTER,
     Asked,
     Row,
     Table,
@@ -2604,7 +2605,7 @@ class TurnPipeline:
                 if region_table(new_state, self.encounters) and self.ruleset.meets_on_foot(dice):
                     dark = self._dark(new_state)
                     _, row, met = encounter(new_state, self.encounters, dice, self.tables, dark)
-                    brief += encounter_brief(row, self.prompts.encounter)
+                    brief += encounter_brief(row, self.prompts.encounter) or OWN_ENCOUNTER
         acts_done = [(a.actor, a.kind) for a in (action, *(a for a, _ in also)) if a is not None]
         unread = unread_parts(intent_out, player_input, acts_done, new_state.pcs(self.player_id))
         brief += unread_brief(unread, self.prompts.unread)

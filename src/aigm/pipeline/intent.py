@@ -443,9 +443,11 @@ def _hours_deltas(state: GameState, dark: bool | None) -> list[StateDelta]:
         there, away = fits(when, dark), attrs.get(WITHDRAWN) is True
         if there and away:
             deltas.append(StateDelta("remove", eid, WITHDRAWN))
-            deltas.append(StateDelta("add", SCENE_TARGET, "present", eid))
-        elif not there and not away:
-            deltas.append(StateDelta("set", eid, WITHDRAWN, True))
+            if eid not in state.scene.present:
+                deltas.append(StateDelta("add", SCENE_TARGET, "present", eid))
+        elif not there:  # also one that the story brought back too early
+            if not away:
+                deltas.append(StateDelta("set", eid, WITHDRAWN, True))
             if LAST_PLACE in attrs:
                 deltas.append(StateDelta("remove", eid, LAST_PLACE))
             if eid in state.scene.present:

@@ -316,8 +316,11 @@ def test_a_foe_of_the_night_is_gone_by_day_and_back_the_next_night() -> None:
     assert there(state, True).scene.present == state.scene.present  # never twice
     state = there(state, False)
     assert "altar_foe_1" not in state.scene.present and "altar_foe_1" in state.entities
+    state.scene.present.append("altar_foe_1")  # a model says it is back too early
+    state = there(state, False)
+    assert "altar_foe_1" not in state.scene.present
     state = there(state, True)
-    assert "altar_foe_1" in state.scene.present
+    assert state.scene.present.count("altar_foe_1") == 1
     state = there(state, False)
     state.entities["altar_foe_1"].attrs["dead"] = True
     assert "altar_foe_1" not in there(state, True).scene.present  # the dead stay away

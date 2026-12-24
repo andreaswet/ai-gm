@@ -8,7 +8,7 @@
 - **When a ship is taken.** Its crew has struck its colours, or no enemy stands at the end of the fight on deck while it lies lashed to the party's ship. Code marks it; the GM does not decide it.
 - **Three choices, as buttons beside the story.** Take command, cast off, or scuttle. They stay open until the party chooses, because a lashed ship can't sail. A ship that isn't taken yet can only be cast off from.
 - **Each choice plays one turn.** Code does all of it first, and the GM tells it once.
-- **Taking command.** The party's crew, specialists, songs, spirits and stores go to the new ship. The beaten crew goes to the old one, which is left adrift or sunk. Cargo stays where it is. It counts as a prize for the crew's spirits.
+- **Taking command.** The party's crew, specialists, songs, spirits and stores go to the new ship. The beaten crew goes to the old one, which is left adrift or sunk. Crew the new ship has no room for stay behind too, and the player is told so before choosing. Cargo stays where it is. It counts as a prize for the crew's spirits.
 - **What is hard to take back is asked first,** in the panel itself: sinking a ship, and leaving the old one.
 - **The beaten stay with the ship the party leaves:** whoever surrendered, fled, is down or dead.
 - **Only from aboard.** The choices are there while the party is on one of the two ships, and a fight ashore takes no ship.

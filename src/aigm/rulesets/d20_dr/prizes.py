@@ -43,6 +43,11 @@ class Lashed:
     def taken(self) -> bool:
         return bool(self.theirs.get("broken")) and not self.theirs.get("sunk")
 
+    @property
+    def fits(self) -> int:
+        """How many of the party's crew the other ship has room for."""
+        return min(self.block["crew"], self.theirs["crew_max"])
+
     def why_not(self, name: str) -> str:
         """Why the party can't do as it likes with the ship called ``name``, or empty."""
         if self.theirs.get("sunk"):
@@ -90,7 +95,12 @@ def panel(state: JSON, actor: str, types: Mapping[str, ShipType]) -> Panel | Non
             why or wreck,
             (("adrift", f"Yes, and leave {mine} adrift"), ("scuttle", f"Yes, and sink {mine}")),
             roll="she becomes your ship",
-            confirm="Your crew and stores move over."
+            confirm=(
+                "Your crew and stores move over."
+                if pair.fits == pair.block["crew"]
+                else f"Your stores move over, but she has room for only {pair.fits} of your "
+                f"{pair.block['crew']} crew. The rest stay behind."
+            )
             + (f" The cargo stays on {mine}." if pair.block["cargo"] else ""),
         ),
         Button(BUTTON + "cast_off", "Cast off", roll="leave her and sail on"),
@@ -160,12 +170,12 @@ def take(
 ) -> None:
     """The party's crew mans the prize, and the prize's crew is put aboard the old ship."""
     mine, theirs = pair.block, pair.theirs
-    crew = min(mine["crew"], theirs["crew_max"])
+    crew, behind = pair.fits, mine["crew"] - pair.fits
     blocks = [dict(changes[ship]["ship"]) for ship in (pair.mine, pair.other)]
     crews = [{key: block.pop(key) for key in _CREWS if key in block} for block in blocks]
     stores = {store: mine[store] for store in STORES if store in mine}
     old, new = blocks
-    crew_left = min(theirs["crew"], mine["crew_max"])
+    crew_left = min(theirs["crew"] + behind, mine["crew_max"])
     left = {**old, **crews[1], **dict.fromkeys(stores, 0), "crew": crew_left}
     changes.set(pair.mine, "ship", left)
     manned = {**new, **crews[0], **stores, "crew": crew, "broken": False}
@@ -182,6 +192,10 @@ def take(
     changes.notes.append(
         f"The party's crew, {crew} strong, mans {changes.name(pair.other)} and brings its stores."
     )
+    if behind:
+        changes.notes.append(f"She has no room for {behind} of them, who stay behind.")
+    if boats := theirs["crew"] + behind - crew_left:
+        changes.notes.append(f"{boats} don't fit on {changes.name(pair.mine)} and take to boats.")
     if crew < theirs["crew_min"]:
         changes.notes.append(f"She is short-handed: she needs {theirs['crew_min']}.")
     if spirits is not None:

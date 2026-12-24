@@ -177,3 +177,15 @@ def test_the_beaten_crew_takes_its_own_people_and_songs_along(rs):
         *list(theirs.values())[:2],
         songs,
     )
+
+
+def test_crew_a_smaller_ship_has_no_room_for_is_told_of_and_counted(rs):
+    state = _state(rs, {"crew": 18}, {"type": "skiff", "crew": 4})
+    warned = next(b for b in rs.panel("ann", state).buttons if b.id == "prize:command")
+    assert "room for only 4 of your 18 crew" in warned.confirm
+    after = _press(rs, state, "prize:command", "adrift")
+    assert _ship(rs, after, "raven")["crew"] == 4 and _ship(rs, after, "gull")["crew"] == 18
+    full = _state(rs, {"crew": 20}, {"type": "skiff", "crew": 4})
+    result = rs.resolve(Action("prize", "ann", {"way": "command"}), full, Dice(1))
+    assert "She has no room for 16 of them, who stay behind." in result.details["notes"]
+    assert _ship(rs, _press(rs, full, "prize:command", "adrift"), "gull")["crew"] == 20

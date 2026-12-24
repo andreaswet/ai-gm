@@ -105,10 +105,5 @@ def holder(entities: Mapping[str, JSON], place: object) -> str | None:
     return None
 
 
-def shut(nation: JSON) -> bool:
-    """Whether a nation shuts its ports to the party's ship: Unfriendly or worse (D-256)."""
-    return group_score(nation) <= DISLIKES
-
-
 def friendly(nation: JSON) -> bool:
     return group_score(nation) >= LIKES

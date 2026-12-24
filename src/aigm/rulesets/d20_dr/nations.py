@@ -53,6 +53,11 @@ def named(nation: JSON, ship: str) -> str:
     return f"{nation[standing.ADJECTIVE]} {ship[:1].lower()}{ship[1:]}"
 
 
+def shut(nation: JSON) -> bool:
+    """Whether a nation shuts its ports to the party's ship: Unfriendly or worse (D-256)."""
+    return standing.group_score(nation) <= standing.DISLIKES
+
+
 def beaten(numbers: Nations, changes: Changes, ship: str) -> None:
     """The party has beaten ``ship``: its nation thinks less of them, and its rivals more."""
     place, held = changes[ship], _all(changes)
@@ -68,14 +73,14 @@ def beaten(numbers: Nations, changes: Changes, ship: str) -> None:
 
 def _move(changes: Changes, nid: str, points: int) -> None:
     nation, name = changes[nid], changes.name(nid)
-    was, closed = standing.step(standing.group_score(nation)), standing.shut(nation)
+    was, closed = standing.step(standing.group_score(nation)), shut(nation)
     changes.set(nid, standing.STANDING, standing.moved(nation, points))
     now = standing.step(standing.group_score(nation))
     if now != was:
         ports = " Its ports are now shut to your ship."
         changes.notes.append(
             f"Your standing with {name} {'falls' if points < 0 else 'rises'} to {now}."
-            + (ports if standing.shut(nation) and not closed else "")
+            + (ports if shut(nation) and not closed else "")
         )
 
 
@@ -89,7 +94,7 @@ def _port(changes: Changes, ship: str) -> tuple[str, JSON] | None:
 def refuses(changes: Changes, ship: str, what: str) -> str:
     """Why the port the ship lies in won't give it ``what``, or empty when it does."""
     held = _port(changes, ship)
-    if held is None or not standing.shut(held[1]):
+    if held is None or not shut(held[1]):
         return ""
     feels = standing.step(standing.group_score(held[1]))
     port = changes.name(changes[ship]["inside"])
@@ -115,7 +120,7 @@ def prices(sea: Sea, changes: Changes, ship: str) -> Sea:
 
 def means(nation: JSON) -> str:
     """What the nation's standing means for the party now, for the player, or empty."""
-    if standing.shut(nation):
+    if shut(nation):
         return "Its ports are shut to your ship."
     if standing.friendly(nation):
         return "Its shipwrights charge you less, and its ships don't hunt you."

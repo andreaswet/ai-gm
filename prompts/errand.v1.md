@@ -9,3 +9,7 @@ quote. Code decides whether they go and how it went; don't report a result.
 
 Add `freed` when the narration shows the party freeing someone held, with
 how (talk, coin, stealth or force) and a quote from the narration.
+
+Add `false_news`, when that field is open, for a person back from an errand
+whom the narration has telling what they learned: who, and the narration's
+own words giving that news as the quote, 20 words at most.

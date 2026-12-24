@@ -122,6 +122,8 @@ from aigm.pipeline.details import (
 )
 from aigm.pipeline.errands import (
     ERRAND_SCHEMA,
+    FALSE_NEWS,
+    FALSE_NEWS_SCHEMA,
     FREED_SCHEMA,
     away_deltas,
     errand_deltas,
@@ -3568,6 +3570,7 @@ OPTIONAL_FIELDS: JSON = {
     FOCUS: FOCUS_SCHEMA,
     "errands": ERRAND_SCHEMA,
     "freed": FREED_SCHEMA,
+    FALSE_NEWS: FALSE_NEWS_SCHEMA,
     "rumors_heard": _RUMOR_ROWS,
     SITES: SITES_SCHEMA,
     LEARNED: LEARNED_SCHEMA,

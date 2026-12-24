@@ -47,7 +47,8 @@ OUTCOMES = {
 }
 
 MISLED = "misled"
-"""Wrong news somebody brought back and believes: ``what`` and ``until``, kept by code."""
+"""Wrong news somebody brought back and believes: ``what`` they were sent to learn, ``until``, and
+the ``claim`` as the story told it, once the extractor has quoted it. Kept by code."""
 MISLED_DAYS = 7
 
 
@@ -86,6 +87,21 @@ FREED_SCHEMA: JSON = {
             "quote": {"type": "string", "description": "The narration's words."},
         },
         "required": ["who", "how", "quote"],
+    },
+}
+
+
+FALSE_NEWS = "false_news"
+FALSE_NEWS_SCHEMA: JSON = {
+    "type": "array",
+    "description": "The news the narration has someone bring back, when code says it is wrong.",
+    "items": {
+        "type": "object",
+        "properties": {
+            "who": _TEXT,
+            "quote": {"type": "string", "description": "The narration's words giving the news."},
+        },
+        "required": ["who", "quote"],
     },
 }
 
@@ -141,9 +157,21 @@ def _held_here(state: GameState) -> list[str]:
     ]
 
 
+def _misled(state: GameState, eid: str) -> JSON | None:
+    """The wrong news ``eid`` still believes, if any."""
+    entity = state.entities.get(eid)
+    news = entity.attrs.get(MISLED) if entity else None
+    return news if isinstance(news, dict) and news.get("until", 0) > state.clock else None
+
+
+def _unquoted(state: GameState, here: Collection[str]) -> list[str]:
+    """Who is here with wrong news whose words code doesn't have yet."""
+    return [e for e in here if (news := _misled(state, e)) is not None and "claim" not in news]
+
+
 def errand_fields(state: GameState, ruleset: Ruleset, pcs: Collection[str]) -> JSON:
     """The extractor's fields: ``errands`` while someone here can be sent, ``freed`` while
-    someone is held where the party is."""
+    someone is held where the party is, ``false_news`` until wrong news has been told."""
     if not isinstance(ruleset, Errands):
         return {}
     fields: JSON = {}
@@ -151,6 +179,8 @@ def errand_fields(state: GameState, ruleset: Ruleset, pcs: Collection[str]) -> J
         fields["errands"] = ERRAND_SCHEMA
     if _held_here(state):
         fields["freed"] = FREED_SCHEMA
+    if _unquoted(state, state.scene.present):
+        fields[FALSE_NEWS] = FALSE_NEWS_SCHEMA
     return fields
 
 
@@ -168,7 +198,7 @@ def errand_deltas(
     narration: str,
     was_here: Collection[str] = (),
 ) -> tuple[list[StateDelta], list[tuple[JSON, str]]]:
-    """Errands sent and held people freed this turn, and the rows code refused.
+    """Errands sent, held people freed and wrong news told this turn, and the rows code refused.
     ``was_here`` is who was present before this turn's scene report."""
     here = {*state.scene.present, *was_here}
     data = output if isinstance(output, dict) else {}
@@ -230,6 +260,21 @@ def errand_deltas(
                 StateDelta("set", eid, ERRAND, None),
                 StateDelta("add", SCENE_TARGET, "present", eid),
             ]
+    rows = data.get(FALSE_NEWS)
+    untold = _unquoted(state, here)
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict):
+            continue
+        eid = row.get("who")
+        if eid not in untold:
+            bad.append((row, "no wrong news of theirs to tell"))
+        elif not _quoted(row.get("quote"), narration):
+            bad.append((row, "quote not in the narration"))
+        else:
+            assert isinstance(eid, str)
+            untold.remove(eid)
+            news = {**(_misled(state, eid) or {}), "claim": row["quote"]}
+            deltas.append(StateDelta("set", eid, MISLED, news))
     return deltas, bad
 
 
@@ -324,11 +369,9 @@ def errands_brief(state: GameState, units: Sequence[ClockUnit], twists: Mapping[
                 f"about {left} day{'s' if left > 1 else ''}; not in the scene."
             )
     for eid in state.scene.present:
-        news = state.entities[eid].attrs.get(MISLED) if eid in state.entities else None
-        if isinstance(news, dict) and news.get("until", 0) > state.clock:
-            lines.append(
-                Template(twists["misled"]).substitute(name=_name(state, eid), news=news["what"])
-            )
+        if (news := _misled(state, eid)) is not None:
+            told = f'"{news["claim"]}"' if "claim" in news else news["what"]
+            lines.append(Template(twists["misled"]).substitute(name=_name(state, eid), news=told))
     return "".join(f"\n{line}" for line in lines)
 
 

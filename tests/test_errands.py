@@ -232,6 +232,22 @@ def test_a_part_done_errand_for_news_may_bring_wrong_news_the_dice_hide() -> Non
     assert "they bring back a lead" in _back(9, kind="buy")[1]  # no news, so no second die
 
 
+def test_the_wrong_news_is_kept_as_the_story_told_it() -> None:
+    state, _, _ = _back(9, 1)
+    text = 'Brin leans in. "The sexton sold the bell to a tinker."'
+    row = {"who": "brin", "quote": "The sexton sold the bell to a tinker"}
+    assert "false_news" in errand_fields(state, DR, ["pc"])
+    made_up = {"false_news": [{**row, "quote": "the bell is in the river"}, {**row, "who": "ox"}]}
+    deltas, bad = errand_deltas(made_up, state, DR, UNITS, ["pc"], "", text)
+    assert deltas == [] and len(bad) == 2
+    deltas, bad = errand_deltas({"false_news": [row]}, state, DR, UNITS, ["pc"], "", text)
+    state = _apply(state, deltas)
+    assert bad == [] and "sold the bell to a tinker" in errands_brief(state, UNITS, TWISTS)
+    assert "false_news" not in errand_fields(state, DR, ["pc"])
+    state.clock += MISLED_DAYS * DAY
+    assert errands_brief(state, UNITS, TWISTS) == ""
+
+
 def test_a_failed_errand_may_bring_them_back_hurt_but_never_dead() -> None:
     state, text, _ = _back(4, 1, 6)
     assert "come back hurt" in text and state.entities["brin"].attrs["hp"] == 1

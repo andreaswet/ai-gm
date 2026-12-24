@@ -879,7 +879,7 @@ def test_a_start_gives_the_party_its_own_ship(tmp_path: Path) -> None:
     assert any(bond[4].startswith("Bo once") for bond in again.summary().bonds)
     game.play_turn("We cast off.")
     view = game.sea_view()
-    assert view is not None and not view.refusal and view.facts[0] == ("Food", "9 days")
+    assert view is not None and not view.refusal and ("Food", "9 days") in view.facts
     manifest = data / "settings" / "saltreach" / "setting.toml"
     good = manifest.read_text()
     manifest.write_text(good.replace('type = "cog"', 'type = "ark"'))

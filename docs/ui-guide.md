@@ -175,6 +175,9 @@ characters.
 - The People page starts with the setting's nations, if it has any: name, step and meter as for
   a person, and one line on what a low or high standing does (D-256). They have no portrait and
   no profile. Groups the story names are not listed. A ship's flag is part of its name.
+- The ship's crew and cannons stand first, each with its most ("Crew: 9 of 10", "Cannons: 5 of 8 ·
+  weaker broadsides"), with a few words only when a broadside is weakened. A boat without cannons
+  has no such line (D-266). Then come the stores.
 - The ship's hold stands after her stores ("Hold: 5 of 6 full · sugar 3, rum 2"), the most first.
   A ship that carries no cargo has no such line (D-264).
 - A notorious party sees its number among the ship's stores, after them and before the weather

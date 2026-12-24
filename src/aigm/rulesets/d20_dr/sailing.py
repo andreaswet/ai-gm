@@ -22,7 +22,17 @@ from aigm.core.state import IN_SIGHT_OF, SIGHTED
 from aigm.core.terrain import Point, Terrain, along, bearing, distance
 from aigm.dice import Dice, Roll
 from aigm.ruleset import JSON, IntentError, Passage, Resolution, Sight, StateDelta
-from aigm.rulesets.d20_dr import hold, nations, notoriety, others, sheet, voyage, weather, yard
+from aigm.rulesets.d20_dr import (
+    guns,
+    hold,
+    nations,
+    notoriety,
+    others,
+    sheet,
+    voyage,
+    weather,
+    yard,
+)
 from aigm.rulesets.d20_dr.others import Other, in_sight
 from aigm.rulesets.d20_dr.pets import free_id
 from aigm.rulesets.d20_dr.sea import Meeting, Sea
@@ -139,6 +149,12 @@ def held_course(changes: Changes, ship: str, block: JSON) -> JSON | None:
     return course if list(ahead(course)[0]) == list(spot["point"]) else None
 
 
+def ship_facts(sea: Sea, types: Mapping[str, ShipType], block: JSON) -> tuple[tuple[str, str], ...]:
+    """The ship herself and what she carries, for the player."""
+    armed = guns.facts(types[block["type"]], sea.upgrades, block)
+    return (*armed, *voyage.stores_left(block), *hold.facts(block))
+
+
 def leave_chart(changes: Changes, ship: str) -> None:
     """Forget the spot and the course: the ship sails by the day to a place off the chart."""
     if changes[ship].pop(AT, None) is not None:
@@ -219,8 +235,8 @@ class Voyage:
         clock = self.run.clock
         sky = (("Weather", self._sky(clock).words(clock)),) if self.sea.weather else ()
         known = notoriety.facts(self.sea, self.changes)
-        cargo = hold.facts({**self.block, **self.held})
-        return (*voyage.stores_left(self.held), *cargo, *known, *sky)
+        ship = ship_facts(self.sea, self.types, {**self.block, **self.held})
+        return (*ship, *known, *sky)
 
     def _arrival(self) -> int:
         """When the ship gets there if only today's weather is known."""

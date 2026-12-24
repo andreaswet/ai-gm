@@ -6,7 +6,8 @@ the ship types under ``[ships.<id>]``:
 - ``name`` and ``text``: the type's own words.
 - ``hp``, ``armor`` (hull tier 0-3), ``agility``, ``speed``, ``skill`` (crew skill).
 - ``broadsides``, ``small_arms``, ``ram``: damage dice, or left out when the type has none.
-- ``crew_min``, ``crew_max``, ``cargo`` (cargo slots).
+- ``crew_min``, ``crew_max``, ``cargo`` (cargo slots) and ``cannons`` (a full set, see
+  ``guns``; left out, they are not counted).
 - ``broadsides_attacks``, ``small_arms_attacks``: for big ships, how many attacks the guns
   make as the hull wears down, e.g. ``[3, 2, 1]`` is 3 above two thirds of max HP, 2 above
   one third, then 1. Left out, the guns make one attack.
@@ -48,6 +49,7 @@ COUNTS = (
     "food",
     "water",
     "rum",
+    "unarmed",
 )
 """Ship entries that are whole numbers of zero or more."""
 MODIFIERS = ("agility", "skill")
@@ -98,6 +100,7 @@ class ShipType:
     crew_min: int
     crew_max: int
     cargo: int
+    cannons: int = 0
     broadsides: Roll | None = None
     small_arms: Roll | None = None
     ram: Roll | None = None
@@ -159,6 +162,7 @@ def read(data: Mapping[str, Any]) -> dict[str, ShipType]:
             _whole(row, "crew_min", where, 0) if "crew_min" in row else 0,
             _whole(row, "crew_max", where, 0) if "crew_max" in row else 0,
             _whole(row, "cargo", where, 0) if "cargo" in row else 0,
+            _whole(row, "cannons", where, 1) if "cannons" in row else 0,
             text=str(row.get("text", "")),
             attacks=attacks,
             wind=str(row.get("wind", "normal")),

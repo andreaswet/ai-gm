@@ -918,6 +918,19 @@ class Departures(Protocol):
 
 
 @runtime_checkable
+class FightTelling(Protocol):
+    """Optional: when the GM tells a fight played by buttons (D-253). With it, a press in a
+    fight is settled with no narration; without it, every press is told."""
+
+    def tells_now(self, before: JSON, now: JSON, results: list[Resolution]) -> bool:
+        """Whether the GM tells what happened between ``before`` and ``now``: the round has
+        ended, or something big happened, such as a death, a surrender or a player character
+        falling. ``results`` are the presses since ``before``, in order. A fight that ended
+        is told without asking."""
+        ...
+
+
+@runtime_checkable
 class Travels(Protocol):
     """Optional: whether the party is part way along a journey (D-217). The scene's place
     is then where they set out from, not where they are, so the game gives no spot on the

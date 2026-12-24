@@ -435,6 +435,10 @@ def test_a_weapon_changed_in_a_fight_is_the_heros_action(data: Path, tmp_path: P
     assert not isinstance(turn, str) and turn.turn == 1 and _worn(session)["hand"] == "Spear"
     assert [blow.attacker for blow in turn.attacks] == ["Brute"]  # the foes act, and
     assert session._state.fight == {"first": "pcs", "round": 2, "foes": ["brute"]}  # it goes on
+    # It is settled at once like any other press, and the GM tells the round after it (D-253).
+    assert turn.pressed and turn.result and not turn.narration and session.telling_due()
+    assert session.tell().narration and _worn(session)["hand"] == "Spear"
+    assert [step.turn for step in session.latest_turns(1)[0].steps] == [1]
 
 
 def test_gear_moves_before_the_first_turn(data: Path, tmp_path: Path) -> None:

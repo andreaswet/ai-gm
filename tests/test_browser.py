@@ -159,9 +159,12 @@ def _foe_hp(page: object) -> str:
 
 
 def _read_on(page: object) -> None:
-    """Close the roll card (D-155) when a sent turn opened it."""
+    """Close the roll card (D-155) when a sent turn opened it, and wait while the GM tells
+    a fight's round by itself (D-253)."""
     if page.locator("#roll-show[open]").count():
         page.keyboard.press("Escape")
+    page.wait_for_function("!document.querySelector('#tell')")
+    page.wait_for_load_state()
 
 
 def _settle(page: object) -> None:
@@ -300,6 +303,10 @@ def test_the_main_play_path(server: str, browser: object, size: str) -> None:
 
     # A fight: attack until the foe is down, answering any waiting roll.
     _beat_the_foe(page)
+    # The fight's last presses were told in one passage, with no button pressed (D-253).
+    fold = page.locator("#latest-turn details.told-steps")
+    expect(fold.locator("summary")).to_have_text(re.compile(r"Step by step \(\d+\)"))
+    expect(page).to_have_url(re.compile(r"\?told=\d+#latest-turn$"))
     _shot(page, size, "2-fight")
     hp_after = _foe_hp(page) if page.locator(".name-plate.foe").count() else None
 

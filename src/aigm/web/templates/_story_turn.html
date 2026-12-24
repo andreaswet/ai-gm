@@ -13,10 +13,18 @@
   {% endif %}
 {% endmacro %}
 {% macro story_turn(turn, player_name, dice=false, arrival_title=true, open_question=false) %}
+  {# The presses this turn's passage tells (D-253). #}
+  {% if turn.steps %}
+  <details class="told-steps"><summary>Step by step ({{ turn.steps|length }})</summary>
+    {% for step in turn.steps %}{{ story_turn(step, player_name, dice) }}{% endfor %}
+  </details>
+  {% endif %}
   <figure class="margin-note">
     {# A turn that a voyage began has no words of the player's (D-242). #}
-    <figcaption class="kicker">{% if turn.player_input %}{{ turn.actor_name or player_name }} · {% endif %}Turn {{ turn.turn }}</figcaption>
-    {% if turn.player_input %}<blockquote class="prose">{{ turn.player_input }}</blockquote>{% endif %}
+    {# A button press is a small label, not the player's own words (guide, section 5). #}
+    <figcaption class="kicker">{% if turn.player_input %}{{ turn.actor_name or player_name }} · {% endif %}Turn {{ turn.turn }}{% if turn.pressed and turn.player_input %} · {{ turn.player_input }}{% endif %}</figcaption>
+    {% if turn.result %}<p class="press-result">{{ turn.result[:1]|upper }}{{ turn.result[1:] }}{% if turn.result[-1] not in ".!?" %}.{% endif %}</p>{% endif %}
+    {% if turn.player_input and not turn.pressed %}<blockquote class="prose">{{ turn.player_input }}</blockquote>{% endif %}
     {% if turn.combat_test or turn.attacks %}
     <div class="slip-box">
     <dl class="roll-slip" aria-label="Roll result">

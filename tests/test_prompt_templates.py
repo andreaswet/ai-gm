@@ -140,6 +140,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "summary.v1.md",
         "prep.v7.md",
         "changed.v1.md",
+        "round.v1.md",
         "ending.v1.md",
         "secrets.v1.md",
         "secrets_report.v1.md",

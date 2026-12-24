@@ -24,8 +24,10 @@ class _Events(Protocol):
     def recent_events(self, limit: int, offset: int = 0) -> list[Event]: ...
 
 
-def story_due(turn: int) -> bool:
-    return turn > 0 and turn % STORY_EVERY == 0
+def story_due(turn: int, untold: int = 0) -> bool:
+    """Whether a rewrite is due on ``turn`` or on one of the ``untold`` fight presses just
+    before it, which make no model call of their own (D-253)."""
+    return turn > 0 and turn // STORY_EVERY > (turn - 1 - untold) // STORY_EVERY
 
 
 def story_of(event: Event) -> str | None:
@@ -40,12 +42,12 @@ def latest_story(memory: _Events, last_turn: int) -> str:
 
 def story_and_turn(memory: _Events, last_turn: int) -> tuple[str, int]:
     """The newest story so far up to ``last_turn`` and the turn it covers to; 0 if none."""
-    due = last_turn - last_turn % STORY_EVERY
-    while due > 0:
-        found = memory.recent_events(1, last_turn - due)
-        if found and found[0].turn == due and (story := story_of(found[0])):
-            return story, due
-        due -= STORY_EVERY  # that rewrite failed: the one before still stands
+    offset, page = 0, 2 * STORY_EVERY
+    while found := memory.recent_events(page, offset):
+        for event in found:
+            if event.turn <= last_turn and (story := story_of(event)):
+                return story, event.turn
+        offset += len(found)
     return "", 0
 
 

@@ -48,6 +48,7 @@ from aigm.ruleset import (
     StoryOnly,
     UnknownTargetError,
 )
+from aigm.rulesets import telling
 from aigm.rulesets.d20_dr import (
     casting,
     creation,
@@ -2458,6 +2459,10 @@ class D20DR:
 
     def bars(self, character: JSON) -> tuple[Bar, ...]:
         return panel.luck_bar(character)
+
+    def tells_now(self, before: JSON, now: JSON, results: list[Resolution]) -> bool:
+        """At the end of a round or at a big moment (D-253)."""
+        return telling.round_over(before, now) or telling.big_moment(before, now)
 
     def cannot_act(self, action: Action, state: JSON) -> str | None:
         return self._cannot_act(action.actor, Changes(state))

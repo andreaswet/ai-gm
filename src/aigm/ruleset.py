@@ -41,6 +41,10 @@ FOE_BREAKS = "foe_breaks"
 """The attribute holding when a setting's foe gives up the fight: one of
 :data:`BREAK_POINTS` (D-198). A ruleset that knows the idea applies it; others ignore it."""
 
+ALLY = "fights_beside"
+"""The attribute code sets on someone who fights on the party's side for this fight only
+(D-279). They are no companion: they take no orders."""
+
 BREAK_POINTS = ("first_blood", "half", "leader", "never")
 """``leader``: it flees once a leader on its side is down (D-208)."""
 
@@ -1028,6 +1032,15 @@ class FightLeaving(Protocol):
         """What ends the fight once the party has moved to another place and none of the
         foes still up came along; ``None`` while the fight goes on. ``state`` is after the
         move."""
+        ...
+
+
+@runtime_checkable
+class FightHelp(Protocol):
+    """Optional: the ruleset plays the blows of those marked :data:`ALLY` in a fight."""
+
+    def allies(self, state: JSON) -> list[str]:
+        """Those who can fight on the party's side now, the party and companions left out."""
         ...
 
 

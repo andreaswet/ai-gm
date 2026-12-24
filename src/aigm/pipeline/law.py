@@ -28,7 +28,7 @@ from aigm.core import CLOCK_TARGET, FIGHT_TARGET, GameState
 from aigm.core.clock import clock_label
 from aigm.dice import Dice
 from aigm.pipeline.crimes import COMMON, CRIMES, crimes, size
-from aigm.ruleset import JSON, ClockUnit, Ruleset, Sentences, StateDelta
+from aigm.ruleset import ALLY, JSON, ClockUnit, Ruleset, Sentences, StateDelta
 
 LAW = "law"
 NO_LAW = "none"
@@ -93,7 +93,17 @@ def _fine(crime: JSON, ruleset: Sentences) -> int:
     return owed if type(owed) is int else ruleset.sentence(size(crime))[0]
 
 
-def _round(state: GameState) -> int:
+def wanted(state: GameState, at: str) -> bool:
+    """Whether a crime under the keeper place ``at`` is wanted now."""
+    return any(c.get("status") == "wanted" for _, c in _answered(state, at))
+
+
+def helped(state: GameState) -> list[str]:
+    """Those the law sent to fight on the party's side (D-279)."""
+    return [eid for eid, e in state.entities.items() if e.attrs.get(ALLY) is True]
+
+
+def fight_round(state: GameState) -> int:
     value = (state.fight or {}).get("round")
     return value if type(value) is int else 0
 
@@ -105,7 +115,7 @@ def law_here(state: GameState, ruleset: Ruleset) -> tuple[str, list[tuple[str, J
     if at is None or not isinstance(ruleset, Sentences):
         return None
     rows = _answered(state, at)
-    if state.fight and _round(state) < FIGHT_ROUNDS:
+    if state.fight and (fight_round(state) < FIGHT_ROUNDS or helped(state)):
         return None
     if not any(c.get("status") == "wanted" for _, c in rows) and not state.fight:
         return None
@@ -136,9 +146,9 @@ def law_brief(
     who = state.entities[at].attrs[LAW]
     rows = _answered(state, at)
     parts: list[str] = []
-    if state.fight and _round(state) >= FIGHT_ROUNDS:
+    if state.fight and fight_round(state) >= FIGHT_ROUNDS and not helped(state):
         parts.append(
-            f"The fight has run {_round(state)} rounds in a place with a law: {who} arrive "
+            f"The fight has run {fight_round(state)} rounds in a place with a law: {who} arrive "
             "now to stop it."
         )
     if law_here(state, ruleset) and rows:

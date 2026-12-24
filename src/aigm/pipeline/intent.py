@@ -15,6 +15,7 @@ from aigm.pipeline.companions import COMPANION
 from aigm.pipeline.minds import MINDS_SCHEMA
 from aigm.pipeline.unread import ALSO_WORDS
 from aigm.ruleset import (
+    ALLY,
     CREATURE_WORDS,
     DANGER_WORDS,
     FOE_AIM,
@@ -363,6 +364,8 @@ def _parse_foes(data: Any, state: GameState, defender: str, turn: int) -> tuple[
             reason = "in the party"
         elif state.entities[eid].attrs.get(COMPANION) is True and target != eid:
             reason = "a companion the player isn't attacking"
+        elif state.entities[eid].attrs.get(ALLY) is True:
+            reason = "fighting on the party's side"
         else:
             danger = item.get("danger")
             if danger is not None and danger not in DANGER_WORDS:

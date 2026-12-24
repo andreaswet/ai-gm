@@ -1,0 +1,1 @@
+The watch arrives in the fight now: they serve $law. They saw who was attacked, and from the next round on they fight on the player's side. Show them arriving; code rolls their blows, so tell none yet.

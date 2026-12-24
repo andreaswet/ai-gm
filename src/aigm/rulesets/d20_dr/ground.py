@@ -113,8 +113,9 @@ class Ground:
         return foes, set(others.values())
 
     def place(self, ids: Collection[str]) -> None:
-        """Keep only ``ids`` and the fallen on the board, and put each who is not on it yet on
-        a free start square of their side, or the nearest free square to one."""
+        """Keep only the party's side, ``ids`` and the fallen on the board, and put each who
+        is not on it yet on a free start square of their side, or the nearest free square to one."""
+        ids = [*self.party, *ids]
         self.at = {e: square for e, square in self.at.items() if e in ids or not self._up(e)}
         for eid in dict.fromkeys(ids):
             if eid in self.at:

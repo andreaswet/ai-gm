@@ -106,6 +106,19 @@ def _centre(h: Hex) -> tuple[float, float]:
     return 1.5 * col, math.sqrt(3) * (row + 0.5 * (col & 1))
 
 
+def offset(a: Hex, b: Hex) -> tuple[float, float]:
+    """How far ``b`` lies east and south of ``a``, counted in hexes from north to south."""
+    (ax, ay), (bx, by) = _centre(a), _centre(b)
+    return (bx - ax) / math.sqrt(3), (by - ay) / math.sqrt(3)
+
+
+def reach(a: Hex, east: float, south: float) -> Hex:
+    """The hex that lies so far from ``a``: what :func:`offset` gives, backwards."""
+    q, r, _ = to_cube(a)
+    across = east * math.sqrt(3) / 1.5
+    return nearest(q + across, r + south - across / 2)
+
+
 def bearing(a: Hex, b: Hex) -> float:
     """Degrees clockwise from north of ``b`` seen from ``a`` (0 when they are the same)."""
     (ax, ay), (bx, by) = _centre(a), _centre(b)
@@ -117,12 +130,10 @@ def bearing(a: Hex, b: Hex) -> float:
 def describe(board: HexBoard, markers: dict[str, tuple[Hex, int]], names: dict[str, str]) -> str:
     """The hex board as text for the AI: its size, what is blocked, and each marker."""
     last = chr(ord("A") + board.width - 1)
-    blocked = [
-        hex_name((x, y))
-        for y in range(board.height)
-        for x in range(board.width)
-        if not board.is_open((x, y))
-    ]
+    blocked: dict[str, list[str]] = {}
+    for h in board.hexes():
+        if not board.is_open(h):
+            blocked.setdefault(board.tag(h) or "", []).append(hex_name(h))
     where = [
         f"{names.get(eid, eid)} at {hex_name(at)} facing {FACINGS[facing % 6]}"
         for eid, (at, facing) in markers.items()
@@ -132,7 +143,10 @@ def describe(board: HexBoard, markers: dict[str, tuple[Hex, int]], names: dict[s
             f"Hex board: {board.width} by {board.height} flat-topped hexes, columns A-{last} "
             f"left to right (odd columns half a hex lower), rows 1-{board.height} top to "
             "bottom; facings north, north-east, south-east, south, south-west, north-west.",
-            "Blocked: " + (", ".join(blocked) if blocked else "none") + ".",
+            " ".join(
+                f"Blocked{f' by {name}' if name else ''}: {', '.join(at)}."
+                for name, at in (blocked or {"": ["none"]}).items()
+            ),
             "; ".join(where) + ".",
         ]
     )
@@ -142,10 +156,12 @@ def describe(board: HexBoard, markers: dict[str, tuple[Hex, int]], names: dict[s
 class HexBoard:
     """A board of hexes as a text grid, one character per hex: ``rows[y][x]`` is hex
     ``(x, y)``, drawn as if odd columns were not shifted. ``#`` is blocked, ``.`` open;
-    other characters name a tag in ``tags`` (a reef, a shore)."""
+    other characters name a tag in ``tags`` (a reef, a shore). ``closed`` lists the tag names
+    that block a hex as ``#`` does."""
 
     rows: tuple[str, ...]
     tags: dict[str, str] = field(default_factory=dict)
+    closed: tuple[str, ...] = ()
 
     @property
     def width(self) -> int:
@@ -158,8 +174,14 @@ class HexBoard:
     def inside(self, h: Hex) -> bool:
         return 0 <= h[0] < self.width and 0 <= h[1] < self.height
 
+    def hexes(self) -> list[Hex]:
+        """Every hex, row by row from the north-west."""
+        return [(x, y) for y in range(self.height) for x in range(self.width)]
+
     def is_open(self, h: Hex) -> bool:
-        return self.inside(h) and self.rows[h[1]][h[0]] != BLOCKED
+        if not self.inside(h) or self.rows[h[1]][h[0]] == BLOCKED:
+            return False
+        return self.tag(h) not in self.closed
 
     def tag(self, h: Hex) -> str | None:
         if not self.inside(h):
@@ -167,14 +189,18 @@ class HexBoard:
         return self.tags.get(self.rows[h[1]][h[0]])
 
     def to_json(self) -> dict[str, object]:
-        return {"rows": list(self.rows), "tags": dict(self.tags)}
+        closed = {"closed": list(self.closed)} if self.closed else {}
+        return {"rows": list(self.rows), "tags": dict(self.tags), **closed}
 
     @classmethod
     def from_json(cls, data: dict[str, object]) -> HexBoard:
-        return parse_hex_board(list(data["rows"]), dict(data.get("tags") or {}))  # type: ignore[call-overload]
+        rows, tags, closed = data["rows"], data.get("tags") or {}, data.get("closed") or ()
+        return parse_hex_board(list(rows), dict(tags), tuple(closed))  # type: ignore[call-overload]
 
 
-def parse_hex_board(grid: str | Sequence[str], tags: dict[str, str] | None = None) -> HexBoard:
+def parse_hex_board(
+    grid: str | Sequence[str], tags: dict[str, str] | None = None, closed: Sequence[str] = ()
+) -> HexBoard:
     """A checked hex board: rectangular, at most 26 by 26, known characters only."""
     rows = [r.strip() for r in (grid.splitlines() if isinstance(grid, str) else grid)]
     rows = [r for r in rows if r]
@@ -190,4 +216,4 @@ def parse_hex_board(grid: str | Sequence[str], tags: dict[str, str] | None = Non
     unknown = sorted({c for r in rows for c in r} - known)
     if unknown:
         raise BoardError(f"hex board has unknown characters {unknown}")
-    return HexBoard(tuple(rows), tags)
+    return HexBoard(tuple(rows), tags, tuple(closed))

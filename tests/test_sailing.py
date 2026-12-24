@@ -30,6 +30,7 @@ from aigm.pipeline.passages import (
     helm_of,
     passages_brief,
     ship_spot,
+    with_waters,
     with_way,
 )
 from aigm.pipeline.render import _render_scene
@@ -1029,3 +1030,14 @@ def test_a_ship_in_sight_shows_on_the_map_and_can_be_chased(tmp_path: Path) -> N
     met = game.sea_view()
     assert met is not None and met.stop == "met" and not met.sights and met.tell
     assert met.lines[-1] == f"The Gull comes up with {other.name}."
+    # The fight begins as the ships lie on the chart (D-252).
+    ann = next(e.id for e in game._state.entities.values() if "own_ship" in e.attrs)
+    lies = game._state.entities["gull"].attrs["at"]
+    assert lies["beside"].keys() == {other.id}
+    order = Action("ship_turn", ann, {"target": other.id, "moves": ["ahead"]})
+    order = with_waters(order, game._state, game.setting.atlas, game.ruleset)
+    assert order.waters is not None and order.waters["rows"][2][2] == 1
+    begun = game.ruleset.resolve(order, game._state.to_json(), Dice(1))
+    assert f"A sea fight with {other.name} begins." in begun.details["notes"]
+    fight = next(d.value for d in begun.deltas if d.target == "@fight")
+    assert fight["board"]["closed"] == ["land", "reef"]

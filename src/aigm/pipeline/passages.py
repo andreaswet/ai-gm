@@ -129,6 +129,21 @@ def with_way(
     return replace(routed, route=route)
 
 
+def with_waters(action: Action, state: GameState, atlas: Atlas | None, ruleset: Ruleset) -> Action:
+    """``action`` with the chart round the party's own ship, when it is aimed at another place,
+    such as an enemy ship, and no fight is on (D-252)."""
+    target = state.entities.get(str(action.params.get("target")))
+    if state.fight is not None or atlas is None or target is None or target.kind != "place":
+        return action
+    helm = helm_of(ruleset, state, atlas)
+    spot = ship_spot(state, atlas, helm) if helm is not None else None
+    if spot is None:
+        return action
+    world, here = spot
+    assert world.terrain is not None  # see `ship_spot`
+    return replace(action, waters=world.terrain.around(here, 2))
+
+
 def passage_lines(event: Event | None) -> list[str]:
     """What was sailed after a turn, in plain lines for the narrator, oldest first."""
     lines = []

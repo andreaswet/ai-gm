@@ -25,6 +25,7 @@ from aigm.session import (
     at_floor,
     column_name,
     floor_of,
+    hex_distance,
     parse_square,
     square_name,
 )
@@ -503,6 +504,29 @@ def _hex_centre(col: int, row: int) -> tuple[float, float]:
     return EDGE + HEX + 1.5 * HEX * col, EDGE + tall * (row + 0.5 * (col & 1)) + tall / 2
 
 
+def _ground(view: HexView, at: tuple[int, int]) -> str:
+    """What fills a hex, in the player's words, or "" for open water."""
+    tag = view.board.tag(at)
+    return tag.replace("_", " ") if tag else "" if view.board.is_open(at) else "rocks"
+
+
+def hex_grounds(view: HexView) -> list[str]:
+    """What the board has besides open water, for the legend: land first, rocks last."""
+    found = {_ground(view, at) for at in view.board.hexes()} - {""}
+    return sorted(found, key=lambda name: (name == "rocks", name != "land", name))
+
+
+def _listed(name: str, view: HexView, near: tuple[int, int]) -> str:
+    """Where ``name`` is, hex by hex, or only the hexes nearest to ``near`` when it's a lot."""
+    spots = [at for at in view.board.hexes() if _ground(view, at) == name]
+    if len(spots) <= 12:
+        return f"{name.capitalize()} at {', '.join(map(square_name, spots))}"
+    close = sorted(spots, key=lambda at: hex_distance(near, at))[:6]
+    return (
+        f"{name.capitalize()} on {len(spots)} hexes, nearest {', '.join(map(square_name, close))}"
+    )
+
+
 def hex_svg(view: HexView) -> Markup:
     """A hex-board fight (D-123): flat-topped hexes, each marker with a line to its bow."""
     board = view.board
@@ -512,11 +536,17 @@ def hex_svg(view: HexView) -> Markup:
     where = "; ".join(
         f"{m.name} at {square_name(m.hex)} facing {FACINGS[m.facing % 6]}" for m in view.markers
     )
+    ours = next((m.hex for m in view.markers if m.party), (0, 0))
+    marks = [f"{_listed(name, view, ours)}." for name in hex_grounds(view) if name != "land"]
+    told = ["North is up.", f"{where}.", *marks, view.note]
     parts = [
         f'<svg class="board-svg" viewBox="0 0 {width:.0f} {height:.0f}" role="img" '
         'aria-labelledby="hex-title hex-desc">',
         '<title id="hex-title">Sea fight</title>',
-        f'<desc id="hex-desc">{escape(where)}. {escape(view.note)}</desc>',
+        f'<desc id="hex-desc">{escape(" ".join(filter(None, told)))}</desc>',
+        '<defs><pattern id="b-shore-sea" width="8" height="8" patternUnits="userSpaceOnUse" '
+        'patternTransform="rotate(45)"><rect class="b-shore-ground" width="8" height="8"/>'
+        '<line class="b-shore-line" x1="0" y1="0" x2="0" y2="8"/></pattern></defs>',
     ]
     for x in range(board.width):
         cx, _ = _hex_centre(x, 0)
@@ -538,11 +568,19 @@ def hex_svg(view: HexView) -> Markup:
                 f"{cy + HEX * math.sin(math.radians(a)):.1f}"
                 for a in range(0, 360, 60)
             )
-            cls = "b-open" if board.is_open((x, y)) else "b-wall"
+            ground = _ground(view, (x, y))
+            cls = {"": "b-open", "rocks": "b-wall", "land": "b-land", "reef": "b-open"}
+            fill = ' fill="url(#b-shore-sea)"' if ground == "land" else ""
+            title = square_name((x, y)) + (f": {ground}" if ground else "")
             parts.append(
-                f'<polygon class="{cls} b-hex" points="{corners}">'
-                f"<title>{square_name((x, y))}</title></polygon>"
+                f'<polygon class="{cls.get(ground, "b-tag")} b-hex"{fill} points="{corners}">'
+                f"<title>{escape(title)}</title></polygon>"
             )
+            if ground == "reef":
+                parts.append(
+                    f'<circle class="b-reef" cx="{cx:.1f}" cy="{cy:.1f}" r="10" '
+                    'pointer-events="none"/>'
+                )
     for m in view.markers:
         cx, cy = _hex_centre(*m.hex)
         angle = math.radians(m.facing * 60)

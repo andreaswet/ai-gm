@@ -1704,6 +1704,11 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .board-svg .b-party { fill: var(--marker-party); stroke: var(--ink); stroke-width: 1.5; }
 .board-svg .b-foe { fill: var(--marker-foe); stroke: var(--ink); stroke-width: 1.5; }
 .board-svg .b-hex { stroke: var(--paper-edge); stroke-width: 1; }
+.board-svg .b-wall.b-hex { fill: var(--muted); }
+.board-svg .b-shore-ground { fill: var(--facing-paper); }
+.board-svg .b-shore-line { stroke: var(--muted); stroke-width: 1; }
+.board-svg .b-land.b-hex { stroke: var(--facing-paper); }
+.board-svg .b-reef { fill: none; stroke: var(--muted); stroke-width: 2; stroke-dasharray: 3 3; }
 .board-svg .b-bow { stroke: var(--ink); stroke-width: 3; stroke-linecap: round; }
 .board-svg .b-current { fill: none; stroke: var(--gold); stroke-width: 4; }
 .board-svg .b-mark { fill: #fbf6ea; font: 700 1.05rem var(--serif); }
@@ -1717,6 +1722,9 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .board-legend .key.foe { border-radius: 3px; background: var(--marker-foe); }
 .board-legend .key.wall { background: var(--binding); }
 .board-legend .key.tag { background: var(--facing-paper); }
+.board-legend .key.land { background: repeating-linear-gradient(45deg, var(--facing-paper) 0 3px, var(--muted) 3px 4px); }
+.board-legend .key.reef { background: none; border: 2px dashed var(--muted); border-radius: 50%; }
+.board-legend .key.rocks { background: var(--muted); }
 .board-legend .key.rough { background: repeating-linear-gradient(45deg, var(--card) 0 3px, var(--rule) 3px 4px); }
 .board-legend .key.water { background: repeating-linear-gradient(0deg, var(--facing-paper) 0 3px, color-mix(in srgb, var(--pool) 75%, var(--facing-paper)) 3px 4px); }
 .board-legend .key-mark { inline-size: 1.3rem; block-size: 1.3rem; margin-inline-end: .35rem; vertical-align: -.3rem; }

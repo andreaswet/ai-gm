@@ -134,6 +134,9 @@ characters.
   or can walk there. Heights are numbers, never a tint. The legend names only what the
   board has, and "On this map (N)" lists objects, ladders and
   the bodies of an earlier fight with their squares (#933, D-249).
+- On a sea fight's hexes land is one hatched mass, a reef a hollow dashed ring and a rock a solid
+  hex, so none looks like a ship. North is up, and the line under the board says where the land
+  lies (D-252).
 - On a map with a chart the Map tab is where the party sails its own ship (D-238). From 80rem the
   map and the ship's panel sit side by side, so the whole map and the main button show without
   scrolling. One main button changes its words (Set sail, Pause, Sail on, Back to the story) and

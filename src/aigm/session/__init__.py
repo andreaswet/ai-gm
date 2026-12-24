@@ -15,6 +15,7 @@ from aigm.core.board import (
     square_name,
 )
 from aigm.core.hexes import FACINGS
+from aigm.core.hexes import distance as hex_distance
 from aigm.core.names import initial
 from aigm.memory import OldCampaignError
 from aigm.pipeline.bonds import LEVELS as BOND_LEVELS
@@ -141,6 +142,7 @@ __all__ = [
     "square_name",
     "initial",
     "FACINGS",
+    "hex_distance",
     "WAITING_MESSAGE",
     "WaitingView",
     "campaign_access",

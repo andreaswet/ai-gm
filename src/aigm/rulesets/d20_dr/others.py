@@ -90,6 +90,12 @@ class Other:
         far = max(1.0, self.far(clock, here))
         return f"{miles(far, self.unit[0])} {compass(here, self.spot(clock))}"
 
+    def lie(self, clock: int, here: Point) -> tuple[int, int]:
+        """Where it is seen from ``here`` and its heading, both in compass degrees."""
+        spot = self.spot(clock)
+        heading = bearing(spot, here) if self.mind == "hunts" else self.heading
+        return round(bearing(here, spot)) % 360, round(heading) % 360
+
     def steer(
         self, sea: Sea, chart: Terrain, sky: Weather, clock: int, here: Point, ahead: Point
     ) -> None:

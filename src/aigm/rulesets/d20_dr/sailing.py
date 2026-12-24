@@ -18,7 +18,7 @@ from dataclasses import dataclass, field, replace
 from itertools import accumulate, pairwise
 
 from aigm.core.state import IN_SIGHT_OF, SIGHTED
-from aigm.core.terrain import Point, Terrain, along, distance
+from aigm.core.terrain import Point, Terrain, along, bearing, distance
 from aigm.dice import Dice, Roll
 from aigm.ruleset import JSON, IntentError, Passage, Resolution, Sight, StateDelta
 from aigm.rulesets.d20_dr import others, sheet, voyage, weather, yard
@@ -27,6 +27,7 @@ from aigm.rulesets.d20_dr.pets import free_id
 from aigm.rulesets.d20_dr.sea import Sea
 from aigm.rulesets.d20_dr.sheet import DAY, HOUR, Changes
 from aigm.rulesets.d20_dr.ships import ShipType
+from aigm.rulesets.d20_dr.waters import Lie
 from aigm.rulesets.d20_dr.weather import Weather
 
 COURSE = "course"
@@ -53,6 +54,13 @@ class _Run:
     @property
     def point(self) -> Point:
         return along(self.way, self.done // DAY)
+
+    @property
+    def heading(self) -> int:
+        """In compass degrees."""
+        ends, last = self.ends, len(self.way) - 1
+        leg = next((i for i, end in enumerate(ends) if self.done < end), len(ends) - 1)
+        return round(bearing(self.way[min(leg, last)], self.way[min(leg + 1, last)])) % 360
 
     @property
     def arrived(self) -> bool:
@@ -138,6 +146,17 @@ def leave_chart(changes: Changes, ship: str) -> None:
         changes.set(ship, "ship", {**changes[ship]["ship"], COURSE: None})
 
 
+def lie(changes: Changes, ship: str, foe: str, types: Mapping[str, ShipType]) -> Lie:
+    """How the two ships lie on the chart, for a fight that begins now (D-252)."""
+    spot = changes[ship].get(AT)
+    if not spot:
+        return Lie()
+    other = Other.read(changes, foe, types)
+    here = (spot["point"][0], spot["point"][1])
+    seen = other.lie(changes.clock, here) if other else (spot.get("beside") or {}).get(foe)
+    return Lie(spot.get("heading"), {foe: (seen[0], seen[1])} if seen else {})
+
+
 def sights(changes: Changes, ship: str, types: Mapping[str, ShipType]) -> tuple[Sight, ...]:
     """The ships in sight of the party's at sea, nearest first."""
     here, now = tuple(changes[ship][AT]["point"]), changes.clock
@@ -164,6 +183,7 @@ class Voyage:
     def __post_init__(self) -> None:
         self.known: int | None = None  # the last day whose weather a forecast may use
         self.skies: dict[int, Weather] = {}
+        self.beside: dict[str, tuple[int, int]] = {}  # each ship that has come up, see `lie`
         self.held = dict(self.changes[self.ship].get("ship") or {})
         self.fleet = in_sight(self.changes, self.ship, self.types)
         self.quarry = next((o for o in self.fleet if o.id == self.course.get("chase")), None)
@@ -279,6 +299,7 @@ class Voyage:
                     ends = (name, other.name) if chased else (other.name, name)
                     notes.append(f"{ends[0]} comes up with {ends[1]}.")
                     others.forget(changes, other.id, SIGHTED)
+                    self.beside[other.id] = other.lie(now, run.point)
                 elif self._far(other) > self._sight():
                     if other is self.quarry and stop == "ordered":
                         stop = "event"
@@ -382,7 +403,9 @@ class Voyage:
             for other in self.fleet:
                 others.forget(changes, other.id, IN_SIGHT_OF, SIGHTED)
         else:
-            changes.set(ship, AT, {"map": course["map"], "point": list(run.point)})
+            spot = {"map": course["map"], "point": list(run.point), "heading": run.heading}
+            beside = {"beside": self.beside} if self.beside else {}
+            changes.set(ship, AT, {**spot, **beside})
             for other in self.fleet:
                 changes.set(other.id, SIGHTED, other.to_json(run.clock, run.point))
         return summary
@@ -408,11 +431,11 @@ class Voyage:
                 minds = [mind] if mind else ["hunts"] if beast else list(others.DOES)
                 mind = minds[dice.roll(1, len(minds), label="what they want")[0] - 1]
                 miles = sum(dice.roll(2, 6, label="how far off"))
-                (bearing,) = dice.roll(1, 360, label="where")
+                (where,) = dice.roll(1, 360, label="where")
                 (heading,) = dice.roll(1, 360, label="their heading")
                 unit = self.course["unit"][1]
                 miles = max(2, round(miles * self._sky(self.run.clock).clear))
-                spot = others.place(self.chart, self.run.point, miles, unit, bearing)
+                spot = others.place(self.chart, self.run.point, miles, unit, where)
             made = []
             for kind, number in row.ships:
                 count = max(1, sheet.roll(dice, number, f"number of {types[kind].name}"))

@@ -42,7 +42,7 @@ def play_mix(events: Sequence[Event]) -> str:
     for event in events:
         if any(call.role == PREP_ROLE for call in event.llm_calls):
             break
-        if not is_telling(event):  # its presses are counted already (D-252)
+        if not is_telling(event):  # its presses are counted already (D-253)
             counted[turn_kind(event)] += 1
     total = sum(counted.values())
     if total < MIX_LEAST:

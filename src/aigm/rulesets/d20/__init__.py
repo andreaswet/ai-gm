@@ -4843,7 +4843,7 @@ class D20:
 
     def tells_now(self, before: JSON, now: JSON, results: list[Resolution]) -> bool:
         """At the end of a round, at a big moment, or when an ability asks the GM for
-        something only the story can give (D-252)."""
+        something only the story can give (D-253)."""
         asked = any(r.details.get("gm_tells") for r in results)
         return asked or telling.round_over(before, now) or telling.big_moment(before, now)
 

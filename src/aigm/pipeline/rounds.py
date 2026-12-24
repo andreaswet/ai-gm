@@ -1,4 +1,4 @@
-"""Fight presses settled at once, and the round told in one passage (D-236, D-252).
+"""Fight presses settled at once, and the round told in one passage (D-236, D-253).
 
 A button press in a fight is saved as a turn of its own with no model call and no
 narration. The next turn that is told tells every such press before it too, so what is

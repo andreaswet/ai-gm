@@ -1,4 +1,4 @@
-"""When the GM tells a fight played by buttons, for rulesets that count rounds (D-252)."""
+"""When the GM tells a fight played by buttons, for rulesets that count rounds (D-253)."""
 
 from __future__ import annotations
 

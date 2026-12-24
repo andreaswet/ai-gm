@@ -374,7 +374,7 @@
             </article>
           {% endfor %}
           {% if telling_due %}
-          {# play.js sends this by itself, once, while the result above can be read (D-252). #}
+          {# play.js sends this by itself, once, while the result above can be read (D-253). #}
           <form id="tell" class="choice" method="post" action="{{ url_for('tell', name=name).path }}" data-turn data-says="The GM tells what happened…"{% if not tell_error %} data-tell="{{ summary.turn }}"{% endif %}>
             <p class="notice" role="alert"{% if not tell_error %} hidden{% endif %}>{{ tell_error or "The GM could not tell it. Your moves are saved." }}</p>
             <input type="hidden" name="csrf" value="{{ session.csrf }}">

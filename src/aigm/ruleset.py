@@ -841,7 +841,7 @@ class Departures(Protocol):
 
 @runtime_checkable
 class FightTelling(Protocol):
-    """Optional: when the GM tells a fight played by buttons (D-252). With it, a press in a
+    """Optional: when the GM tells a fight played by buttons (D-253). With it, a press in a
     fight is settled with no narration; without it, every press is told."""
 
     def tells_now(self, before: JSON, now: JSON, results: list[Resolution]) -> bool:

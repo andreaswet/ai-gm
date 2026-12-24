@@ -26,7 +26,7 @@ class _Events(Protocol):
 
 def story_due(turn: int, untold: int = 0) -> bool:
     """Whether a rewrite is due on ``turn`` or on one of the ``untold`` fight presses just
-    before it, which make no model call of their own (D-252)."""
+    before it, which make no model call of their own (D-253)."""
     return turn > 0 and turn // STORY_EVERY > (turn - 1 - untold) // STORY_EVERY
 
 

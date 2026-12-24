@@ -100,7 +100,7 @@ characters.
 - A button press shows in the story as a small label ("Wren · Turn 3 ·
   Attack"), not in the big italic used for typed words.
   A press in a fight that the GM has not told yet has the rules' result in plain words
-  under that label, then its dice (D-252).
+  under that label, then its dice (D-253).
 
 ## 6. Desktop first
 
@@ -156,7 +156,7 @@ characters.
   (D-242). The player lands on that turn, which shows no words of the player's, since they said
   none. A stop of the player's own tells nothing.
 - In a fight a press shows its result at once. When the round ends, or something big happens,
-  the GM tells it with no button to press (D-252): "The GM tells what happened…" stands under
+  the GM tells it with no button to press (D-253): "The GM tells what happened…" stands under
   the result, where the passage will come, and the roll card stays open until the player
   closes it. The told presses then fold above the passage as "Step by step (N)". If the
   telling fails, the same place says so with a "Let the GM tell it" button, and nothing is

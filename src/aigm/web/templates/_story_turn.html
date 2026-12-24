@@ -13,7 +13,7 @@
   {% endif %}
 {% endmacro %}
 {% macro story_turn(turn, player_name, dice=false, arrival_title=true, open_question=false) %}
-  {# The presses this turn's passage tells (D-252). #}
+  {# The presses this turn's passage tells (D-253). #}
   {% if turn.steps %}
   <details class="told-steps"><summary>Step by step ({{ turn.steps|length }})</summary>
     {% for step in turn.steps %}{{ story_turn(step, player_name, dice) }}{% endfor %}

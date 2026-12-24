@@ -1415,7 +1415,7 @@ def create_app(
 
     @app.post("/campaigns/{name}/tell")
     def tell(request: Request, name: str, after: Field = "", csrf: Field = "") -> Response:
-        """Let the GM tell the fight presses since the last telling (D-252). The play page
+        """Let the GM tell the fight presses since the last telling (D-253). The play page
         sends this by itself as soon as a telling is due."""
         verify_form(request, csrf)
         path = existing_campaign_path(name)

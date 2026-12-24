@@ -1,4 +1,4 @@
-# D-252 · Fight presses are settled at once, and the GM tells the round
+# D-253 · Fight presses are settled at once, and the GM tells the round
 
 **Date:** 2026-12-24
 

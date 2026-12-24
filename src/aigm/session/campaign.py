@@ -237,9 +237,9 @@ class TurnView:
     """The turn came from a button, not from the player's own words."""
     result: str = ""
     """What a press in a fight did, in the rules' plain words, while the GM hasn't told it
-    in this turn (D-252)."""
+    in this turn (D-253)."""
     telling: bool = False
-    """The turn only tells the presses before it (D-252)."""
+    """The turn only tells the presses before it (D-253)."""
     steps: tuple[TurnView, ...] = ()
     """The presses told in this turn's narration, oldest first (:meth:`latest_turns`)."""
 
@@ -1309,7 +1309,7 @@ class CampaignSession:
 
     def telling_due(self) -> bool:
         """Whether a round has ended, or something big happened, that the GM has still to
-        tell (D-252)."""
+        tell (D-253)."""
         with self._open() as store:
             return self._telling_due(store)
 
@@ -1321,7 +1321,7 @@ class CampaignSession:
 
     def tell(self) -> TurnView:
         """The GM tells the fight presses since the last telling, as a turn of its own
-        (D-252). Also after the last player character fell. Raises ``LookupError`` when no
+        (D-253). Also after the last player character fell. Raises ``LookupError`` when no
         telling is due, and what :meth:`play_turn` raises when the model fails; the presses
         are saved either way."""
         with self._open() as store:
@@ -1545,7 +1545,7 @@ class CampaignSession:
 
     def latest_turns(self, limit: int) -> list[TurnView]:
         """The last ``limit`` turns, oldest first. Presses in a fight that a turn tells are
-        its ``steps``; those still to be told follow on their own and don't count (D-252)."""
+        its ``steps``; those still to be told follow on their own and don't count (D-253)."""
         with self._open() as store:
             events: list[Event] = []
             while sum(not untold(e) for e in events) <= limit and (
@@ -2116,7 +2116,7 @@ class CampaignSession:
         latest turn, so a repeated request doesn't undo two. When the party sailed since
         that turn, the latest passage is taken back instead (D-238); ``legs``, if given, must
         be how many there are. A turn that only told a fight's round goes together with the
-        press before it, which made it due (D-252). Raises :class:`TurnWaitingError` while a roll
+        press before it, which made it due (D-253). Raises :class:`TurnWaitingError` while a roll
         waits, and ``LookupError`` with no turn."""
         with self._open() as store:
             if self._waiting_turn() is not None:

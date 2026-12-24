@@ -39,7 +39,7 @@ window.addEventListener("pageshow", () => {
 });
 
 // A fight's round is over, or something big happened: the GM tells it, with no button to
-// press (D-252). Sent in the background, so the roll card and the result can be read
+// press (D-253). Sent in the background, so the roll card and the result can be read
 // meanwhile. Sent once for each telling: after a failure or a reload the button is there.
 const tell = document.querySelector("#tell[data-tell]");
 function tellTried() {

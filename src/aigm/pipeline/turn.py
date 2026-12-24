@@ -576,7 +576,7 @@ class TurnPrompts:
     """What code refused last turn that the story may have shown (#867)."""
     """The places still shut to the party, added to the narrator's brief (D-127)."""
     round: str = field(default_factory=lambda: load_fragment("round", 1))
-    """The fight presses told with this turn, for the narrator's brief (D-252)."""
+    """The fight presses told with this turn, for the narrator's brief (D-253)."""
     find: str = field(default_factory=lambda: load_fragment("find", 1))
     """A special find here still waiting for its name and history (D-134)."""
     named: str = field(default_factory=lambda: load_fragment("named", 1))
@@ -828,11 +828,11 @@ class TurnPipeline:
     atlas: Atlas | None = None
     """The setting's world maps that code reads its geography from (D-217)."""
     round_start: GameState | None = None
-    """The state before the first fight press still to be told, if any (D-252)."""
+    """The state before the first fight press still to be told, if any (D-253)."""
 
     def tell(self, state: GameState, seed: int) -> TurnResult:
         """The GM tells the fight presses settled since the last telling, in one passage,
-        and the notes are taken from it (D-252). A turn with no action and no rules: only
+        and the notes are taken from it (D-253). A turn with no action and no rules: only
         what happened is told. Raises ``LookupError`` when there is nothing to tell."""
         recent, untold = told_and_untold(self.memory, RECENT_TURNS)
         if not untold:
@@ -1907,7 +1907,7 @@ class TurnPipeline:
     ) -> TurnResult:
         """Steps 3 to 7: apply, the foes' attacks, narrate, extract and save. A press in a
         fight stops after the foes' attacks, untold; ``telling`` tells such presses and
-        plays nothing itself (D-252)."""
+        plays nothing itself (D-253)."""
         turn = state.turn + 1
         if pending:  # the others act once the lead's own roll is settled (issue 164)
             also = self._resolve_also(
@@ -1968,7 +1968,7 @@ class TurnPipeline:
             resolution = replace(resolution, details={**resolution.details, "also": rows})
 
         # A press in a fight is settled here, with no model call. The rest of the turn is
-        # played once, over all of them, when the GM tells them (D-252).
+        # played once, over all of them, when the GM tells them (D-253).
         pressed = not telling and not any(call.role == "intent" for call in calls)
         if pressed and state.fight and isinstance(self.ruleset, FightTelling):
             event = Event(
@@ -3431,7 +3431,7 @@ def replay(
     to swap overused names as the turn did (#232), and its ``atlas`` so an action bound
     for a place on the map takes the same way there (D-217); a pressed action keeps the
     way it was stored with. A turn that told fight presses needs those presses in
-    ``memory`` and the state before the first of them as ``round_start`` (D-252).
+    ``memory`` and the state before the first of them as ``round_start`` (D-253).
     """
     scripted: dict[str, list[Completion]] = {role: [] for role in (*ROLES, "sheet", SUMMARY, PREP)}
     for call in event.llm_calls:

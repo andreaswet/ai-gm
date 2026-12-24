@@ -1,4 +1,4 @@
-"""Fight presses are settled at once and the GM tells the round in one passage (D-252)."""
+"""Fight presses are settled at once and the GM tells the round in one passage (D-253)."""
 
 from __future__ import annotations
 

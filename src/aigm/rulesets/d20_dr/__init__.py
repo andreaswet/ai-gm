@@ -2414,7 +2414,7 @@ class D20DR:
         return panel.luck_bar(character)
 
     def tells_now(self, before: JSON, now: JSON, results: list[Resolution]) -> bool:
-        """At the end of a round or at a big moment (D-252)."""
+        """At the end of a round or at a big moment (D-253)."""
         return telling.round_over(before, now) or telling.big_moment(before, now)
 
     def cannot_act(self, action: Action, state: JSON) -> str | None:

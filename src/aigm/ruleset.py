@@ -1102,6 +1102,16 @@ class Walks(Protocol):
 
 
 @runtime_checkable
+class CatchesUp(Protocol):
+    """Optional: what the hour changes when time passed after the upkeep (D-341)."""
+
+    def catch_up(self, state: JSON, dice: Dice) -> Resolution | None:
+        """What the hour ends or renews by itself, with ``notes`` for the narrator. Nobody is
+        hurt here: that waits for the next upkeep, which the narrator tells."""
+        ...
+
+
+@runtime_checkable
 class Rises(Protocol):
     """Optional: the dead of a cursed region get up again (D-336)."""
 

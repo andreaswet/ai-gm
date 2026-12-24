@@ -67,6 +67,7 @@ from aigm.rulesets.d20_dr import (
     fight,
     growth,
     guns,
+    hands,
     hold,
     loot,
     nations,
@@ -180,6 +181,7 @@ CODE_ONLY = (
     fight.WEARS,
     defeat.CAPTIVE,
     ALLY,
+    hands.HAND_OF,
 )
 """Sheet entries a model may not create; the rules set them (issue #315)."""
 NOT_FIGHTERS = ("place", "item")
@@ -1251,7 +1253,7 @@ class D20DR:
             if eid not in changes:
                 return False
             if eid in party:
-                return sheet.awake(changes[eid], changes.clock)
+                return self._stands(changes, eid)
             return self._standing(changes, eid)
 
         return Ground(move, fight_now, party, up)
@@ -2408,6 +2410,7 @@ class D20DR:
             fight_now = {"first": "foes" if side <= 3 else "pcs", "round": 1, "foes": []}
             if action.board is not None and self.pack.movement is not None:
                 fight_now = begin(fight_now, action.board, self.pack.movement, [f.id for f in foes])
+            hands.join(changes, state, action.actor, self.pack, len(foes), dice)
             changes.deltas.append(StateDelta("set", "@fight", "", fight_now))
             for foe in foes:  # morale and fleeing last one fight, so a new fight starts afresh
                 for flag in ("morale_tested", "fled", "surrendered"):
@@ -2448,15 +2451,19 @@ class D20DR:
             if phase == "after" and not going:
                 fight_now = targets.remember(fight_now, action, base, [f.id for f in foes], here)
             if phase == "after" and not going:
-                self._allies_strike(changes, ground, [f.id for f in foes], dice)
+                led = any(sheet.awake(changes[pc], changes.clock) for pc in here)
+                attacks += self._allies_strike(changes, ground, [f.id for f in foes], dice, led)
+                fight_now = targets.struck_back(fight_now, changes)
                 self._morale(changes, _roster(fight_now, foes, changes), dice, ground, fight_now)
             if foes_act:
                 picks = _defence_picks(base, phase)
                 # The foes acting now, and after the action the party too, have had their turn.
                 changes.acted = {f.id for f in foes} | (set(here) if phase == "after" else set())
-                attacks, pending = self._foes_attack(
-                    changes, action, foes, dice, picks, ask, here, ground, fight_now
+                ours = [*here, *hands.aboard(changes)]
+                struck, pending = self._foes_attack(
+                    changes, action, foes, dice, picks, ask, ours, ground, fight_now
                 )
+                attacks += struck
                 if pending:
                     return changes, attacks, pending
                 fight_now = targets.struck_back(fight_now, changes)
@@ -2492,6 +2499,7 @@ class D20DR:
                 if ground is not None and not beaten:
                     prizes.end_aboard(changes, state, action.actor, self.pack, ground)
                 fight.end_fight_conditions(self.pack, changes, changes.ids())
+                hands.leave(changes, self.pack)
             elif not going:
                 changes.tick(1)
                 fight_now = next_round(fight_now)
@@ -2576,6 +2584,7 @@ class D20DR:
             return None
         changes.deltas.append(StateDelta("set", "@fight", "", None))
         fight.end_fight_conditions(self.pack, changes, changes.ids())
+        hands.leave(changes, self.pack)
         return Resolution(True, "The party got away from the fight.", changes.deltas)
 
     def allies(self, state: JSON) -> list[str]:
@@ -2584,10 +2593,15 @@ class D20DR:
         return [eid for eid in _allies(changes) if self._standing(changes, eid)]
 
     def _allies_strike(
-        self, changes: Changes, ground: Ground | None, foes: list[str], dice: Dice
-    ) -> None:
-        """Each ally makes one attack on the first foe standing, the nearest on a board."""
+        self, changes: Changes, ground: Ground | None, foes: list[str], dice: Dice, led: bool
+    ) -> list[JSON]:
+        """Each ally makes one attack on the first foe standing, the nearest on a board.
+        Returns what the party's crew did (D-296); a note tells of any other ally. The crew
+        fight only while they are ``led``: with every hero down, the fight is lost."""
+        crew, blows = hands.aboard(changes), []
         for ally in _allies(changes):
+            if ally in crew and not led:
+                continue
             self._first_fight(changes, Foe(ally), dice)
             up = [f for f in foes if self._standing(changes, f)]
             if not up or not self._standing(changes, ally):
@@ -2597,15 +2611,24 @@ class D20DR:
             (own, *_), target = fight.foe_attacks(changes[ally], self.pack), up[0]
             if ground is not None:
                 up.sort(key=lambda f: ground.feet(ally, f))
+                said = len(changes.notes)
                 target, able = self._foe_closes_in(changes, ground, ally, up, [own])
+                if ally in crew:  # the board shows where they went
+                    del changes.notes[said:]
                 self._see(changes, ground)
                 if not able:
                     continue
             strike = fight.player_attack(self.pack, changes, ally, target, dice, target_is_pc=False)
             self._blow(changes, ally, target, strike)
+            if ally in crew:  # whom the foes strike back at
+                if strike.damage:
+                    changes.struck_back[target] = ally
+                blows.append((changes.name(target), strike.damage))
+                continue
             changes.notes.append(
                 f"{changes.name(ally)} strikes at {changes.name(target)}: {_struck(strike)}."
             )
+        return hands.rows(blows)
 
     def _morale(
         self,
@@ -2692,7 +2715,14 @@ class D20DR:
                 ):
                     break
                 usual = self._usual_order(changes, ground, foe.id, actor, here)
-                order = targets.ranked(changes, fight_now, ground, foe.id, actor, usual)
+                crowd = hands.aboard(changes)  # with so many about, not everyone minds the hero
+                if crowd and ground is None:
+                    turn = foes.index(foe) % max(1, len(usual))
+                    usual = [*usual[turn:], *usual[:turn]]
+                elif crowd and ground is not None:
+                    usual.sort(key=lambda one: ground.feet(foe.id, one))
+                lead = "" if crowd else actor
+                order = targets.ranked(changes, fight_now, ground, foe.id, lead, usual)
                 face, able = order[0][0] if order else actor, options
                 if ground is not None:
                     wanted = [pc for pc, _ in order]
@@ -2702,7 +2732,7 @@ class D20DR:
                     if not able:
                         break
                 why = dict(order).get(face, "")
-                if why and face != usual[0]:
+                if why and face != usual[0] and face not in crowd:
                     said = f"{changes.name(foe.id)} goes for {changes.name(face)}, {why}."
                     if said not in changes.notes:
                         changes.notes.append(said)
@@ -2726,13 +2756,13 @@ class D20DR:
                             )
                         )
                     ]
-                if not any(sheet.awake(changes[t], changes.clock) for t in struck):
+                if not any(self._stands(changes, t) for t in struck):
                     if not any(o.area for o in options):
                         break  # no one left this foe can reach
                     continue
                 worked = False
                 for defender in struck:
-                    if not sheet.awake(changes[defender], changes.clock):
+                    if not self._stands(changes, defender):
                         continue
                     spend = fight.Defence()
                     if defender == actor and (ask or picks):
@@ -2747,7 +2777,14 @@ class D20DR:
                             elif ask:
                                 return rows, offered
                     row, strike = fight.defend(
-                        self.pack, changes, defender, foe.id, attack, dice, spend
+                        self.pack,
+                        changes,
+                        defender,
+                        foe.id,
+                        attack,
+                        dice,
+                        spend,
+                        pc=not changes[defender].get(hands.HAND_OF),
                     )
                     if defender != actor:
                         row["target"] = changes.name(defender)
@@ -2777,8 +2814,15 @@ class D20DR:
         return [
             p
             for p in (actor, *others)
-            if (ground is None or p in ground.at) and sheet.awake(changes[p], changes.clock)
+            if (ground is None or p in ground.at) and self._stands(changes, p)
         ]
+
+    def _stands(self, changes: Changes, eid: str) -> bool:
+        """Whether someone on the party's side can be struck: a hero fights on at 0 HP, one of
+        the crew doesn't."""
+        if changes[eid].get(hands.HAND_OF):
+            return self._standing(changes, eid)
+        return sheet.awake(changes[eid], changes.clock)
 
     def _foe_moves(
         self,
@@ -3165,6 +3209,7 @@ class D20DR:
         growth.rise_again(self.pack, changes, _heroes(state), dice)
         if not state.get("fight"):  # however the fight ended, its conditions end with it
             fight.end_fight_conditions(self.pack, changes, changes.ids())
+            hands.leave(changes, self.pack)
         if not changes.deltas:
             return None
         details: JSON = {"notes": changes.notes}
@@ -3280,7 +3325,7 @@ class D20DR:
             defence = row.get("defence") if isinstance(row, dict) else None
             if isinstance(defence, dict):
                 cards.append(_defence_card(attack, defence))
-            else:
+            elif attack.attacker != hands.CREW:
                 cards.append(RollCard(f"{attack.attacker} → {attack.target}", "Attack"))
         return cards
 

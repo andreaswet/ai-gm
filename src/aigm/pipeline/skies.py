@@ -52,10 +52,13 @@ def sky_deltas(state: GameState, units: Sequence[ClockUnit], dice: Dice) -> list
         step += -1 if roll <= better else 1 if roll > 4 else 0
         step = max(0, min(len(SKIES) - 1, step))
         (quarters,) = dice.roll(1, 4, f"{BACKGROUND}how long the weather holds")
-        until += max(1, quarters * day // 4)
+        holds = max(1, quarters * day // 4)
+        until += holds
         if until > state.clock:
             break
-    new = {**record, "step": step, "until": max(until, state.clock + 1)}
+    else:  # further behind than that: the last change came just now
+        until = state.clock + holds
+    new = {**record, "step": step, "until": until}
     return [StateDelta("set", CAMPAIGN_TARGET, "", {**(state.campaign or {}), SKY: new})]
 
 

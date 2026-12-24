@@ -21,6 +21,7 @@ from aigm.core.terrain import Terrain, distance
 from aigm.dice import Dice
 from aigm.llm.fake import FakeProvider
 from aigm.llm.prompts import load_fragment
+from aigm.memory import MemoryStore
 from aigm.pipeline.apply import _apply_checked
 from aigm.pipeline.charts import here_on_map, map_brief
 from aigm.pipeline.pace import held_days
@@ -36,7 +37,7 @@ from aigm.pipeline.passages import (
 )
 from aigm.pipeline.render import _render_scene
 from aigm.pipeline.stays import held_deltas
-from aigm.pipeline.turn import Providers
+from aigm.pipeline.turn import Providers, TurnPipeline, TurnPrompts, replay
 from aigm.ruleset import Action, IntentError, StateDelta
 from aigm.rulesets.d20_dr import D20DR, weather, with_rules_pack
 from aigm.rulesets.d20_dr.sheet import DAY, HOUR
@@ -449,6 +450,32 @@ def test_the_days_weather_changes_a_ships_speed(pack: SettingPack, rules: D20DR)
     assert taken["Dead calm"] == 0
     assert taken["Light wind"] < taken["Fair wind"] < taken["Strong wind"]
     assert rules.weather(_state(pack, rules).to_json(), 1) == ""  # the pack has none
+
+
+def test_a_replay_tells_the_narrator_the_ships_own_weather(
+    pack: SettingPack, rules: D20DR, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    told: list[str] = []
+    monkeypatch.setattr("aigm.pipeline.turn.sky_brief", lambda words: told.append(words) or "")
+    under, seed = _under(rules, "Dead calm")
+    state, prompts = _state(pack, under), TurnPrompts.load()
+    providers = fake_providers("I watch the sails.")
+    with MemoryStore(":memory:") as memory:
+        pipeline = TurnPipeline(under, providers, memory, prompts, "ann")
+        pipeline.atlas, pipeline.campaign_seed = pack.atlas, seed
+        played = pipeline.run("I watch the sails.", state, 1)
+    with MemoryStore(":memory:") as memory:
+        replay(
+            played.event,
+            state,
+            ruleset=under,
+            memory=memory,
+            prompts=prompts,
+            player_id="ann",
+            atlas=pack.atlas,
+            campaign_seed=seed,
+        )
+    assert told == ["Dead calm", "Dead calm"]
 
 
 def test_a_ship_that_needs_no_wind_sails_in_a_calm_and_fog_hides_ships(

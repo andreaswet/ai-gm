@@ -3753,6 +3753,8 @@ def replay(
     names: Mapping[str, tuple[str, ...]] | None = None,
     atlas: Atlas | None = None,
     round_start: GameState | None = None,
+    campaign_seed: int = 0,
+    climate: str | None = None,
 ) -> TurnResult:
     """Re-run a stored turn from the state before it, its seed and its logged LLM output.
 
@@ -3766,6 +3768,8 @@ def replay(
     for a place on the map takes the same way there (D-217); a pressed action keeps the
     way it was stored with. A turn that told fight presses needs those presses in
     ``memory`` and the state before the first of them as ``round_start`` (D-253).
+    Pass the ``campaign_seed`` and the setting's ``climate`` for the narrator to be told the
+    same weather (D-285).
     """
     scripted: dict[str, list[Completion]] = {role: [] for role in (*ROLES, "sheet", SUMMARY, PREP)}
     for call in event.llm_calls:
@@ -3785,6 +3789,8 @@ def replay(
     pipeline.names = names or {}
     pipeline.atlas = atlas
     pipeline.round_start = round_start
+    pipeline.campaign_seed = campaign_seed
+    pipeline.climate = climate
     if is_telling(event):
         return pipeline.tell(state, event.seed)
     actor = event.action.actor if event.action else None

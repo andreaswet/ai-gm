@@ -12,7 +12,7 @@ from aigm.core.delta import apply_deltas
 from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
-from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
+from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, replay
 from aigm.pipeline.skies import SEASON_DAYS, SKIES, SKY, sky_deltas, sky_words
 
 RULES = Path(__file__).resolve().parents[1] / "playtests" / "rules"
@@ -45,7 +45,7 @@ def test_the_weather_is_seeded_holds_and_changes_one_step_at_a_time() -> None:
 def test_after_a_long_journey_the_weather_is_still_ahead_of_the_clock() -> None:
     state = GameState(campaign={SKY: {"step": 2, "until": 5, "season": 0}}, clock=400 * DAY)
     state = apply_deltas(state, sky_deltas(state, UNITS, Dice(1)))
-    assert state.campaign[SKY]["until"] > state.clock
+    assert state.campaign[SKY]["until"] >= state.clock + DAY // 4  # it holds, as any does
 
 
 def test_the_season_follows_the_calendar_and_only_where_the_pack_has_a_climate() -> None:
@@ -69,6 +69,17 @@ def test_the_narrator_is_told(climate: str | None) -> None:
         pipeline = TurnPipeline(RS, providers, memory, TurnPrompts.load(), "pc")
         pipeline.climate = climate
         result = pipeline.run("I look up.", state, 1)
+    with MemoryStore(":memory:") as memory:
+        again = replay(
+            result.event,
+            state,
+            ruleset=RS,
+            memory=memory,
+            prompts=TurnPrompts.load(),
+            player_id="pc",
+            climate=climate,
+        )
+    assert again.state == result.state
     told = providers.narrator.calls[0].messages[-1]["content"]
     words = sky_words(result.state, UNITS, climate)
     assert f"The weather outdoors now, kept by code: {words}." in told

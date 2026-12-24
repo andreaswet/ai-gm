@@ -58,6 +58,8 @@ def facts(kind: ShipType, upgrades: Mapping[str, Upgrade], block: JSON) -> list[
     """The crew and the cannons, each with its most, for the player."""
     full, ready = most(kind, upgrades, block), mounted(kind, upgrades, block)
     manned, crew = fired(kind, upgrades, block), f"{block['crew']} of {block['crew_max']}"
+    if ashore := block.get("ashore"):
+        crew += f" · {ashore} ashore"
     if block["crew"] < block["crew_min"]:
         crew += f" · needs {block['crew_min']}" + (" to fire all cannons" if full else "")
     rows = [("Crew", crew)] if block["crew_max"] else []

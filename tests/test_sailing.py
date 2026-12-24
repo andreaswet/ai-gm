@@ -131,6 +131,16 @@ def test_a_voyage_takes_the_books_time_and_ends_in_port(pack: SettingPack, rules
     assert sea is not None and all(sea.is_water((x, y)) for _, x, y in done.track)
 
 
+def test_the_landing_party_comes_aboard_when_the_ship_sails(
+    pack: SettingPack, rules: D20DR
+) -> None:
+    state = _state(pack, rules, crew=6, ashore=3)
+    held = _course(pack, rules, state, "thorn_landing")
+    out, _ = _sail(rules, state, held, until=state.clock + HOUR)
+    ship = out.entities["gull"].attrs["ship"]
+    assert (ship["ashore"], ship["crew"]) == (0, 6)
+
+
 def test_the_way_east_is_slower_than_the_way_back(pack: SettingPack, rules: D20DR) -> None:
     rules = _calm(0, rules)
     there = _sail(rules, s := _state(pack, rules), _course(pack, rules, s, "thorn_landing"))[0]

@@ -496,10 +496,69 @@ def test_a_deckhand_never_takes_the_id_of_someone_else():
     assert after.entities["deckhand-1"].attrs["name"] == "Old Rook"
 
 
-def test_nobody_comes_along_to_a_fight_ashore():
+def _landed(ashore: int) -> dict:
+    """The party at a place on land, its ship nowhere near a fight."""
     state = _begin(_boarded()).to_json()
-    state["scene"]["location"] = "sea"
-    assert not _hands(_play(_tough(state), REST, 3).state)
+    ship = state["entities"]["gull"]["ship"]
+    ship.update(boarded=None, crew=9, ashore=ashore)
+    state["entities"]["moor"] = {"kind": "place", "name": "The Moor", "scale": "location"}
+    state["scene"]["location"] = "moor"
+    return state
+
+
+def test_only_those_who_came_ashore_fight_on_land():
+    assert not _hands(_play(_tough(_landed(0)), REST, 3).state)
+    result = _play(_tough(_landed(2)), REST, 3)
+    assert list(_hands(result.state)) == ["deckhand-1", "deckhand-2"]
+    assert (
+        "2 of The Gull's crew fight beside the party." in result.event.resolution.details["notes"]
+    )
+    told = RS.fight_left(
+        {**result.state.to_json(), "scene": {"location": "sea", "present": ["ann"]}}
+    )
+    after = result.state
+    for delta in told.deltas:
+        after = apply_delta(after, delta)
+    assert not _hands(after) and after.entities["gull"].attrs["ship"]["ashore"] == 2
+
+
+def test_who_dies_ashore_is_off_the_crew_and_the_landing_party():
+    changes = Changes(_play(_tough(_landed(3)), REST, 3).state.to_json())
+    changes.set("deckhand-2", "dead", True)
+    hands.leave(changes, RS.pack)
+    ship = changes["gull"]["ship"]
+    assert (ship["crew"], ship["ashore"]) == (8, 2)
+
+
+def test_when_every_hero_is_down_the_rest_flee_to_the_ship():
+    state = _play(_tough(_landed(3)), REST, 3).state.to_json()
+    for pc in ("ann", "bo"):
+        state["entities"][pc]["out_until"] = state["clock"] + 1000
+    foes = tuple(Foe(f"hand{n}") for n in range(3))
+    done = RS.resolve_attacks(Action("end_turn", "ann", {}, foes), None, state, Dice(1))
+    after = GameState.from_json(state)
+    for delta in done.deltas:
+        after = apply_delta(after, delta)
+    assert after.fight is None and after.entities["gull"].attrs["ship"]["ashore"] == 0
+    assert any("flees to the ship" in note for note in done.details["notes"])
+
+
+def test_the_narrator_hears_of_the_landing_party_only_outside_a_fight():
+    def told(state: GameState, intent: dict) -> str:
+        seen = FakeProvider([Completion("Wind.", USAGE)] * 3)
+        providers = Providers(
+            FakeProvider([Completion(json.dumps(intent), USAGE)]),
+            seen,
+            FakeProvider([Completion('{"deltas":[]}', USAGE)]),
+        )
+        with MemoryStore(":memory:") as memory:
+            TurnPipeline(RS, providers, memory, TurnPrompts.load(), "ann").run("On.", state, 3)
+        return json.dumps(seen.calls[0].messages)
+
+    line = "2 of The Gull's crew walk with the party."
+    assert line in told(GameState.from_json(_landed(2)), {"kind": "freeform"})
+    assert "walk with the party" not in told(_tough(_landed(2)), REST)
+    assert "walk with the party" not in told(GameState.from_json(_landed(0)), {"kind": "freeform"})
 
 
 def test_the_result_has_one_row_for_each_foe_they_struck_at():

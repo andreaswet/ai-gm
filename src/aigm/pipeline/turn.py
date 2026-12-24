@@ -486,6 +486,7 @@ from aigm.ruleset import (
     Choice,
     ClockUnit,
     Coins,
+    Company,
     CompelledTurns,
     DeclinedChoices,
     Departures,
@@ -658,6 +659,8 @@ class TurnPrompts:
     """How to name the places the party's leads go to, added to the narrator's brief (D-177)."""
     encounter: str = field(default_factory=lambda: load_fragment("encounter", 2))
     """An encounter from the setting's table, added to the narrator's brief (D-128)."""
+    company: str = field(default_factory=lambda: load_fragment("company", 1))
+    """The nameless helpers with the party, added to the narrator's brief (D-340)."""
     walk: str = field(default_factory=lambda: load_fragment("walk", 1))
     """How long the walk ahead takes, added to the narrator's brief (D-335)."""
     hour: str = field(default_factory=lambda: load_fragment("hour", 1))
@@ -2732,6 +2735,8 @@ class TurnPipeline:
             new_state, player_input, still, turn, dice, self.prompts.voices, silent
         )
         brief += voices
+        if isinstance(self.ruleset, Company) and (helpers := self.ruleset.company(now_json)):
+            brief += "\n\n" + Template(self.prompts.company).safe_substitute(who=helpers)
         # The weather: the ship's own when the party has one at sea, else the land's (D-285).
         words = ""
         if isinstance(self.ruleset, Sails) and helm_of(self.ruleset, new_state, self.atlas):

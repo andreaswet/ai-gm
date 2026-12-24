@@ -188,6 +188,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "grimoire.v1.md",
         "encounter.v2.md",
         "encounter_own.v1.md",
+        "company.v1.md",
         "walk.v1.md",
         "hour.v1.md",
         "omen.v1.md",

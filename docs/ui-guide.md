@@ -56,7 +56,7 @@ sections, Bonds and Portrait sit behind tabs, one at a time (D-168).
   reopen it every turn. Say which in the PR.
 - One thing in one place. Show a value once per screen: one target picker that
   all actions share, one HP bar per creature. What stands beside the mouse on the 3D fight
-  board may repeat a name and its HP (D-259).
+  board, or above the bar after a tap, may repeat a name and its HP (D-259, D-265).
 - A portrait of someone the player has met opens that person's profile, a
   drawer of its own: the picture, name, role, last place, HP, relationship and
   "What you know". It shows only what the People page shows. A companion who
@@ -141,12 +141,15 @@ characters.
   the bodies of an earlier fight with their squares (#933, D-249).
 - A boarding is one board with both ships on it, named after them, with up to three floors: the
   holds are the lowest (D-261).
-- A fight on a square board can open as a 3D page of its own from the Board fold, on a desktop
-  only; the flat board is the fallback (D-236, D-259). There the board takes the story's place:
+- A fight on a square board can open as a 3D page of its own from the Board fold, in any browser
+  with WebGL 2; the flat board is the fallback (D-236, D-259). There the board takes the story's place:
   words stand on opaque panels at the edges (the result top centre, the GM's telling left, the
   turn order right, the actions at the bottom), and the spinning roll card does not open. While
   a result is acted out, the action bar gives way to "Skip to the result". Every click on the
-  board has a control beside it for the keyboard.
+  board has a control beside it for the keyboard. Below 80rem the panels stack over and under the
+  board, or stand left and right of it on a phone on its side, with the order and the telling
+  shut. A tap points, with its words above the bar, and a second tap on the same thing acts
+  (D-265).
 - On a sea fight's hexes land is one hatched mass, a reef a hollow dashed ring and a rock a solid
   hex, so none looks like a ship. North is up, and the line under the board says where the land
   lies (D-252).

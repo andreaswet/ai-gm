@@ -465,7 +465,6 @@ window.addEventListener("pageshow", () => {
   if (actor) pickActor(firstActor);
 });
 
-// The way to the 3D fight shows where the browser can draw it; the page itself is for a wide
-// screen, so theme.css hides the way in below that (D-259).
+// The way to the 3D fight shows where the browser can draw it (D-259).
 const in3d = document.querySelector("[data-needs-3d]");
 if (in3d && document.createElement("canvas").getContext("webgl2")) in3d.hidden = false;

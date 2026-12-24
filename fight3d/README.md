@@ -10,7 +10,7 @@ is in `docs/decisions/D-259-the-3d-fight-page.md`).
   `hurry`, `mark`, `fit`) and the view calls `window.fightHost` (`ready`, `point`, `press`,
   `act`, `shot`, `landed`, `done`, `rate`). Whole things cross as JSON text.
   `tests/fights3d.py` has a stand-in for the view with the same calls.
-- **Scripts:** `main.gd` the talk, the mouse and acting out; `ground.gd` the board and where its
+- **Scripts:** `main.gd` the talk, the mouse and fingers, and acting out; `ground.gd` the board and where its
   squares are; `shapes.gd` the look of each name on the map; `figure.gd` the stand-in fighters;
   `marks.gd` rings, ways and squares in reach; `camera.gd`; `builder.gd` puts shapes together.
 - **Models** go in `models/<setting>/<name>.glb`, or `models/shared/<name>.glb`, with the name
@@ -32,4 +32,4 @@ Andreas has said yes to fetching and running this version in every thread (24 De
 Another version, or any other downloaded program, needs his yes first.
 
 `/fight3d/test` in the running app plays a made-up fight of 20 figures and shows the frames a
-second, for measuring a computer.
+second, for measuring a computer or a phone. "Packs and storage" links to it.

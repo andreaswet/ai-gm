@@ -184,6 +184,7 @@
   <div class="f3-tip" id="f3-tip" hidden></div>
   <p class="f3-rate" id="f3-rate" aria-hidden="true"></p>
   <p class="f3-hint" aria-hidden="true">Drag: move<br>Right drag: turn<br>Wheel: zoom</p>
+  <p class="f3-hint touch" aria-hidden="true">{% if not test %}Tap: point · Tap again: act<br>{% endif %}One finger: move · Two fingers: turn and zoom</p>
   <section class="f3-cover" id="f3-loading">
     <h2>Loading the board…</h2><progress id="f3-progress" max="1"></progress>{{ way_out() }}
   </section>

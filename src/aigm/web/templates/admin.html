@@ -70,4 +70,13 @@
       </dl>
     {% endif %}
   </section>
+  <section class="campaign-section flow" aria-labelledby="speed-heading">
+    <h2 id="speed-heading">3D speed test</h2>
+    {% if has_fight3d %}
+      <p>Plays a made-up fight of 20 figures over and over and shows how fast this device draws it.</p>
+      <p><a class="button secondary" href="{{ url_for('fight_3d_test').path }}">Run the speed test</a></p>
+    {% else %}
+      <p>The 3D view is not built on this server.</p>
+    {% endif %}
+  </section>
 {% endblock %}

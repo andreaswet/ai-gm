@@ -20,4 +20,4 @@
 
 **Why:** Drawing the panels in Godot would mean a second copy of every button, reason and rules word, with no keyboard or screen reader support. Letting the view call the rules in a way of its own would need its own checks. Committing the built files would add 10 MB to the public repo with each change, and nobody could review them. This rules out all three.
 
-**Status:** accepted
+**Status:** accepted, changed by D-265 (a phone can open it too)

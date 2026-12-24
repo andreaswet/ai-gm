@@ -401,6 +401,13 @@ from aigm.pipeline.treasure import (
     trap_deltas,
     used_up,
 )
+from aigm.pipeline.undone import (
+    FAILED_ROLL,
+    UNDONE,
+    UNDONE_SCHEMA,
+    roll_failed,
+    undone_line,
+)
 from aigm.pipeline.unread import (
     LATER,
     NOT_READ_SCHEMA,
@@ -597,6 +604,10 @@ class TurnPrompts:
     """The places still shut to the party, added to the narrator's brief (D-127)."""
     unread: str = field(default_factory=lambda: load_fragment("unread", 1))
     """Parts of the message nobody acted on, for the narrator's brief (D-270)."""
+    undone: str = field(default_factory=lambda: load_fragment("undone", 1))
+    """A failed roll last turn's story showed as a success, among what was refused (D-272)."""
+    undone_report: str = field(default_factory=lambda: "\n\n" + load_fragment("undone_report", 1))
+    """How the extractor reports one, added on a turn whose own roll failed (D-272)."""
     habit: str = field(default_factory=lambda: load_fragment("habit", 1))
     """The narrator's worst habit in the last tellings, one a turn (D-269)."""
     round: str = field(default_factory=lambda: load_fragment("round", 1))
@@ -1182,6 +1193,9 @@ class TurnPipeline:
                     # An obstacle this action gets past bars no move it makes (D-192).
                     # Only dice the action really rolled count as its roll.
                     diced = len(dice.log) > kept and not resolution.details.get("refused")
+                    if diced and not resolution.success:
+                        details = {**resolution.details, FAILED_ROLL: True}
+                        resolution = replace(resolution, details=details)
                     if diced and isinstance(data, dict) and OBSTACLE in data:
                         details = {**resolution.details, OBSTACLE_ROLLED: True}
                         resolution = replace(resolution, details=details)
@@ -2586,6 +2600,11 @@ class TurnPipeline:
             offered.update(errand_schema)
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.errand}
+        if roll_failed(resolution):  # was it told as a success all the same? (D-272)
+            offered[UNDONE] = UNDONE_SCHEMA
+            last = extractor_messages[-1]
+            content = last["content"] + self.prompts.undone_report
+            extractor_messages[-1] = {**last, "content": content}
         if rumor is not None:  # only when the brief offered one (D-127)
             offered["rumors_heard"] = rumors_heard_schema(rumor)
         if self.atlas and here_on_map(new_state, self.atlas) and not self._under_way(new_state):
@@ -2973,7 +2992,10 @@ class TurnPipeline:
             rolls=list(dice.log),
             llm_calls=calls,
             extracted=extracted,
-            refused=[line for r in unseen if (line := _readable(r, new_state))],
+            refused=[
+                *undone_line(output, extractor_narration, self.prompts.undone),
+                *(line for r in unseen if (line := _readable(r, new_state))),
+            ],
         )
         return self._saved(
             state,
@@ -3503,6 +3525,7 @@ OPTIONAL_FIELDS: JSON = {
     MAP_PIECES: MAP_PIECES_SCHEMA,
     LORE_CHANGES: LORE_CHANGE_SCHEMA,
     BARRIERS: BARRIER_SCHEMA,
+    UNDONE: UNDONE_SCHEMA,
 }
 EXTRACTOR_TOOL: JSON = {
     **EXTRACTOR_OUTPUT,

@@ -22,6 +22,7 @@ from aigm.core.terrain import Terrain
 from aigm.dice import Dice
 from aigm.ruleset import (
     DANGER_WORDS,
+    FOE_BREAKS,
     ITEM_WEAR,
     JSON,
     TYPED,
@@ -53,6 +54,7 @@ from aigm.ruleset import (
 )
 from aigm.rulesets import telling
 from aigm.rulesets.d20_dr import (
+    aims,
     captives,
     casting,
     creation,
@@ -2315,7 +2317,9 @@ class D20DR:
         if ground is not None:
             if not started:
                 self._watch(state, changes, action.actor)  # before a newcomer is placed
-            ground.place([*here, *(f.id for f in _roster(fight_now, foes, changes))])
+            roster = [f.id for f in _roster(fight_now, foes, changes)]
+            ground.place([*here, *roster])
+            fight_now = aims.settle(self.pack, changes, fight_now, ground, roster)
             details = base.details
             going = phase == "after" and (
                 details.get("refused") is True
@@ -2331,7 +2335,7 @@ class D20DR:
             if phase == "after" and not going:
                 fight_now = targets.remember(fight_now, action, base, [f.id for f in foes], here)
             if phase == "after" and not going:
-                self._morale(changes, _roster(fight_now, foes, changes), dice)
+                self._morale(changes, _roster(fight_now, foes, changes), dice, ground, fight_now)
             if foes_act:
                 picks = _defence_picks(base, phase)
                 # The foes acting now, and after the action the party too, have had their turn.
@@ -2431,16 +2435,39 @@ class D20DR:
             and char.get("surrendered") is not True
         )
 
-    def _morale(self, changes: Changes, foes: list[Foe], dice: Dice) -> None:
+    def _morale(
+        self,
+        changes: Changes,
+        foes: list[Foe],
+        dice: Dice,
+        ground: Ground | None,
+        fight_now: JSON,
+    ) -> None:
         """Foes test morale when half their group is down, their leader falls, or a lone foe
         is down to a third of its HP. A foe tests once a fight. ``foes`` is everyone who has
-        fought the party in this fight, so earlier casualties still count."""
+        fought the party in this fight, so earlier casualties still count. One with a
+        breaking point from the setting flees at that point instead (D-198). On a board
+        those who flee run first (:func:`aims.get_away`)."""
+
+        def flee(eid: str) -> None:
+            changes.notes.append(f"{changes.name(eid)} loses heart and flees.")
+            if ground is None or eid not in ground.at:
+                changes.set(eid, "fled", True)
+            else:
+                fight_now["aims"][eid] = {"aim": aims.RUN}
+
         down = [f for f in foes if not sheet.can_fight(changes[f.id], changes.clock)]
         standing = [f for f in foes if self._standing(changes, f.id)]
         leader_down = any(changes[f.id].get("leader") is True for f in down)
         group = len(foes) > 1 and (len(down) * 2 >= len(foes) or leader_down)
+        if ground is not None:
+            aims.get_away(changes, ground, fight_now)
         for foe in standing:
             char = changes[foe.id]
+            if char.get(FOE_BREAKS):
+                if not aims.running(fight_now, foe.id) and aims.broken(char, leader_down):
+                    flee(foe.id)
+                continue
             morale = char.get("morale")
             if type(morale) is not int or char.get("morale_tested") is True:
                 continue
@@ -2453,10 +2480,13 @@ class D20DR:
             if total <= morale:
                 continue
             (way,) = dice.roll(1, 6, label=f"{changes.name(foe.id)} breaks")
-            fled = way <= self.pack.flee_up_to
-            changes.set(foe.id, "fled" if fled else "surrendered", True)
-            word = "flees" if fled else "surrenders"
-            changes.notes.append(f"{changes.name(foe.id)} loses heart and {word}.")
+            if way <= self.pack.flee_up_to:
+                flee(foe.id)
+            else:
+                changes.set(foe.id, "surrendered", True)
+                changes.notes.append(f"{changes.name(foe.id)} loses heart and surrenders.")
+        if ground is not None:
+            aims.all_gone(changes, ground, fight_now)
 
     def _foes_attack(
         self,
@@ -2474,7 +2504,7 @@ class D20DR:
         actor when nothing sets anyone apart, :mod:`targets`), who rolls to defend each; an
         area attack strikes every player character ``here``. A hit on the actor uses up
         the next defence pick; with ``ask`` a hit with none left pauses. On a board a foe
-        first walks to where it can strike (:meth:`_foe_closes_in`)."""
+        first walks as its aim says (:meth:`_foe_moves`)."""
         actor = action.actor
         rows: list[JSON] = []
         for foe in foes:
@@ -2489,7 +2519,9 @@ class D20DR:
                 face, able = order[0][0] if order else actor, options
                 if ground is not None:
                     wanted = [pc for pc, _ in order]
-                    face, able = self._foe_closes_in(changes, ground, foe.id, wanted, options)
+                    face, able = self._foe_moves(
+                        changes, ground, fight_now, foe.id, wanted, options
+                    )
                     if not able:
                         break
                 why = dict(order).get(face, "")
@@ -2564,6 +2596,27 @@ class D20DR:
             for p in (actor, *others)
             if (ground is None or p in ground.at) and sheet.awake(changes[p], changes.clock)
         ]
+
+    def _foe_moves(
+        self,
+        changes: Changes,
+        ground: Ground,
+        fight_now: JSON,
+        foe: str,
+        wanted: list[str],
+        options: list[FoeAttack],
+    ) -> tuple[str, list[FoeAttack]]:
+        """Walk a foe as its aim says (:mod:`aims`). Returns whom it faces and which of its
+        attacks get there."""
+        feet = [fight.attack_feet(self.pack, ground.move, o) for o in options]
+        target = None
+        if foe in ground.at:
+            steps = self.steps_left(changes, ground, foe)
+            target = aims.move(changes, ground, fight_now, foe, wanted, feet, steps)
+        if target is None:
+            return self._foe_closes_in(changes, ground, foe, wanted, options)
+        reaches = [bool(target) and ground.in_range(foe, target, limit) for limit in feet]
+        return target, [o for o, ok in zip(options, reaches, strict=True) if ok]
 
     def _foe_closes_in(
         self,

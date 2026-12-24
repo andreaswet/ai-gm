@@ -10,4 +10,4 @@
 
 **Why:** Andreas agreed with all three recommendations from the plan on 2026-12-22. This rules out the 50-mile book hex as the map grid, adding the Gulf of Mexico to the map, and starting with another region.
 
-**Status:** accepted; partly superseded by D-234 (the sea test on a phone)
+**Status:** accepted; partly superseded by D-234 (the sea test on a phone); when regions are built amended by D-262

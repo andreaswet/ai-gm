@@ -9,4 +9,4 @@
 
 **Why:** Andreas compared three map-led concepts on 2026-12-23 and said Lookout "captures the visual direction I'm aiming for", a tactics game in 3D seen from above. Asked whether Lookout's look should replace the book now, he chose to wait for the 3D view: the look without its 3D view would be half the screen. This rules out the Chart Table and Dead Reckoning layouts and a restyle of Play before the 3D client is in it. D-190 stays accepted until the Lookout build supersedes it.
 
-**Status:** accepted
+**Status:** accepted; when it is built amended by D-262

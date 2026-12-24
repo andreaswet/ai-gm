@@ -228,6 +228,35 @@ def test_a_move_waits_while_someone_it_changes_is_with_the_party() -> None:
     assert _days(state, 2).entities["miller"].attrs["dead"] is True
 
 
+def test_a_move_the_party_took_someone_from_waits_until_they_part() -> None:
+    state = _people("ford")
+    state.scene = Scene("ford", ["pc", "miller"])
+    state = _days(state, 2)
+    assert _record(state)["live"] == ["duel"]
+    state.scene = Scene("inn", ["pc", "miller"])
+    state = _days(state, 2)
+    assert (_record(state)["done"], _record(state)["live"]) == ([], [])
+    assert "dead" not in state.entities["miller"].attrs
+    state.scene = Scene("inn", ["pc"])
+    assert _days(state, 2).entities["miller"].attrs["dead"] is True
+
+
+def test_moves_that_come_due_together_heed_who_died_in_the_earlier_ones() -> None:
+    plan = Plan(
+        "The bailiff wants the mill.",
+        (
+            Move("duel", 2, "ford", "Hob fights.", "A cap floats.", dies=("miller",)),
+            Move("wed", 2, "mill", "Hob weds.", "Rice.", needs=("miller",)),
+            Move("end", 9, "mill", "He takes the mill.", "New locks.", True),
+        ),
+    )
+    state = _people("inn")
+    state.clock = 3 * DAY
+    for delta in plan_upkeep(state, (plan,), UNITS):
+        state = apply_delta(state, delta)
+    assert (_record(state)["done"], _record(state)["stopped"]) == (["duel"], ["wed"])
+
+
 def test_a_move_that_needs_the_dead_never_comes_and_neither_does_what_follows() -> None:
     state = _people("inn")
     state.entities["miller"].attrs["dead"] = True

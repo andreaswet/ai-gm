@@ -7,7 +7,7 @@
 **Decision:**
 - **A move may name who dies in it and who goes where.** Code applies that when the move happens without the party. Until now a move could say that someone was killed while the game still held them alive at home.
 - **Before the party, the story decides.** The player may save someone, so code changes nobody then. Walking off without seeing it leaves it to happen.
-- **Nobody is taken from the player's side.** While a person the move changes is with the party elsewhere, the move waits.
+- **Nobody is taken from the player's side.** While a person the move changes is with the party elsewhere, the move waits, also when they left together just as it happened.
 - **A move can be stopped.** It never happens when someone it needs is dead, or when the move it follows from was stopped. If that is the final move, the plan is over.
 - **A pack's plan may name the person behind it,** as written plans could. Their death ends it.
 - **A plan added to a pack later stays out of running campaigns** that already have adventures of their own. Otherwise every move whose day is past would come at once, deaths included.

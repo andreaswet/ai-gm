@@ -240,17 +240,24 @@ def plan_day(state: GameState, units: tuple[ClockUnit, ...]) -> int:
     return today(state, units) - held_days(state)
 
 
-def _stopped(state: GameState, move: Move, record: JSON) -> bool:
-    """Whether ``move`` can no longer happen: it follows a stopped one, or needs the dead."""
+def _stopped(state: GameState, move: Move, record: JSON, unseen: Sequence[Move]) -> bool:
+    """Whether ``move`` can no longer happen: it follows a stopped one, or needs the dead,
+    those who died in ``unseen`` just now too."""
+    killed = {who for m in unseen for who in m.dies if who in _away(state, m)}
     return move.after in record["stopped"] or any(
-        dead(state, who) for who in (*move.needs, *move.changed)
+        who in killed or dead(state, who) for who in (*move.needs, *move.changed)
     )
+
+
+def _away(state: GameState, move: Move) -> set[str]:
+    """Those ``move`` changes who aren't with the party."""
+    return {who for who in move.changed if who in state.entities} - {*state.scene.present}
 
 
 def _changes(state: GameState, move: Move) -> list[StateDelta]:
     """What a move that happened without the party does to people. Whoever is with the party
     is spared."""
-    away = {who for who in move.changed if who in state.entities} - {*state.scene.present}
+    away = _away(state, move)
     deltas: list[StateDelta] = []
     for who in move.dies:
         if who in away:
@@ -280,6 +287,17 @@ def plan_upkeep(
         foe = state.entities.get(plan.foe) if plan.foe else None
         if foe is not None and foe.attrs.get("dead") is True:
             record["ended"].setdefault(plan.id, BEATEN)
+    for move in [by_id[mid] for mid in record["live"] if mid in by_id]:
+        if move.final or move.place in here or pace(state) == OFF:
+            continue
+        record["live"].remove(move.id)
+        if move.id in record["shown"]:
+            continue
+        if any(who in state.scene.present for who in move.changed):
+            record["done"].remove(move.id)  # the party took them along, so it waits
+        else:
+            unseen.append(move)
+    record["live"] = [mid for mid in record["live"] if mid in by_id]
     for plan in plans:
         if plan.id in record["ended"]:
             continue
@@ -287,7 +305,7 @@ def plan_upkeep(
             if move.id in (*record["done"], *record["stopped"]) or move.day > now:
                 continue
             met = move.final or move.place in here
-            if _stopped(state, move, record):
+            if _stopped(state, move, record, unseen):
                 record["stopped"].append(move.id)
                 if move.final:
                     record["ended"][plan.id] = BEATEN
@@ -297,17 +315,6 @@ def plan_upkeep(
                     record["live"].append(move.id)
                 else:
                     unseen.append(move)
-    was_live = record["live"]
-    record["live"] = [
-        mid
-        for mid in record["live"]
-        if mid in by_id and (by_id[mid].final or by_id[mid].place in here or pace(state) == OFF)
-    ]
-    unseen += [
-        by_id[mid]
-        for mid in was_live
-        if mid in by_id and mid not in (*record["live"], *record["shown"])
-    ]
     written = [p.to_json() for p in written_plans(state)]
     for plan in plans:
         if plan.id in record["ended"]:

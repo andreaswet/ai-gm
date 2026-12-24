@@ -72,6 +72,8 @@ def test_officials_refuse(rs):
     result, *left = _bribe(rs, 10, 120)
     assert not result.success and left == [10, 120]
     assert result.summary == "The officials want 200 silver; you have 120"
+    result, *left = _bribe(rs, 10, 120, silver=19)  # never more than was offered
+    assert result.summary == "The officials want at least 20 silver" and left == [10, 120]
     assert _bribe(rs, 0, 120)[0].summary == "You have no notoriety to pay off"
     state = _world(_at_sea(rs))
     state["entities"]["ann"]["notoriety"] = 10
@@ -129,6 +131,9 @@ def test_a_pack_without_the_table_has_no_such_action(rs, tmp_path):
     assert "pay_officials" not in kinds(plain)
     after, _ = _wreck(plain, _world(_at_sea(plain, theirs={"hp": 1})))
     assert "notoriety" not in after["entities"]["ann"]
+    file.write_text(text.replace("bribe = 20", "bribe = 0"))
+    with pytest.raises(RulesPackError, match="bribe 1 or more"):
+        with_rules_pack(tmp_path / "sea")
     file.write_text(text.replace("from = 40", "from = 0"))
     with pytest.raises(RulesPackError, match="hunters.crown.from"):
         with_rules_pack(tmp_path / "sea")

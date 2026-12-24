@@ -34,6 +34,10 @@ class Notoriety:
     beaten: int = 10
     bribe: int = 20
 
+    def __post_init__(self) -> None:
+        if self.beaten < 0 or self.bribe < 1:
+            raise ValueError("sea.notoriety: beaten is 0 or more and bribe 1 or more")
+
 
 def _held(char: JSON) -> int:
     points = char.get(NOTORIETY)
@@ -104,7 +108,9 @@ def pay(
     points, price = now(changes), sea.notoriety.bribe
     if not points:
         return "You have no notoriety to pay off"
-    off = points if silver is None else min(points, max(1, silver // price))
+    if silver is not None and silver < price:
+        return f"The officials want at least {price} silver"
+    off = points if silver is None else min(points, silver // price)
     coins = dict(changes[actor].get("coins") or {})
     have = coins.get("silver", 0)
     if off * price > have:

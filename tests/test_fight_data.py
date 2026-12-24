@@ -575,3 +575,32 @@ def test_a_foe_falls_before_the_next_blow() -> None:
     result = DRAGONS.resolve(Action("attack", "pc", params), state, Faces(2))
     told = [(a["do"], a.get("target") or a["who"]) for a in acts_in(result.details)]
     assert told == [("attack", "orc"), ("fall", "orc"), ("attack", "imp"), ("fall", "imp")]
+
+
+@pytest.mark.parametrize("hits", [True, False])
+def test_a_guard_who_strikes_first_attacks(many_abilities: D20, hits: bool) -> None:  # noqa: F811
+    state = _ability_state(many_abilities, weapon="Hookblade", warding="Hold the line")
+    fight = _on_board(state, "pc", "orc")["fight"]
+    state["fight"] = fights._with_at(fight, "orc", (3, 1)) | {"cards": {"orc": 1, "pc": 2}}
+    act = Action("test", "pc", {"skill": "Climbing"}, foes=FOES)
+    dice = Faces(2 if hits else 19)
+    after = many_abilities.resolve_attacks(act, None, state, dice, "before")
+    told = acts_in(after.details)
+    assert [(a["do"], a["who"]) for a in told[:3]] == [
+        ("move", "orc"), ("attack", "pc"), ("attack", "orc"),
+    ]  # fmt: skip
+    assert told[1]["target"] == "orc" and told[1]["hit"] is hits
+    assert "hurt" not in [a["do"] for a in told if a.get("who") == "orc"]
+
+
+@pytest.mark.parametrize("face", [3, 19])
+def test_a_riposte_is_an_attack_hit_or_miss(many_abilities: D20, face: int) -> None:  # noqa: F811
+    state = _on_board(_ability_state(many_abilities, weapon="Sword"), "pc", "orc")
+    state["fight"] = fights._with_at(state["fight"], "orc", (1, 0)) | {"cards": {"orc": 1, "pc": 2}}
+    act = Action("test", "pc", {"skill": "Climbing"}, foes=FOES)
+    picks = {"picks": [{"choice": "parry+Riposte", "option": None, "phase": "before"}]}
+    stub = Resolution(True, "", [], picks)
+    after = many_abilities.resolve_attacks(act, stub, state, Faces(3, 2, face), "before")
+    first, back = _attacks(after.details)
+    assert first == ("orc", "pc", False, 0)
+    assert back[:3] == ("pc", "orc", face == 3) and (back[3] > 0) is (face == 3)

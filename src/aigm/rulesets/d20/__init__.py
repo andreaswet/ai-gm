@@ -2972,9 +2972,11 @@ class D20:
                         if barb := kit.barb_hurt(self, changes, foe.id, False, harm):
                             log.append(barb[0].upper() + barb[1:])  # D-140
                         if apart <= reach:  # a guard's long weapon strikes first (D-140)
+                            see()
                             fight = self._warden(
-                                changes, fight, foe.id, options, dice, log, before, harm
+                                changes, fight, foe.id, options, dice, log, before, harm, watch
                             )
+                            see()
                             if _hp(changes[foe.id], name) == 0:
                                 continue
                     if apart > reach:
@@ -3144,6 +3146,7 @@ class D20:
                     log.append(turned[-1])
             brawl_blow = capture or (bool(fight and fight.get("brawl")) and fights.brawler(char))
             damage, defence, defended, counter_damage, moved_by = 0, None, False, None, 0
+            back_hit: bool | None = None  # an attack back after a parry, and whether it hits
             ward_cut = fewer_dice = 0
             dent: JSON = {}  # a demon's dent lands after this blow (D-140)
             critical = "double"
@@ -3336,6 +3339,7 @@ class D20:
                     natural = reaction.natural == NATURAL_SUCCESS
                     defended = reaction.success and (not crit or natural)
                     if defended and parrying and natural and not crit and shot is None:
+                        back_hit = True
                         counter_damage = self._counter(
                             changes[target], char, dice, target_name, parrying
                         )
@@ -3355,7 +3359,7 @@ class D20:
                             )  # fmt: skip
                     back = next((a for a in used if a.effect in abilities.STRIKE_BACK), None)
                     if defended and parrying and back and shot is None and not counter_damage:
-                        counter_damage = self._strike_back(
+                        counter_damage, back_hit = self._strike_back(
                             changes, target, char, back, parrying, parry_item, dice, defence_slip
                         )
                         if counter_damage:
@@ -3545,8 +3549,8 @@ class D20:
             attacks[-1]["hp_after"] = changes[target].get("hp")
             how = "strike" if shot is None else "shot"
             watch.attack(foe.id, target, attacks[-1]["hit"], damage, how)
-            if counter_damage:
-                watch.attack(target, foe.id, True, counter_damage)
+            if back_hit is not None:
+                watch.attack(target, foe.id, back_hit, counter_damage or 0)
             if own := foe_mishap.get("mishap_blow"):  # its fumble let someone strike at it
                 watch.attack(own["attacker"], foe.id, own["hit"], own["damage"])
             see()
@@ -5898,6 +5902,7 @@ class D20:
         log: list[str],
         before: bool,
         harm: list[JSON],
+        watch: acts.Watch,
     ) -> JSON:
         """A foe stepping into reach meets a free attack from one who stands guard with a
         long weapon, paid now (D-140). The foe has no defence against it. The fight after
@@ -5919,10 +5924,12 @@ class D20:
             banes = self._condition_banes(changes[eid], attribute, weapon.skill)
             hit = roll_under(chance, [], banes, dice, f"{name} {ability.name}")
             if not hit.success:
+                watch.attack(eid, foe, False, 0)
                 log.append(f"{name} thrusts at {foe_name} as they come in, and misses")
                 return fight
             damage = self._counter(changes[eid], changes[foe], dice, name, weapon)
             brawl = bool(fight.get("brawl")) and fights.brawler(changes[foe]) and weapon.brawl
+            watch.attack(eid, foe, True, damage)
             self._hurt(changes, foe, damage, False, before, harm, brawl)
             log.append(f"{name} strikes {foe_name} as they come in, for {damage} damage")
             slip: list = []
@@ -5939,26 +5946,27 @@ class D20:
         item: str | None,
         dice: Dice,
         slip: list,
-    ) -> int:
+    ) -> tuple[int, bool | None]:
         """An attack back after a parry that holds (D-140): a riposte with the parrying
         weapon or a bash with the shield, paid now, rolled as an attack; the foe has no
-        defence left against it. Its damage, or 0."""
+        defence left against it. Its damage, or 0, and whether it hits (``None``: not made)."""
         char = changes[eid]
         name = changes.name(eid)
         if ability.effect == "shield_bash" and item != char.get("shield"):
             slip.append(["Ability", f"{ability.name} needs a parry with the shield"])
-            return 0
+            return 0, None
         if ability.skills and parrying.skill not in ability.skills:
             slip.append(["Ability", f"{ability.name} works only with {', '.join(ability.skills)}"])
-            return 0
+            return 0, None
         if char.get("wp", 0) < ability.wp:
-            return 0
+            return 0, None
         changes.set(eid, "wp", char.get("wp", 0) - ability.wp)
         attribute, chance = self._target(changes[eid], parrying.skill, name)
         banes = self._condition_banes(changes[eid], attribute, parrying.skill)
         hit = roll_under(chance, [], banes, dice, f"{name} {ability.name}")
         slip.append(["Ability", f"{name}: {ability.name}, {hit.kept} against {chance}"])
-        return self._counter(changes[eid], foe, dice, name, parrying) if hit.success else 0
+        damage = self._counter(changes[eid], foe, dice, name, parrying) if hit.success else 0
+        return damage, hit.success
 
     def _counter(self, char: JSON, foe: JSON, dice: Dice, name: str, weapon: Weapon) -> int:
         """A parry's dragon counterattack: the weapon's dice and bonus against the attacker,

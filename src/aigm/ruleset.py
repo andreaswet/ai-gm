@@ -857,6 +857,8 @@ class TakenOff(StateDelta):
 
     wear: int | None = None
     """Its number in ``ITEM_WEAR``, for whoever takes it, or ``None`` when it is as new."""
+    also: tuple[StateDelta, ...] = ()
+    """What else changes for the owner without it."""
 
 
 @runtime_checkable

@@ -492,9 +492,11 @@ def item_deltas(
                     key = _key(mine, key)
                     mine[key] = mine.get(key, 0) + worn_count
                     for off in offs[:worn_count]:
-                        if isinstance(off, TakenOff) and off.wear is not None:
-                            kept = things(eid)[ITEM_WEAR]
-                            kept[key] = [*kept.get(key, ()), off.wear]
+                        if isinstance(off, TakenOff):
+                            stripped += off.also
+                            if off.wear is not None:
+                                kept = things(eid)[ITEM_WEAR]
+                                kept[key] = [*kept.get(key, ()), off.wear]
         elif held(eid).get(_key(held(eid), name), 0) < count:
             bad.append((row, Told(f"{eid} doesn't carry {count} {name}")))
         elif change == "returned":

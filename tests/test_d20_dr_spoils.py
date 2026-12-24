@@ -251,3 +251,17 @@ def test_a_fallen_companion_leaves_what_was_in_hand_and_on(rs):
     state["entities"]["ann"] |= {"items": {"Ring vest": 1}, "item_wear": {"Ring vest": [0]}}
     after, _ = _take(rs, state, {"item": "Ring vest"})
     assert after["entities"]["ann"]["item_wear"] == {"Ring vest": [0, 1]}  # beside one like it
+
+
+@pytest.mark.parametrize("ready", [{"loaded": ["Hand cannon"]}, {"reloading": {"Hand cannon": 1}}])
+def test_a_gun_from_a_fallen_hand_is_as_ready_as_it_was(rs, ready):
+    state = _met(rs)
+    fallen = {**state["entities"]["ann"], "name": "Bo", "weapon": "Hand cannon", "dead": True}
+    state["entities"]["foe"] = {**fallen, "loaded": [], "reloading": {}, "items": {}, **ready}
+    after, bad = _take(rs, state, {"item": "Hand cannon"})
+    assert bad == []
+    changes = Changes(after)
+    assert worn.wear(rs, changes, "ann", "Hand cannon").success
+    for field, value in ready.items():
+        assert changes["ann"][field] == value
+        assert not after["entities"]["foe"][field]  # and it went with the gun

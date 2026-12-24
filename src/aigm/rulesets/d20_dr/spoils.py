@@ -23,6 +23,7 @@ from aigm.goods import ITEMS, carried
 from aigm.ruleset import JSON, IntentError, StateDelta, TakenOff
 from aigm.rulesets.d20_dr import fight, hold, sheet
 from aigm.rulesets.d20_dr.rolls import roll
+from aigm.rulesets.d20_dr.worn import readied
 
 if TYPE_CHECKING:
     from aigm.rulesets.d20_dr.gear import FoeSheet
@@ -107,6 +108,9 @@ def worn(pack: RulesPack, holder: str, state: JSON) -> dict[str, list[StateDelta
             armor = pack.gear.armor.get(name) if field == "armor_item" else None
             if armor is not None and (left := fight.tier(char)) < armor.tier:
                 off = TakenOff("set", holder, field, None, wear=left)  # still damaged
+            if field == "weapon" and (gun := readied(char, name))[0]:  # still loaded
+                also = tuple(StateDelta("set", holder, f, v) for f, v in gun[1].items())
+                off = TakenOff("set", holder, field, None, wear=gun[0], also=also)
             out.setdefault(name, []).append(off)
     return out
 

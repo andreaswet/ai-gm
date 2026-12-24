@@ -364,8 +364,8 @@ gate that is locked or barred, a gap, a flood or a wall that takes doing
 something to cross. One entry each: `what` it is, in at most 10 plain words
 ("the toll guard at the north gate"); `past`, what would get the party past
 it, in at most 15 words ("pay the toll, show a pass, or talk him round");
-`bars`, the ID of the saved place it keeps them out of, or leave it out when
-it bars the way on to somewhere not yet saved; and `who`, the ID of the person
+`bars`, the one place it keeps them out of, picked from the list the message
+gives, or `new` when the way it shuts leads to no saved place; and `who`, the ID of the person
 present who holds the way, when someone does. Leave out anything the message
 already lists as in the way here, a danger that harms but does not stop them,
 and anything the party got past in this narration. Leave `in_the_way` out
@@ -432,16 +432,16 @@ engine validates proposals before applying them. Return JSON only.
 ---
 
 ## Current scene
-Mira stands at the toll gate.
+$scene
 
 ## Game clock
-Now: Day 1, shift 2. Units: shift (the smallest); 1 day = 4 shift.
+$clock
 
 ## Existing entities
-{"rowan": {"kind": "npc", "name": "Rowan"}}
+$entities
 
 ## Player input
-I offer Rowan ${amount} in silver.
+$player_input
 
 ## Narration
-Rowan closes the gate. A copper bell hangs beside it.
+$narration

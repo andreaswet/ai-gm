@@ -82,6 +82,7 @@ from aigm.pipeline.barriers import (
     barrier_deltas,
     barrier_lines,
     barrier_refusal,
+    barrier_schema,
     claimed_deltas,
     gone_deltas,
     met_deltas,
@@ -711,7 +712,7 @@ class TurnPrompts:
         *,
         intent: int = 14,
         narrator: int = 14,
-        extractor: int = 29,
+        extractor: int = 30,
         foe: int = 3,
         foe_choice: int = 3,
         sheet: int = 4,
@@ -2640,7 +2641,7 @@ class TurnPipeline:
             extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.focus}
         # What the narration puts in the party's way, at a saved place (D-192).
         if not new_state.fight and new_state.scene.location in new_state.entities:
-            offered[BARRIERS] = BARRIER_SCHEMA
+            offered[BARRIERS] = barrier_schema(new_state)
             if listed := barrier_lines(new_state):
                 last = extractor_messages[-1]
                 content = last["content"] + "\n\nIn the way here now:\n" + listed

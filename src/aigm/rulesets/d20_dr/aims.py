@@ -88,7 +88,8 @@ def get_away(changes: Changes, ground: Ground, fight_now: JSON) -> None:
     """Foes who ran on their last turn and have nobody beside them now are gone."""
     for eid, row in fight_now["aims"].items():
         if row["aim"] == RUN and row.get("ran") and eid in ground.standing():
-            if _nearest(ground, ground.at[eid]) > 1:
+            heroes = [e for e in ground.standing() if e in ground.party]
+            if all(ground.feet(eid, hero) for hero in heroes):  # a wall between counts as apart
                 changes.set(eid, "fled", True)
                 changes.notes.append(f"{changes.name(eid)} gets away.")
 

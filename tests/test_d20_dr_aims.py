@@ -212,3 +212,11 @@ def test_an_old_fight_without_aims_gets_them(rs):
     state = _state(rs, "A1", "I1")
     assert "aims" not in state["fight"]
     assert _aim(_foes(rs, state)[0]) == "close_in"
+
+
+def test_a_hero_behind_a_wall_does_not_keep_a_runner_there(rs):
+    foe = {FOE_BREAKS: "first_blood", "hp": 10}
+    state = _state(rs, "N1", "O1", foe=foe, edges={"wall": ["N1e"]})
+    state, notes, _ = _foes(rs, _more(state, other=("L1", {})))
+    assert _aim(state) == "run" and "Thug is cornered." not in notes
+    assert _foes(rs, state)[0]["entities"]["foe"]["fled"] is True

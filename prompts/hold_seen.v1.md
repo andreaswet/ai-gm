@@ -1,0 +1,1 @@
+$name ($kind), in sight, $rides: anyone who sees her can tell, so show it when she is described. Her cargo: $goods. The player does not know what it is and must not be told. A good look through a spyglass, a talk with her crew or a rumour may give one true hint of it, such as sacks on deck, a smell or a well-guarded hatch.

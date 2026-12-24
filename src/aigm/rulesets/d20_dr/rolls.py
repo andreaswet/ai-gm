@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from aigm.dice import Dice
+
 DICE = re.compile(r"^(\d*)d(\d+)([+-]\d+)?$")
 
 
@@ -40,3 +42,9 @@ def roll_of(value: object, where: str) -> Roll:
     if count < 1 or sides < 1:
         raise ValueError(f"{where}: {value!r} is not dice")
     return Roll(count, sides, int(match.group(3) or 0))
+
+
+def roll(dice: Dice, spec: Roll, label: str) -> int:
+    if not spec.count:
+        return spec.bonus
+    return sum(dice.roll(spec.count, spec.sides, label=label)) + spec.bonus

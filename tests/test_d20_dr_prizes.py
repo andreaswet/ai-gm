@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+from dataclasses import replace
 
 import pytest
 from test_d20_dr_seafight import SAMPLE
@@ -20,7 +21,10 @@ from aigm.rulesets.d20_dr import D20DR, ships, with_rules_pack
 
 @pytest.fixture
 def rs() -> D20DR:
-    return with_rules_pack(SAMPLE)
+    """The sample pack without trade goods and kinds of prize: any goods will do (D-264)."""
+    pack = with_rules_pack(SAMPLE).pack
+    assert pack.sea is not None
+    return D20DR(replace(pack, sea=replace(pack.sea, goods={}, loot={})))
 
 
 def _state(rs: D20DR, mine: dict | None = None, theirs: dict | None = None) -> dict:
@@ -53,8 +57,8 @@ def test_the_panel_waits_beside_the_story_until_the_party_chooses(rs):
     shown = rs.panel("ann", _state(rs))
     assert shown is not None and shown.docked and shown.heading == "Prize"
     assert [(b.label, b.enabled) for b in shown.buttons] == [
-        ("Take command", True),
         ("Take cargo", False),  # nobody has seen her hold yet
+        ("Take command", True),
         ("Cast off", True),
         ("Scuttle", True),
     ]
@@ -146,7 +150,7 @@ def test_the_old_ship_can_be_sunk_and_a_wreck_cant_be_taken(rs):
     after = _press(rs, _state(rs), "prize:command", "scuttle")
     assert _ship(rs, after, "gull")["sunk"] is True
     wreck = _state(rs, theirs={"hp": 0})
-    assert "derelict" in rs.panel("ann", wreck).buttons[0].reason
+    assert "derelict" in rs.panel("ann", wreck).buttons[1].reason
     with pytest.raises(IntentError, match="derelict"):
         rs.press("ann", "prize:command", "adrift", wreck)
 
@@ -199,7 +203,7 @@ def test_crew_a_smaller_ship_has_no_room_for_is_told_of_and_counted(rs):
 
 def _fill(rs: D20DR, state: dict, *goods: tuple[object, object]) -> tuple[dict, list[str]]:
     rows = [{"goods": what, "slots": slots} for what, slots in goods]
-    deltas, refused = rs.fill_hold(state, rows)
+    deltas, refused = rs.fill_holds(state, rows)
     after = GameState.from_json(copy.deepcopy(state))
     for delta in deltas:
         assert rs.validate_delta(delta, after.to_json()), delta
@@ -207,22 +211,26 @@ def _fill(rs: D20DR, state: dict, *goods: tuple[object, object]) -> tuple[dict, 
     return after.to_json(), refused
 
 
+def _waits(rs: D20DR, state: dict) -> list[str]:
+    return [ship.ship for ship in rs.ship_holds(state) if ship.waits]
+
+
 def test_the_gm_picks_the_goods_once_and_code_counts_them(rs):
     state = _state(rs)
-    waits = rs.hold_to_fill(state)
-    assert (waits.ship, waits.slots) == ("raven", 8)
+    (waits,) = rs.ship_holds(state)
+    assert (waits.ship, waits.waits, waits.exact) == ("raven", 8, False)
     after, refused = _fill(rs, state, ("sugar", 5), ("rum", 4), ("Rum", 2), ("tar", 0))
     assert _ship(rs, after, "raven")["hold"] == {"sugar": 5, "Rum": 2}
     assert refused == [
         "4 slots of rum don't fit: 3 are left",
         "tar fills a whole number of slots, 1 or more",
     ]
-    assert rs.hold_to_fill(after) is None
-    assert _fill(rs, after, ("gold", 1))[1] == ["no captured ship waits for its cargo"]
+    assert not _waits(rs, after)
+    assert _fill(rs, after, ("gold", 1))[1] == ["no ship waits for its cargo"]
     empty, _ = _fill(rs, state)
-    assert _ship(rs, empty, "raven")["hold"] == {} and rs.hold_to_fill(empty) is None
+    assert _ship(rs, empty, "raven")["hold"] == {} and not _waits(rs, empty)
     for waiting in (_state(rs, theirs={"broken": False}), {**state, "fight": {"foes": []}}):
-        assert rs.hold_to_fill(waiting) is None
+        assert not _waits(rs, waiting)
 
 
 PEOPLE = (
@@ -235,7 +243,7 @@ PEOPLE = (
 def test_people_are_never_cargo(rs, what):
     after, refused = _fill(rs, _state(rs), (what, 1))
     assert "people are never cargo" in refused[0]
-    assert rs.hold_to_fill(after) is not None  # nothing was laid in the hold
+    assert _waits(rs, after)  # nothing was laid in the hold
     action = Action("stow_cargo", "ann", {"slots": 1, "what": what})
     with pytest.raises(IntentError, match="never cargo"):
         rs.resolve(action, _state(rs), Dice(1))
@@ -254,7 +262,7 @@ def test_cargo_moves_to_the_partys_hold_as_far_as_it_fits(rs):
     state, _ = _fill(rs, _state(rs, held), ("sugar", 4), ("Rum", 2))
     button = next(b for b in rs.panel("ann", state).buttons if b.id == "prize:cargo")
     assert button.options == (
-        ("all", "As much as fits, from the top"),
+        ("all", "As much as fits, dearest first"),
         ("sugar", "Sugar: 3 of 4 slots"),
         ("Rum", "Rum: 2 slots"),
     )
@@ -273,7 +281,7 @@ def test_cargo_moves_to_the_partys_hold_as_far_as_it_fits(rs):
 
 def test_cargo_counted_before_goods_had_names_is_kept(rs):
     state = _state(rs, theirs={"cargo": 3})
-    assert rs.hold_to_fill(state) is None
+    assert not _waits(rs, state)
     after = _press(rs, state, "prize:cargo", "cargo")
     assert _ship(rs, after, "gull")["hold"] == {"cargo": 3}
     assert _ship(rs, after, "raven")["cargo"] == 0
@@ -293,13 +301,13 @@ def test_no_cargo_from_an_empty_or_untaken_ship(rs):
 def test_taking_command_brings_the_cargo_that_fits(rs):
     held = {"cargo": 6, "hold": {"rum": 6}}
     state, _ = _fill(rs, _state(rs, held), ("sugar", 5))
-    warned = rs.panel("ann", state).buttons[0].confirm
+    warned = rs.panel("ann", state).buttons[1].confirm
     assert "room for 3 of your 6 slots of cargo; the rest stays on The Gull" in warned
     after = _press(rs, state, "prize:command", "adrift")
     assert _ship(rs, after, "raven")["hold"] == {"sugar": 5, "rum": 3}
     assert _ship(rs, after, "gull")["hold"] == {"rum": 3}
     full, _ = _fill(rs, _state(rs, held), ("sugar", 8))
-    assert "no room for your cargo; it stays on" in rs.panel("ann", full).buttons[0].confirm
+    assert "no room for your cargo; it stays on" in rs.panel("ann", full).buttons[1].confirm
 
 
 def test_a_turn_beside_a_captured_ship_fills_her_hold_once(rs):
@@ -319,6 +327,9 @@ def test_a_turn_beside_a_captured_ship_fills_her_hold_once(rs):
         assert "people are never cargo: captives" in [d.reason for d in first.dropped]
         second = pipeline.run("I look again.", first.state, 2)
     assert second.state.entities["raven"].attrs["ship"]["cargo"] == 3
-    asked = ["Her hold has 8 cargo slots" in c.messages[-1]["content"] for c in story.calls]
+    asked = [
+        "Of her hold, at most 8 cargo slots are full" in c.messages[-1]["content"]
+        for c in story.calls
+    ]
     offered = ["- cargo_found" in c.messages[-1]["content"] for c in notes.calls]
     assert asked == offered == [True, False]

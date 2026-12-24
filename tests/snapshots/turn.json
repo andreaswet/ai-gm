@@ -441,11 +441,15 @@
        "type": "array"
       },
       "cargo_found": {
-       "description": "Every kind of goods in the captured ship's hold, as the narration shows it. Where it shows too little, pick goods that suit the ship, whose she is and where she was bound. Goods only, never people. An empty list when her hold is empty. Leave this out unless the message lists it under fields open this turn.",
+       "description": "Every kind of goods in the hold of each ship listed under Ships' holds, as the narration shows it. Where it shows too little, pick goods that suit the ship, whose she is and where she was bound. Goods only, never people. An empty list only when her hold may be empty and is. Leave this out unless the message lists it under fields open this turn.",
        "items": {
         "properties": {
          "goods": {
-          "description": "What it is, in one to four plain words.",
+          "description": "What it is: a name from the list of trade goods, or one to four plain words when there is no list.",
+          "type": "string"
+         },
+         "ship": {
+          "description": "The ship's ID, as listed.",
           "type": "string"
          },
          "slots": {
@@ -454,6 +458,7 @@
          }
         },
         "required": [
+         "ship",
          "goods",
          "slots"
         ],

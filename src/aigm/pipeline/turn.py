@@ -164,7 +164,7 @@ from aigm.pipeline.free_secrets import (
 )
 from aigm.pipeline.groups import deed_deltas, goal_upkeep, stale_days
 from aigm.pipeline.habits import habit_brief, latest_events
-from aigm.pipeline.holds import CARGO, CARGO_SCHEMA, cargo_deltas, hold_prompt
+from aigm.pipeline.holds import CARGO, CARGO_SCHEMA, cargo_deltas, holds_brief, holds_report
 from aigm.pipeline.intent import (
     FREEFORM,
     LEAVES,
@@ -595,9 +595,14 @@ class TurnPrompts:
     """A special find here still waiting for its name and history (D-134)."""
     named: str = field(default_factory=lambda: load_fragment("named", 1))
     """The extractor's part on naming special finds, added while one waits (D-134)."""
-    hold: str = field(default_factory=lambda: load_fragment("hold", 1))
+    hold: str = field(default_factory=lambda: load_fragment("hold", 2))
     """A captured ship whose cargo nobody has seen yet, for the narrator (D-264)."""
-    hold_report: str = field(default_factory=lambda: load_fragment("hold_report", 1))
+    hold_seen: str = field(default_factory=lambda: load_fragment("hold_seen", 1))
+    hold_aboard: str = field(default_factory=lambda: load_fragment("hold_aboard", 1))
+    """A ship in sight, and a captured one whose cargo is known (D-268)."""
+    papers: str = field(default_factory=lambda: load_fragment("papers", 1))
+    """What the narrator does with a captain's cabin just searched (D-268)."""
+    hold_report: str = field(default_factory=lambda: load_fragment("hold_report", 2))
     """How to report that cargo, for the extractor (D-264)."""
     clue: str = field(default_factory=lambda: load_fragment("clue", 1))
     """A clue the party holds and where it leads, added to the narrator's brief (D-138)."""
@@ -2346,7 +2351,10 @@ class TurnPipeline:
         leads = list(dict.fromkeys([*lead_sites(new_state, self.rumors), *open_leads(new_state)]))
         brief += leads_brief(new_state, leads, self.prompts.leads)
         brief += false_brief(new_state, false_leads(new_state), self.prompts.false_leads)
-        brief += hold_prompt(new_state, self.ruleset, self.prompts.hold)
+        looks = (self.prompts.hold_seen, self.prompts.hold_aboard, self.prompts.hold)
+        brief += holds_brief(new_state, self.ruleset, *looks)
+        if resolution is not None and resolution.details.get("papers") is True:  # D-268
+            brief += f"\n{self.prompts.papers}"
         if torn := map_lines(new_state):
             brief += f"\n{self.prompts.torn_maps}\n{torn}"
         if not self._under_way(new_state):  # part way along, the scene is where they set out
@@ -2512,8 +2520,8 @@ class TurnPipeline:
             offered["named_finds"] = NAMED_SCHEMA
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + naming}
-        # What a captured ship carries, until someone has said (D-264).
-        if cargo := hold_prompt(new_state, self.ruleset, self.prompts.hold_report):
+        # What a ship in sight or a captured one carries, until someone has said (D-268).
+        if cargo := holds_report(new_state, self.ruleset, self.prompts.hold_report):
             offered[CARGO] = CARGO_SCHEMA
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + cargo}

@@ -1068,29 +1068,43 @@ class Pets(Protocol):
 
 
 @dataclass(frozen=True)
-class OpenHold:
-    """A captured ship whose cargo nobody has named yet (D-264)."""
+class ShipHold:
+    """What another ship carries, as far as the GM needs it (D-264, D-268)."""
 
     ship: str
     """Its place ID."""
     name: str
     kind: str
     """What type of ship it is, in the player's words."""
-    slots: int
-    """The most it can carry."""
+    captured: bool
+    """The party is aboard and may look in her hold; else she is only in sight."""
+    rides: str
+    """How deep she lies, which anyone who sees her can tell; empty when nobody has said."""
+    goods: str = ""
+    """What she carries, in words, once the GM has picked it."""
+    waits: int = 0
+    """The slots whose goods the GM has still to pick."""
+    exact: bool = False
+    """Whether exactly so many are full, or at most."""
+    tends: str = ""
+    """What a ship like her tends to carry, for the GM."""
 
 
 @runtime_checkable
 class CargoHolds(Protocol):
-    """Optional: ships whose cargo the GM picks and code counts (D-264)."""
+    """Optional: ships whose cargo the GM picks and code counts (D-264, D-268)."""
 
-    def hold_to_fill(self, state: JSON) -> OpenHold | None:
-        """The captured ship at the party's side whose cargo the GM has still to pick."""
+    def ship_holds(self, state: JSON) -> tuple[ShipHold, ...]:
+        """The holds of the ships in sight and at the party's side."""
         ...
 
-    def fill_hold(self, state: JSON, goods: Sequence[object]) -> tuple[list[StateDelta], list[str]]:
-        """Put the ``goods`` the GM picked, each a ``{"goods", "slots"}``, in that ship's hold.
-        Returns the changes and why any of them were refused."""
+    def trade_goods(self) -> Mapping[str, str]:
+        """The goods a ship may carry and a few words on each; empty for any goods at all."""
+        ...
+
+    def fill_holds(self, state: JSON, rows: Sequence[object]) -> tuple[list[StateDelta], list[str]]:
+        """Put the goods the GM picked, each a ``{"ship", "goods", "slots"}``, in the holds
+        that wait for them. Returns the changes and why any of them were refused."""
         ...
 
 

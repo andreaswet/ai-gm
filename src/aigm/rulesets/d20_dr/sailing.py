@@ -25,6 +25,7 @@ from aigm.ruleset import JSON, IntentError, Passage, Resolution, Sight, StateDel
 from aigm.rulesets.d20_dr import (
     guns,
     hold,
+    loot,
     nations,
     notoriety,
     others,
@@ -490,6 +491,8 @@ class Voyage:
                     eid = free_id(changes, kind)
                     label = called + (f" {i + 1}" if count > 1 else "")
                     place = {"kind": "place", "scale": "area", "label": label}
+                    ship = {"type": kind, **({"loot": row.loot} if row.loot else {})}
+                    ship |= loot.lade(self.sea, types, ship, dice, label)
                     place |= {IN_SIGHT_OF: self.ship, "ship": {"type": kind}}
                     if flag is not None:
                         place[FLAG] = flag
@@ -500,6 +503,7 @@ class Voyage:
                         other = Other(eid, label, mind, heading, [spot], since, unit, speed)
                         place[SIGHTED] = other.to_json(now, self.run.point)
                     changes.create(eid, place)
+                    changes.set(eid, "ship", ship)  # a new ship is made of its type alone
                     made.append(f"{label} ({eid})")
                     seen = seen or "monster" not in types[kind].traits
             words = row.text + (f" Its ships: {', '.join(made)}." if made else "")

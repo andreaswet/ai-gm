@@ -2039,16 +2039,7 @@ class TurnPipeline:
             # The pipeline records who acted, so a replay picks the same character (D-035).
             resolution = replace(resolution, details={**resolution.details, "actor": acting})
         if resolution is not None and parts:
-            rows = [
-                {
-                    "actor": a.actor,
-                    "kind": a.kind,
-                    "success": r.success,
-                    "summary": r.summary,
-                    **({acts.OWN: r.details[acts.OWN]} if acts.OWN in r.details else {}),
-                }
-                for (a, _), r in zip(also, parts, strict=True)
-            ]
+            rows = _also_rows(also, parts)
             resolution = replace(resolution, details={**resolution.details, "also": rows})
 
         # A press in a fight is settled here, with no model call. The rest of the turn is
@@ -3210,7 +3201,9 @@ class TurnPipeline:
             parts.append(replace(extra, deltas=committed))
         if resolution is not None and parts:
             deltas = [*resolution.deltas, *(d for part in parts for d in part.deltas)]
-            resolution = replace(resolution, deltas=deltas)
+            # The rest of the round sees what the others did too (D-271).
+            details = {**resolution.details, "also": _also_rows(also, parts)}
+            resolution = replace(resolution, deltas=deltas, details=details)
         return new_state, resolution, parts
 
     def _record_changes(
@@ -3622,6 +3615,23 @@ def _felt(state: GameState, eid: str) -> str | None:
 def _provider_role(role: str) -> str:
     """The provider a role's call goes to: the GM roles use the intent model (D-045)."""
     return "intent" if role in GM_ROLES else role
+
+
+def _also_rows(
+    also: Sequence[tuple[Action, Resolution]], parts: Sequence[Resolution]
+) -> list[JSON]:
+    """What each of the others did, for the turn's details."""
+    kept = (acts.OWN, acts.HURT)
+    return [
+        {
+            "actor": a.actor,
+            "kind": a.kind,
+            "success": r.success,
+            "summary": r.summary,
+            **{key: r.details[key] for key in kept if key in r.details},
+        }
+        for (a, _), r in zip(also, parts, strict=True)
+    ]
 
 
 def _ruled_arrivals(results: Sequence[Resolution | None]) -> list[str]:

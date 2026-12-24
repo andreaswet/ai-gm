@@ -145,3 +145,18 @@ def test_a_luck_reroll_that_misses_forgets_the_hit(rs):
     assert hit.details["hurt"] == ["foe"]
     again = rs.choose(blow, hit, Pick("luck", "reroll"), state, Script(2))
     assert not again.success and "hurt" not in again.details
+
+
+@both
+@pytest.mark.parametrize("lead_hits", [True, False])
+def test_an_attack_beside_the_leads_is_remembered(rs, board, lead_hits):
+    also = [
+        {"actor": "mate", "kind": "attack", "success": True, "summary": "", "hurt": ["foe"]},
+        {"actor": "mate", "kind": "pray", "success": True, "summary": ""},
+    ]
+    details = {"also": also, **({"hurt": ["foe"]} if lead_hits else {})}
+    blow = Action("attack", "pc", {"target": "foe"}, FOES)
+    struck, told = _struck(rs, _two(rs, board), blow, Resolution(lead_hits, "", details=details))
+    assert struck == ["Mate"]
+    fight = [d for d in told.deltas if d.target == "@fight"][-1].value
+    assert (fight["hurt"], fight["cast"]) == ({"foe": "mate"}, "mate")

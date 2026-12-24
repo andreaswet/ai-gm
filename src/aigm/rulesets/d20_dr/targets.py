@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from aigm.core.acts import HURT as HURT_NOW
 from aigm.ruleset import JSON, Action, Resolution
 from aigm.rulesets.d20_dr import sheet
 from aigm.rulesets.d20_dr.ground import Ground
@@ -14,10 +15,6 @@ MAGIC = frozenset({"cast_ritual", "cast_spell", "pray", "use_power", "use_relic"
 
 HURT, CAST, WOUNDED, BESIDE, ACTING = 4, 3, 2, 2, 1
 """What each reason weighs. Reasons add up, and a tie keeps the order asked in."""
-
-
-HURT_NOW = "hurt"
-"""Whom an action cost HP, in its details."""
 
 
 def hurt(state: JSON, changes: Changes, done: Resolution) -> list[str]:
@@ -34,11 +31,17 @@ def hurt(state: JSON, changes: Changes, done: Resolution) -> list[str]:
 
 
 def remember(fight: JSON, action: Action, base: Resolution, foes: Sequence[str]) -> JSON:
-    """The fight with whom the action hurt, and who used magic just now."""
+    """The fight with whom the action and the others' after it hurt, and who used magic
+    just now."""
     out = {k: v for k, v in fight.items() if k != "cast"}
-    if action.kind in MAGIC and base.success:
-        out["cast"] = action.actor
-    if now := {eid: action.actor for eid in base.details.get(HURT_NOW, ()) if eid in foes}:
+    lead = {"actor": action.actor, "kind": action.kind, "success": base.success}
+    lead[HURT_NOW] = base.details.get(HURT_NOW, ())
+    now = {}
+    for done in (lead, *base.details.get("also", ())):  # in the order they acted
+        if done["kind"] in MAGIC and done["success"]:
+            out["cast"] = done["actor"]
+        now |= {eid: done["actor"] for eid in done.get(HURT_NOW, ()) if eid in foes}
+    if now:
         out["hurt"] = {**(fight.get("hurt") or {}), **now}
     return out
 

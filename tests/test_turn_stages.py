@@ -41,7 +41,7 @@ def test_apply_results_applies_the_lead_then_the_others_in_order(pipeline) -> No
         True,
         "moved",
         [StateDelta("set", "mo", "hp", 2), StateDelta("set", SCENE_TARGET, "location", "yard")],
-        {"shut": {"location": "cellar", "reason": "locked"}},
+        {"shut": {"location": "cellar", "reason": "locked"}, "hurt": ["rat"]},
     )
     dropped: list[DroppedDelta] = []
     new, resolution, parts = pipeline._apply_results(
@@ -52,6 +52,8 @@ def test_apply_results_applies_the_lead_then_the_others_in_order(pipeline) -> No
     assert new.entities["pc"].attrs["hp"] == 3 and new.entities["mo"].attrs["hp"] == 2
     assert resolution is not None
     assert resolution.deltas == [*lead.deltas, *other.deltas]  # saved in order
+    (row,) = resolution.details["also"]  # the foes' part of the round reads it (D-271)
+    assert (row["actor"], row["hurt"]) == ("mo", ["rat"])
     assert [p.deltas for p in parts] == [other.deltas]
     assert dropped == [DroppedDelta({"location": "cellar"}, "locked")]
     assert _ruled_arrivals((resolution, *parts)) == ["yard", "yard"]

@@ -74,7 +74,7 @@ KEYS = frozenset(
         "course",
         "hold",
         "loot",
-        "searched",
+        "looted",
         "broken",
         "prize_at",
         "shared_at",
@@ -254,7 +254,9 @@ def _value_ok(key: str, value: object, types: Mapping[str, ShipType]) -> bool:
         return value is None or type(value) is int
     if key == "loot":
         return isinstance(value, str)
-    if key in ("sunk", "broken", "searched"):
+    if key == "looted":
+        return isinstance(value, list) and all(isinstance(place, str) for place in value)
+    if key in ("sunk", "broken"):
         return type(value) is bool
     if key == "boarded":
         return value is None or isinstance(value, str)

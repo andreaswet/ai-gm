@@ -286,7 +286,11 @@ def _beside(changes: Changes, state: JSON, actor: str, pack: RulesPack) -> Lashe
 def _no_cabin(pair: Lashed, pack: RulesPack) -> str:
     if loot.cabin(pack.sea, pack.ships, pair.theirs):
         return ""
-    return "Her cabin has been searched" if pair.theirs.get("searched") else "She has no cabin"
+    return (
+        "Her cabin has been searched"
+        if loot.CABIN in loot.looted(pair.theirs)
+        else "She has no cabin"
+    )
 
 
 def _no_cargo(pair: Lashed) -> str:
@@ -363,7 +367,7 @@ def panel(state: JSON, actor: str, pack: RulesPack) -> Panel | None:
         roll="silver and papers, once",
     )
     buttons = (
-        *((search,) if cabin or pair.theirs.get("searched") else ()),
+        *((search,) if cabin or loot.CABIN in loot.looted(pair.theirs) else ()),
         _cargo_button(pair, why, pack),
         Button(
             BUTTON + "command",

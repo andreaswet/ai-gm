@@ -145,7 +145,7 @@ def test_each_cabin_without_a_relic_makes_the_next_chance_better(rs):
     assert notes[1] == f"Among it lies a relic: {relic}."
     assert after["entities"]["ann"]["items"][relic] == 1
     assert after["entities"]["bo"]["cabins"] == 0
-    after["entities"]["raven"]["ship"].pop("searched")
+    after["entities"]["raven"]["ship"].pop("looted")
     _, notes = _search(rs, after, 1, 1, 1, 1, 1)
     assert relic not in notes[1]  # there is only one of each in the game
 

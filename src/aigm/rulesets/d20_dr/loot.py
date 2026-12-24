@@ -37,6 +37,8 @@ CABINS = "cabins"
 """On a character: the cabins the party has searched since it last found a relic in one."""
 PAPERS = ("letter", "manifest", "chart")
 """The one document in every cabin. What it says is the GM's."""
+CABIN = "cabin"
+"""The place the party went through, as the ship's block keeps it."""
 QUARTERS = 4
 RUINED = 6
 """When a quarter of the hull is shot away, each full slot is ruined on a 1 of this die."""
@@ -152,9 +154,14 @@ def entries(held: dict[str, int], laden: int) -> JSON:
     return {**hold.filled(held), "laden": laden} if held or not laden else {"laden": laden}
 
 
+def looted(block: JSON) -> list[str]:
+    """The places aboard her that the party has already been through."""
+    return list(block.get("looted") or ())
+
+
 def cabin(sea: Sea | None, types: Mapping[str, ShipType], block: JSON) -> bool:
     """Whether she has a captain's cabin nobody has searched yet."""
-    return kind_of(sea, types, block) is not None and not block.get("searched")
+    return kind_of(sea, types, block) is not None and CABIN not in looted(block)
 
 
 def search(
@@ -171,7 +178,7 @@ def search(
     kind = kind_of(pack.sea, pack.ships, block)
     assert kind is not None and pack.sea is not None  # see `cabin`
     name = changes.name(ship)
-    changes.set(ship, "ship", {**changes[ship]["ship"], "searched": True})
+    changes.set(ship, "ship", {**changes[ship]["ship"], "looted": [*looted(block), CABIN]})
     silver = 0
     if kind.silver is not None:
         silver = max(0, roll(dice, kind.silver, f"{name} chest")) * kind.silver_times

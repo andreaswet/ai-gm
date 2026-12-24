@@ -23,8 +23,9 @@ ITEM_NAMES = "item_names"
 name to the story's, such as rations bought as a bag of apples (#923)."""
 
 ITEM_WEAR = "item_wear"
-"""The attribute holding how worn or ready a carried thing is, by its name, in the ruleset's
-own terms. It goes where the thing goes, so dropping and picking up repairs nothing (D-250)."""
+"""The attribute holding how worn or ready carried things are, in the ruleset's own terms: by
+name, a list with one number for each thing that isn't as new. Each goes where its thing goes,
+so dropping and picking up repairs nothing (D-250)."""
 
 START_FOE = "start_foe"
 """The attribute holding a start foe's kind from the rules pack (D-129)."""

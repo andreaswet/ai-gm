@@ -126,9 +126,9 @@ def test_damaged_armor_stays_damaged_off_the_body_and_as_a_gift(rs: D20DR) -> No
 
 def test_dropping_and_picking_up_repairs_nothing(rs: D20DR) -> None:
     state = _state(rs, items={"Ring vest": 1})
-    state["entities"]["ann"][ITEM_WEAR] = {"Ring vest": 1}
+    state["entities"]["ann"][ITEM_WEAR] = {"Ring vest": [1]}
     _press(rs, state, "gear:drop:Ring vest")
-    assert state["entities"]["quay"][ITEM_WEAR] == {"Ring vest": 1}
+    assert state["entities"]["quay"][ITEM_WEAR] == {"Ring vest": [1]}
     assert not state["entities"]["ann"][ITEM_WEAR]
     report = {"items": [{"id": "bo", "item": "Ring vest", "change": "picked up"}]}
     after = GameState.from_json(state)
@@ -155,7 +155,7 @@ def test_a_gun_stays_as_ready_as_it_was_when_it_changes_hands(rs: D20DR) -> None
     ann.update(weapon="Hand cannon", reloading={"Hand cannon": 1})  # half reloaded
     _press(rs, state, "gear:stow:hand")
     _press(rs, state, "gear:drop:Hand cannon")
-    assert not ann["reloading"] and quay[ITEM_WEAR] == {"Hand cannon": 1}
+    assert not ann["reloading"] and quay[ITEM_WEAR] == {"Hand cannon": [1]}
 
 
 def test_one_loaded_gun_of_two_stays_one(rs: D20DR) -> None:
@@ -169,6 +169,38 @@ def test_one_loaded_gun_of_two_stays_one(rs: D20DR) -> None:
     _press(rs, state, "gear:stow:hand")
     _press(rs, state, "gear:give:Hand cannon", "bo")
     assert bo[ITEM_WEAR] and not ann[ITEM_WEAR]
+
+
+def _report(state: dict, **row: object) -> dict:
+    """The entities after the story moved something, as the turn's items report would."""
+    after = GameState.from_json(state)
+    deltas, bad = item_deltas({"items": [row]}, after, ["ann"])
+    assert not bad
+    for delta in deltas:
+        after = apply_delta(after, delta)
+    return after.to_json()["entities"]
+
+
+def test_the_story_moves_one_loaded_gun_once(rs: D20DR) -> None:
+    state = _state(rs, items={"Hand cannon": 2}, item_wear={"Hand cannon": [99]})
+    after = _report(state, id="ann", item="Hand cannon", change="given", to="bo")
+    assert after["bo"][ITEM_WEAR] == {"Hand cannon": [99]} and not after["ann"][ITEM_WEAR]
+    after = _report(state, id="ann", item="Hand cannon", change="dropped", count=2)
+    assert after["quay"][ITEM_WEAR] == {"Hand cannon": [99]} and not after["ann"][ITEM_WEAR]
+
+
+def test_armor_someone_hands_over_is_as_damaged_as_it_was(rs: D20DR) -> None:
+    state = _state(rs, items={"Ring vest": 1})
+    state["entities"]["bo"].update(items={"Ring vest": 2}, item_wear={"Ring vest": [1]})
+    after = _report(state, id="ann", item="Ring vest", change="gained", **{"from": "bo"})
+    assert after["ann"]["items"] == {"Ring vest": 2} and after["bo"]["items"] == {"Ring vest": 1}
+    assert after["ann"][ITEM_WEAR] == {"Ring vest": [1]} and not after["bo"][ITEM_WEAR]
+    state["entities"] = after
+    assert _thing(rs.gear_page("ann", state), "Ring vest").state == "1 damaged"
+    _press(rs, state, "gear:wear:Ring vest")  # the whole one first, then the damaged one
+    assert after["ann"]["armor"] == 2 and after["ann"][ITEM_WEAR] == {"Ring vest": [1]}
+    _press(rs, state, "gear:wear:Ring vest")
+    assert after["ann"]["armor"] == 1 and not after["ann"][ITEM_WEAR]
 
 
 def test_a_gun_put_away_before_the_page_existed_keeps_its_load(rs: D20DR) -> None:
@@ -198,7 +230,7 @@ def test_a_whole_one_of_the_same_armor_replaces_the_damaged_one(rs: D20DR) -> No
     state = _state(rs, items={"Ring vest": 1}, armor_item="Ring vest", armor=1)
     _press(rs, state, "gear:wear:Ring vest")
     ann = state["entities"]["ann"]
-    assert ann["armor"] == 2 and ann[ITEM_WEAR] == {"Ring vest": 1}
+    assert ann["armor"] == 2 and ann[ITEM_WEAR] == {"Ring vest": [1]}
 
 
 def test_a_broken_hat_is_thrown_away(rs: D20DR) -> None:

@@ -323,12 +323,17 @@ def item_deltas(
             theirs = held(target)
             other = _key(theirs, key)
             theirs[other] = theirs.get(other, 0) + count
-            for field in (ITEM_NAMES, ITEM_WEAR):  # these go with the goods (#923, D-250)
-                if key in notes(source, field):
-                    notes(target, field).setdefault(other, notes(source, field)[key])
+            if key in notes(source, ITEM_NAMES):  # the story's name goes with the goods (#923)
+                notes(target, ITEM_NAMES).setdefault(other, notes(source, ITEM_NAMES)[key])
         if key not in mine:
-            for field in (ITEM_NAMES, ITEM_WEAR):
-                notes(source, field).pop(key, None)
+            notes(source, ITEM_NAMES).pop(key, None)
+        # How worn each thing is goes with that thing, the worn ones first (D-250).
+        if wear := notes(source, ITEM_WEAR).pop(key, None):
+            if wear[count:]:
+                notes(source, ITEM_WEAR)[key] = wear[count:]
+            if target is not None:
+                there = notes(target, ITEM_WEAR)
+                there[other] = [*there.get(other, ()), *wear[:count]]
         return key
 
     def loot(holder: object, eid: object) -> str | None:
@@ -476,7 +481,8 @@ def item_deltas(
             if source is None:
                 found_alone.add(eid)
             elif held(source).get(_key(held(source), name), 0) >= count:
-                move(source, None, name, count)  # the giver's own, when they carry it
+                move(source, eid, name, count)  # the giver's own, when they carry it
+                continue
             mine = held(eid)
             key = _key(mine, name)
             mine[key] = mine.get(key, 0) + count

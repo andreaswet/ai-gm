@@ -58,12 +58,22 @@ def _find(pack: RulesPack, name: str) -> tuple[str, Known] | None:
     return None
 
 
-def _tier(char: JSON, armor: Armor) -> int:
-    """The tier the armor has now, on the body or put away."""
-    if char.get("armor_item") == armor.name:
-        return fight.tier(char)
-    left = _kept(char, armor.name)
-    return armor.tier if left is None else left
+LOADED = 99
+"""How ready a loaded gun is, above any number of reload actions."""
+
+
+def _notes(char: JSON, item: str) -> list[int]:
+    """What is kept about the things of one name in the pack, a number for each that isn't as
+    new: the tier damaged armor has left, so that changing clothes repairs nothing, and the
+    reload actions done on a gun, or ``LOADED``."""
+    kept = char.get(ITEM_WEAR) or {}
+    return next((list(n) for k, n in kept.items() if k.lower() == item.lower()), [])
+
+
+def _best(char: JSON, item: str) -> int | None:
+    """The armor's note when one is put on: ``None`` for a whole one, else the least damaged."""
+    notes = _notes(char, item)
+    return max(notes) if notes and len(notes) >= sheet.carries(char, item) else None
 
 
 # --- what the page shows ----------------------------------------------------------------
@@ -121,7 +131,10 @@ def _harder(label: str, dr: int, now: int | None) -> GearFact | None:
 
 def _armor(rules: D20DR, char: JSON, gear: Armor, worn: bool) -> GearItem:
     now = None if worn else fight.worn_armor(rules.pack, char)
-    tier, other = _tier(char, gear), fight.tier(char)
+    other, best = fight.tier(char), _best(char, gear.name)
+    tier = other if worn else gear.tier if best is None else best
+    damaged = int(tier < gear.tier) if worn else len(_notes(char, gear.name))
+    all_of_it = worn or damaged >= sheet.carries(char, gear.name)
     die = fight.ARMOR_DIE
 
     def shown(level: int) -> str:
@@ -144,7 +157,7 @@ def _armor(rules: D20DR, char: JSON, gear: Armor, worn: bool) -> GearItem:
         gear.name,
         kind="Armor" if gear.tier else "Clothes",
         stat=f"−d{die[tier]}" if die[tier] else "",
-        state="Damaged" if tier < gear.tier else "",
+        state="" if not damaged else "Damaged" if all_of_it else f"{damaged} damaged",
         facts=(protects, *(r for r in rows if r), *_price(gear.price)),
         text=_rest(gear.text),
     )
@@ -329,36 +342,21 @@ def _bare(rules: D20DR, changes: Changes, eid: str, place: str) -> str:
     if place == "chest":
         armor, left = rules.pack.gear.armor.get(name), fight.tier(char)
         if armor is not None and left < armor.tier:
-            _keep(changes, eid, name, left)
+            _keep(changes, eid, name, [*_notes(char, name), left])
         changes.set(eid, "armor", 0)
     if place == "hand":
         _lay_by(changes, eid, name)
     return f"{name} put away"
 
 
-LOADED = 99
-"""How ready a loaded gun is, above any number of reload actions."""
-
-
-def _notes(char: JSON) -> dict[str, int]:
-    """What is kept about an entity's things, by the names it carries them under: the tier
-    damaged armor has left, so that changing clothes repairs nothing, and the reload actions
-    done on a gun, or ``LOADED``."""
-    return dict(char.get(ITEM_WEAR) or {})
-
-
-def _kept(char: JSON, item: str) -> int | None:
-    return next((n for k, n in _notes(char).items() if k.lower() == item.lower()), None)
-
-
-def _keep(changes: Changes, eid: str, item: str, note: int | None) -> None:
-    """Keep a note about a carried thing, or with ``None`` drop the one there is."""
-    key = sheet.carried_key(changes[eid], (item,)) or item
-    notes = {k: n for k, n in _notes(changes[eid]).items() if k.lower() != item.lower()}
-    if note is not None:
-        notes[key] = note
-    if notes != _notes(changes[eid]):
-        changes.set(eid, ITEM_WEAR, notes)
+def _keep(changes: Changes, eid: str, item: str, notes: list[int]) -> None:
+    """Keep the notes about the carried things of one name."""
+    old = changes[eid].get(ITEM_WEAR) or {}
+    kept = {k: n for k, n in old.items() if k.lower() != item.lower()}
+    if notes:
+        kept[sheet.carried_key(changes[eid], (item,)) or item] = notes
+    if kept != old:
+        changes.set(eid, ITEM_WEAR, kept)
 
 
 def _lay_by(changes: Changes, eid: str, gun: str) -> None:
@@ -369,7 +367,7 @@ def _lay_by(changes: Changes, eid: str, gun: str) -> None:
     if ready:
         changes.set(eid, "loaded", [g for g in loaded if g != gun])
         changes.set(eid, "reloading", {g: n for g, n in steps.items() if g != gun})
-        _keep(changes, eid, gun, max(ready, _kept(char, gun) or 0))
+        _keep(changes, eid, gun, [*_notes(char, gun), ready])
 
 
 def wear(rules: D20DR, changes: Changes, eid: str, asked: str) -> Resolution:
@@ -380,19 +378,20 @@ def wear(rules: D20DR, changes: Changes, eid: str, asked: str) -> Resolution:
     if key is None or found is None:
         return Resolution(False, f"{who} carries nothing called {asked!r} to wear or wield")
     place, gear = found
-    tier = _tier({**changes[eid], "armor_item": None}, gear) if isinstance(gear, Armor) else None
-    ready = _kept(changes[eid], key) if place == "hand" else None
+    notes = _notes(changes[eid], key)
+    note = _best(changes[eid], key) if place == "chest" else max(notes, default=None)
     sheet.use_item(changes, eid, key)
-    if ready or not sheet.carries(changes[eid], key):
-        _keep(changes, eid, key, None)
+    if note is not None:
+        notes.remove(note)
+        _keep(changes, eid, key, notes)
     before = _bare(rules, changes, eid, place)
     changes.set(eid, FIELDS[place], gear.name)
-    if ready == LOADED:
+    if isinstance(gear, Armor):
+        changes.set(eid, "armor", gear.tier if note is None else note)
+    elif note == LOADED:
         changes.set(eid, "loaded", [*(changes[eid].get("loaded") or ()), gear.name])
-    elif ready:
-        changes.set(eid, "reloading", {gear.name: ready})
-    if tier is not None:
-        changes.set(eid, "armor", tier)
+    elif note is not None:
+        changes.set(eid, "reloading", {gear.name: note})
     now = f"{gear.name} in hand" if place == "hand" else f"{gear.name} on"
     said = {"done": ". ".join(p for p in (now, before) if p) + "."}
     verb = "takes the {} in hand" if place == "hand" else "puts on the {}"
@@ -417,17 +416,14 @@ def move(rules: D20DR, action: Action, state: JSON, changes: Changes) -> Resolut
     to = params["to"] if kind == "give" else state["scene"]["location"]
     if kind == "give" and count > (room := _room(rules, changes[to], what, changes.clock)):
         return Resolution(False, f"{changes.name(to)} can carry only {room} more")
-    gun = what in rules.pack.gear.weapons
-    if gun and changes[eid].get("weapon") != what:
+    if changes[eid].get("weapon") != what:
         _lay_by(changes, eid, what)  # campaigns from before D-250 kept it with the owner
-    note, theirs = _kept(changes[eid], what), _kept(changes[to], what)
+    notes = _notes(changes[eid], what)
     sheet.use_item(changes, eid, what, count)
     _add(changes, to, what, count)
-    if note is not None:
-        both = [n for n in (note, theirs) if n is not None]
-        _keep(changes, to, what, max(both) if gun else min(both))
-        if gun or not sheet.carries(changes[eid], what):
-            _keep(changes, eid, what, None)
+    if notes:  # the worn ones and the loaded ones go first, as in ``pipeline.items``
+        _keep(changes, eid, what, notes[count:])
+        _keep(changes, to, what, [*_notes(changes[to], what), *notes[:count]])
     name = changes.name(to)
     line = f"Given to {name}: {said}." if kind == "give" else f"Dropped: {said}."
     verb = f"gives {name} {said}" if kind == "give" else f"drops {said}"

@@ -3,7 +3,8 @@
 A ship type's ``cannons`` in the pack is a full set: with it, and with at least the type's
 least crew to serve it, a broadside does what the type says. With fewer cannons, or too few
 hands, it does less damage in proportion. A ship's block keeps only how many it lacks
-(``unarmed``), so a new ship has its full set. The paid upgrade that adds a broadside also
+(``unarmed``), and the spare ones of an opened slot that still stand on deck
+(``deck_guns``), so a new ship has its full set. The paid upgrade that adds a broadside also
 adds the cannons that fire it. Spare cannons in the hold are cargo.
 """
 
@@ -34,9 +35,23 @@ def mounted(kind: ShipType, upgrades: Mapping[str, Upgrade], block: JSON) -> int
 
 
 def fired(kind: ShipType, upgrades: Mapping[str, Upgrade], block: JSON) -> int:
-    """How many of them the crew can serve: all of them with the least crew aboard."""
-    ready, crew, least = mounted(kind, upgrades, block), block["crew"], block["crew_min"]
-    return ready if crew >= least else ready * crew // least
+    """How many of them the crew can serve, the last perhaps only in part: all of them with
+    the least crew aboard."""
+    hands, least = _hands(block)
+    return -(-mounted(kind, upgrades, block) * hands // least)
+
+
+def weaken(damage: int, kind: ShipType, upgrades: Mapping[str, Upgrade], block: JSON) -> int:
+    """A broadside's damage in proportion to the cannons and the hands, rounded up once."""
+    hands, least = _hands(block)
+    return -(
+        -damage * mounted(kind, upgrades, block) * hands // (most(kind, upgrades, block) * least)
+    )
+
+
+def _hands(block: JSON) -> tuple[int, int]:
+    least = max(1, block["crew_min"])
+    return (min(block["crew"], least) if block["crew_min"] else 1), least
 
 
 def facts(kind: ShipType, upgrades: Mapping[str, Upgrade], block: JSON) -> list[tuple[str, str]]:
@@ -63,16 +78,21 @@ def shift(changes: Changes, ship: str, kind: ShipType, sea: Sea, block: JSON, pa
         raise IntentError(f"way is one of {', '.join(WAYS)}, and count 1 or more")
     if not full:
         raise IntentError(f"{name} can't fight with cannons")
+    own = dict(changes[ship].get("ship") or {})
     if way == "mount":
         spare = next((what for what in held if _NAME.search(what)), None)
-        slots = -(-count // sea.cannon_slot)
+        deck = block.get("deck_guns", 0)
+        slots = -(-max(0, count - deck) // sea.cannon_slot)
         if ready + count > full:
             raise IntentError(f"{name} can fight with at most {full} cannons, and has {ready}")
-        if spare is None or held[spare] < slots:
-            there = held.get(spare or "", 0) * sea.cannon_slot
-            raise IntentError(f"there are {there} spare cannons in the hold")
-        hold.take(held, spare, slots)
+        if held.get(spare or "", 0) < slots:
+            there = held.get(spare or "", 0) * sea.cannon_slot + deck
+            raise IntentError(f"there are {there} spare cannons aboard")
+        if slots:
+            hold.take(held, str(spare), slots)
         ready += count
+        deck += slots * sea.cannon_slot - count  # what is left of the slot last opened
+        own["deck_guns"] = deck
     else:
         if count > ready:
             raise IntentError(f"{name} has {ready} cannons mounted")
@@ -84,6 +104,7 @@ def shift(changes: Changes, ship: str, kind: ShipType, sea: Sea, block: JSON, pa
                 raise IntentError(f"the hold has room for {hold.free(block)} more slots")
             hold.add(held, next((w for w in held if _NAME.search(w)), "cannons"), slots)
         ready -= count
-    own = {**dict(changes[ship].get("ship") or {}), **hold.filled(held), "unarmed": full - ready}
-    changes.set(ship, "ship", own)
+    changes.set(ship, "ship", {**own, **hold.filled(held), "unarmed": full - ready})
     changes.notes.append(f"{name} now has {ready} of {full} cannons mounted.")
+    if left := own.get("deck_guns"):
+        changes.notes.append(f"Spare cannons left on deck, to mount later: {left}.")

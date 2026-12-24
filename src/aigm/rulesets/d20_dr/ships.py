@@ -50,6 +50,7 @@ COUNTS = (
     "water",
     "rum",
     "unarmed",
+    "deck_guns",
 )
 """Ship entries that are whole numbers of zero or more."""
 MODIFIERS = ("agility", "skill")

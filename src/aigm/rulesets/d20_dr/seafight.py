@@ -247,8 +247,10 @@ class Sail:
             return
         damage = sheet.roll(self.dice, roll_of(block[order], order), f"{name} {order}")
         full, manned = self.cannons(sid)
-        if order == guns.BROADSIDES and manned < full:
-            damage = -(-damage * manned // full)
+        whole = damage
+        if order == guns.BROADSIDES and full:
+            damage = guns.weaken(damage, self.types[block["type"]], self.sea.upgrades, block)
+        if damage < whole:
             notes.append(f"{name} fires {manned} of {full} cannons, which does less damage.")
         target_block = self.block(target)
         if d20 == 20:

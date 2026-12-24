@@ -43,6 +43,7 @@ def test_a_ship_has_its_types_full_set_unless_it_lacks_some(rs):
     assert _cannons(rs, {"type": "skiff"}) == (0, 0, 0)
     assert _cannons(rs, {"type": "cog", "crew": 6}) == (10, 10, 10)  # the least crew is enough
     assert _cannons(rs, {"type": "cog", "crew": 3}) == (10, 10, 5)
+    assert _cannons(rs, {"type": "cog", "crew": 3, "unarmed": 9}) == (10, 1, 1)
 
 
 def test_the_upgrade_that_adds_a_broadside_adds_its_cannons(rs):
@@ -64,10 +65,10 @@ def test_the_player_sees_crew_and_cannons(rs):
 
 
 @pytest.mark.parametrize(
-    ("mine", "damage"), [({}, 8), ({"unarmed": 5}, 4), ({"crew": 1}, 0), ({"crew": 3}, 4)]
+    ("mine", "damage"), [({}, 8), ({"unarmed": 5}, 4), ({"crew": 1}, 1), ({"crew": 3}, 4)]
 )
 def test_fewer_cannons_do_less_damage_in_proportion(rs, mine, damage):
-    """2d6 = 9 on a hit, and the hull takes 1: 9 of 10 cannons' worth, then 5, 1 and 5."""
+    """2d6 = 9 on a hit, and the hull takes 1: 9, then 5, 2 and 5."""
     state = _at_sea(rs, mine)
     sail = _sail(rs, state, _alongside(rs, state), Script(19, 4, 5, 1))
     sail.fire("gull", "broadsides", "raven", None)
@@ -92,8 +93,12 @@ def test_spare_cannons_are_cargo_until_they_are_mounted(rs):
     assert (ship["unarmed"], ship["hold"], ship["cargo"]) == (1, {"rum": 1}, 1)
     with pytest.raises(IntentError, match="at most 10 cannons, and has 9"):
         _shift(rs, armed, "mount", 2)
-    with pytest.raises(IntentError, match="0 spare cannons"):
-        _shift(rs, armed, "mount", 1)
+    assert ship["deck_guns"] == 3  # the rest of the second slot isn't lost
+    last = _shift(rs, armed, "mount", 1)["entities"]["gull"]["ship"]
+    assert (last["unarmed"], last["deck_guns"], last["cargo"]) == (0, 2, 1)
+    with pytest.raises(IntentError, match="2 spare cannons"):
+        less = {**last, "unarmed": 5}
+        _shift(rs, _at_sea(rs, less), "mount", 3)
     with pytest.raises(IntentError, match="4 in each"):
         _shift(rs, armed, "stow", 3)
     stowed = _shift(rs, armed, "stow", 8)["entities"]["gull"]["ship"]

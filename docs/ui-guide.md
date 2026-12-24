@@ -302,6 +302,14 @@ characters.
 - The Inventory page is a sail hung on a ship's wall (D-250). Its surfaces, brass and cloth
   are tokens of their own at the top of `theme.css`, and its item and figure pictures are in
   one folder, `static/items/`, so either can be replaced without touching the page.
+- The pirate game gets a look of its own as its screens are rebuilt (D-322). Each one uses one
+  flat panel material, sailcloth in light and tarred canvas in dark, with no leather, gilt or
+  scrolls. Brass marks only the chosen thing, the focus and the main button; red only harm and
+  foes. IM Fell English is for names and headings, Source Serif 4 for the story and every
+  number. Only icons and buttons have outlines. A screen not yet rebuilt keeps the rules above,
+  and so do the other settings.
+- Shape as well as colour tells who is who on the 3D board: a double ring for the hero who
+  acts, a single one for friends, a broken one for foes (D-322).
 - Check every changed screen in both themes.
 
 ## 8. Readable and reachable

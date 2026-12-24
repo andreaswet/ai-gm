@@ -72,8 +72,8 @@ def bar(buttons: tuple[Button, ...], walk: bool = False, beside: int = 0) -> lis
             g for g in (_fold("Defence", defences), _fold("Other moves", others, walk)) if g.size
         ]
         room = AT_ONCE - beside - len(folds) - len(end)
-        first = attacks if len(attacks) <= room else attacks[: room - 1]
-        more = _fold("More attacks", attacks[len(first) :])
+        first = attacks if len(attacks) <= room else attacks[: max(room - 1, 0)]
+        more = _fold("More attacks" if first else "Attacks", attacks[len(first) :])
         groups = [Group("", first), more, *folds, Group("", end)]
     return [group for group in groups if group.size]
 

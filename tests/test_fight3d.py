@@ -92,6 +92,13 @@ def test_many_buttons_leave_the_attacks_in_front_and_fold_the_rest() -> None:
     assert off not in [b for g in groups for b in g.buttons]
 
 
+def test_attacks_with_no_room_beside_the_rest_are_one_fold() -> None:
+    hold = Button("hold", "Hold", group="end")
+    groups = fight3d.bar((hold, *_buttons(3, 2, 3)), walk=True, beside=1)
+    assert [g.title for g in groups] == ["Attacks", "Defence", "Other moves", ""]
+    assert fight3d.AT_ONCE - 1 == 3 + groups[-1].size
+
+
 @pytest.mark.parametrize("walk", [True, False])
 @pytest.mark.parametrize("beside", [0, 1])
 def test_the_bar_never_shows_more_than_six_buttons(walk: bool, beside: int) -> None:

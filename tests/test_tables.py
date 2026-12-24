@@ -336,6 +336,23 @@ def test_the_gm_may_ask_for_a_new_place_only_where_a_table_is() -> None:
     assert "comes into a new place" not in sent
 
 
+def test_a_new_place_leaves_no_room_for_a_companions_small_moment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calm = []
+
+    def seen(state: GameState, said: str, still: bool, *rest: object) -> tuple[str, bool]:
+        calm.append(still)
+        return "", False
+
+    monkeypatch.setattr("aigm.pipeline.turn.voices_brief", seen)
+    ask = {"kind": "freeform", "new_place": {"reason": "a side passage"}}
+    tables = {"new_places": {"mereward": PLACES["space"]}, "tables": PLACES}
+    for intent in ({"kind": "freeform"}, ask):
+        _turn(1, intent, _state(), **tables)
+    assert calm == [True, False]
+
+
 def test_the_new_place_field_is_offered_only_where_a_table_is() -> None:
     for where, offered in (("alderbank", True), ("lone", False)):
         intent = FakeProvider([Completion('{"kind": "freeform"}', USAGE)])

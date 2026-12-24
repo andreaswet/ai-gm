@@ -206,3 +206,25 @@ def test_the_extractor_fields_name_each_offered_id_with_its_text() -> None:
     fields = plan_schemas(Offer(("fire",), "ford"), (PLAN_,))
     assert "fire: Smoke rises from the mill." in fields["plan_shown"]["description"]
     assert "ford: A rope bars the ford." in fields["plan_heard"]["description"]
+
+
+def test_a_plans_move_leaves_no_room_for_a_companions_small_moment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calm = []
+
+    def seen(state: GameState, said: str, still: bool, *rest: object) -> tuple[str, bool]:
+        calm.append(still)
+        return "", False
+
+    monkeypatch.setattr("aigm.pipeline.turn.voices_brief", seen)
+    done = Completion('{"kind":"freeform","deltas":[]}', Usage(0, 0, 0.0))
+    for clock in (0, DAY):
+        state = _state()
+        state.clock = clock
+        providers = Providers(*(FakeProvider([done]) for _ in range(3)))
+        with MemoryStore(":memory:") as memory:
+            pipeline = TurnPipeline(RS, providers, memory, TurnPrompts.load(), "pc")
+            pipeline.hidden_plan = PLAN_
+            pipeline.run("I look at the mill.", state, 1)
+    assert calm == [True, False]  # nothing is due on the first day; the mill burns on the next

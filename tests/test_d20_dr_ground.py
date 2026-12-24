@@ -71,7 +71,7 @@ def _apply(state: dict, resolution: Resolution) -> dict:
             state["fight"] = delta.value
         elif delta.target == "@clock":
             state["clock"] += delta.value
-        else:
+        elif delta.target != "@scene":  # beaten foes gone, and foes who won and left
             assert delta.op == "set"
             state["entities"][delta.target][delta.path] = delta.value
     return state

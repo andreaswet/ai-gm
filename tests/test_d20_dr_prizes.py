@@ -16,7 +16,8 @@ from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.ruleset import Action, Button, Foe, IntentError
-from aigm.rulesets.d20_dr import D20DR, ships, with_rules_pack
+from aigm.rulesets.d20_dr import D20DR, prizes, ships, with_rules_pack
+from aigm.rulesets.d20_dr.sheet import Changes
 
 
 @pytest.fixture
@@ -409,3 +410,22 @@ def test_prisoners_come_along_when_the_party_takes_command(rs):
     after = _press(rs, state, "prize:command", "adrift")
     assert (_ship(rs, after, "raven")["captives"], _ship(rs, after, "raven")["willing"]) == (7, 2)
     assert not _ship(rs, after, "gull").get("captives") and _ship(rs, after, "gull")["crew"] == 3
+
+
+@pytest.mark.parametrize("aboard", ["raven", "gull"])
+def test_a_beaten_party_is_left_on_its_own_ship(rs, aboard):
+    """The fallen of the other ship go with her, unless they fell on the party's deck (D-278)."""
+    state = _state(rs, theirs={"broken": False})
+    state["scene"] = {"location": aboard, "present": ["ann", "guard"]}
+    state["entities"]["guard"] = {"kind": "character", "name": "Guard", "hp": 0, "dead": True}
+    changes = Changes(state)
+    prizes.adrift(changes, state, "ann", rs.pack)
+    after = GameState.from_json(copy.deepcopy(state))
+    for delta in changes.deltas:
+        after = apply_delta(after, delta)
+    assert after.scene.location == "gull"
+    assert ("guard" in after.scene.present) == (aboard == "gull")
+    assert after.entities["guard"].attrs.get("last_place") == (
+        "raven" if aboard == "raven" else None
+    )
+    assert not _ship(rs, after.to_json(), "gull").get("boarded")

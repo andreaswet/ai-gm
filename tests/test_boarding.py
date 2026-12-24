@@ -23,7 +23,7 @@ from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, TurnResult
 from aigm.pipeline.battlefields import FIGHT_MAPS, kept_maps
 from aigm.ruleset import Action, Foe
-from aigm.rulesets.d20_dr import seafight
+from aigm.rulesets.d20_dr import defeat, seafight
 from aigm.session.settings import SettingPackError, load_setting_pack
 
 PLAYTESTS = Path(__file__).parents[1] / "playtests"
@@ -354,3 +354,23 @@ def test_the_party_ends_on_the_ship_it_stands_on_and_the_map_is_kept_with_it():
     now = Board.from_json(again["board"])
     assert here.aboard and man(now, here, (2, 3), WAYS) is not None
     assert all(on_theirs(now, tuple(again["board"]["at"][pc]), here) for pc in ("ann", "bo"))
+
+
+def test_prisoners_are_held_on_the_ship_they_fell_on(monkeypatch):
+    """Ann crossed over before the last of them went down (D-278)."""
+    state = _begin(_boarded()).to_json()
+    pair = RS.lashed_ships(state, "ann")
+    board = _map(pair)
+    foes = board.starts(foes=True)
+    at = {"ann": list(foes[0]), "bo": list(board.starts(foes=False)[0])}
+    at |= {f"hand{n}": list(sq) for n, sq in enumerate(foes[1:4])}
+    state["fight"] = {"first": "pcs", "round": 1, "foes": ["hand0", "hand1", "hand2"]}
+    state["fight"]["board"] = {**board.to_json(), "size": 4, "unit": "feet", "at": at}
+    for pc in ("ann", "bo"):
+        state["entities"][pc]["out_until"] = state["clock"] + 5
+    assert pair.aboard is False and state["scene"]["location"] == "gull"
+    monkeypatch.setattr(defeat, "_pick", lambda *_: ("hand0", defeat.PRISONER))
+    after, notes = _round(state, [])
+    assert after["fight"] is None and after["scene"]["location"] == "raven"
+    assert after["entities"]["ann"][defeat.CAPTIVE] == {"by": "hand0", "at": "raven"}
+    assert "The party is aboard The Raven." in notes

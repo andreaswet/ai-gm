@@ -26,6 +26,7 @@ def fights(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     for ruleset in ("d20", "d20_dr"):
         duel(folder, f"{ruleset}-short", ruleset, hp=1)
         duel(folder, f"{ruleset}-long", ruleset, foes=3, hp=40)
+    duel(folder, "d20-foes-first", "d20", foes=3, hp=40)
     duel(folder, "pair", "d20_dr", hp=40, mate=True)
     build = fight3d.built(stand_in(folder / "view"))
     with pytest.MonkeyPatch.context() as patch:
@@ -190,6 +191,38 @@ def test_a_blow_is_acted_out_once_and_can_be_skipped(page: object) -> None:
         assert _played(page).count("move") == 1  # only what came after the choice
         assert page.locator("#f3-told").is_visible()
         assert page.evaluate("document.activeElement.id") == "f3-result"  # not on the telling
+
+
+def test_the_die_goes_with_the_heros_own_blow(page: object) -> None:
+    """A foe who acts first in the same round doesn't take it."""
+    _open(page, "d20-foes-first")
+    page.evaluate("""() => {
+      window.blows = [];
+      const { play } = fightView;
+      fightView.play = (text) => {
+        blows.push(JSON.parse(text).events.filter((one) => one.do === "attack"));
+        play.call(fightView, text);
+      };
+    }""")
+    for _ in range(12):
+        if page.locator("#waiting").count():
+            page.locator("#waiting [data-go-on]").click()
+        elif targets := _fight(page)["targets"]:
+            page.evaluate("(who) => fightHost.press(JSON.stringify({ who }))", next(iter(targets)))
+        else:
+            page.get_by_role("button", name="End").click()
+        page.wait_for_function(IDLE)
+        mixed = [
+            b for b in page.evaluate("blows") if {o["who"] == "player" for o in b} == {True, False}
+        ]
+        if any(batch[0]["who"] != "player" for batch in mixed):
+            break
+    else:
+        raise AssertionError("no foe struck before the hero")
+    for batch in page.evaluate("blows"):
+        assert all("die" not in blow for blow in batch if blow["who"] != "player")
+    own = next(blow for blow in mixed[-1] if blow["who"] == "player")
+    assert own["die"].startswith("d20: ")
 
 
 def test_a_browser_without_3d_is_sent_to_the_flat_board(page: object) -> None:

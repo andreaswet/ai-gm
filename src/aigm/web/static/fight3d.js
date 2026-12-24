@@ -92,7 +92,10 @@ async function show({ hud, next }) {
   const telling = tell && firstTry(tell) ? post(tell, next) : null;
   const events = unseen(next);
   const walked = justWalked(next) && !tell;
-  if (events.length) await act({ ...next, events }, hud.querySelector("#f3-result")?.dataset.die);
+  // The die is known for the hero's own first blow only: the page's first roll card with dice.
+  const own = next.events.find((one) => one.do === "attack" && one.who === data.actor);
+  if (own) own.die = hud.querySelector("#f3-result")?.dataset.die;
+  if (events.length) await act({ ...next, events });
   place(hud, next);
   const refused = get("#hud .f3-foot .notice")?.textContent;
   if (refused) said(refused);
@@ -169,12 +172,9 @@ function focusKey(root) {
 
 // -- acting it out -----------------------------------------------------------------------------
 
-function act(next, die) {
+function act(next) {
   hp = Object.fromEntries([...next.figures, ...data.figures].map((one) => [one.id, one.hp]));
   acting = next.events.map((one, at) => (big(next.events, at) ? { ...one, shot: true } : { ...one }));
-  // The die is known for the hero's own blow only: the page's first roll card with dice.
-  const own = acting.find((one) => one.do === "attack");
-  if (own && own.who === data.actor) own.die = die;
   if (!view || still.matches || document.hidden) return Promise.resolve();
   page.classList.add("acting");
   get("#f3-acting").hidden = false;
@@ -224,7 +224,7 @@ function landed({ at, x, y }) {
   }
   const float = document.createElement("p");
   float.className = `f3-float${blow.damage ? " hurts" : ""}`;
-  float.textContent = blow.damage ? `−${blow.damage}` : blow.hit ? "0" : "Miss";
+  float.textContent = blow.damage ? `−${blow.damage}` : blow.hit ? "No damage" : "Miss";
   float.style.left = `${x * 100}%`;
   float.style.top = `${y * 100}%`;
   float.setAttribute("aria-hidden", "true");

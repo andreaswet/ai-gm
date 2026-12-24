@@ -80,23 +80,6 @@
       <div class="f3-passage" tabindex="0">{{ story_turn(told, summary.player_name) }}</div>
     </details>
     {% endif %}
-    {% if panel %}
-    <details class="f3-order" id="f3-order"{% if panel.rows|length <= 8 %} open{% endif %}>
-      {% set acting = panel.rows|selectattr("id", "equalto", turn_of)|first %}
-      <summary>{{ "Turn order" if turn_of else "Who is here" }} ({{ panel.rows|length }}){% if acting %}<span class="f3-acting"> · {{ acting.name }}</span>{% endif %}</summary>
-      <ol class="fight-order">
-        {% for row in panel.rows %}
-        {# A turn that waits isn't saved yet, but the board shows its blows (D-256). #}
-        {% set hp = data.figures|selectattr("id", "equalto", row.id)|map(attribute="hp")|first or row.hp %}
-        <li{% if row.id == turn_of %} class="is-actor" aria-current="true"{% endif %}>
-          <span class="fight-name">{% if row.id == turn_of %}<span class="visually-hidden">Acting now: </span>{% endif %}{{ row.name }}</span>
-          {% if hp %}<span class="fight-hp{% if hp[0] == 0 %} down{% endif %}">{% if row.detail == "dead" %}Dead{% else %}{{ hp[0] }} / {{ hp[1] }} HP{% endif %}</span>{% endif %}
-          {% if row.detail and row.detail != "dead" %}<span class="fight-detail">{{ row.detail }}</span>{% endif %}
-        </li>
-        {% endfor %}
-      </ol>
-    </details>
-    {% endif %}
     <div class="f3-foot">
       {% if error and not waiting %}<p class="notice f3-notice" role="alert">{{ error }}</p>{% endif %}
       {% if waiting %}{{ waiting_panel(waiting, name, error) }}
@@ -157,6 +140,23 @@
       </section>
       {% endif %}
     </div>
+    {% if panel %}
+    <details class="f3-order" id="f3-order"{% if panel.rows|length <= 8 %} open{% endif %}>
+      {% set acting = panel.rows|selectattr("id", "equalto", turn_of)|first %}
+      <summary>{{ "Turn order" if turn_of else "Who is here" }} ({{ panel.rows|length }}){% if acting %}<span class="f3-acting"> · {{ acting.name }}</span>{% endif %}</summary>
+      <ol class="fight-order">
+        {% for row in panel.rows %}
+        {# A turn that waits isn't saved yet, but the board shows its blows (D-256). #}
+        {% set hp = data.figures|selectattr("id", "equalto", row.id)|map(attribute="hp")|first or row.hp %}
+        <li{% if row.id == turn_of %} class="is-actor" aria-current="true"{% endif %}>
+          <span class="fight-name">{% if row.id == turn_of %}<span class="visually-hidden">Acting now: </span>{% endif %}{{ row.name }}</span>
+          {% if hp %}<span class="fight-hp{% if hp[0] == 0 %} down{% endif %}">{% if row.detail == "dead" %}Dead{% else %}{{ hp[0] }} / {{ hp[1] }} HP{% endif %}</span>{% endif %}
+          {% if row.detail and row.detail != "dead" %}<span class="fight-detail">{{ row.detail }}</span>{% endif %}
+        </li>
+        {% endfor %}
+      </ol>
+    </details>
+    {% endif %}
     {{ abilities_drawer(summary, name) }}
     <dialog class="drawer" id="f3-dice" aria-labelledby="f3-dice-heading">
       <header class="sheet-heading"><h2 id="f3-dice-heading">Dice</h2><form method="dialog"><button class="button secondary">Close</button></form></header>

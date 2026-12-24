@@ -7,7 +7,7 @@
 #fight3d:not([data-state="ready"], [data-state="over"]) :is(#hud, .f3-hint) { visibility: hidden; }
 
 .f3-head, .f3-result, .f3-order, .f3-told, .f3-foot { position: absolute; }
-:is(.f3-result, .f3-order, .f3-told, .f3-bar, .f3-sheet, .f3-tip, .f3-cover, .f3-rate, .f3-hint, .f3-notice, .f3-foot .waiting-panel) {
+:is(.f3-head h1, .f3-result, .f3-order, .f3-told, .f3-bar, .f3-sheet, .f3-tip, .f3-cover, .f3-rate, .f3-hint, .f3-notice, .f3-foot .waiting-panel) {
   border: var(--stroke) solid var(--rule);
   border-radius: var(--radius);
   background: var(--card);
@@ -16,7 +16,7 @@
 
 /* The way out, top left. */
 .f3-head { inset: 1rem auto auto 1rem; display: flex; align-items: center; gap: var(--space-3); max-inline-size: 23rem; }
-.f3-head h1 { color: var(--on-leather); font-size: 1.25rem; }
+.f3-head h1 { padding: var(--space-1) var(--space-3); color: var(--ink); font-size: 1.25rem; }
 
 /* What just happened, top centre. */
 .f3-result { inset: 1rem auto auto 50%; translate: -50%; inline-size: min(40rem, 100vw - 50rem); padding: var(--space-2) var(--space-4); }
@@ -45,7 +45,8 @@
 
 /* What can be done now, bottom centre; its folds open upward. */
 .f3-foot { inset: auto 0 1rem; display: grid; justify-items: center; gap: var(--space-2); pointer-events: none; }
-.f3-foot > * { pointer-events: auto; max-inline-size: min(69rem, 100vw - 2rem); }
+/* Clear of the speed reading and the mouse hint in the corners. */
+.f3-foot > * { pointer-events: auto; max-inline-size: min(69rem, 100vw - 28rem); }
 .f3-notice { padding: var(--space-2) var(--space-4); font-weight: 600; }
 .f3-bar { position: relative; padding: var(--space-2) var(--space-4) var(--space-3); }
 .f3-bar-head { display: flex; align-items: center; gap: 0 var(--space-5); }

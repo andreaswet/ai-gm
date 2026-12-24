@@ -183,8 +183,8 @@ characters.
   boat without cannons has no such line (D-266). "Fights worse: no rum, low spirits" follows only
   when it is so, the worst reason first and without numbers (D-295). Then come the stores.
 - A sea fight has a docked panel (D-295). "At a glance" stands above the buttons with up to three
-  ships, and under them with more, so the actions stay in view. It has a row per ship, ours first: name, a hull bar, and for an enemy how far off she is, on which side and whether "guns
-  bear". Under "Fights worse: …" come at most six buttons, each a whole round: Broadside, Close in,
+  ships, and under them with more, so the actions stay in view. It has a row per ship, ours first:
+  name, a hull bar, and for an enemy how far off she is, on which side and whether "guns bear". Under "Fights worse: …" come at most six buttons, each a whole round: Broadside, Close in,
   Board and Ram, then Repair and Break away. Only the first two carry a number, the chance to hit.
   The folded panel on a phone keeps both hulls in its line. With ships alongside and no fight the
   same panel has "Attack", or "Board" for one that has given up.

@@ -258,6 +258,9 @@ class Button:
     group: str = ""
     """Where the fight panel lists it: ``"attack"``, ``"defend"`` or ``""`` for anything else
     (D-200). The ruleset decides; the engine only sorts and styles by it."""
+    confirm: str = ""
+    """What to know before pressing, for a choice hard to take back: its options then open
+    below this line instead of one press doing it (D-255)."""
 
 
 @dataclass(frozen=True)
@@ -304,6 +307,9 @@ class Panel:
     buttons: tuple[Button, ...] = ()
     log: tuple[str, ...] = ()
     """The round so far: each result in the order it happened (D-043)."""
+    docked: bool = False
+    """Whether it lies open beside the story as in a fight, for a decision that is waiting,
+    and not in a drawer (D-255)."""
 
 
 @dataclass(frozen=True)

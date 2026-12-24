@@ -1809,6 +1809,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   margin-block-start: var(--space-1);
 }
 .fight-targets .button { font-size: .9rem; }
+.fight-confirm { margin-block-start: var(--space-2); padding-inline-start: var(--space-3); font-size: .9rem; }
 
 .fight-locked > summary, .fight-status > summary {
   display: flex;
@@ -2974,7 +2975,7 @@ html:has(> body.web-play) { background: var(--leather-2); }
   .web-play .fight-order .fight-name { flex: 0 1 auto; min-inline-size: 0; max-inline-size: calc(100% - 1.25rem); }
   .web-play .fight-order .fight-detail { margin-inline-start: auto; color: var(--muted); text-align: end; }
   /* Three or more in the fight: the order goes under the buttons, so every action stays in view. */
-  .web-play .fight-body > .fight-status:has(.fight-order > li:nth-child(3)) { order: 0; margin: var(--space-3) 0 0; }
+  .web-play .fight-body > .fight-status:is(:has(.fight-order > li:nth-child(3)), .docked *) { order: 0; margin: var(--space-3) 0 0; }
 }
 /* The fight panel runs the full height of the book, so their bottom edges line up; its last
    box takes the spare room. */

@@ -58,6 +58,7 @@ from aigm.rulesets.d20_dr import (
     others,
     panel,
     pets,
+    prizes,
     sailing,
     seafight,
     shanty,
@@ -473,6 +474,21 @@ class D20DR:
                     "properties": {"kind": {"const": "take_command"}, "params": {"properties": {}}},
                 },
                 {
+                    "description": "What becomes of a beaten ship lashed to the party's after "
+                    "boarding: the party takes command of it (old: what becomes of the "
+                    "party's own ship), casts off from it, or scuttles it.",
+                    "properties": {
+                        "kind": {"const": "prize"},
+                        "params": {
+                            "required": ["way"],
+                            "properties": {
+                                "way": {"enum": list(prizes.WAYS)},
+                                "old": {"enum": list(prizes.OLD)},
+                            },
+                        },
+                    },
+                },
+                {
                     "description": "Sail the party's ship for one day. The first day of a "
                     "voyage names where it is bound (to: a known place, by name or id), "
                     "its length in map hexes judged "
@@ -782,6 +798,7 @@ class D20DR:
             "wear": self._wield,
             "gear": self._gear,
             "take_command": self._take_command,
+            "prize": self._prize,
             "sail": self._sail,
             "crew_morale": self._crew_morale,
             "provision": self._provision,
@@ -1209,6 +1226,14 @@ class D20DR:
         name = changes.name(here)
         return Resolution(True, f"{who} takes command of {name}", deltas=changes.deltas)
 
+    def _prize(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+        way, old = action.params.get("way"), action.params.get("old", "adrift")
+        pcs, spirits = self._pcs(state, action.actor), self.pack.sea and self.pack.sea.spirits
+        summary = prizes.settle(
+            changes, state, action.actor, pcs, way, old, self.pack.ships, spirits
+        )
+        return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
+
     def _own(self, changes: Changes, ship: str, pcs: list[str], captain: str) -> None:
         block = changes[ship].get("ship") or {}
         if block.get("broken") and changes[captain].get("own_ship") != ship:
@@ -1232,7 +1257,7 @@ class D20DR:
     def _cant_sail(self, name: str, block: JSON) -> str:
         """Why a ship can't sail for now, or empty."""
         if block.get("boarded"):
-            return f"{name} is lashed to another ship"
+            return f"{name} is lashed to another ship: cast off or take command first"
         if block["hp"] <= 0:
             return f"{name} is a derelict and can't sail"
         if block.get("broken"):
@@ -2015,6 +2040,7 @@ class D20DR:
                     changes.deltas.append(StateDelta("set", "@fight", "", fight_now))
                 changes.deltas.append(StateDelta("set", "@fight", "", None))
                 changes.notes.append("The fight is over.")
+                prizes.won(changes, action.actor, self.pack.ships)
                 fight.end_fight_conditions(self.pack, changes, changes.ids())
             elif not going:
                 changes.tick(1)

@@ -6,11 +6,12 @@ buttons whenever they may act. Every button maps to an action ``resolve`` alread
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from aigm.core.names import entity_title
 from aigm.ruleset import JSON, Action, Bar, Button, Foe, IntentError, Panel, PanelRow
-from aigm.rulesets.d20_dr import effects, fight, sheet
+from aigm.rulesets.d20_dr import effects, fight, prizes, sheet
 from aigm.rulesets.d20_dr.ground import UNIT, Ground
 from aigm.rulesets.d20_dr.sheet import Changes
 
@@ -225,6 +226,9 @@ def panel(rules: D20DR, actor: str, state: JSON) -> Panel | None:
             f"Round {fight_now.get('round', 1)}", rows, buttons(rules, actor, state, ground)
         )
     treat = _treat_button(rules, actor, state)
+    prize = prizes.panel(state, actor, rules.pack.ships)
+    if prize is not None:  # the wounded are still treated here, but no one rests
+        return replace(prize, buttons=(*prize.buttons, treat)) if treat else prize
     if treat is None:
         return None
     rest = tuple(Button(f"rest_{kind}", f"{kind.capitalize()} rest") for kind in ("short", "long"))
@@ -248,6 +252,9 @@ def press(rules: D20DR, actor: str, button: str, option: str | None, state: JSON
         return Action("move", actor, {"toward": option} if button == "move_in" else {}, foes)
     if button.startswith("rest_"):
         return Action("rest", actor, {"length": button.removeprefix("rest_")}, foes)
+    if button.startswith(prizes.BUTTON):
+        way = button.removeprefix(prizes.BUTTON)
+        return Action("prize", actor, {"way": way, **({"old": option} if way == "command" else {})})
     if button == "treat":
         return Action("treat", actor, {"target": option}, foes)
     return Action(button, actor, {}, foes)

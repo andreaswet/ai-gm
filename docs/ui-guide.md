@@ -177,7 +177,10 @@ characters.
   modal drawer for the note (D-188). Players without a store never see it.
 - The tool row under the story starts at the left. Out of a fight the ruleset's
   panel (such as Rest) is a button there that opens a drawer; with testing mode
-  on, a "Data" button opens the turn diagnostics.
+  on, a "Data" button opens the turn diagnostics. A panel the ruleset marks as a
+  decision that is waiting (`docked`, such as a captured ship) lies beside the story
+  as in a fight. A choice there that is hard to take back opens below its button, with
+  one line on what it does and a "Yes, ..." button (D-255).
 - On a phone, the Play page's top shows the party as portrait cards (portrait,
   HP bar, the ruleset's first other bar such as WP, name). The story then opens
   with one small line with the time and place, above the place's description,

@@ -74,7 +74,7 @@ def _move(changes: Changes, nid: str, points: int) -> None:
     if now != was:
         ports = " Its ports are now shut to your ship."
         changes.notes.append(
-            f"{name}'s standing with you {'falls' if points < 0 else 'rises'} to {now}."
+            f"Your standing with {name} {'falls' if points < 0 else 'rises'} to {now}."
             + (ports if standing.shut(nation) and not closed else "")
         )
 

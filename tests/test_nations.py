@@ -68,7 +68,7 @@ def test_a_wrecked_ship_costs_standing_and_pleases_rivals(rs):
     result = _turn(rs, state, Script(6, 1, 20, 6, 6, 1), moves=[], orders=orders)
     after = _after(rs, state, result)
     assert _scores(after) == (-20, 8)
-    assert "The North's standing with you falls to Wary." in result.details["notes"]
+    assert "Your standing with The North falls to Wary." in result.details["notes"]
 
 
 def test_a_ship_taken_on_deck_counts_once(rs):

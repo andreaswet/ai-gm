@@ -415,7 +415,7 @@ def read(data: Mapping[str, Any]) -> Sea | None:
     crew, prizes = _crew(sea, where, types), loot.read(sea)
     kinds = prizes["loot"]
     used = [row.get("loot") for row in types.values() if isinstance(row, dict)]
-    used += [m.loot for m in (*crew["meetings"], *crew["hunters"])]
+    used += [m.loot for m in (*crew["meetings"], *crew["traders"], *crew["hunters"])]
     if unknown := {kind for kind in used if kind and kind not in kinds}:
         raise ValueError(f"{where}.loot has no {', '.join(sorted(map(str, unknown)))}")
     return Sea(

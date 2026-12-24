@@ -124,6 +124,11 @@ def focus_brief(state: GameState, now: GameState, player_input: str, ignored: bo
     return "".join(f"\n{line}" for line in lines)
 
 
+def sidelined(state: GameState) -> list[str]:
+    """Who has been told to stay out of the player's business here until turned to."""
+    return [e for e in _record(state).get("out", []) if isinstance(e, str)]
+
+
 def focus_open(state: GameState, pcs: Collection[str]) -> bool:
     """Whether the extractor gets the field: someone other than the PCs is present."""
     return any(e not in pcs for e in state.scene.present)

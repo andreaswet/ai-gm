@@ -14,7 +14,7 @@ from aigm.core.names import entity_title
 from aigm.dice import BACKGROUND, Dice
 from aigm.pipeline.companions import bond
 from aigm.pipeline.deaths import dead
-from aigm.pipeline.focus import _named
+from aigm.pipeline.focus import _named, sidelined
 from aigm.pipeline.habits import plain, speakers
 from aigm.ruleset import JSON, StateDelta
 
@@ -57,6 +57,10 @@ def voices_brief(
     if named := [e for e in here if _named(state, e, player_input)]:
         who = " and ".join(_name(state, e) for e in named)
         return "\n" + Template(lines["asked"]).substitute(name=who), False
+    # Whoever kept cutting in stays out until the player turns to them (D-148).
+    here = [e for e in here if e not in sidelined(state)]
+    if not here:
+        return "", False
     slots = {"name": _name(state, here[0])}
     last = _record(state).get("moment")
     if calm and (last is None or turn - last >= MOMENT_REST):

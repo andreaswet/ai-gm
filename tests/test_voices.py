@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from aigm.core import Entity, GameState, Scene
+from aigm.core import CAMPAIGN_TARGET, Entity, GameState, Scene
 from aigm.core.delta import apply_deltas
 from aigm.dice import Dice
 from aigm.pipeline import TurnPrompts
+from aigm.pipeline.focus import FOCUS
 from aigm.pipeline.voices import MOMENT_REST, VOICES, companions, voices_brief, voices_deltas
+from aigm.ruleset import StateDelta
 
 TEXT = TurnPrompts.load().voices
 
@@ -82,3 +84,12 @@ def test_one_companion_alone_has_moments_but_no_turns() -> None:
     assert _brief(state) == ("", False)
     assert "Give Mara" in _brief(state, calm=True, dice=Script(1, 3))[0]
     assert _brief(_state()) == ("", False)
+
+
+def test_someone_sidelined_for_cutting_in_gets_no_turn_until_named() -> None:
+    state = _state("Mara", "Osk", "Tova")
+    out = {"at": state.scene.location, "out": ["mara"]}
+    state = apply_deltas(state, [StateDelta("set", CAMPAIGN_TARGET, "", {FOCUS: out})])
+    assert "it is Osk's turn" in _brief(state)[0]
+    assert "Osk" in _brief(state, calm=True, dice=Script(1, 1))[0]
+    assert "speaks to Mara, who answers" in _brief(state, "Mara, come here.")[0]

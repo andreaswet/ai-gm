@@ -2519,7 +2519,11 @@ class TurnPipeline:
         scene_text, bond_marks = bond_scene(new_state, new_state.pcs(self.player_id), session, dice)
         brief += scene_text
         # Companions take turns speaking, with a small moment now and then (D-274).
-        still = quiet_now and not (ask_about or scene_text or owed)
+        # Nothing else set up by code: an arrival, a plan's move, a return, a danger or an omen.
+        events = (plan_offer.live, return_text, errand_text, threat_text, alert_text, changed_text)
+        events += (arrival_lines, tells, met, omen, ask_about, scene_text, owed)
+        moved = new_state.scene.location != state.scene.location
+        still = quiet_now and not moved and not any(events)
         voices, small_moment = voices_brief(
             new_state, player_input, still, turn, dice, self.prompts.voices
         )

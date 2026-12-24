@@ -3416,7 +3416,7 @@ def test_a_captured_ship_waits_beside_the_story_for_a_choice(
     client.post("/campaigns/sea/turn", data={"action": "I look at her.", "csrf": token})
     page = client.get("/campaigns/sea").text
     assert '<details class="fight-panel docked" open>' in page and 'id="open-rest"' not in page
-    assert "raven sinks with everything still aboard." in page and "Yes, sink raven" in page
+    assert "Still aboard: " in page and "Yes, sink raven" in page
     form = {"button": "prize:command", "option": "adrift", "after": "1", "csrf": token}
     client.post("/campaigns/sea/press", data=form)
     page = client.get("/campaigns/sea").text

@@ -27,10 +27,14 @@
     {% if turn.player_input and not turn.pressed %}<blockquote class="prose">{% for words, skipped in turn.said %}{% if skipped %}<span class="skipped" role="button" tabindex="0" aria-expanded="false" aria-controls="skipped-{{ turn.turn }}" aria-describedby="skipped-{{ turn.turn }}">{{ words }}</span>{% else %}{{ words }}{% endif %}{% endfor %}</blockquote>{% endif %}
     {# Words nobody acted on are faded where they stand; a tap says why (D-270). #}
     {% if turn.unread %}<p class="section-note" id="skipped-{{ turn.turn }}" hidden>Not played this turn. Send it on its own if you still want it.</p>{% endif %}
-    {% if turn.combat_test or turn.attacks %}
+    {# An empty test name: something was found or taken, and nothing was tested (D-290). #}
+    {% set found = turn.combat_test == "" and turn.slip %}
+    {% if turn.combat_test or turn.attacks or found %}
     <div class="slip-box">
     <dl class="roll-slip" aria-label="Roll result">
-      {% if turn.combat_test %}
+      {% if found %}
+      <div class="roll-test">{% for label, text in turn.slip %}<dt>{{ label }}</dt><dd>{{ text }}</dd>{% endfor %}</div>
+      {% elif turn.combat_test %}
       <div class="roll-test">
         <dt>Test</dt><dd>{{ turn.combat_test|capitalize }}</dd>
         {% if turn.roll_odds %}<dt>Odds</dt><dd>{{ turn.roll_odds|capitalize }}</dd>{% endif %}

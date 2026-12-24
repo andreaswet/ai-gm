@@ -23,6 +23,7 @@ from aigm.core.terrain import Point, Terrain, along, bearing, distance
 from aigm.dice import Dice, Roll
 from aigm.ruleset import JSON, IntentError, Passage, Resolution, Sight, StateDelta
 from aigm.rulesets.d20_dr import (
+    captives,
     guns,
     hold,
     loot,
@@ -153,7 +154,7 @@ def held_course(changes: Changes, ship: str, block: JSON) -> JSON | None:
 def ship_facts(sea: Sea, types: Mapping[str, ShipType], block: JSON) -> tuple[tuple[str, str], ...]:
     """The ship herself and what she carries, for the player."""
     armed = guns.facts(types[block["type"]], sea.upgrades, block)
-    return (*armed, *voyage.stores_left(block), *hold.facts(block))
+    return (*armed, *captives.facts(block), *voyage.stores_left(block), *hold.facts(block))
 
 
 def leave_chart(changes: Changes, ship: str) -> None:

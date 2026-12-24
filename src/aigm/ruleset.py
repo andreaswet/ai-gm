@@ -158,7 +158,8 @@ class Resolution:
 
     For the roll slip, ``details["slip"]`` may list ``[label, text]`` pairs the
     player sees under the test, in order, such as each boon with its reason
-    (D-037). A ruleset that sends it for a test sends at least one row.
+    (D-037). A ruleset that sends it for a test sends at least one row. With
+    ``details["test_label"]`` as "" nothing was tested, and the rows stand alone (D-290).
 
     ``details["acting"]`` may list the IDs of other characters who took part in the
     action, such as a group making one attempt together; the narrator is not told that
@@ -263,6 +264,9 @@ class Button:
     confirm: str = ""
     """What to know before pressing, for a choice hard to take back: its options then open
     below this line instead of one press doing it (D-255)."""
+    option_lists: tuple[tuple[tuple[str, str], ...], ...] = ()
+    """What each option brings, in the order of ``options``, as ``(thing, amount)`` rows. An
+    option with rows opens a pop-up that lists them before anything happens (D-290)."""
 
 
 @dataclass(frozen=True)

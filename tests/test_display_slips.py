@@ -74,6 +74,16 @@ def test_the_foes_rolls_before_the_action_are_not_its_test(tmp_path: Path) -> No
     assert view.combat_test is None and view.roll_success is None
 
 
+def test_what_was_taken_without_a_die_is_shown_too(tmp_path: Path) -> None:
+    session = _session(tmp_path)
+    details = {"test_label": "", "slip": [["Taken", "2 slots"]]}
+    event = Event(1, 1, "Take cargo", Action("prize", "player"), Resolution(True, "", [], {}))
+    view = session._view(_with(event, Resolution(True, "", [], details)))
+    assert (view.combat_test, view.slip, view.roll_success) == ("", (("Taken", "2 slots"),), None)
+    view = session._view(_with(event, Resolution(False, "", [], {**details, "refused": True})))
+    assert view.combat_test is None and not view.slip
+
+
 def _with(event: Event, resolution: Resolution) -> Event:
     return Event(
         event.turn, event.seed, event.player_input, event.action, resolution, rolls=event.rolls

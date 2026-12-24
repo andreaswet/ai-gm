@@ -306,8 +306,8 @@ def test_the_dead_are_missing_from_the_ships_crew_and_counted_once():
     state, _ = _round(state, ["hand1", "hand2"])
     ship = state["entities"]["raven"]["ship"]
     assert ship["crew"] == crew - 3 and ship["broken"] is True and state["fight"] is None
-    rows = {row.id: row.detail for row in RS.panel("ann", state).rows}
-    assert rows["raven"].endswith(f"crew {crew - 3}")
+    capture = next(b for b in RS.panel("ann", state).buttons if b.id == "prize:crew")
+    assert str(crew - 3) in capture.roll
 
 
 def test_a_fight_away_from_the_ships_costs_no_crew():

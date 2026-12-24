@@ -761,13 +761,18 @@ text = "for candles and seals"
 [sea.goods."Bog amber"]
 price = 400
 text = "rare; it hums before a storm"
+most = 2
 
 [sea.loot.trader]
 full = [70, 100]
 text = "She trades along the coast."
+goods = ["Barley", "Beeswax", "Bog amber"]
 silver = "2d6"
 silver_times = 5
 relic = 1
+stores = "d6"
+timber = "2d4"
+join = "d4"
 
 [sea.loot.warship]
 full = [0, 30]
@@ -775,6 +780,8 @@ text = "She carries little but her own supplies."
 silver = "3d6"
 silver_times = 5
 relic = 3
+stores = "2d6"
+join = "d3"
 
 [sea.nations]
 beaten = -20

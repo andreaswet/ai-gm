@@ -164,6 +164,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "hold_aboard.v1.md",
         "hold_report.v2.md",
         "papers.v1.md",
+        "captured.v1.md",
         "spark_examples.v1.md",
         "piece.v1.md",
         "shut.v1.md",

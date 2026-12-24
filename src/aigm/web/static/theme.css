@@ -269,6 +269,7 @@ summary { color: var(--red); }
   list-style: none;
 }
 .settings ul :focus-visible { outline-color: var(--red); }
+.settings-tip { inline-size: 0; min-inline-size: 100%; }
 .settings li + li { margin-block-start: var(--space-2); }
 .settings .button { inline-size: 100%; }
 .settings a.button { display: flex; justify-content: center; text-decoration: none; }
@@ -866,6 +867,36 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   background: var(--facing-paper);
 }
 .roll-show form .button { inline-size: 100%; }
+
+/* What an option brings, listed before it is taken (D-290). */
+.brings {
+  inline-size: min(100% - 2rem, 24rem);
+  max-block-size: calc(100dvh - 2rem);
+  padding: var(--space-5);
+  overflow: auto;
+  border: var(--stroke) solid var(--paper-edge);
+  border-radius: var(--radius-lg);
+  background: var(--facing-paper);
+  color: var(--ink);
+  box-shadow: var(--lift);
+}
+.brings::backdrop { background: var(--shadow); }
+.brings h2 { margin: 0 0 var(--space-3); font: 600 1.5rem/1.1 var(--display); }
+.brings dl { margin: 0; }
+.brings dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: var(--space-4);
+  padding-block: var(--space-2);
+  border-block-end: var(--stroke) solid var(--paper-edge);
+}
+.brings dt { font-weight: 600; }
+.brings dd { margin: 0; margin-inline-start: auto; }
+.brings .brings-total { border-block-end: 0; }
+.brings-foot { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); margin-block-start: var(--space-3); }
+.brings-foot .button { inline-size: 100%; }
+.web-play .brings .button:not(.secondary) { background: var(--red); border-color: var(--red); color: var(--on-red); }
 .roll-show .dice-link { margin-inline: auto; }
 
 .raw-dice { margin-block-start: var(--space-2); font-size: .8125rem; color: var(--muted); }
@@ -996,9 +1027,6 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   margin-block-start: var(--space-1);
   color: var(--muted);
   font-size: .8125rem;
-}
-@media not ((hover: hover) and (pointer: fine)) {
-  .enter-hint { display: none; }
 }
 
 .sheet-heading {
@@ -1788,9 +1816,9 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   padding: 0 var(--page-pad) var(--space-3);
 }
 .fight-controls > * + *, .fight-status > * + * { margin-block-start: var(--space-3); }
-.fight-controls h2 { font-size: 1.3rem; }
+.fight-controls > h2 { font-size: 1.3rem; }
 @media (max-width: 79.99rem) {
-  .fight-controls h2 { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  .fight-controls > h2 { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 .fight-actors { font-size: .9rem; color: var(--muted); }
 .fight-actors strong { color: var(--ink); }
@@ -2965,8 +2993,6 @@ html:has(> body.web-play) { background: var(--leather-2); }
 }
 .web-play .composer-tools:has(.button, .acts-note) { padding: var(--space-1) var(--space-2); }
 .web-play .composer-tools .button { min-block-size: 2.75rem; }
-/* The foot always shows, so the hint for questions to the GM is seen (D-223); one line. */
-.web-play .composer-foot, .web-play .composer-foot:has(.thinking:empty) { display: flex; flex-wrap: wrap; justify-content: flex-start; column-gap: var(--space-2); }
 .web-play .composer-foot .thinking { margin-inline-start: auto; }
 .web-play .single-play:not(:has(.fight-panel)) .page-scene .page-look { text-align: center; font-style: italic; font-size: .95rem; }
 .web-play .fight-order .fight-name { overflow-wrap: break-word; hyphens: auto; }

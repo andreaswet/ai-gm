@@ -41,7 +41,7 @@ from aigm.core import (
     hexes,
 )
 from aigm.core.board import Board, board_for_place, describe, generic_board
-from aigm.core.mapmaker import Kind, ask_schema, make_map, read_ask
+from aigm.core.mapmaker import Kind, ask_schema, make_map, read_ask, start_again
 from aigm.core.names import entity_title
 from aigm.core.worldmap import Atlas
 from aigm.dice import BACKGROUND, Dice
@@ -86,6 +86,7 @@ from aigm.pipeline.barriers import (
     obstacle_schema,
     open_barriers,
 )
+from aigm.pipeline.battlefields import kept_maps, map_deltas
 from aigm.pipeline.beliefs import belief_deltas
 from aigm.pipeline.bonds import (
     BOND_ACTS_SCHEMA,
@@ -941,6 +942,7 @@ class TurnPipeline:
                         **touches_schema(state),
                     },
                     ask_schema(kinds) if (kinds := self._kinds(state)) else None,
+                    list(kept_maps(state)),
                 ),
             )
             data = _intent_data(intent.text)
@@ -1774,10 +1776,11 @@ class TurnPipeline:
     def _environments(self, state: GameState) -> list[str]:
         """The kinds of ground the AI as GM may name, when a fight here would need a board:
         no fight yet, and no board for this place (D-120). They are the generic boards'
-        environments and the kinds of map code can make here (D-245)."""
+        environments, the kinds of map code can make here (D-245) and those kept from
+        earlier fights (D-249)."""
         if state.fight is not None or self._place_board(state) is not None:
             return []
-        made = {kind.id for kind in self._kinds(state)}
+        made = {kind.id for kind in self._kinds(state)} | kept_maps(state).keys()
         ready = {b.environment for b in self.boards if b.environment is not None}
         return [*sorted(made | ready), *([OTHER] if made else [])]
 
@@ -1807,53 +1810,47 @@ class TurnPipeline:
     ) -> JSON | None:
         """The board a fight that begins now is fought on: the place's, else one that code
         makes of the kind the AI as GM named, else a ready one of that environment (D-040,
-        D-120, D-245); ``None`` when a fight is already on, nobody fights or there is none."""
+        D-120, D-245); ``None`` when a fight is already on, nobody fights or there is none.
+        A place that was fought on keeps its map (D-249)."""
         if not foes or state.fight is not None:
             return None
         board = self._place_board(state)
-        if board is None:
+        if board is not None:
+            board = kept_maps(state, board).get(board.id, board)
+        else:
             named = data.get("board") if isinstance(data, dict) else None
-            named = named if isinstance(named, dict) else {}
+            named = dict(named) if isinstance(named, dict) else {}
+            if surprise:  # whoever strikes by surprise ambushes, whatever the GM wrote
+                side = "foes" if any(f.id in surprise for f in foes) else "party"
+                named["start"] = f"{side}_ambush"
+            fighting = [
+                pc
+                for pc in state.pcs(self.player_id)
+                if pc in state.scene.present and state.entities[pc].attrs.get("dead") is not True
+            ]
+            sides = (max(len(fighting), 1), len(foes))
+            ways = self.ruleset.board_ways() if isinstance(self.ruleset, FightBoards) else None
             environment = named.get("environment")
             if environment is not None and environment not in self._environments(state):
                 log.warning("turn %d: refused board environment %r", turn, environment)
                 environment = None
-            kinds = self._kinds(state)
+            kept, kinds = kept_maps(state), self._kinds(state)
+            if environment is None and kept:
+                environment = list(kept)[-1]
+            board = kept.get(str(environment))
+            ready = {b.id for b in self.boards}  # these keep their own start squares
+            made = board is not None and board.first and board.id not in ready
+            if board is not None and made and ways is not None:
+                begins, high = named.get("start"), named.get("high_ground")
+                board = start_again(board, begins, high, sides, ways, dice)
             if environment is None and kinds:  # nobody said, as when a button starts it
                 environment = kinds[dice.roll(1, len(kinds), "board")[0] - 1].id
             for kind in kinds:
-                if kind.id == environment:
-                    board = self._made_board(kind, state, foes, surprise, dice, named, turn)
+                if kind.id == environment and board is None and ways is not None:
+                    board = make_map(kind, read_ask(kind, named, turn), sides, ways, dice)
             if board is None:
                 board = generic_board(self.boards, environment, dice)
         return board.to_json() if board is not None else None
-
-    def _made_board(
-        self,
-        kind: Kind,
-        state: GameState,
-        foes: Sequence[Foe],
-        surprise: Sequence[str],
-        dice: Dice,
-        named: Mapping[str, Any],
-        turn: int,
-    ) -> Board | None:
-        """A map made for this fight (D-245). Whoever strikes by surprise is the side that
-        ambushes, whatever the AI as GM wrote."""
-        assert isinstance(self.ruleset, FightBoards)
-        ways = self.ruleset.board_ways()
-        if ways is None:
-            return None
-        if surprise:
-            side = "foes" if any(f.id in surprise for f in foes) else "party"
-            named = {**named, "start": f"{side}_ambush"}
-        fighting = [
-            pc
-            for pc in state.pcs(self.player_id)
-            if pc in state.scene.present and state.entities[pc].attrs.get("dead") is not True
-        ]
-        sides = (max(len(fighting), 1), len(foes))
-        return make_map(kind, read_ask(kind, named, turn), sides, ways, dice)
 
     def _finish(
         self,
@@ -3005,6 +3002,7 @@ class TurnPipeline:
             for done in results
         )
         deeds = stale_days(before, state) + deed_deltas(before, state, attacked)
+        deeds += map_deltas(before, state, results)  # a fight that ended (D-249)
         state = _apply_scene(self.ruleset, state, deeds, turn, extracted, dropped)
         if clock_units:
             day = plan_day(state, clock_units)

@@ -12,6 +12,9 @@ AI and the player. A board may also hold, all of it optional:
 - ``links``: ways between two squares, such as stairs: ``{"ladder": [["D8", "D8/1"]]}``.
 - ``objects``: one a square: ``{"at": "D8", "name": "crate", "hp": 10}``, ``hp`` optional.
 - ``counts_as``: what a name counts as for the rules: ``{"crate": "half_wall"}``.
+- ``changes``: what fights here have left behind (D-249), such as a door that was opened or
+  a body: ``{"what": "fallen", "at": "D8", "who": "orc", "name": "Orc"}``. The rest of the
+  map already shows them; the list says what happened where.
 - ``starts``: ``{"party": ["B2"], "foes": ["K9"]}``, in place of ``P`` and ``F`` in the grid,
   so the ground there keeps its name.
 
@@ -71,11 +74,16 @@ class Ways:
     cost: Mapping[str, int] = field(default_factory=dict)
     """Steps it takes to enter a ground or an object's square, to cross an edge or to use a
     link, where that is more than one."""
+    opens: Mapping[str, str] = field(default_factory=dict)
+    """What walking through opens for good, and what it counts as from then on."""
     climb: tuple[int, ...] = (1,)
     """Steps it takes to go up or down 1 level, 2 levels and so on. More can't be walked."""
 
 
 PLAIN = Ways()
+OPENED, FALLEN = "opened", "fallen"
+CHANGES = (OPENED, FALLEN, "broken", "burnt", "dropped")
+"""What a lasting change may be."""
 
 
 @dataclass(frozen=True)
@@ -97,6 +105,20 @@ class Thing:
 
     name: str
     hp: int | None = None
+
+
+@dataclass(frozen=True)
+class Change:
+    """Something a fight left behind."""
+
+    what: str
+    at: str
+    """A square (``D8``) or a line between two (``D8n``)."""
+    who: str = ""
+    """The ID of who fell, if anyone."""
+    name: str = ""
+    place: str = ""
+    """The ID of the place where they fell, which may lie inside the board's own place."""
 
 
 @dataclass(frozen=True)
@@ -122,6 +144,7 @@ class Board:
     objects: dict[Square, Thing] = field(default_factory=dict)
     first: dict[str, tuple[Square, ...]] = field(default_factory=dict)
     """The start squares by side (``party``, ``foes``), when the grid doesn't mark them."""
+    changes: tuple[Change, ...] = ()
 
     @property
     def width(self) -> int:
@@ -228,6 +251,10 @@ class Board:
             "edges": edges,
             "links": links,
             "objects": objects,
+            "changes": [
+                {key: value for key, value in vars(change).items() if value}
+                for change in self.changes
+            ],
             "starts": {side: [square_name(sq) for sq in at] for side, at in self.first.items()},
         }
         return {
@@ -253,7 +280,7 @@ def _read_board(saved: bytes) -> Board:
     return parse_board(*first, **dict(zip(MAP_FIELDS, more, strict=True)))
 
 
-MAP_FIELDS = ("heights", "floors", "counts_as", "edges", "links", "objects", "starts")
+MAP_FIELDS = ("heights", "floors", "counts_as", "edges", "links", "objects", "starts", "changes")
 """The optional parts of a board, spelled the same in a pack and in a saved fight."""
 
 
@@ -273,6 +300,7 @@ def parse_board(
     links: object = None,
     objects: object = None,
     starts: object = None,
+    changes: object = None,
     part: bool = False,
 ) -> Board:
     """A checked board: rectangular, known characters only, start squares for both sides,
@@ -314,7 +342,10 @@ def parse_board(
     _read_edges(board, edges)
     _read_objects(board, objects)
     board = replace(
-        board, links=tuple(_read_links(board, links)), first=_read_starts(board, starts)
+        board,
+        links=tuple(_read_links(board, links)),
+        first=_read_starts(board, starts),
+        changes=tuple(_read_changes(board, changes)),
     )
     if part:
         return board
@@ -438,6 +469,18 @@ def _read_links(board: Board, links: object) -> Iterator[Link]:
             yield Link(name, a, b)
 
 
+def _read_changes(board: Board, changes: object) -> Iterator[Change]:
+    for row in _list(board.id, "changes", changes):
+        data = _table(board.id, "change", row)
+        texts = all(isinstance(value, str) for value in data.values())
+        if data.keys() - {"what", "at", "who", "name", "place"} or not texts:
+            raise BoardError(f"board {board.id!r}: a change has only what, at, who, name, place")
+        square = parse_square(data.get("at", "").rstrip("nesw"))
+        if data.get("what") not in CHANGES or square is None or not board.inside(square):
+            raise BoardError(f"board {board.id!r}: change {data!r} needs what, and at on the map")
+        yield Change(**data)
+
+
 def _read_starts(board: Board, starts: object) -> dict[str, tuple[Square, ...]]:
     sides = _table(board.id, "starts", starts)
     if sides and set(sides) != {"party", "foes"}:
@@ -546,6 +589,23 @@ def _cross(board: Board, way: Sequence[Square], ways: Ways) -> int | None:
     return _price(board, ways, *names)
 
 
+def _ground(board: Board, to: Square, ways: Ways) -> int:
+    """Steps to move onto a square for what lies on it."""
+    thing = board.objects.get(to)
+    return _price(board, ways, board.tag(to), thing.name if thing else None)
+
+
+def _corners(board: Board, a: Square, b: Square, ways: Ways) -> dict[Square, int]:
+    """The corners a diagonal step can go round, with the steps to cross the lines there."""
+    lowest = min(board.level(a), board.level(b))
+    crossed = {
+        corner: _cross(board, (a, corner, b), ways)
+        for corner in (_shift(a, b[0] - a[0], 0), _shift(a, 0, b[1] - a[1]))
+        if can_stand(board, corner, ways) and board.level(corner) - lowest <= len(ways.climb)
+    }
+    return {corner: cost for corner, cost in crossed.items() if cost is not None}
+
+
 def _next(
     board: Board, square: Square, taken: Collection[Square], ways: Ways
 ) -> Iterator[tuple[Square, int]]:
@@ -558,22 +618,12 @@ def _next(
         if rise is None:
             continue
         if dx and dy:  # past one of the two corners, not squeezing between two blocked ones
-            corners = (_shift(square, dx, 0), _shift(square, 0, dy))
-            lowest = min(board.level(square), board.level(to))
-            crossed = [
-                _cross(board, (square, corner, to), ways)
-                for corner in corners
-                if can_stand(board, corner, ways)
-                and board.level(corner) - lowest <= len(ways.climb)
-            ]
-            cross = min((c for c in crossed if c is not None), default=None)
+            cross = min(_corners(board, square, to, ways).values(), default=None)
         else:
             cross = _cross(board, (square, to), ways)
         if cross is None:
             continue
-        thing = board.objects.get(to)
-        ground = _price(board, ways, board.tag(to), thing.name if thing else None)
-        yield to, max(rise, cross, ground)
+        yield to, max(rise, cross, _ground(board, to, ways))
     for link in board.links:
         if square not in (link.a, link.b):
             continue
@@ -661,6 +711,47 @@ def path(
     return None
 
 
+def open_doors(
+    board: Board, start: Square, end: Square, taken: Collection[Square] = (), ways: Ways = PLAIN
+) -> Board:
+    """The board after someone walked from ``start`` to ``end``: the doors on the way are
+    open, and stay so. ``taken`` are the squares they couldn't pass."""
+    shut = {line for line, name in board.edges.items() if board.kind(name) in ways.opens}
+    way = path(board, start, {end}, taken, ways) if shut else None
+    lines = {
+        n
+        for a, b in zip([start, *(way or [])], way or [], strict=False)
+        for n in _lines(board, a, b, shut, ways)
+    }
+    if not lines & shut:
+        return board
+    edges, counts_as, changes = dict(board.edges), dict(board.counts_as), list(board.changes)
+    for square, side in sorted(lines & shut):
+        name = edges[square, side]
+        kind = ways.opens[board.kind(name) or ""]
+        edges[square, side] = f"open_{name}"
+        if f"open_{name}" != kind:
+            counts_as[f"open_{name}"] = kind
+        changes.append(Change(OPENED, square_name(square) + side))
+    return replace(board, edges=edges, counts_as=counts_as, changes=tuple(changes))
+
+
+def _lines(board: Board, a: Square, b: Square, shut: Collection[Edge], ways: Ways) -> set[Edge]:
+    """The lines one step crosses. A diagonal step goes round the corner that takes fewest
+    steps, then the one with fewer doors."""
+    if floor_of(a) != floor_of(b) or steps(a, b) > 1:
+        return set()  # by a ladder or stairs
+    if a[0] == b[0] or a[1] == b[1]:
+        return {_edge(a, b)}
+    least = max(_rise(board, a, b, ways) or 1, _ground(board, b, ways))
+    rounds = [
+        (max(least, cost), {_edge(a, corner), _edge(corner, b)})
+        for corner, cost in _corners(board, a, b, ways).items()
+    ]
+    best = min(rounds, key=lambda way: (way[0], len(way[1] & set(shut))), default=(0, set()))
+    return best[1]
+
+
 def board_for_place(boards: Iterable[Board], chain: Sequence[str]) -> Board | None:
     """The board of the first place in ``chain`` (most specific first) that has one."""
     by_place: dict[str, Board] = {}
@@ -738,4 +829,6 @@ def _describe_more(board: Board, grids: list[list[list[str]]]) -> list[str]:
     if board.objects:
         things = (f"{thing.name} {square_name(at)}" for at, thing in board.objects.items())
         out.append(f"Objects: {'; '.join(things)}.")
+    if bodies := [f"{c.name or c.who} {c.at}" for c in board.changes if c.what == FALLEN]:
+        out.append(f"Bodies from an earlier fight here: {'; '.join(bodies)}.")
     return out

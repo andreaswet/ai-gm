@@ -2001,6 +2001,8 @@ class D20DR:
         if phase == "after" and fight_now:
             standing = [f for f in foes if self._standing(changes, f.id)]
             if not standing:
+                if ground is not None:  # how the board ends, for the place to keep (D-249)
+                    changes.deltas.append(StateDelta("set", "@fight", "", fight_now))
                 changes.deltas.append(StateDelta("set", "@fight", "", None))
                 changes.notes.append("The fight is over.")
                 fight.end_fight_conditions(self.pack, changes, changes.ids())

@@ -132,7 +132,8 @@ characters.
 - A fight board with several floors shows them under each other, the highest first, each
   behind its own fold ("Floor 1 · 3 here"). A floor starts open when someone stands on it
   or can walk there. Heights are numbers, never a tint. The legend names only what the
-  board has, and "On this map (N)" lists objects and ladders with their squares (#933).
+  board has, and "On this map (N)" lists objects, ladders and
+  the bodies of an earlier fight with their squares (#933, D-249).
 - On a map with a chart the Map tab is where the party sails its own ship (D-238). From 80rem the
   map and the ship's panel sit side by side, so the whole map and the main button show without
   scrolling. One main button changes its words (Set sail, Pause, Sail on, Back to the story) and

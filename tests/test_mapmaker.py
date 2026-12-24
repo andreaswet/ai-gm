@@ -13,8 +13,17 @@ import pytest
 
 from aigm import registry
 from aigm.core import Entity, GameState, Scene
-from aigm.core.board import Board, BoardError, parse_board
-from aigm.core.mapmaker import HIGH, STARTS, Ask, ask_schema, check_map, make_map, parse_kind
+from aigm.core.board import Board, BoardError, parse_board, steps
+from aigm.core.mapmaker import (
+    HIGH,
+    STARTS,
+    Ask,
+    ask_schema,
+    check_map,
+    make_map,
+    parse_kind,
+    start_again,
+)
 from aigm.core.mapmaker import read_ask as read
 from aigm.core.sight import look
 from aigm.dice import Dice
@@ -113,6 +122,17 @@ def test_an_ambush_is_hidden_from_everyone_on_the_other_side() -> None:
                 if any(look(board, o, sq, WAYS).state == "clear" for o in others)
             ]
             assert 2 * len(seen) <= len(hiding)
+
+
+def test_another_fight_on_the_same_map_starts_as_the_gm_says() -> None:
+    first = _made(Ask("meeting", "party"), 4)
+    assert first is not None
+    again = start_again(first, "foes_ambush", "foes", (2, 5), WAYS, Dice(9))
+    assert replace(again, first=first.first) == first and again.first != first.first
+    assert check_map(again, Ask("foes_ambush", "foes"), (2, 5), WAYS) == []
+    odd = start_again(first, ["x"], None, (3, 4), WAYS, Dice(9))  # off the lists: they meet
+    distances = [steps(a, b) for a in odd.starts(foes=False) for b in odd.starts(foes=True)]
+    assert 8 <= min(distances) <= 14
 
 
 def test_a_check_names_what_is_wrong() -> None:

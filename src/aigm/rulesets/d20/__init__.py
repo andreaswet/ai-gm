@@ -3626,6 +3626,8 @@ class D20:
                             )
                         pick = chosen.pop(0) if chosen else {}
                         details["spoils"] = prisoners.apply(self, changes, fight, foe, pick, dice)
+                    if "board" in fight:  # how it ends, for the place to keep (D-249)
+                        changes.deltas.append(StateDelta("set", FIGHT_TARGET, "", fight))
                 changes.deltas.append(StateDelta("set", FIGHT_TARGET, "", after))
         elif existing and not before:
             # Nobody fights this turn: a fight left over from earlier is over.

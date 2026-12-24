@@ -14,6 +14,7 @@ from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.pipeline.tasks import TASKS, open_tasks, task_deltas, task_try
 from aigm.pipeline.treasure import amount, roll_amounts
+from aigm.ruleset import Resolution
 from aigm.session import CampaignSession, fake_providers
 from aigm.session.settings import SettingPackError, load_setting_pack
 
@@ -138,6 +139,22 @@ def test_a_hoard_is_taken_once_and_only_after_the_door_is_open() -> None:
     assert state.entities["pc"].attrs["coins"]["silver"] == had + 9000
     state, _ = _turn(state, {"kind": "freeform", "task": "vault_lock"}, {"items": TAKE}, 3)
     assert state.entities["pc"].attrs["coins"]["silver"] == had + 9000
+
+
+@pytest.mark.parametrize("why", ["out cold", "compelled"])
+def test_a_key_is_no_use_to_who_cannot_act(why: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    state = _state(**{"iron key": 1})
+    state.add(Entity("ann", "character", RS.new_character({"name": "Ann"})))
+    state.party = state.scene.present = ["pc", "ann"]
+    if why == "out cold":
+        state.entities["pc"].attrs["out_until"] = 600
+    else:
+        lost = Resolution(False, "Wren runs in fear")
+        monkeypatch.setattr(RS, "resolve_compelled", lambda *_: lost)
+    intent = {"kind": "freeform", "actor": "pc", "task": "vault_lock"}
+    state, sent = _turn(state, intent, {"items": TAKE})
+    assert "It opens on" not in sent and not state.entities["pc"].attrs.get("coins")
+    assert state.entities["vault"].attrs[TASKS][0].get("status") != "done"
 
 
 def test_a_door_opened_with_its_key_lets_them_through_on_the_same_turn() -> None:

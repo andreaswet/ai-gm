@@ -420,6 +420,7 @@ from aigm.pipeline.tables import (
 )
 from aigm.pipeline.talk import talk_brief, talk_deltas
 from aigm.pipeline.tasks import (
+    TASK_LOST,
     TASK_ROLLED,
     TASK_TRIED,
     counted_try,
@@ -1277,6 +1278,9 @@ class TurnPipeline:
                 order = action or Action(FREEFORM, acting, foes=foes, board=plan.board)
                 if isinstance(self.ruleset, CompelledTurns) and order.actor in state.entities:
                     resolution = self.ruleset.resolve_compelled(order, state_json, dice)
+                    if resolution is not None and isinstance(data, dict) and data.get("task"):
+                        details = {**resolution.details, TASK_LOST: True}
+                        resolution = replace(resolution, details=details)
                 if resolution is None and action is not None:
                     prepared = self._prepare_action(action, acting_state, calls)
                     resolution = self.ruleset.resolve(prepared, state_json, dice)
@@ -2375,7 +2379,13 @@ class TurnPipeline:
         task_text = ""
         tried = task_try(intent_out, state, acting, self.ruleset, units)
         rolled = resolution is not None and resolution.details.get(TASK_ROLLED) is True
-        keyed = isinstance(tried, tuple) and tried[0].keyed  # needs no roll (D-338)
+        keyed = (  # needs no roll (D-338), but someone who can act
+            isinstance(tried, tuple)
+            and tried[0].keyed
+            and not (resolution is not None and resolution.details.get(TASK_LOST))
+            and self.ruleset.cannot_act(Action(FREEFORM, acting), (acting_state or state).to_json())
+            is None
+        )
         if isinstance(tried, tuple) and (keyed or (rolled and resolution is not None)):
             # Only a roll that happened; its result after any push (D-145).
             success = keyed or resolution.success

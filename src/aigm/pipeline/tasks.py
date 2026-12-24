@@ -36,6 +36,8 @@ TASK_ROLLED = "task_roll"
 """The resolution detail the pipeline sets when a task's own roll resolved: its success."""
 TASK_TRIED = "task_tried"
 """The resolution detail beside it: the ID of the task that was tried."""
+TASK_LOST = "task_lost"
+"""The resolution detail set when the rules took the turn, so the task was never tried."""
 KEYS = (
     "id",
     "name",

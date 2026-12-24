@@ -1067,6 +1067,33 @@ class Pets(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class OpenHold:
+    """A captured ship whose cargo nobody has named yet (D-264)."""
+
+    ship: str
+    """Its place ID."""
+    name: str
+    kind: str
+    """What type of ship it is, in the player's words."""
+    slots: int
+    """The most it can carry."""
+
+
+@runtime_checkable
+class CargoHolds(Protocol):
+    """Optional: ships whose cargo the GM picks and code counts (D-264)."""
+
+    def hold_to_fill(self, state: JSON) -> OpenHold | None:
+        """The captured ship at the party's side whose cargo the GM has still to pick."""
+        ...
+
+    def fill_hold(self, state: JSON, goods: Sequence[object]) -> tuple[list[StateDelta], list[str]]:
+        """Put the ``goods`` the GM picked, each a ``{"goods", "slots"}``, in that ship's hold.
+        Returns the changes and why any of them were refused."""
+        ...
+
+
 @runtime_checkable
 class Sails(Protocol):
     """Optional: ships that sail freely on a map with a chart (D-238). Code outside plans

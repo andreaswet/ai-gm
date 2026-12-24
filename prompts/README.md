@@ -38,6 +38,8 @@ Only the version each role loads is kept; git has the history of earlier ones
 | `spark_examples` v1 | `rows` (a few rows sampled from the pack's `[sparks]` example tables). Follows `sparks` when the pack names examples; never rolled (D-225). |
 | `false_leads` v1 | none. A fragment: code adds it to the narrator's brief with the made sites whose promise code rolled false, in secret, one time in six (D-217). |
 | `torn_maps` v1 | none. A fragment: code adds it to the narrator's brief before one line for each treasure map with pieces missing: the place and the pieces the party holds (D-257). |
+| `hold` v1 | `name`, `kind`, `slots` (the captured ship, its type and its cargo slots). A fragment: code adds it to the narrator's brief while a captured ship lies at the party's side and nobody has said what it carries (D-264). |
+| `hold_report` v1 | `name`, `kind`, `slots`. A fragment: code adds it to the extractor's message, with a `cargo_found` field, at the same time; the ruleset checks the goods against the ship's slots and refuses people as goods (D-264). |
 | `piece` v1 | `count`, `item` (the goal's piece). A fragment, not a template: code fills it and adds it to the narrator's resolution brief when the party is at a site where code hid a piece not yet taken (D-127). |
 | `find` v1 | `item` (the special find's name in the items list), `what` (its category and what code knows of it). A fragment: code adds it to the narrator's brief while a special find the party can see has no name yet (D-134). |
 | `named` v1 | `finds` (each special find here without a name, with what is still open). A fragment: code adds it to the extractor's message, with the `named_finds` field, while such a find is here (D-134). |

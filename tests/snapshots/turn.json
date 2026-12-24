@@ -440,6 +440,27 @@
        },
        "type": "array"
       },
+      "cargo_found": {
+       "description": "Every kind of goods in the captured ship's hold, as the narration shows it. Where it shows too little, pick goods that suit the ship, whose she is and where she was bound. Goods only, never people. An empty list when her hold is empty. Leave this out unless the message lists it under fields open this turn.",
+       "items": {
+        "properties": {
+         "goods": {
+          "description": "What it is, in one to four plain words.",
+          "type": "string"
+         },
+         "slots": {
+          "description": "How many cargo slots it fills.",
+          "type": "integer"
+         }
+        },
+        "required": [
+         "goods",
+         "slots"
+        ],
+        "type": "object"
+       },
+       "type": "array"
+      },
       "crimes": {
        "description": "Crimes the player did this turn.",
        "items": {

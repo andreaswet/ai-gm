@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import json
 
 import pytest
 from test_d20_dr_seafight import SAMPLE
@@ -10,6 +11,9 @@ from test_d20_dr_seafight import _state as _at_sea
 
 from aigm.core import GameState, apply_delta
 from aigm.dice import Dice
+from aigm.llm import Completion, FakeProvider, Usage
+from aigm.memory import MemoryStore
+from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.ruleset import Action, Foe, IntentError
 from aigm.rulesets.d20_dr import D20DR, ships, with_rules_pack
 
@@ -50,6 +54,7 @@ def test_the_panel_waits_beside_the_story_until_the_party_chooses(rs):
     assert shown is not None and shown.docked and shown.heading == "Prize"
     assert [(b.label, b.enabled) for b in shown.buttons] == [
         ("Take command", True),
+        ("Take cargo", False),  # nobody has seen her hold yet
         ("Cast off", True),
         ("Scuttle", True),
     ]
@@ -125,8 +130,9 @@ def test_taking_command_moves_the_crew_the_stores_and_the_party(rs):
     after = _press(rs, state, "prize:command", "adrift")
     new, old = _ship(rs, after, "raven"), _ship(rs, after, "gull")
     assert (new["crew"], new["food"], new["specialists"]) == (9, 4, ["gun_captain"])
-    assert new["broken"] is False and new["hp"] == 20 and new["cargo"] == 0
-    assert old["cargo"] == 3 and not old.get("specialists") and not old.get("sunk")
+    assert new["broken"] is False and new["hp"] == 20
+    assert (new["cargo"], old["cargo"]) == (3, 0)  # what fits comes too
+    assert not old.get("specialists") and not old.get("sunk")
     assert old["food"] == 0  # moved, not copied
     raven = after["entities"]["raven"]
     assert raven["at"] == {"map": "isles", "point": [5, 6]} and "in_sight_of" not in raven
@@ -189,3 +195,115 @@ def test_crew_a_smaller_ship_has_no_room_for_is_told_of_and_counted(rs):
     result = rs.resolve(Action("prize", "ann", {"way": "command"}), full, Dice(1))
     assert "She has no room for 16 of them, who stay behind." in result.details["notes"]
     assert _ship(rs, _press(rs, full, "prize:command", "adrift"), "gull")["crew"] == 20
+
+
+def _fill(rs: D20DR, state: dict, *goods: tuple[object, object]) -> tuple[dict, list[str]]:
+    rows = [{"goods": what, "slots": slots} for what, slots in goods]
+    deltas, refused = rs.fill_hold(state, rows)
+    after = GameState.from_json(copy.deepcopy(state))
+    for delta in deltas:
+        assert rs.validate_delta(delta, after.to_json()), delta
+        after = apply_delta(after, delta)
+    return after.to_json(), refused
+
+
+def test_the_gm_picks_the_goods_once_and_code_counts_them(rs):
+    state = _state(rs)
+    waits = rs.hold_to_fill(state)
+    assert (waits.ship, waits.slots) == ("raven", 8)
+    after, refused = _fill(rs, state, ("sugar", 5), ("rum", 4), ("Rum", 2), ("tar", 0))
+    assert _ship(rs, after, "raven")["hold"] == {"sugar": 5, "Rum": 2}
+    assert refused == [
+        "4 slots of rum don't fit: 3 are left",
+        "tar fills a whole number of slots, 1 or more",
+    ]
+    assert rs.hold_to_fill(after) is None
+    assert _fill(rs, after, ("gold", 1))[1] == ["no captured ship waits for its cargo"]
+    empty, _ = _fill(rs, state)
+    assert _ship(rs, empty, "raven")["hold"] == {} and rs.hold_to_fill(empty) is None
+    for waiting in (_state(rs, theirs={"broken": False}), {**state, "fight": {"foes": []}}):
+        assert rs.hold_to_fill(waiting) is None
+
+
+@pytest.mark.parametrize(
+    "what", ["slaves", "African slaves", "Slave-made sugar", "four prisoners", "Captive", "women"]
+)
+def test_people_are_never_cargo(rs, what):
+    after, refused = _fill(rs, _state(rs), (what, 1))
+    assert "people are never cargo" in refused[0]
+    assert rs.hold_to_fill(after) is not None  # nothing was laid in the hold
+    action = Action("stow_cargo", "ann", {"slots": 1, "what": what})
+    with pytest.raises(IntentError, match="never cargo"):
+        rs.resolve(action, _state(rs), Dice(1))
+
+
+def test_things_made_for_people_may_be_cargo(rs):
+    goods = ("sailors' clothes", "cannons", "women's shoes", "manacles")
+    assert not _fill(rs, _state(rs), *((what, 1) for what in goods))[1]
+
+
+def test_cargo_moves_to_the_partys_hold_as_far_as_it_fits(rs):
+    held = {"cargo": 5, "hold": {"rum": 5}}
+    state, _ = _fill(rs, _state(rs, held), ("sugar", 4), ("Rum", 2))
+    button = next(b for b in rs.panel("ann", state).buttons if b.id == "prize:cargo")
+    assert button.options == (
+        ("all", "As much as fits, from the top"),
+        ("sugar", "Sugar: 3 of 4 slots"),
+        ("Rum", "Rum: 2 slots"),
+    )
+    one = _press(rs, state, "prize:cargo", "Rum")
+    assert _ship(rs, one, "gull")["hold"] == {"rum": 7}
+    assert _ship(rs, one, "raven")["hold"] == {"sugar": 4}
+    assert _ship(rs, one, "gull")["boarded"] == "raven"  # still lashed, to choose again
+    full = _press(rs, one, "prize:cargo", "sugar")
+    assert _ship(rs, full, "gull")["hold"] == {"rum": 7, "sugar": 1}
+    assert _ship(rs, full, "raven")["cargo"] == 3
+    button = next(b for b in rs.panel("ann", full).buttons if b.id == "prize:cargo")
+    assert not button.enabled and button.reason == "Your hold is full"
+    with pytest.raises(IntentError, match="hold is full"):
+        rs.resolve(Action("prize", "ann", {"way": "cargo"}), full, Dice(1))
+
+
+def test_no_cargo_from_an_empty_or_untaken_ship(rs):
+    empty, _ = _fill(rs, _state(rs))
+    for state, why in (
+        (empty, "hold is empty"),
+        (_state(rs), "Nobody has seen"),
+        (_state(rs, theirs={"broken": False, "cargo": 2}), "not given up"),
+    ):
+        with pytest.raises(IntentError, match=why):
+            rs.resolve(Action("prize", "ann", {"way": "cargo"}), state, Dice(1))
+
+
+def test_taking_command_brings_the_cargo_that_fits(rs):
+    held = {"cargo": 6, "hold": {"rum": 6}}
+    state, _ = _fill(rs, _state(rs, held), ("sugar", 5))
+    warned = rs.panel("ann", state).buttons[0].confirm
+    assert "room for 3 of your 6 slots of cargo; the rest stays on The Gull" in warned
+    after = _press(rs, state, "prize:command", "adrift")
+    assert _ship(rs, after, "raven")["hold"] == {"sugar": 5, "rum": 3}
+    assert _ship(rs, after, "gull")["hold"] == {"rum": 3}
+    full, _ = _fill(rs, _state(rs, held), ("sugar", 8))
+    assert "no room for your cargo; it stays on" in rs.panel("ann", full).buttons[0].confirm
+
+
+def test_a_turn_beside_a_captured_ship_fills_her_hold_once(rs):
+    """The narrator is asked to show the hold, and the extractor's report goes through code."""
+    usage = Usage(0, 0, 0.0)
+    found = [{"goods": "sugar", "slots": 3}, {"goods": "captives", "slots": 1}]
+    report = {"deltas": [], "scene": {}, "happened": "", "cargo_found": found}
+    story = FakeProvider([Completion("Her hold smells of sugar.", usage)] * 2)
+    notes = FakeProvider([Completion(json.dumps(report), usage)] * 2)
+    intent = FakeProvider([Completion('{"kind": "freeform"}', usage)] * 2)
+    with MemoryStore(":memory:") as memory:
+        providers = Providers(intent, story, notes)
+        pipeline = TurnPipeline(rs, providers, memory, TurnPrompts.load(), "ann")
+        state = GameState.from_json(_state(rs))
+        first = pipeline.run("I open her hatches.", state, 1)
+        assert _ship(rs, first.state.to_json(), "raven")["hold"] == {"sugar": 3}
+        assert "people are never cargo: captives" in [d.reason for d in first.dropped]
+        second = pipeline.run("I look again.", first.state, 2)
+    assert second.state.entities["raven"].attrs["ship"]["cargo"] == 3
+    asked = ["Her hold has 8 cargo slots" in c.messages[-1]["content"] for c in story.calls]
+    offered = ["- cargo_found" in c.messages[-1]["content"] for c in notes.calls]
+    assert asked == offered == [True, False]

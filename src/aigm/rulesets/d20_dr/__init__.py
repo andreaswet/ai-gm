@@ -10,7 +10,7 @@ the book's own words (D-122); no book text is in this repo.
 from __future__ import annotations
 
 import copy
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -40,6 +40,7 @@ from aigm.ruleset import (
     Helm,
     HitChance,
     IntentError,
+    OpenHold,
     Panel,
     Passage,
     Pick,
@@ -58,6 +59,7 @@ from aigm.rulesets.d20_dr import (
     features,
     fight,
     growth,
+    hold,
     nations,
     notoriety,
     others,
@@ -483,7 +485,9 @@ class D20DR:
                 {
                     "description": "What becomes of a beaten ship lashed to the party's after "
                     "boarding: the party takes command of it (old: what becomes of the "
-                    "party's own ship), casts off from it, or scuttles it.",
+                    "party's own ship), casts off from it, or scuttles it; or it shifts "
+                    "the ship's cargo to its own hold (what: one of the goods, or left out "
+                    "for all that fits).",
                     "properties": {
                         "kind": {"const": "prize"},
                         "params": {
@@ -491,6 +495,7 @@ class D20DR:
                             "properties": {
                                 "way": {"enum": list(prizes.WAYS)},
                                 "old": {"enum": list(prizes.OLD)},
+                                "what": {"type": "string"},
                             },
                         },
                     },
@@ -555,7 +560,8 @@ class D20DR:
                 *self._bribe_schema(),
                 {
                     "description": "Load (slots above 0) or unload (below 0) cargo slots on "
-                    "the party's ship; what it is worth is the GM's call.",
+                    "the party's ship (what: the goods, never people); what it is worth is the "
+                    "GM's call.",
                     "properties": {
                         "kind": {"const": "stow_cargo"},
                         "params": {
@@ -1295,11 +1301,25 @@ class D20DR:
 
     def _prize(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         way, old = action.params.get("way"), action.params.get("old", "adrift")
+        if way == "cargo":
+            summary = prizes.plunder(
+                changes, state, action.actor, action.params.get("what"), self.pack.ships
+            )
+            notes = {"notes": changes.notes}
+            return Resolution(True, summary, deltas=changes.deltas, details=notes)
         pcs, spirits = self._pcs(state, action.actor), self.pack.sea and self.pack.sea.spirits
         summary = prizes.settle(
             changes, state, action.actor, pcs, way, old, self.pack.ships, spirits
         )
         return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
+
+    def hold_to_fill(self, state: JSON) -> OpenHold | None:
+        return prizes.hold_to_fill(Changes(state), state, _heroes(state)[0], self.pack.ships)
+
+    def fill_hold(self, state: JSON, goods: Sequence[object]) -> tuple[list[StateDelta], list[str]]:
+        changes = Changes(state)
+        refused = prizes.fill_hold(changes, state, _heroes(state)[0], goods, self.pack.ships)
+        return changes.deltas, refused
 
     def _own(self, changes: Changes, ship: str, pcs: list[str], captain: str) -> None:
         block = changes[ship].get("ship") or {}
@@ -1400,7 +1420,11 @@ class D20DR:
             None if spot else port,
             course,
             sailing.ahead(course),
-            (*voyage.stores_left(block), *notoriety.facts(self.pack.sea, changes)),
+            (
+                *voyage.stores_left(block),
+                *hold.facts(block),
+                *notoriety.facts(self.pack.sea, changes),
+            ),
             f"{name} can't sail mid-fight"
             if state.get("fight")
             else f"The party is not aboard {name}"
@@ -1521,7 +1545,9 @@ class D20DR:
         return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
 
     def _stow_cargo(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
-        here, block, _ = self._at_rest(action, state, changes)
+        here, block = self._own_ship(action, state, changes)  # one lashed to a prize too
+        if state.get("fight"):
+            raise IntentError("no one shifts cargo mid-fight")
         yard.stow(changes, here, block, action.params)
         return self._done(here, "cargo", changes)
 

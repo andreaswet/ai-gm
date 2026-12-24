@@ -20,4 +20,4 @@
 
 **Why:** after a boarding the ships stayed lashed together, and only the right typed words freed them. This rules out the narrator deciding who owns a ship, a fleet of prizes, and made-up numbers for what the book leaves open.
 
-**Status:** accepted
+**Status:** accepted; cargo amended by D-264

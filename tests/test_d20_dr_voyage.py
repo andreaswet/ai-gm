@@ -9,7 +9,7 @@ import pytest
 
 from aigm.dice import Dice
 from aigm.ruleset import Action, IntentError
-from aigm.rulesets.d20_dr import D20DR, voyage, with_rules_pack, yard
+from aigm.rulesets.d20_dr import D20DR, hold, ships, voyage, with_rules_pack, yard
 from aigm.rulesets.d20_dr.sheet import DAY
 
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "d20_dr-sample"
@@ -277,8 +277,24 @@ def test_cargo_fills_slots_up_to_the_hold(rs):
     assert _ship(done)["cargo"] == 5
     with pytest.raises(IntentError, match="5 of 8"):
         _do(rs, done, "stow_cargo", slots=4)
+    assert _ship(done)["hold"] == {"sugar": 5}
     out = _apply(done, _do(rs, done, "stow_cargo", slots=-5))
     assert _ship(out)["cargo"] == 0
+    both = _apply(done, _do(rs, done, "stow_cargo", slots=2, what="rum"))
+    with pytest.raises(IntentError, match="sugar 5, rum 2; say which"):
+        _do(rs, both, "stow_cargo", slots=-1)
+    with pytest.raises(IntentError, match="say which"):
+        _do(rs, both, "stow_cargo", slots=-3, what="rum")
+    less = _apply(both, _do(rs, both, "stow_cargo", slots=-2, what="Rum"))
+    assert _ship(less)["hold"] == {"sugar": 5}
+
+
+def test_a_hold_from_before_goods_had_names_still_counts(rs):
+    state = _state(rs, cargo=3)
+    block = ships.block(state["entities"]["gull"], rs.pack.ships)
+    assert hold.facts(block) == (("Hold", "3 of 8 full · cargo 3"),)
+    done = _apply(state, _do(rs, state, "stow_cargo", slots=2, what="rum"))
+    assert _ship(done)["hold"] == {"cargo": 3, "rum": 2}
 
 
 def test_specialists_join_and_leave_and_lift_morale(rs):

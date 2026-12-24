@@ -268,7 +268,8 @@ def press(rules: D20DR, actor: str, button: str, option: str | None, state: JSON
         return Action("rest", actor, {"length": button.removeprefix("rest_")}, foes)
     if button.startswith(prizes.BUTTON):
         way = button.removeprefix(prizes.BUTTON)
-        return Action("prize", actor, {"way": way, **({"old": option} if way == "command" else {})})
+        key = {"command": "old", "cargo": "what"}.get(way)
+        return Action("prize", actor, {"way": way, **({key: option} if key else {})})
     if button == "treat":
         return Action("treat", actor, {"target": option}, foes)
     return Action(button, actor, {}, foes)

@@ -1591,7 +1591,8 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .sea-back a { display: inline-block; padding-block: .7rem; }
 .sea-facts { border-block-start: var(--double-rule); padding-block-start: var(--space-3); }
 .sea-facts div { display: flex; justify-content: space-between; gap: var(--space-3); }
-.sea-facts dd { margin: 0; text-align: end; }
+.sea-facts dt { flex: none; }
+.sea-facts dd { margin: 0; text-align: end; text-wrap: balance; }
 .map-details > .sea-panel { margin-block-end: var(--space-5); }
 .sea-page .map-place h2 { font-size: 1.4rem; }
 .map-details[data-picked] .map-place:not([data-shown]) { display: none; }

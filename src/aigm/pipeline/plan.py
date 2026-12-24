@@ -321,8 +321,9 @@ def _upkeep(state: GameState, plans: Sequence[Plan], now: int) -> list[StateDelt
         if _gone(state, plan.foe, unseen):
             record["ended"][plan.id] = BEATEN
             continue
-        if move.after is not None and move.after not in over:
-            continue  # what it follows from waits, so it does too
+        still = move.after in record["live"] and move.after not in record["shown"]
+        if move.after is not None and (still or move.after not in over):
+            continue  # what it follows from waits or is still open, so it waits too
         met = move.final or move.place in here
         if _stopped(state, move, record, unseen):
             record["stopped"].append(move.id)

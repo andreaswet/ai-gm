@@ -288,6 +288,20 @@ def test_an_unseen_move_that_lost_someone_it_needs_changes_nobody() -> None:
     assert "dead" not in state.entities["miller"].attrs
 
 
+def test_what_follows_from_an_open_move_waits_until_it_is_settled() -> None:
+    duel = Move("duel", 2, "ford", "Ada ambushes a rider.", "x", needs=("ada",))
+    death = Move("death", 3, "mill", "Hob is killed for it.", "y", after="duel", dies=("miller",))
+    state = _run((duel, death, END), _people("ford"), 2, 3)
+    assert (_record(state)["done"], _record(state)["live"]) == (["duel"], ["duel"])
+    lost = state.copy()
+    lost.entities["ada"].attrs["dead"] = True
+    lost = _run((duel, death, END), lost, 4)
+    assert _record(lost)["stopped"][:2] == ["duel", "death"]
+    assert "dead" not in lost.entities["miller"].attrs
+    state.scene = Scene("inn", ["pc"])  # nobody stopped it, so both happen
+    assert _run((duel, death, END), state, 4).entities["miller"].attrs["dead"] is True
+
+
 def test_moves_happen_in_the_order_of_their_days_however_far_the_clock_jumps() -> None:
     death = Move("death", 3, "ford", "Hob dies.", "x", dies=("miller",))
     wedding = Move("wed", 2, "mill", "Hob weds.", "y", needs=("miller",))

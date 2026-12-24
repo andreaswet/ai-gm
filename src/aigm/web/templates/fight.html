@@ -4,6 +4,7 @@
 {% from "_waiting.html" import waiting_panel with context %}
 {% from "_abilities.html" import abilities_drawer with context %}
 {% from "_dice_panel.html" import roll_card %}
+{% from "_fight_reasons.html" import explained_by, loose_reasons, pick_reasons %}
 {% from "_story_turn.html" import story_turn %}
 {% block title %}Fight · {{ name|replace("-", " ") }}{% endblock %}
 {% block styles %}<link rel="stylesheet" href="{{ url_for('static', path='/fight3d.css').path }}?v={{ asset_version }}">{% endblock %}
@@ -21,7 +22,7 @@
   <input type="hidden" name="button" value="{{ button.id }}">
   <input type="hidden" name="actor" value="{{ actor or '' }}">
   {% if value is not none %}<input type="hidden" name="option" value="{{ value }}">{% endif %}
-  <button class="button secondary" type="submit"><span>{{ label or button.label }}</span>
+  <button class="button secondary" type="submit"{% if label %}{{ explained_by(button, at) }}{% endif %}><span>{{ label or button.label }}</span>
     {%- if not label and value is not none or chance is defined and chance is not none or roll %}<span class="fight-roll">
       {{- [button.options[0][1] if not label and value is not none else "", (chance ~ "% to hit") if chance is not none and chance is defined else roll]|select|join(" · ") -}}
     </span>{% endif %}</button>
@@ -35,6 +36,7 @@
   <div class="f3-sheet" role="group" aria-label="{{ button.label }}: pick one">
     {% if button.confirm %}<p>{{ button.confirm }}</p>{% endif %}
     <div class="fight-actions">{% for value, label in button.options %}{{ press_form(button, value, label) }}{% endfor %}</div>
+    {{ pick_reasons(button) }}
   </div>
 </details>
 {% elif button.options %}{{ press_form(button, button.options[0][0]) }}
@@ -114,16 +116,7 @@
             {% for pc, pc_name, _ in summary.party %}<a class="chip" data-hero="{{ pc }}" href="{{ url_for('fight_3d', name=name).path }}?actor={{ pc|urlencode }}"{% if pc == actor %} aria-current="true"{% endif %}>{{ pc_name }}</a>{% endfor %}
           </p>
           {% endif %}
-          {% set whys = namespace(rows={}) %}
-          {% for button in panel.buttons if button.enabled %}
-          {% if button.why and whys.rows.setdefault(button.why, []).append(button.label) %}{% endif %}
-          {% for value, label in button.options %}{% set why = button.option_whys[loop.index0] if button.option_whys else "" %}
-          {% if why and whys.rows.setdefault(why, []).append(button.label ~ " · " ~ label) %}{% endif %}
-          {% endfor %}{% endfor %}
-          {% if whys.rows %}
-          <details class="f3-pick f3-aside"><summary>Why these rolls ({{ whys.rows|length }})</summary>
-            <ul class="f3-sheet">{% for why, labels in whys.rows.items() %}<li><strong>{{ labels|join(", ") }}:</strong> <span class="fight-why">{{ why }}</span></li>{% endfor %}</ul></details>
-          {% endif %}
+          {{ loose_reasons(panel.buttons, "f3-pick f3-aside", "f3-sheet") }}
           {% if locked %}
           <details class="f3-pick f3-aside"><summary>Not possible now ({{ locked|length }})</summary>
             <ul class="f3-sheet">{% for button in locked %}<li><strong>{{ button.label }}:</strong> <span class="fight-why">{{ button.reason }}</span></li>{% endfor %}</ul></details>

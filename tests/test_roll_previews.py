@@ -6,17 +6,19 @@ import json
 import re
 import shutil
 import sqlite3
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from jinja2 import Environment, FileSystemLoader
 from test_d20_death import DOWN
 from test_d20_death import _state as death_state
 from test_d20_magic import _state as mage_state
 
-from aigm import registry
+from aigm import registry, web
 from aigm.dice import Dice
-from aigm.ruleset import RollPreview, RollPreviews
+from aigm.ruleset import Button, RollPreview, RollPreviews
 from aigm.rulesets.d20 import fight as fights
 from aigm.session import CampaignSession, fake_providers
 from aigm.web import create_app
@@ -160,10 +162,14 @@ def test_the_play_page_shows_the_roll_on_the_buttons(
     assert '<summary class="button secondary"><span>Attack</span></summary>' in page
     for (_, label), shown in zip(attack.options, attack.option_rolls, strict=True):
         assert f'{label}<span class="fight-roll">{shown}</span>' in page
-    assert '<strong>Attack · Imp:</strong> <span class="fight-why">Boon: prone</span>' in page
+    # The reason sits in the pick and explains its target's button (D-287).
+    line = re.search(
+        r'<p class="fight-why" id="(why-attack-\d+)"><strong>Imp</strong> · Boon: prone</p>', page
+    )
+    assert line and re.search(rf'aria-describedby="[^"]*{line[1]}">Imp', page)
 
 
-def test_reasons_shared_by_several_buttons_fold_into_one_row(
+def test_each_button_with_targets_says_its_own_reason(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path, data = _campaign(tmp_path, prone=False, worn=True)
@@ -172,9 +178,24 @@ def test_reasons_shared_by_several_buttons_fold_into_one_row(
     assert len(rolled) > 1 and len({b.why for b in rolled}) == 1
     assert all(b.roll.endswith(" · bane") and "worn" not in b.roll for b in rolled)
     page = _page(tmp_path, monkeypatch, data)
-    assert "<summary>Why these rolls (2)</summary>" in page
-    labels = ", ".join(b.label for b in rolled)
-    assert f'<strong>{labels}:</strong> <span class="fight-why">{rolled[0].why}</span>' in page
+    assert "Why these rolls" not in page  # every one of them has targets (D-287)
+    for b in rolled:
+        assert f'<p class="fight-why" id="why-{b.id}">{b.why}</p>' in page
+
+
+def test_buttons_pressed_directly_share_one_fold_of_reasons() -> None:
+    templates = Path(web.__file__).parent / "templates"
+    env = Environment(loader=FileSystemLoader(templates), autoescape=True)
+    fold = env.get_template("_fight_reasons.html").module.loose_reasons
+    one, two = (Button(i, i.title(), why="Bane: worn condition") for i in ("shove", "trip"))
+    aimed = replace(one, id="hit", label="Hit", options=(("a", "Imp"), ("b", "Orc")))
+    page = str(fold([one, two, aimed], "fight-locked"))
+    assert "Why these rolls (1)" in page and "<strong>Shove, Trip:</strong>" in page
+    spaced = str(
+        env.get_template("_fight_reasons.html").module.explained_by(replace(aimed, id="a:b c"), 0)
+    )
+    assert spaced == ' aria-describedby="why-a-b_c"'  # a space would split the reference
+    assert "Hit" not in page and "Why" not in str(fold([aimed], "fight-locked"))
 
 
 def test_a_cast_button_shows_the_school_roll_and_a_trick_none() -> None:

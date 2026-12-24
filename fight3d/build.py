@@ -32,7 +32,7 @@ EDITOR = f"Godot_v{VERSION}-stable_linux.x86_64"
 PROGRAM_SHA256 = "f64d4ed19fc9df9440321653fcc80df8c6e365ba7b6de0a29e2cfa9fa71bfeb3"
 TEMPLATE = "web_nothreads_release.zip"
 """The one export template needed. It lies in a 1.2 GB file, so only its part is fetched."""
-TEMPLATE_SHA256 = ""
+TEMPLATE_SHA256 = "1446f79dc12f60ce5d244c39fb6628ec298337ca5c4f91a16491feea72aa1bc9"
 
 
 class Remote(io.RawIOBase):
@@ -138,7 +138,7 @@ def main() -> None:
         # Godot ends well even when a script doesn't compile, so what it says is read too.
         said = ran.stdout + ran.stderr
         if ran.returncode or "ERROR" in said or not (made / "index.pck").is_file():
-            sys.exit(f"Godot could not build the view:\n{said}")
+            sys.exit(f"Godot could not build the view:\n{ran.stderr or said}")
         shutil.rmtree(out, ignore_errors=True)
         out.mkdir(parents=True)
         for name in ("index.js", "index.wasm", "index.pck"):

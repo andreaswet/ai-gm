@@ -9,7 +9,7 @@ extends RefCounted
 const Builder := preload("res://builder.gd")
 
 const SIDE := 1.5
-const WALL := 1.35  ## Walls are cut off at chest height, so nobody stands hidden behind one.
+const WALL := 1.15  ## Walls are cut off at chest height, so nobody stands hidden behind one.
 const STONE := Color("8d8578")
 const WOOD := Color("8a5f3a")
 const DARK_WOOD := Color("5d3f27")
@@ -75,10 +75,10 @@ static func _plain_edge(kind: String) -> Mesh:
 		"wall":
 			out.box(Vector3(SIDE + 0.2, WALL + 0.5, 0.2), Vector3(0, WALL / 2.0 - 0.25, 0), STONE)
 		"window":
-			out.box(Vector3(SIDE + 0.2, 1.15, 0.2), Vector3(0, 0.075, 0), STONE)
+			out.box(Vector3(SIDE + 0.2, 1.0, 0.2), Vector3(0, 0.0, 0), STONE)
 			out.box(Vector3(SIDE + 0.2, 0.15, 0.2), Vector3(0, WALL - 0.075, 0), STONE)
 			for x: float in [-0.7, 0.0, 0.7]:
-				out.box(Vector3(0.12, 0.7, 0.12), Vector3(x, 1.0, 0), DARK_WOOD)
+				out.box(Vector3(0.12, 0.6, 0.12), Vector3(x, 0.8, 0), DARK_WOOD)
 		"door", "open_door":
 			for x: float in [-0.72, 0.72]:
 				out.box(Vector3(0.16, WALL + 0.5, 0.24), Vector3(x, WALL / 2.0 - 0.25, 0), DARK_WOOD)

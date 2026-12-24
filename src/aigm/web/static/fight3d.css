@@ -76,6 +76,7 @@
 
 /* While it is acted out the bar gives way. */
 #fight3d.acting #hud .f3-foot { display: none; }
+#fight3d.close :is(#hud, .f3-hint) { visibility: hidden; } /* a close shot has its own card only */
 .f3-foot[hidden] { display: none; }
 .f3-acting-out .f3-bar { display: flex; align-items: center; gap: var(--space-4); }
 .f3-shot { display: grid; justify-items: center; gap: var(--space-1); inline-size: 22.5rem; text-align: center; }
@@ -90,7 +91,7 @@
 
 .f3-tip { position: absolute; inset: 0 auto auto 0; display: grid; max-inline-size: 20rem; padding: var(--space-2) var(--space-3); font-size: .875rem; pointer-events: none; }
 .f3-tip[hidden] { display: none; }
-.f3-rate, .f3-hint { position: absolute; inset: auto auto 1rem 1rem; padding: 0 var(--space-2); color: var(--muted); font-size: .8125rem; pointer-events: none; }
+.f3-rate, .f3-hint { position: absolute; inset: auto auto 1rem 1rem; padding: .1rem var(--space-2); color: var(--muted); font-size: .8125rem; pointer-events: none; }
 .f3-rate:empty { display: none; }
 .f3-hint { inset: auto 1rem 1rem auto; }
 .f3-cover { position: absolute; inset: 50% auto auto 50%; translate: -50% -50%; display: grid; justify-items: center; gap: var(--space-3); inline-size: min(26rem, 100vw - 2rem); padding: var(--space-6); text-align: center; }

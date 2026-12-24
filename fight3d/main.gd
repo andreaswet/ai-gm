@@ -62,7 +62,7 @@ func _ready() -> void:
 func _light() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.light_color = Color("fff0d6")
-	sun.light_energy = 1.25
+	sun.light_energy = 0.68
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.directional_shadow_max_distance = 90.0
@@ -73,7 +73,7 @@ func _light() -> void:
 	air.background_mode = Environment.BG_CLEAR_COLOR
 	air.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	air.ambient_light_color = Color("b9c6d6")
-	air.ambient_light_energy = 0.55
+	air.ambient_light_energy = 0.4
 	var world := WorldEnvironment.new()
 	world.environment = air
 	add_child(world)
@@ -297,6 +297,7 @@ func _strike(events: Array, at: int, who: Figure, target: Figure) -> void:
 		_hurry = false
 		_host.shot(at)
 		camera.close(who.position, target.position)
+		_clear_sight(who, target)
 		lands = SHOT_LANDS
 		pace = SHOT_LANDS / Figure.BLOW
 	else:
@@ -307,6 +308,7 @@ func _strike(events: Array, at: int, who: Figure, target: Figure) -> void:
 		_fly(who, target, lands)
 	await _wait(lands)
 	if _skip:
+		_everyone_seen()
 		return
 	target.play("flinch" if event.hit else "dodge")
 	_land(at, target)
@@ -320,9 +322,32 @@ func _strike(events: Array, at: int, who: Figure, target: Figure) -> void:
 	await _wait(SHOT_HOLDS if is_shot else 0.3 * _pace)
 	if is_shot:
 		camera.open()
+		_everyone_seen()
 		_host.shot(-1)
 		await _wait(0.25)
 	_hurry = false
+
+
+## Takes away whoever stands between the close shot's camera and the two it shows.
+func _clear_sight(who: Figure, target: Figure) -> void:
+	var eye := camera.close_spot()
+	var middle := (who.position + target.position) / 2.0
+	for other: Figure in figures.values():
+		if other == who or other == target:
+			continue
+		for shown: Vector3 in [who.position, target.position, middle]:
+			var near := Geometry2D.get_closest_point_to_segment(_flat(other.position), _flat(eye), _flat(shown))
+			if near.distance_to(_flat(other.position)) < 0.9 and near.distance_to(_flat(shown)) > 0.5:
+				other.visible = false
+
+
+func _everyone_seen() -> void:
+	for who: Figure in figures.values():
+		who.visible = true
+
+
+func _flat(spot: Vector3) -> Vector2:
+	return Vector2(spot.x, spot.z)
 
 
 ## Something small flies from one to the other and is there when the blow lands.
@@ -403,7 +428,7 @@ func _process(_delta: float) -> void:
 		_pointed = on
 		_host.point(JSON.stringify(on) if on else "")
 		_draw_marks()
-		var live := on.has("who") and fight.targets.has(on.who) or on.has("square") and not _way(on.square).is_empty()
+		var live: bool = on.has("who") and fight.targets.has(on.who) or on.has("square") and not _way(on.square).is_empty()
 		Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if live else Input.CURSOR_ARROW)
 
 

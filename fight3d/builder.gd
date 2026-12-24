@@ -26,10 +26,9 @@ func add(shape: PrimitiveMesh, at: Transform3D, colour: Color, bone := 0) -> voi
 	var arrays := shape.get_mesh_arrays()
 	var first := _points.size()
 	var turn := at.basis.inverse().transposed()
-	var linear := colour.srgb_to_linear()
 	for point: Vector3 in arrays[Mesh.ARRAY_VERTEX]:
 		_points.append(at * point)
-		_colours.append(linear)
+		_colours.append(colour)
 		_bones.append_array([bone, 0, 0, 0])
 		_weights.append_array([1.0, 0.0, 0.0, 0.0])
 	for normal: Vector3 in arrays[Mesh.ARRAY_NORMAL]:

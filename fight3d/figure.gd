@@ -23,7 +23,7 @@ const STEEL := Color("c4c8cc")
 const PARTY := [Color("2f6f8f"), Color("3f8a86"), Color("4b6aa8"), Color("5a8f5f")]
 const FOES := [Color("9c3b2e"), Color("8a4a2a"), Color("7d3550"), Color("a0582f")]
 
-const BLOW := 0.4  ## Seconds from the wind-up to the hit (issue #918).
+const BLOW := 0.35  ## Seconds from the wind-up to the hit: with the way to the server, 0.4 or so (issue #918).
 
 var id := ""
 var party := false

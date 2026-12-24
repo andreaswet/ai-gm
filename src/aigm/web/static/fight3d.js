@@ -181,7 +181,7 @@ function act(next, die) {
   return new Promise((done) => {
     acted = () => {
       acted = null;
-      page.classList.remove("acting");
+      page.classList.remove("acting", "close");
       get("#f3-acting").hidden = true;
       get("#f3-shot").hidden = true;
       done();
@@ -240,6 +240,7 @@ function health(id) {
 
 function shot(at) {
   const open = at >= 0;
+  page.classList.toggle("close", open);
   get("#f3-shot").hidden = !open;
   get("#f3-acting").hidden = open || !acted;
   if (!open) return;

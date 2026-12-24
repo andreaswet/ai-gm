@@ -11,9 +11,11 @@ import pytest
 from fights3d import duel, stand_in
 from test_browser import PASSWORD, Watch, _shot, browser, serving  # noqa: F401
 
+from aigm.core.board import parse_square
 from aigm.web import fight3d
 
 BUILT = fight3d.built()
+real = pytest.mark.skipif(BUILT is None, reason="the 3D view isn't built: python fight3d/build.py")
 READY = "document.querySelector('#fight3d').dataset.state === 'ready'"
 IDLE = "!document.querySelector('#fight3d').matches('.busy, .acting')"
 
@@ -32,13 +34,30 @@ def fights(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
             yield address
 
 
+@pytest.fixture(scope="module")
+def real_fights(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+    """The same with the view as Godot built it."""
+    folder = tmp_path_factory.mktemp("real")
+    for ruleset in ("d20", "d20_dr"):
+        duel(folder, ruleset, ruleset, hp=1)
+    with serving(folder) as address:
+        yield address
+
+
+@pytest.fixture
+def real_page(real_fights: str, browser: object) -> Iterator[object]:  # noqa: F811
+    # Few pixels: without a graphics card the frames would come too slowly.
+    yield from _logged_in(real_fights, browser, device_scale_factor=0.4)
+
+
 @pytest.fixture
 def page(fights: str, browser: object) -> Iterator[object]:  # noqa: F811
     yield from _logged_in(fights, browser)
 
 
-def _logged_in(address: str, chromium: object) -> Iterator[object]:
-    context = chromium.new_context(viewport={"width": 1440, "height": 900}, base_url=address)
+def _logged_in(address: str, chromium: object, **more: object) -> Iterator[object]:
+    size = {"width": 1440, "height": 900}
+    context = chromium.new_context(viewport=size, base_url=address, **more)
     page = context.new_page()
     page.set_default_timeout(10_000)
     watch = Watch(page)
@@ -181,3 +200,82 @@ def test_a_browser_without_3d_is_sent_to_the_flat_board(page: object) -> None:
     page.get_by_text("The fight goes on, on the flat board.").wait_for()
     page.locator("#f3-cannot").get_by_role("link", name="Back to the story").click()
     page.locator("#fight-board").wait_for()
+
+
+# --- the view itself -----------------------------------------------------------------------
+
+
+def _find(page: object, square: str, who: str = "") -> tuple[float, float]:
+    """Where in the window a square lies, or who stands on it. The mouse feels its way: the view
+    says what it points at, and the next try is that many squares nearer."""
+    page.evaluate("""() => {
+      if (window.pointedAt) return;
+      const { point } = fightHost;
+      fightHost.point = (text) => { window.pointedAt = JSON.parse(text || "{}"); point(text); };
+    }""")
+    column, row = parse_square(square)
+    x, y = 550.0, 380.0
+
+    def look(x: float, y: float) -> dict[str, str]:
+        page.mouse.move(x, y)
+        page.wait_for_timeout(100)  # a frame or two, so the view has looked
+        return page.evaluate("window.pointedAt") or {}
+
+    stands = {figure["id"]: figure["at"] for figure in _fight(page)["figures"]}
+    for _ in range(25):
+        at = look(x, y)
+        here = at.get("square") or stands.get(at.get("who"))
+        if here == square:
+            break
+        if here is None:  # past the board's edge
+            x, y = (x + 550) / 2, (y + 380) / 2
+            continue
+        x += (column - parse_square(here)[0]) * 70
+        y += (row - parse_square(here)[1]) * 45
+    # Whoever stands there stands up from the middle of the square.
+    for up in range(0, 140, 20):
+        for side in (0, 25, -25, 50, -50):
+            if look(x + side, y - up) == ({"who": who} if who else {"square": square}):
+                return x + side, y - up
+    raise AssertionError(f"the mouse found no {who or square}")
+
+
+@real
+@pytest.mark.parametrize("ruleset", ["d20", "d20_dr"])
+def test_the_real_view_is_played_with_the_mouse(real_page: object, ruleset: str) -> None:
+    page = real_page
+    _open(page, ruleset)
+    page.mouse.click(*_find(page, "C1"))
+    page.wait_for_function("document.querySelector('#f3-said').textContent.includes('on C1')")
+    page.wait_for_function(IDLE)
+    for _ in range(40):
+        if _fight(page)["map"] is None:
+            break
+        if page.locator("#waiting").count():
+            page.locator("#waiting [data-go-on]").click()
+        elif _fight(page)["targets"].get("orc"):
+            (at,) = (f["at"] for f in _fight(page)["figures"] if f["id"] == "orc")
+            page.mouse.click(*_find(page, at, "orc"))
+            page.wait_for_function("document.querySelector('#fight3d').matches('.busy')")
+        else:
+            page.get_by_role("button", name="End").click()
+        page.wait_for_function(IDLE)
+    page.get_by_role("heading", name="The fight is over").wait_for()
+    _shot(page, "desktop", f"fight3d-real-{ruleset}")
+
+
+@real
+def test_twenty_figures_stay_within_the_limits(real_page: object) -> None:
+    """D-236's starting limits. The frames a second need a real graphics card."""
+    page = real_page
+    page.goto("/fight3d/test")
+    page.wait_for_function(READY, timeout=60_000)
+    page.wait_for_function("+document.querySelector('#fight3d').dataset.draws > 0")
+    most = {"draws": 0, "triangles": 0}
+    for _ in range(4):
+        page.wait_for_timeout(1000)
+        seen = page.evaluate("({ ...document.querySelector('#fight3d').dataset })")
+        most = {key: max(most[key], int(seen[key])) for key in most}
+    _shot(page, "desktop", "fight3d-real-speed")
+    assert most["draws"] <= 1000 and most["triangles"] <= 3_000_000
+    assert sum(path.stat().st_size for path in BUILT.files.values()) < 100_000_000

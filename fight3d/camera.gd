@@ -27,7 +27,7 @@ func _ready() -> void:
 	far = 220.0
 
 
-## Looks at all these at once, straight away.
+## Looks at all these at once, straight away, from as near as shows them all.
 func frame(spots: Array[Vector3]) -> void:
 	if spots.is_empty():
 		return
@@ -35,29 +35,33 @@ func frame(spots: Array[Vector3]) -> void:
 	for spot in spots:
 		box = box.expand(spot)
 	_aim = box.get_center()
-	# Enough distance for the wider of the two sides, seen in the free part of the window.
-	var window := get_viewport().get_visible_rect().size
-	var tall := 2.0 * tan(deg_to_rad(FOV) / 2.0)
-	var across := (box.size.x + 5.0) / (tall * clear_part.size.x * window.x / window.y)
-	var deep := (box.size.z + 5.0) * 0.8 / (tall * clear_part.size.y)
-	_far = clampf(maxf(across, deep), 16.0, FARTHEST)
 	_aim_now = _aim
-	_far_now = _far
 	_part_now = clear_part
+	_far = 16.0
+	while true:
+		_far_now = _far
+		_place()
+		if _far >= FARTHEST or spots.all(_in_sight):
+			return
+		_far += 1.0
 
 
 ## Slides so that all these are in sight; stays put when they are already.
 func ensure(spots: Array[Vector3]) -> void:
-	var window := get_viewport().get_visible_rect().size
-	var room := Rect2(clear_part.position + clear_part.size * 0.06, clear_part.size * 0.88)
-	var middle := Vector3.ZERO
-	var out := false
+	if spots.all(_in_sight):
+		return
+	_aim = Vector3.ZERO
 	for spot in spots:
-		middle += spot / spots.size()
-		var seen := unproject_position(spot + Vector3.UP) / window
-		out = out or is_position_behind(spot) or not room.has_point(seen)
-	if out:
-		_aim = middle
+		_aim += spot / spots.size()
+
+
+## Whether someone who stands there is well inside the free part of the window.
+func _in_sight(spot: Vector3) -> bool:
+	var window := get_viewport().get_visible_rect().size
+	var room := Rect2(clear_part.position + clear_part.size * 0.05, clear_part.size * 0.9)
+	var feet := unproject_position(spot) / window
+	var head := unproject_position(spot + Vector3.UP * 1.9) / window
+	return not is_position_behind(spot) and room.has_point(feet) and room.has_point(head)
 
 
 ## Goes low and close beside two who fight.
@@ -71,6 +75,11 @@ func close(one: Vector3, two: Vector3) -> void:
 	var from := middle + (side * 0.94 + along.normalized() * -0.34) * back + Vector3.UP * 0.75
 	_close = Transform3D(Basis(), from).looking_at(middle + Vector3.DOWN * 0.35)
 	_is_close = true
+
+
+## Where the close shot is taken from.
+func close_spot() -> Vector3:
+	return _close.origin
 
 
 func open() -> void:
@@ -105,6 +114,10 @@ func _process(delta: float) -> void:
 	_part_now.position = _part_now.position.lerp(clear_part.position, soft)
 	_part_now.size = _part_now.size.lerp(clear_part.size, soft)
 	_closeness = move_toward(_closeness, 1.0 if _is_close else 0.0, delta * 4.0)
+	_place()
+
+
+func _place() -> void:
 	var pitch := deg_to_rad(lerpf(45.0, 55.0, inverse_lerp(NEAREST, FARTHEST, _far_now)))
 	var from := Basis(Vector3.UP, _yaw) * Vector3(0, sin(pitch), cos(pitch)) * _far_now
 	var high := Transform3D(Basis(), _aim_now + from).looking_at(_aim_now)

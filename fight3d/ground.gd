@@ -229,7 +229,7 @@ func _land() -> MeshInstance3D:
 			var y := lerpf(lerpf(high[upper + left], high[upper + right], bx), lerpf(high[lower + left], high[lower + right], bx), by)
 			var colour := tint[upper + left].lerp(tint[upper + right], bx).lerp(tint[lower + left].lerp(tint[lower + right], bx), by)
 			var out := maxf(maxf(-x, x - columns), maxf(-z, z - rows))
-			colour = colour.darkened(0.06 * absf(sin(u * 1.7 + v * 2.3) * cos(u * 0.9 - v * 1.1))).srgb_to_linear()
+			colour = colour.darkened(0.06 * absf(sin(u * 1.7 + v * 2.3) * cos(u * 0.9 - v * 1.1)))
 			colour.a = 1.0 if out <= 0.0 else clampf(0.8 * (1.0 - out / RIM), 0.0, 0.8)
 			var at := v * _across + u
 			_heights[at] = y

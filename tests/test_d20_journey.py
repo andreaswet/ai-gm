@@ -298,6 +298,20 @@ def test_a_companion_called_along_counts_for_the_whole_journey() -> None:
     assert not [d for d in on_foot.deltas if d.path == "present"]
 
 
+def test_a_companion_told_to_wait_as_the_party_leaves_is_no_traveller() -> None:
+    state = _at_the_pass()
+    state["entities"]["drigel"].update(RS.new_character({"name": "Drigel"}), companion=True)
+    state["entities"]["p"]["items"] = {"Pony": 1}
+    trip = {"to": "outskirt", "km": 10, "reason": "down the road", "mounted": True}
+    with pytest.raises(IntentError, match="enough mounts"):
+        _go(state, Dice(1), **trip)
+    gone = _go(state, Dice(1), staying=["drigel", "p"], **trip)
+    assert gone.details["travellers"] == ["p"]
+    mine = [(d.path, d.value) for d in gone.deltas if d.target == "drigel"]
+    assert mine == [("stays", "pass_")]
+    assert [d.value for d in gone.deltas if d.path == "present"] == ["drigel"]
+
+
 def test_a_place_named_by_its_name_is_found_and_an_unknown_one_stays_a_name() -> None:
     state = _at_the_pass()
     found = _go(state, Dice(1), to="outskirt ", km=50, reason="near")

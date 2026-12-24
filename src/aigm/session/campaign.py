@@ -2663,6 +2663,7 @@ def use_setting(pipeline: TurnPipeline, setting: SettingPack, state: GameState) 
     pipeline.hidden_plan = setting.plan
     pipeline.curse = setting.curse
     pipeline.endings = setting.endings
+    pipeline.side_stories = setting.side_stories
     pipeline.adventure_kinds = setting.adventure_kinds
     pipeline.secrets = setting.secrets
     pipeline.threats = setting.threats

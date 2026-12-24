@@ -201,6 +201,18 @@ places = { causeway = "A plank road through the reeds, open to anyone." }
 standing = { reed_council = 25 }
 ```
 
+- **Side stories** are optional (D-344): `[[side_stories]]` blocks, written just like endings.
+  Each comes to its end once, whether or not the adventure is over, and the narrator is told on
+  that turn. They need no `[plan]`. When two end together, the second is told a turn later.
+
+```toml
+[[side_stories]]
+id = "heir_home"
+on = { at = { lost_heir = "old_mill" } }
+text = "The heir is home, and the mill wheel turns again."
+standing = { reed_council = 5 }
+```
+
 - **Secrets** are optional: `[[secrets]]` blocks with an `id` (not `s1`, `s2` and so on) and
   a `text` of at most 40 words, a fact that can be found in many ways (D-195). The narrator
   gets one when it shares words with the scene, often from the first turn on, and code keeps

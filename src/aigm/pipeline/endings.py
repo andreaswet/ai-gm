@@ -1,16 +1,19 @@
-"""How a setting pack's adventure can end: code sees which way it went, and the world shows
-it (D-337)."""
+"""How a setting pack's adventure and its side stories can end: code sees which way it went,
+and the world shows it (D-337, D-344)."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
-from aigm.core import GameState
+from aigm.core import CAMPAIGN_TARGET, GameState
 from aigm.core.standing import RELATIONSHIP, STANDING, moved, standing
 from aigm.pipeline.plan import PACK, Plan, end_plan, ended, finished, people_changed, plans_of
 from aigm.pipeline.when import When
 from aigm.ruleset import StateDelta
+
+SIDE = "side_stories"
+"""The campaign's record of side stories that are over."""
 
 
 @dataclass(frozen=True)
@@ -42,8 +45,36 @@ def ending_deltas(
     end = next((e for e in endings if e.on.met(state)), None)
     if end is None or any(over == e.text for e in endings):
         return []
-    deltas = [end_plan(state, PACK, plan.moves, end.text)]
-    deltas += people_changed(state, end.dies, end.goes, end.text)
+    return [end_plan(state, PACK, plan.moves, end.text), *_changed(state, end)]
+
+
+def side_story_deltas(state: GameState, stories: Sequence[Ending]) -> list[StateDelta]:
+    """The first side story that has come to its end and was not over yet, with all it changes.
+    It is apart from the pack's adventure, which goes on or may be over already (D-344)."""
+    over = _over(state)
+    end = next((s for s in stories if s.id not in over and s.on.met(state)), None)
+    if end is None:
+        return []
+    record = {**(state.campaign or {}), SIDE: {**over, end.id: state.turn}}
+    return [StateDelta("set", CAMPAIGN_TARGET, "", record), *_changed(state, end)]
+
+
+def side_story_brief(state: GameState, stories: Sequence[Ending], guide: str) -> str:
+    """Narrator context on the turn a side story ended, after ``guide``."""
+    over = _over(state)
+    lines = [f"- {s.text}" for s in stories if over.get(s.id) == state.turn]
+    return "\n".join(["", guide, *lines]) if lines else ""
+
+
+def _over(state: GameState) -> dict[str, int]:
+    """The turn each side story ended on, by its ID."""
+    record = (state.campaign or {}).get(SIDE)
+    return dict(record) if isinstance(record, dict) else {}
+
+
+def _changed(state: GameState, end: Ending) -> list[StateDelta]:
+    """What ``end`` changes in the world: people, places and standing."""
+    deltas = people_changed(state, end.dies, end.goes, end.text)
     known = state.entities  # one added to the pack later may not be there
     deltas += [
         StateDelta("set", pid, "description", now)

@@ -171,6 +171,7 @@ from aigm.pipeline.free_secrets import (
     Secret,
     offered_secrets,
     secret_deltas,
+    secret_rows,
     secrets_brief,
     secrets_schema,
 )
@@ -606,7 +607,7 @@ class TurnPrompts:
     """Answers a question to the GM, outside the story (D-223)."""
     secrets: str = field(default_factory=lambda: load_fragment("secrets", 1))
     """Unfound secrets that fit the scene, in the narrator's brief (#768)."""
-    secrets_report: str = field(default_factory=lambda: "\n\n" + load_fragment("secrets_report", 1))
+    secrets_report: str = field(default_factory=lambda: "\n\n" + load_fragment("secrets_report", 2))
     """How to report a secret the narration revealed, for the extractor (#768)."""
     ending: str = field(default_factory=lambda: load_fragment("ending", 1))
     """An adventure that ended this turn and what changed, in the narrator's brief (#767)."""
@@ -3054,7 +3055,9 @@ class TurnPipeline:
         seen_plan, bad_plan = plan_deltas(output, new_state, plan_offer)
         dropped += [DroppedDelta(row, reason) for row, reason in bad_plan]
         new_state = _apply_scene(self.ruleset, new_state, seen_plan, turn, extracted, dropped)
-        told, bad_told = secret_deltas(output, new_state, [x.id for x in secret_offer])
+        told, bad_told = secret_deltas(
+            output, new_state, [x.id for x in secret_offer], extractor_narration
+        )
         dropped += [DroppedDelta(row, reason) for row, reason in bad_told]
         new_state = _apply_scene(self.ruleset, new_state, told, turn, extracted, dropped)
         # Lore changed for good, on its own after the rest so the campaign record is current.
@@ -3680,7 +3683,7 @@ OPTIONAL_FIELDS: JSON = {
     "law": LAW_SCHEMA,
     "plan_shown": _ID_LIST,
     "plan_heard": _ID_LIST,
-    SECRETS_FIELD: _ID_LIST,
+    SECRETS_FIELD: secret_rows({"type": "string"}),
     FOCUS: FOCUS_SCHEMA,
     "errands": ERRAND_SCHEMA,
     "freed": FREED_SCHEMA,

@@ -1530,7 +1530,20 @@
       "secrets_found": {
        "description": "Leave this out unless the message lists it under fields open this turn.",
        "items": {
-        "type": "string"
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "quote": {
+          "description": "The narration's words that tell it, copied exactly, at most 30.",
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "quote"
+        ],
+        "type": "object"
        },
        "type": "array"
       },

@@ -7,8 +7,9 @@ Code keeps which are found under ``secrets_found``.
 Each turn the brief gives the narrator at most ``OFFERED`` unfound secrets that fit the
 scene (they share words with the place, the people present or the player's words). On a
 stalled turn (D-193) with none fitting, the move list may offer the first unfound one. The
-extractor names a secret the narration revealed; code marks it found once, only if the
-brief offered it, so it is never offered again (golden rule 7).
+extractor names a secret the narration revealed and quotes it; code marks it found once, only
+if the brief offered it and the quote is in the narration (D-284), so it is never offered
+again (golden rule 7).
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
 from aigm.core import CAMPAIGN_TARGET, GameState, entity_title
+from aigm.pipeline.appointments import QUOTE_LIMIT, _quoted
 from aigm.pipeline.lore import STOP, WORD
 from aigm.ruleset import JSON, StateDelta
 
@@ -79,33 +81,55 @@ def secrets_brief(offer: Sequence[Secret], guide: str) -> str:
     return f"\n{guide}\n" + "\n".join(f"- ({s.id}) {s.text}" for s in offer)
 
 
+def secret_rows(which: JSON) -> JSON:
+    """The field's shape; ``which`` is the schema of an ID."""
+    return {
+        "type": "array",
+        "items": {
+            "type": "object",
+            "required": ["id", "quote"],
+            "properties": {
+                "id": which,
+                "quote": {
+                    "type": "string",
+                    "description": "The narration's words that tell it, copied exactly, "
+                    f"at most {QUOTE_LIMIT}.",
+                },
+            },
+        },
+    }
+
+
 def secrets_schema(offer: Sequence[Secret]) -> JSON:
     if not offer:
         return {}
     listed = "; ".join(f"{s.id}: {s.text}" for s in offer)
     return {
         FIELD: {
-            "type": "array",
+            **secret_rows({"enum": [s.id for s in offer]}),
             "description": f"Secrets the narration revealed to the party ({listed}).",
-            "items": {"enum": [s.id for s in offer]},
         }
     }
 
 
 def secret_deltas(
-    report: object, state: GameState, offer: Collection[str]
+    report: object, state: GameState, offer: Collection[str], narration: str
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
-    """Secrets the extractor says the narration revealed, checked against the offer."""
+    """Secrets the extractor says the narration revealed, checked against the offer and
+    the narration."""
     data = report if isinstance(report, dict) else {}
     rows = data.get(FIELD, [])
     before = (state.campaign or {}).get(FOUND)
     kept = [f for f in before if isinstance(f, str)] if isinstance(before, list) else []
     bad: list[tuple[object, str]] = []
     for row in rows if isinstance(rows, list) else [rows]:
-        if not isinstance(row, str) or row not in offer:
+        info = row if isinstance(row, dict) else {}
+        if info.get("id") not in offer:
             bad.append((row, f"{FIELD} names only secrets the brief offered this turn"))
-        elif row not in kept:
-            kept.append(row)
+        elif not _quoted(info.get("quote"), narration):
+            bad.append((row, "the quote must be words from the narration"))
+        elif info["id"] not in kept:
+            kept.append(info["id"])
     if len(kept) == len(found(state)):
         return [], bad
     value = {**(state.campaign or {}), FOUND: kept}

@@ -17,13 +17,25 @@ that a site's promise is false; only the narrator is told.
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 
 from aigm.core import CAMPAIGN_TARGET, GameState, display_name, entity_title
 from aigm.core.hexes import Hex, distance, neighbours
 from aigm.core.worldmap import Atlas, WorldMap
 from aigm.dice import BACKGROUND, Dice
 from aigm.pipeline.appointments import _quoted
-from aigm.pipeline.charts import AREA, AT, EXACT, LEAD, NEAR_NAME, VAGUE, here_on_map, locate, vague
+from aigm.pipeline.charts import (
+    AREA,
+    AT,
+    EXACT,
+    LEAD,
+    NEAR_NAME,
+    UNHEARD,
+    VAGUE,
+    here_on_map,
+    locate,
+    vague,
+)
 from aigm.ruleset import JSON, StateDelta
 
 SITES = "quest_sites"
@@ -286,6 +298,79 @@ def site_deltas(
         listed = [*campaign.get(FALSE_LEADS, []), *false]
         deltas.append(StateDelta("set", CAMPAIGN_TARGET, "", {**campaign, FALSE_LEADS: listed}))
     return deltas, bad
+
+
+def prep_spots(
+    deltas: list[StateDelta], state: GameState, atlas: Atlas | None, dice: Dice
+) -> list[StateDelta]:
+    """The prep step's new sites with their spots on the map (D-303): in the region they lie
+    in, on its own land near a place code knows, never on another place's hex. One with no
+    free ground there, such as on an island one hex wide, gets no spot. A site with a spot
+    stays off the player's map until it is told of or reached."""
+    out: list[StateDelta] = []
+    placed: dict[str, set[Hex]] = {}
+    for delta in deltas:
+        value = delta.value
+        if (
+            atlas is not None
+            and delta.op == "create"
+            and isinstance(value, dict)
+            and value.get("kind") == "place"
+            and value.get("scale") == "location"
+            and (found := _own_land(state, atlas, str(value.get("inside")))) is not None
+        ):
+            world, land = found
+            free = land - _taken(state, atlas, world) - placed.get(world.id, set())
+            if (kind := value.get("type")) in TYPES:
+                # Only the water beside it: more land there is past its edge or another's.
+                ring = {n for h in land for n in neighbours(h) if world.inside(n)}
+                shore = {n for n in ring if world.is_water(n)}
+                free |= shore - _taken(state, atlas, world) - placed.get(world.id, set())
+                free = {h for h in free if fits(world, h, kind)}
+            if free:
+                label = BACKGROUND + f"site for {value['name']}"
+                (pick,) = dice.roll(1, len(free), label=label)
+                spot = sorted(free)[pick - 1]
+                placed.setdefault(world.id, set()).add(spot)
+                value = {**value, AT: {"map": world.id, "hex": list(spot)}, UNHEARD: True}
+        out.append(replace(delta, value=value))
+    return out
+
+
+def _own_land(state: GameState, atlas: Atlas, region: str) -> tuple[WorldMap, set[Hex]] | None:
+    """The land of a region within ``AREA_HEXES`` steps, without crossing water, of where the
+    region or a place inside it stands."""
+    spots = [
+        found
+        for e in state.entities.values()
+        if e.kind == "place" and region in (e.id, e.attrs.get("inside"))
+        if (found := locate(state, atlas, e.id)) is not None
+    ]
+    if not spots:
+        return None
+    world = spots[0][0]
+    edge = {h for w, h in spots if w.id == world.id and not world.is_water(h)}
+    land = set(edge)
+    for _ in range(AREA_HEXES):
+        edge = {n for h in edge for n in neighbours(h) if world.inside(n)} - land
+        edge = {h for h in edge if not world.is_water(h)}
+        land |= edge
+    return world, {h for h in land if _region(state, atlas, world, h) == region}
+
+
+def told_deltas(state: GameState, narration: str) -> list[StateDelta]:
+    """Prep's sites the narration names, or the party is at, go on the player's map."""
+    chain = {p.id for p in state.place_chain(state.scene.location)}
+    text = narration.casefold()
+    return [
+        StateDelta("set", e.id, UNHEARD, None)
+        for e in state.entities.values()
+        if e.attrs.get(UNHEARD) is True
+        and (
+            e.id in chain
+            or re.search(rf"\b{re.escape((entity_title(e.attrs) or e.id).casefold())}\b", text)
+        )
+    ]
 
 
 def vague_sites(state: GameState) -> list[str]:

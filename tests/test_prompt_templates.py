@@ -104,7 +104,7 @@ SNAPSHOT_CASES = [
     ),
     (
         "prep",
-        7,
+        8,
         {
             "today": "3",
             "party": "Wren",
@@ -138,7 +138,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "sheet.v4.md",
         "sheet_more.v3.md",
         "summary.v1.md",
-        "prep.v7.md",
+        "prep.v8.md",
         "changed.v1.md",
         "round.v1.md",
         "business.v1.md",

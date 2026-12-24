@@ -516,7 +516,15 @@ def test_sailing_on_the_map(server: str, browser: object, size: str) -> None:
         expect(plan).to_contain_text("Course to open water: ")
         page.locator("[data-sea-clear]").tap()
 
-    page.locator('.map-dot[href="#map-place-thorn_landing"]').click()
+    # A dot drawn later that covers this one doesn't take its click (#865).
+    page.evaluate(
+        "() => { const dot = document.querySelector('.map-dot[href$=thorn_landing]');"
+        " const over = dot.cloneNode(); over.hash = '#map-place-thornkey';"
+        " over.style.marginLeft = '12px'; over.id = 'over'; dot.parentElement.append(over); }"
+    )
+    middle = page.locator('.map-dot[href="#map-place-thorn_landing"]').bounding_box()
+    page.mouse.click(middle["x"] + middle["width"] / 2, middle["y"] + middle["height"] / 2)
+    page.evaluate("document.getElementById('over').remove()")
     expect(plan).to_contain_text("Course for Thorn Landing: ")
     expect(plan).to_contain_text("miles, 26 hours · arrives")
     expect(main).to_be_in_viewport()

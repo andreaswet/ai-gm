@@ -29,6 +29,8 @@ AREA = "lead_area"
 the true spot, so the circle never gives the spot away."""
 NEAR_NAME = "lead_near"
 """The area a vague lead names, as the teller put it."""
+UNHEARD = "unheard"
+"""Set by code on a place the prep step made, until the party hears of it (D-303)."""
 NEAR = 8
 """How many hexes away a place still counts as near."""
 MAX_LINES = 8
@@ -39,6 +41,12 @@ def vague(state: GameState, place_id: str) -> bool:
     """Whether the party knows only the area a place lies in (D-217)."""
     entity = state.entities.get(place_id)
     return entity is not None and entity.attrs.get(LEAD) == VAGUE
+
+
+def unheard(state: GameState, place_id: str) -> bool:
+    """Whether the party has yet to hear of a place the prep step made (D-303)."""
+    entity = state.entities.get(place_id)
+    return entity is not None and entity.attrs.get(UNHEARD) is True
 
 
 def locate(
@@ -207,6 +215,7 @@ def _landings(state: GameState, atlas: Atlas, place_id: str) -> list[str]:
         for pid, h in places_on(state, atlas, world, known=True).items()
         if pid != place_id
         and not vague(state, pid)
+        and not unheard(state, pid)
         and (e := state.entities.get(pid)) is not None
         and e.scale != "region"
         and distance(middle, h) <= LANDING

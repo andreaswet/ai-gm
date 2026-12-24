@@ -361,7 +361,9 @@ from aigm.pipeline.sites import (
     map_lines,
     open_leads,
     piece_deltas,
+    prep_spots,
     site_deltas,
+    told_deltas,
     vague_sites,
 )
 from aigm.pipeline.sparks import spark_brief
@@ -585,7 +587,7 @@ class TurnPrompts:
     sheet: PromptTemplate = field(default_factory=lambda: load_prompt("sheet", 4))
     sheet_more: PromptTemplate = field(default_factory=lambda: load_prompt("sheet_more", 3))
     summary: PromptTemplate = field(default_factory=lambda: load_prompt("summary", 1))
-    prep: PromptTemplate = field(default_factory=lambda: load_prompt("prep", 7))
+    prep: PromptTemplate = field(default_factory=lambda: load_prompt("prep", 8))
     """Writes the next adventure (D-195)."""
     question: PromptTemplate = field(default_factory=lambda: load_prompt("question", 1))
     """Answers a question to the GM, outside the story (D-223)."""
@@ -2866,6 +2868,8 @@ class TurnPipeline:
         sharpened, bad_spots = learned_deltas(output, new_state, atlas, extractor_narration)
         dropped += [DroppedDelta(row, reason) for row, reason in bad_spots]
         new_state = _apply_scene(self.ruleset, new_state, sharpened, turn, extracted, dropped)
+        told_of = told_deltas(new_state, narration)  # prep's sites, now on the map (D-303)
+        new_state = _apply_scene(self.ruleset, new_state, told_of, turn, extracted, dropped)
         # Jobs people offer, accepted only in the player's own words (D-064). The giver's
         # standing counts as this turn's report leaves it, a first meeting too (D-219).
         felt_now = apply_deltas(new_state, relation_deltas(output, new_state, pcs)[0])
@@ -3251,6 +3255,7 @@ class TurnPipeline:
         calls.append(LLMCall(PREP, text, u.input_tokens, u.output_tokens, u.cost_usd))
         deltas, bad = prep_deltas(parse_prep(text), state, self.hidden_plan, pcs, now, turn, kinds)
         dropped += [DroppedDelta(row, reason) for row, reason in bad]
+        deltas = prep_spots(deltas, state, self.atlas, dice)
         return _apply_scene(self.ruleset, state, deltas, turn, laid, dropped)
 
     def _story(

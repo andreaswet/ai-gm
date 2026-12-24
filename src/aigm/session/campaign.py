@@ -63,7 +63,7 @@ from aigm.pipeline import (
     turn_seed,
 )
 from aigm.pipeline.bonds import LINE_WORDS, bonds_of, set_bond
-from aigm.pipeline.charts import AREA, AT, locate, vague
+from aigm.pipeline.charts import AREA, AT, locate, unheard, vague
 from aigm.pipeline.companions import BOND, COMPANION
 from aigm.pipeline.deaths import dead
 from aigm.pipeline.deeds import memories
@@ -1854,7 +1854,8 @@ class CampaignSession:
         made = dict(points)
         column = world.percent((1, 0))[0] - world.percent((0, 0))[0]
         for entity in state.entities.values():
-            place = entity.kind == "place"
+            # One the party has yet to hear of stays off it (D-303).
+            place = entity.kind == "place" and not unheard(state, entity.id)
             found = locate(state, atlas, entity.id, known=True) if place else None
             if found is not None and entity.id not in made and AT in entity.attrs:
                 area = entity.attrs.get(AREA) if vague(state, entity.id) else None

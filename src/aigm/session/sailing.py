@@ -14,7 +14,7 @@ from aigm.core import SCENE_TARGET, GameState, Leg, entity_title
 from aigm.core.clock import clock_label
 from aigm.core.terrain import Point, Terrain, distance
 from aigm.core.worldmap import Atlas, WorldMap
-from aigm.pipeline.charts import places_on, vague
+from aigm.pipeline.charts import places_on, unheard, vague
 from aigm.pipeline.companions import travelling_companions
 from aigm.pipeline.deaths import dead
 from aigm.pipeline.extraction import LAST_PLACE
@@ -231,6 +231,7 @@ class Sea:
                 if p not in (self.helm.ship, self.helm.port)
                 and self.state.entities[p].scale == "location"
                 and not vague(self.state, p)
+                and not unheard(self.state, p)
                 and berth(self.state, self.atlas, p) is not None
             ),
             held,

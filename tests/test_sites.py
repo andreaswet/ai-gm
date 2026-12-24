@@ -11,6 +11,7 @@ from aigm.core import CAMPAIGN_TARGET, Entity, GameState
 from aigm.core.delta import apply_delta
 from aigm.core.hexes import distance
 from aigm.core.state import Scene
+from aigm.core.worldmap import Atlas, parse_world_map
 from aigm.dice import BACKGROUND, Dice
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.llm.prompts import load_fragment
@@ -24,6 +25,7 @@ from aigm.pipeline.charts import (
     locate,
     map_brief,
     route_to,
+    unheard,
     with_route,
 )
 from aigm.pipeline.sites import (
@@ -40,7 +42,9 @@ from aigm.pipeline.sites import (
     map_lines,
     open_leads,
     piece_deltas,
+    prep_spots,
     site_deltas,
+    told_deltas,
     vague_sites,
 )
 from aigm.ruleset import Action, StateDelta
@@ -222,6 +226,12 @@ def test_setting_out_for_a_vague_lead_puts_in_at_the_nearest_known_place(
     action = with_route(Action("travel", "pc", {"to": "Pirate Hoard"}), state, pack.atlas)
     assert action.params["to"] == "thorn_landing"  # not the hoard: its spot is unknown
     assert action.route is not None and action.route["to"] == "thorn_landing"
+    # A place prep made nearer the middle isn't where they put in, until they hear of it (D-303).
+    spot = {"map": "isles", "hex": made.value[AREA]["hex"]}
+    secret = {"name": "Hollow", "scale": "location", "at": spot, "unheard": True}
+    hidden = apply_delta(state, StateDelta("create", "hollow", "", {"kind": "place", **secret}))
+    action = with_route(Action("travel", "pc", {"to": "Pirate Hoard"}), hidden, pack.atlas)
+    assert action.params["to"] == "thorn_landing"
     there = replace(state, scene=Scene(location="thorn_landing"))
     for kind in ("travel", "sail"):  # a search in the story, for any ruleset's trip
         assert with_route(Action(kind, "pc", {"to": "Pirate Hoard"}), there, pack.atlas) is None
@@ -432,3 +442,61 @@ def test_a_turn_tells_of_a_torn_map_then_finds_its_pieces(
     assert "Treasure maps in pieces now:" not in asked[0]
     assert "holds 1 of 2 pieces: north corner" in asked[1]
     assert "Pieces of these maps are still missing" in str(providers.narrator.calls[1].messages)
+
+
+def _prepped(state: GameState, pack: SettingPack, *rows: dict, seed: int = 1) -> GameState:
+    """The state with prep's new places, each inside a region unless the row says otherwise."""
+    base = {"kind": "place", "scale": "location", "inside": "thornkey"}
+    deltas = [StateDelta("create", r["name"].lower(), "", {**base, **r}) for r in rows]
+    for delta in prep_spots(deltas, state, pack.atlas, Dice(seed)):
+        state = apply_delta(state, delta)
+    return state
+
+
+def test_a_site_prep_makes_stands_on_its_own_regions_land(pack: SettingPack) -> None:
+    (world,) = pack.atlas.maps.values()
+    for seed in range(12):
+        rows = [
+            {"name": "Mine"},
+            {"name": "Cove", "type": "cove"},
+            {"name": "Hulk", "type": "wreck"},
+        ]
+        state = _prepped(_state(pack), pack, *rows, seed=seed)
+        spots = [locate(state, pack.atlas, sid)[1] for sid in ("mine", "cove", "hulk")]
+        assert len({*spots, *world.places.values()}) == 3 + len(world.places)
+        assert spots[0] in world.feature("Thornkey").hexes and world.is_coast(spots[1])
+        assert fits(world, spots[2], "wreck")
+    # A place inside a town has no spot of its own, nor has one on land with no room.
+    state = _prepped(_state(pack), pack, {"name": "Cellar", "scale": "area", "inside": "gullhaven"})
+    assert "at" not in state.entities["cellar"].attrs
+
+
+def test_a_typed_site_keeps_to_its_regions_ground() -> None:
+    # One row of land with a region near each end: B's half is not for A's hut.
+    lands = {"~": {"type": "sea", "water": True}, "g": {"type": "grass"}}
+    data = {"name": "Row", "hex_size": 1, "unit": "miles", "lands": lands}
+    rows = ["~" * 12, "~" + "g" * 10 + "~", "~" * 12]
+    errors: list[str] = []
+    places = {"a": [1, 1], "b": [7, 1]}
+    world = parse_world_map("row", {**data, "rows": rows, "places": places}, errors)
+    assert world is not None, errors
+    regions = {r: Entity(r, "place", {"name": r, "scale": "region"}) for r in "ab"}
+    row = {"kind": "place", "name": "Hut", "scale": "location", "inside": "a", "type": "hut"}
+    for seed in range(12):
+        (made,) = prep_spots(
+            [StateDelta("create", "hut", "", row)],
+            GameState(entities=dict(regions)),
+            Atlas({"row": world}),
+            Dice(seed),
+        )
+        assert made.value["at"]["hex"][0] <= 4
+
+
+def test_a_site_prep_makes_stays_off_the_players_map_until_told(pack: SettingPack) -> None:
+    state = _prepped(_state(pack), pack, {"name": "Hollow"})
+    assert unheard(state, "hollow")
+    assert told_deltas(state, "The hollows of the island are dark.") == []
+    (told,) = told_deltas(state, "He whispers of the Hollow, inland.")
+    assert not unheard(apply_delta(state, told), "hollow")
+    state.scene.location = "hollow"  # found with no word of it
+    assert [d.target for d in told_deltas(state, "You stop.")] == ["hollow"]

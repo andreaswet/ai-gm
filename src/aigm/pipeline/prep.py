@@ -38,6 +38,7 @@ from aigm.pipeline.plan import (
     written_plans,
 )
 from aigm.pipeline.relations import relationship, step
+from aigm.pipeline.sites import TYPES
 from aigm.ruleset import JSON, StateDelta
 
 ROLE = "prep"
@@ -231,6 +232,7 @@ SCHEMA: JSON = {
                     "name": {"type": "string"},
                     "inside": {"type": "string", "description": "A listed place's ID."},
                     "description": {"type": "string", "description": "One plain line."},
+                    "type": {"enum": sorted(TYPES), "description": "Which it is, if any fits."},
                 },
             },
         },
@@ -431,6 +433,8 @@ def _site_deltas(
                 "scale": scale,
                 "description": about,
             }
+            if isinstance(data.get("type"), str) and data["type"] in TYPES:
+                value["type"] = data["type"]
             if parent.attrs.get("beyond") is True:
                 value["beyond"] = True
             deltas.append(StateDelta("create", sid, "", value))

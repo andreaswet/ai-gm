@@ -25,7 +25,7 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 uvicorn = pytest.importorskip("uvicorn")
 
-from charted import sailing_saltreach  # noqa: E402
+from charted import sail_in_sight, sailing_saltreach  # noqa: E402
 
 from aigm.session import CampaignSession, campaign, fake_providers  # noqa: E402
 from aigm.web import create_app  # noqa: E402
@@ -397,6 +397,48 @@ def test_a_new_job_shows_on_the_jobs_button(server: str, browser: object, size: 
     expect(page.locator("#jobs-news")).to_be_hidden()
     assert watch.problems == []
     page.close()
+
+
+@pytest.mark.parametrize("size", list(SIZES))
+def test_closing_in_on_a_ship_in_sight(server: str, browser: object, size: str) -> None:
+    """Pick a ship in the list or on the map, close in on it, and the GM tells it (D-248)."""
+    sail_in_sight(Path(os.environ["AIGM_DATA_DIR"]), f"chase-{size}")
+    width, height = SIZES[size]
+    page = browser.new_page(viewport={"width": width, "height": height})
+    watch = Watch(page)
+    expect = sync_api.expect
+    page.goto(f"{server}/login")
+    page.fill("input[name=password]", PASSWORD)
+    page.locator("form button[type=submit]").click()
+    page.goto(f"{server}/campaigns/chase-{size}/map")
+    main, plan, chip = (page.locator(css) for css in (".sea-main", ".sea-plan", ".sea-other"))
+    expect(page.locator(".sea-sighted legend")).to_have_text("In sight (1)")
+    expect(chip).to_have_text("1")
+    expect(chip).to_be_in_viewport()
+    pick = page.locator(".sea-sighted input")
+    pick.focus()
+    pick.press("Space")
+    expect(plan).to_contain_text("Closing in on Cog: ")
+    pick.press("Enter")  # a pick is no order to sail
+    expect(main).to_have_text("Set sail")
+    page.locator("[data-sea-clear]").click()
+    expect(pick).not_to_be_checked()
+    chip.click()
+    expect(pick).to_be_checked()
+    expect(plan).to_contain_text(" · alongside Day ")
+    _shot(page, size, "8-chase")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.locator(".sea-main").click()
+    expect(page.locator(".sea-news")).to_have_text("Closing in on Cog")
+    page.wait_for_timeout(300)
+    main.click()
+    expect(main).to_have_text("Sail on")
+    expect(pick).to_be_checked()
+    main.click()
+    page.locator(".sea-speed label", has_text="Fast").click()
+    page.wait_for_url("**#latest-turn", timeout=20_000)
+    page.close()
+    assert not watch.problems
 
 
 @pytest.mark.parametrize("size", list(SIZES))

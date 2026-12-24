@@ -5,23 +5,34 @@ import json
 import random
 import re
 import shutil
+from collections.abc import Iterable
 from dataclasses import replace
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
-from charted import ROOT, charted_saltreach, sailing_saltreach
+from charted import ROOT, charted_saltreach, sail_in_sight, sailing_saltreach
 from fastapi.testclient import TestClient
 from httpx import Response
 
 from aigm.core import Entity, GameState, apply_delta
 from aigm.core.state import Scene
-from aigm.core.terrain import distance
+from aigm.core.terrain import Terrain, distance
 from aigm.dice import Dice
 from aigm.llm.fake import FakeProvider
 from aigm.llm.prompts import load_fragment
 from aigm.pipeline.apply import _apply_checked
 from aigm.pipeline.charts import here_on_map, map_brief
-from aigm.pipeline.passages import berth, course, helm_of, passages_brief, ship_spot, with_way
+from aigm.pipeline.passages import (
+    berth,
+    chase,
+    course,
+    helm_of,
+    passages_brief,
+    ship_spot,
+    with_way,
+)
+from aigm.pipeline.render import _render_scene
 from aigm.pipeline.turn import Providers
 from aigm.ruleset import Action, IntentError, StateDelta
 from aigm.rulesets.d20_dr import D20DR, with_rules_pack
@@ -32,12 +43,17 @@ from aigm.session.settings import SettingPack, SettingPackError
 from aigm.web import create_app
 
 RULES = ROOT / "rules" / "d20_dr-sample"
+CHARTS: dict[str, Terrain] = {}  # of the pack below, by map
+SHIPS = ("trader", "fishers", "pilgrims")  # the sample meetings that lie miles off
 COG = 3 * 50  # the sample ship's speed in hexes, and the book's 50 miles a hex
 
 
 @pytest.fixture(scope="module")
 def pack(tmp_path_factory: pytest.TempPathFactory) -> SettingPack:
-    return charted_saltreach(tmp_path_factory.mktemp("sea") / "saltreach")
+    pack = charted_saltreach(tmp_path_factory.mktemp("sea") / "saltreach")
+    assert pack.atlas is not None
+    CHARTS.update((m.id, m.terrain) for m in pack.atlas.maps.values() if m.terrain)
+    return pack
 
 
 @pytest.fixture(scope="module")
@@ -70,7 +86,7 @@ def _course(pack: SettingPack, rules: D20DR, state: GameState, to: str | None, *
 
 
 def _sail(rules: D20DR, state: GameState, held: dict, seed: int = 5, until: int | None = None):
-    done = rules.sail(state.to_json(), held, seed, until)
+    done = rules.sail(state.to_json(), held, CHARTS[held["map"]], seed, until)
     for delta in done.resolution.deltas:
         state = _apply_checked(rules, state, delta)
     assert state.clock == done.clock
@@ -179,7 +195,11 @@ def test_a_day_ends_even_when_the_ship_arrives_at_midnight(pack: SettingPack, ru
     rules = _calm(0, rules)
     held = _course(pack, rules, _state(pack, rules), "thorn_landing")
     for start in range(DAY):  # find a start that ends the voyage at midnight
-        if rules.arrival(_state(pack, rules, clock=start).to_json(), held) % DAY == 0:
+        if (
+            rules.forecast(_state(pack, rules, clock=start).to_json(), held, CHARTS["isles"])[-1][0]
+            % DAY
+            == 0
+        ):
             break
     after, done = _sail(rules, _state(pack, rules, clock=start), held)
     assert done.stop == "arrived" and done.clock % DAY == 0
@@ -245,16 +265,133 @@ def test_the_day_picks_what_is_met_and_its_ships_are_real(pack: SettingPack, rul
         assert done.resolution.details["met"].startswith(meeting.text)
         assert {e.attrs["ship"]["type"] for e in sighted} == {k for k, _ in meeting.ships}
         sail = "A sail is sighted." in done.resolution.details["notes"]
-        assert sail == (row in ("trader", "fishers"))
+        assert sail == (row in SHIPS)
         assert meeting.text not in " ".join(done.resolution.details["notes"])
-        for ship in sighted:  # it can be fought, and falls behind when the party sails on
+        for ship in sighted:  # it can be fought
             turn = Action("ship_turn", "ann", {"target": ship.id, "moves": ["ahead"], "orders": []})
             if row == "trader":
-                assert rules.resolve(turn, after.to_json(), Dice(1)).deltas
+                fight = rules.resolve(turn, after.to_json(), Dice(1)).deltas
+                assert StateDelta("remove", ship.id, "sighted") in fight  # they are alongside
         gone, _ = _sail(rules, after, gull["course"], seed, done.clock + 1)
-        assert not gone.places_in_sight(gone.place_chain("gull"))
+        # What was beside the ship falls behind; what is miles off stays in sight.
+        still = gone.places_in_sight(gone.place_chain("gull"))
+        assert bool(still) == (row in SHIPS)
         assert all(e.id in gone.entities for e in sighted)
-    assert seen == {"trader", "fishers", "wreckage", "beast"}
+    assert seen == {*SHIPS, "wreckage", "beast"}
+
+
+def _with(state: GameState, mind: str, miles: tuple[int, int], kind: str = "skiff") -> GameState:
+    """The Gull at sea off Gullhaven, with another ship so many miles east and south of it."""
+    chart, unit = CHARTS["isles"], CHARTS["isles"].unit
+    here = OPEN
+    spot = (here[0] + round(miles[0] * unit), here[1] + round(miles[1] * unit))
+    assert chart.open(here, spot)
+    gull = state.entities["gull"].attrs
+    gull.pop("inside", None)
+    gull["at"] = {"map": "isles", "point": list(here)}
+    sighted = {"mind": mind, "heading": 90, "way": [list(spot)], "since": state.clock - HOUR}
+    attrs = {"label": "Other", "scale": "area", "ship": {"type": kind}, "in_sight_of": "gull"}
+    attrs["sighted"] = {**sighted, "unit": ["miles", unit], "seen": ""}
+    state.entities["other"] = Entity("other", "place", attrs)
+    return state
+
+
+OPEN = (1_760_000, 1_040_000)
+"""Open water of the sample map, on its chart."""
+
+
+def _hunt(pack: SettingPack, rules: D20DR, state: GameState) -> dict:
+    helm = helm_of(rules, state, pack.atlas)
+    assert helm is not None and pack.atlas is not None
+    held = chase(state, pack.atlas, helm, "other")
+    assert held is not None
+    return held
+
+
+def _on_water(track: Iterable[tuple[int, int, int]]) -> bool:
+    points = [(x, y) for _, x, y in track]
+    return all(CHARTS["isles"].open(a, b) for a, b in pairwise(points))
+
+
+def test_a_faster_hunter_comes_up_and_a_slower_one_falls_behind(
+    pack: SettingPack, rules: D20DR
+) -> None:
+    rules = _calm(0, rules)
+    for kind, miles in (("skiff", (8, 3)), ("cog", (12, 0))):
+        state = _with(_state(pack, rules), "hunts", miles, kind)
+        # Away from it, to the west. The cog is as fast as the Gull, which is foul-free too.
+        held = _course(pack, rules, state, "gullhaven")
+        after, done = _sail(rules, state, held)
+        ((other, track),) = done.others
+        assert other == "other" and _on_water(track) and track[0][0] == 0
+        if kind == "skiff":
+            assert done.stop == "met"
+            assert done.resolution.details["notes"] == ["Other comes up with The Gull."]
+            assert distance(track[-1][1:], done.track[-1][1:]) <= CHARTS["isles"].unit
+            near = after.places_in_sight(after.place_chain("gull"))
+            assert [e.id for e in near] == ["other"] and "sighted" not in near[0].attrs
+            onward, _ = _sail(rules, after, after.entities["gull"].attrs["ship"]["course"])
+            assert not onward.places_in_sight(onward.place_chain("gull"))
+        else:
+            assert done.stop == "arrived"
+            assert not after.places_in_sight(after.place_chain("gull"))
+
+
+def test_a_ship_that_falls_behind_leaves_the_map_when_it_is_lost(
+    pack: SettingPack, rules: D20DR
+) -> None:
+    state = _with(_state(pack, rules), "holds", (12, 0), "cog")
+    after, done = _sail(_calm(0, rules), state, _course(pack, rules, state, "gullhaven"))
+    ((_, track),) = done.others
+    assert "Other is lost from sight." in done.resolution.details["notes"]
+    assert track[-1][0] == HOUR < done.clock
+    assert not after.places_in_sight(after.place_chain("gull"))
+
+
+def test_the_party_can_run_down_a_slower_ship_and_not_a_faster_one(
+    pack: SettingPack, rules: D20DR
+) -> None:
+    rules = _calm(0, rules)
+    fast = _with(_state(pack, rules), "runs", (4, 2))
+    with pytest.raises(IntentError, match="The Gull can't catch Other"):
+        rules.forecast(fast.to_json(), _hunt(pack, rules, fast), CHARTS["isles"])
+    after, done = _sail(rules, fast, _hunt(pack, rules, fast))
+    assert done.stop == "event" and "Other is lost from sight." in done.resolution.details["notes"]
+    assert after.entities["gull"].attrs["ship"]["course"] is None
+    assert not {"sighted", "in_sight_of"} & after.entities["other"].attrs.keys()
+
+    state = _with(_state(pack, rules), "holds", (4, 2), "cog")
+    held = _hunt(pack, rules, state)
+    forecast = rules.forecast(state.to_json(), held, CHARTS["isles"])
+    after, done = _sail(rules, state, held)
+    assert done.stop == "met" and done.track[-1] == forecast[-1]
+    assert done.resolution.details["notes"] == ["The Gull comes up with Other."]
+    assert after.entities["gull"].attrs["ship"]["course"] is None
+
+
+def test_other_ships_sail_the_same_however_often_the_party_stops(
+    pack: SettingPack, rules: D20DR
+) -> None:
+    rules = _calm(0, rules)
+    rng = random.Random(248)
+    stops = set()
+    for n in range(200):
+        miles = (rng.randint(-9, 9), rng.randint(-9, 9))
+        mind, kind = rng.choice(("hunts", "runs", "holds")), rng.choice(("skiff", "cog"))
+        clock = rng.randrange(DAY)
+        state = _with(_state(pack, rules, clock), mind, miles, kind)
+        closing = rng.random() < 0.5
+        held = _hunt(pack, rules, state) if closing else _course(pack, rules, state, "gullhaven")
+        until = clock + rng.randrange(1, DAY)
+        whole, done = _sail(rules, state, held, n, until)
+        assert all(_on_water(track) for _, track in done.others)
+        cut = state
+        while cut.clock < done.clock:
+            cut, part = _sail(rules, cut, held, n, min(until, cut.clock + rng.randrange(1, 2000)))
+            held = cut.entities["gull"].attrs["ship"]["course"]
+        assert cut.to_json() == whole.to_json() and part.stop == done.stop
+        stops.add((closing, done.stop))
+    assert stops >= {(True, "met"), (True, "event"), (True, "ordered"), (False, "met")}
 
 
 def test_a_ship_met_and_taken_sails_on_from_where_it_was_met(
@@ -384,7 +521,7 @@ def test_why_a_ship_cannot_sail(pack: SettingPack, rules: D20DR) -> None:
     assert helm is not None and helm.refusal == "The party is not aboard The Gull"
     held = _course(pack, rules, state, "thorn_landing")
     with pytest.raises(IntentError, match="not aboard"):
-        rules.sail(ashore.to_json(), held, 1)
+        rules.sail(ashore.to_json(), held, CHARTS["isles"], 1)
     wreck = _state(pack, rules, hp=0)
     assert "derelict" in helm_of(rules, wreck, pack.atlas).refusal  # type: ignore[union-attr]
     assert helm_of(rules, _state(pack, rules, sunk=True), pack.atlas) is None
@@ -568,7 +705,7 @@ def test_a_new_campaign_sails_before_its_first_turn(game: CampaignSession, tmp_p
 def test_the_next_turn_hears_of_the_voyage(game: CampaignSession) -> None:
     clock = game.sea_view().clock  # type: ignore[union-attr]
     game.stop_ship(Order("thorn_landing"), clock, clock + 5 * HOUR)
-    brief = passages_brief(game._latest, load_fragment("sailed", 3))
+    brief = passages_brief(game._latest, load_fragment("sailed", 4))
     assert "- The Gull sails " in brief and "toward Thorn Landing." in brief
     assert passages_brief(None, "x") == ""
     game.play_turn("I ask the crew how it went.")
@@ -752,3 +889,30 @@ def test_the_player_says_who_sails_along(game: CampaignSession, tmp_path: Path) 
     game.stop_ship(Order(), 5 * HOUR, 6 * HOUR)  # out at sea there is no place to be left in
     assert game.latest().sailed[0].endswith("Liv was left behind at sea.")  # type: ignore[union-attr]
     assert "last_place" not in game._state.entities["liv"].attrs
+
+
+def test_a_ship_in_sight_shows_on_the_map_and_can_be_chased(tmp_path: Path) -> None:
+    game = sail_in_sight(tmp_path / "data")
+    view = game.sea_view()
+    assert view is not None
+    (other,) = view.sights
+    assert re.fullmatch(r"\d+ miles? [a-z-]+", other.off)
+    scene = json.loads(_render_scene(game._state))
+    assert scene["places_in_sight"][0]["seen"].startswith(other.off)
+    order = Order(chase=other.id)
+    plan = game.plot(order, view.clock)
+    assert (plan.bound, plan.chase) == (other.name, other.id)
+    voyage = game.voyage(order, view.clock)
+    assert [eid for eid, _ in voyage.others] == [other.id]
+    middle = (view.clock + voyage.track[-1][0]) // 2
+    game.stop_ship(order, view.clock, middle)  # it closes in still, after a stop
+    paused = game.sea_view()
+    assert paused is not None and paused.held is not None and paused.held.chase == other.id
+    with pytest.raises(IntentError, match="no longer in sight"):
+        game.plot(Order(chase="gullhaven"), middle)
+    rest = game.voyage(Order(), middle)
+    assert rest.track[-1] == voyage.track[-1]
+    game.stop_ship(Order(), middle, rest.track[-1][0])
+    met = game.sea_view()
+    assert met is not None and met.stop == "met" and not met.sights and met.tell
+    assert met.lines[-1] == f"The Gull comes up with {other.name}."

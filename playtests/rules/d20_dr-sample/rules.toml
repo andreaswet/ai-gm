@@ -718,11 +718,19 @@ morale = 4
 text = "A slow trader, low in the water, that would rather not be hailed."
 weight = 2
 ships = { cog = 1 }
+mind = "runs"
 
 [sea.meetings.fishers]
 text = "Fishers hauling their nets, with news of the coast."
 weight = 2
 ships = { skiff = "d3" }
+mind = "holds"
+
+[sea.meetings.pilgrims]
+text = "Pilgrims in an old cog, singing, and sure of their way."
+weight = 2
+ships = { cog = 1 }
+mind = "holds"
 
 [sea.meetings.wreckage]
 text = "Broken planks and a floating chest."
@@ -730,6 +738,7 @@ text = "Broken planks and a floating chest."
 [sea.meetings.beast]
 text = "Something huge turns under the keel."
 ships = { sea_beast = 1 }
+mind = "near"
 
 [sea.repair]
 crew = 2

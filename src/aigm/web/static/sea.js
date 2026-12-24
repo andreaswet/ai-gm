@@ -9,14 +9,17 @@ const find = (selector) => panel.querySelector(selector);
 const form = find("form");
 const main = find(".sea-main");
 const others = find(".sea-others");
+const sighted = find(".sea-sighted");
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 const phone = matchMedia("(max-width: 43rem)"); // the map is small there, so it opens zoomed in
 const press = matchMedia("(pointer: coarse)").matches ? "Tap" : "Click";
 const SPEEDS = { Slow: 1, Normal: 2, Fast: 8 }; // game hours a second
-const MOST_ZOOM = 6;
+const CLOSE = 0.25; // that much slower with another ship in sight, when the map is near
+const MOST_ZOOM = 24;
+const LISTED = 4; // more ships in sight than this fold away
 
 let sea = JSON.parse(panel.dataset.sea); // the server's SeaView
-let order = null; // {to, via} as the player plotted it, or null for the course the ship holds
+let order = null; // {to, via} or {chase} as the player plotted it, or null for the course the ship holds
 let course = sea.held; // the CourseView shown
 let voyage = null; // the voyage playing: {track, facts, clock, ...}
 let problem = "";
@@ -28,11 +31,12 @@ let along = ""; // who sails with the party, as the player said when the ship le
 // --- asking the server ---
 
 async function ask(what, more = {}) {
-  const sent = order || { to: "", via: [] };
+  const sent = order || {};
   const body = new URLSearchParams({
     csrf: form.elements.csrf.value,
     to: sent.to || "",
-    via: sent.via.map((p) => p.join(",")).join(" "),
+    via: (sent.via || []).map((p) => p.join(",")).join(" "),
+    chase: sent.chase || "",
     along,
     clock: sea.clock,
     ...more,
@@ -86,6 +90,8 @@ async function sail() {
   course = answer.course;
   voyage = { ...answer, clock: sea.clock, at: 0, last: performance.now() };
   show();
+  sighted.querySelector("details").open = false; // so the button stays in view after a pause
+  if (voyage.others.length) findShip();
   requestAnimationFrame(frame);
 }
 
@@ -93,7 +99,8 @@ function frame(now) {
   if (!voyage || voyage.ended) return;
   const wait = Math.min(1500, now - voyage.last); // a covered window draws no frames
   if (!still.matches || wait >= 1000) {
-    const speed = SPEEDS[form.parentElement.querySelector("[name=speed]:checked").value];
+    const near = layer.querySelector(".sea-other") ? CLOSE : 1;
+    const speed = SPEEDS[form.parentElement.querySelector("[name=speed]:checked").value] * near;
     const end = voyage.track.at(-1)[0];
     voyage.clock = Math.min(end, voyage.clock + (Math.max(0, wait) / 1000) * speed * sea.hour);
     voyage.last = now;
@@ -143,6 +150,7 @@ function place() {
   layer.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`;
   layer.style.setProperty("--zoom", view.zoom);
   box.classList.toggle("is-zoomed", view.zoom > 1);
+  gather();
 }
 
 function zoom(by, x = box.clientWidth / 2, y = box.clientHeight / 2) {
@@ -185,6 +193,58 @@ function drawPoints() {
   }
 }
 
+// The other ships in sight (D-248): numbered as in the list, moving along with a voyage.
+function drawOthers() {
+  const spots = voyage
+    ? voyage.others.filter(([, track]) => track.at(-1)[0] >= voyage.clock).map(([id, track]) => [id, spotOn(track)])
+    : sea.sights.map((each) => [each.id, each.at]);
+  const chips = new Map([...layer.querySelectorAll(".sea-other")].map((chip) => [chip.dataset.id, chip]));
+  for (const [id, at] of spots) {
+    let chip = chips.get(id);
+    chips.delete(id);
+    if (!chip) {
+      chip = document.createElement("span");
+      chip.className = "map-marker sea-other";
+      chip.dataset.id = id;
+      chip.ariaHidden = "true"; // the list says it
+      ship.before(chip);
+    }
+    const n = sea.sights.findIndex((each) => each.id === id);
+    chip.dataset.number = n + 1;
+    chip.title = sea.sights[n]?.name || "";
+    chip.at = at;
+    chip.style.cssText = `--x: ${at[0]}%; --y: ${at[1]}%`;
+    chip.classList.toggle("is-picked", id === picked());
+  }
+  for (const chip of chips.values()) chip.remove();
+  gather();
+}
+
+// Chips that would cover each other show as one, with how many it stands for.
+function gather() {
+  const shown = [];
+  for (const chip of layer.querySelectorAll(".sea-other")) {
+    const [x, y] = [chip.at[0] * box.clientWidth, chip.at[1] * box.clientHeight].map((n) => (n * view.zoom) / 100);
+    const near = shown.find((other) => Math.hypot(other.x - x, other.y - y) < 24);
+    if (near) near.chips.push(chip);
+    else shown.push({ x, y, chips: [chip] });
+    chip.hidden = Boolean(near);
+  }
+  for (const { chips } of shown) {
+    chips[0].textContent = chips.length > 1 ? `×${chips.length}` : chips[0].dataset.number;
+    chips[0].classList.toggle("is-picked", chips.some((chip) => chip.dataset.id === picked()));
+  }
+}
+
+// Where a track of [clock, x, y] marks is at the voyage's clock.
+function spotOn(track) {
+  const after = track.findIndex(([when]) => when > voyage.clock);
+  if (after === 0) return track[0].slice(1);
+  const [a, b] = [track.at(after < 0 ? -1 : after - 1), track.at(after)];
+  const part = b[0] > a[0] ? (voyage.clock - a[0]) / (b[0] - a[0]) : 0;
+  return [a[1] + (b[1] - a[1]) * part, a[2] + (b[2] - a[2]) * part];
+}
+
 // How long a line is on the picture, whose percents are not square.
 function long(line) {
   const shape = picture.naturalHeight / picture.naturalWidth || 1;
@@ -203,10 +263,13 @@ function showVoyage() {
   const at = [a[1] + (b[1] - a[1]) * part, a[2] + (b[2] - a[2]) * part];
   const wake = [...track.slice(0, voyage.at + 1).map((mark) => mark.slice(1, 3)), at];
   draw(at, wake);
-  follow(at);
+  drawOthers();
+  if (layer.querySelector(".sea-other")) centre(at);
+  else follow(at);
   find(".sea-where").textContent = `At sea · ${(part < 1 ? a : b)[3]}`;
   const left = Math.max(0, course.length * (1 - long(wake) / (long(course.line) || 1)));
-  find(".sea-plan").textContent = `${Math.round(left)} ${course.unit} left · arrives ${course.arrival}`;
+  find(".sea-plan").textContent = `${far(Math.round(left))} left · ${there()}`;
+  sighted.querySelector("legend").textContent = inSight();
   const facts = voyage.facts.findLast(([when]) => when <= clock);
   showFacts(facts ? facts[1] : sea.facts);
 }
@@ -230,17 +293,27 @@ function showFacts(facts) {
 
 // --- the panel ---
 
+const there = () => `${course.chase ? "alongside" : "arrives"} ${course.arrival}`;
+const far = (n) => `${n} ${n === 1 ? course.unit.replace(/s$/, "") : course.unit}`;
+const picked = () => (order ? order.chase : course && course.chase) || "";
+
+function inSight() {
+  const many = voyage ? layer.querySelectorAll(".sea-other").length : sea.sights.length;
+  return voyage ? `${many} in sight` : `In sight (${many})`;
+}
+
 // What the page offers now: the main button's words, what it does, and the lines around it.
 function offer() {
-  const bound = course && (course.bound ? `Course for ${course.bound}` : "Course to open water");
-  const plan = course && `${bound}: ${course.length} ${course.unit}, ${course.takes} · arrives ${course.arrival}`;
+  const closing = course && course.chase && `Closing in on ${course.bound}`;
+  const bound = course && (closing || (course.bound ? `Course for ${course.bound}` : "Course to open water"));
+  const plan = course && `${bound}: ${far(course.length)}, ${course.takes} · ${there()}`;
   const hint = `${press} the water to add a point on the way.`;
   const plotting = { hint, plan, open: true };
   const leaving = others.querySelector("input:not(:checked)") && "Leave them and set sail";
   if (moved) return { news: ["The story has moved on."], button: "Show the ship now", act: "load" };
   if (voyage)
     return {
-      news: [`Sailing${course.bound ? ` for ${course.bound}` : ""}`],
+      news: [closing || `Sailing${course.bound ? ` for ${course.bound}` : ""}`],
       button: "Pause",
       act: "stop",
       hint: "Pause to change course.",
@@ -293,6 +366,51 @@ function askWho() {
   );
 }
 others.addEventListener("change", () => show());
+
+// The ships in sight: one pick to close in on, or plain lines when no order can be given.
+function listOthers() {
+  const open = Boolean(now.open);
+  sighted.hidden = !(voyage ? voyage.others : sea.sights).length;
+  sighted.disabled = busy;
+  sighted.classList.toggle("is-sailing", Boolean(voyage));
+  sighted.querySelector("legend").textContent = inSight();
+  sighted.querySelector(".section-note").hidden = !open;
+  const [first, fold] = [sighted.querySelector("div"), sighted.querySelector("details")];
+  const deep = sea.sights.findIndex(({ id }) => id === picked());
+  const what = JSON.stringify([open, deep >= LISTED && deep, sea.sights]);
+  if (sighted.dataset.shown !== what) {
+    sighted.dataset.shown = what;
+    const rows = sea.sights.map(({ id, name, off, does }, i) => {
+      const row = document.createElement(open ? "label" : "p");
+      const [number, words, note] = ["span", "span", "small"].map((tag) => document.createElement(tag));
+      number.className = "sea-number";
+      number.ariaHidden = "true";
+      number.textContent = i + 1;
+      note.textContent = `${off} · ${does}`;
+      words.append(name, " ", note);
+      if (open) {
+        const tick = document.createElement("input");
+        Object.assign(tick, { type: "radio", name: "chase", value: id });
+        row.append(tick);
+      }
+      row.append(number, words);
+      return row;
+    });
+    // A pick from under the fold stands in the open, so the fold can stay shut.
+    const out = deep < LISTED ? rows.slice(0, LISTED) : [...rows.slice(0, LISTED - 1), rows[deep]];
+    const rest = rows.filter((row) => !out.includes(row));
+    const held = sighted.contains(document.activeElement) && document.activeElement.value;
+    first.replaceChildren(...out);
+    fold.hidden = !rest.length;
+    fold.querySelector("summary").textContent = `More in sight (${rest.length})`;
+    fold.querySelector("div").replaceChildren(...rest);
+    if (held) rowOf(held)?.focus();
+  }
+  for (const tick of sighted.querySelectorAll("input")) tick.checked = tick.value === picked();
+}
+const rowOf = (id) => [...sighted.querySelectorAll("input")].find((tick) => tick.value === id);
+sighted.addEventListener("change", (event) => plot({ chase: event.target.value }));
+sighted.addEventListener("keydown", (event) => event.key === "Enter" && event.target.type === "radio" && event.preventDefault());
 others.addEventListener("keydown", (event) => event.key === "Enter" && event.preventDefault()); // it would set sail
 
 let now = {};
@@ -306,8 +424,10 @@ function show() {
     find(".sea-plan").textContent = now.plan || "";
     showFacts(sea.facts);
     draw(sea.at);
+    drawOthers();
   }
   drawPoints();
+  listOthers();
   // Read the plotted course out, but not the miles that tick by.
   find(".sea-says").textContent = voyage ? "" : now.plan || "";
   if (moved) problem = "";
@@ -327,7 +447,7 @@ function show() {
   main.hidden = !now.button;
   main.textContent = now.button || "";
   form.elements.action.value = now.say || "";
-  find("[data-sea-undo]").hidden = !(now.open && order && order.via.length);
+  find("[data-sea-undo]").hidden = !(now.open && order && order.via && order.via.length);
   find("[data-sea-clear]").hidden = !(now.open && order);
   find(".sea-speed").hidden = !now.sailing;
   find(".sea-hint").textContent = now.hint || "";
@@ -429,6 +549,15 @@ box.addEventListener(
   (event) => {
     const dragged = drag && drag.far && event.detail; // a key press on a dot has no detail
     drag = null;
+    const chip = event.target.closest(".sea-other");
+    if (chip && !dragged) {
+      if (chip.textContent.startsWith("×")) {
+        if (view.zoom < MOST_ZOOM) return centreOn(chip.at, 2);
+        return rowOf(chip.dataset.id)?.focus(); // they sail as one: the list tells them apart
+      }
+      if (!busy && now.open) plot({ chase: chip.dataset.id });
+      return;
+    }
     const dot = event.target.closest(".map-dot, .map-area");
     if (dot) event.preventDefault();
     if (dragged) return event.preventDefault();
@@ -468,9 +597,17 @@ box.addEventListener("keydown", (event) => {
   else return;
   event.preventDefault();
 });
+function centreOn(at, by) {
+  zoom(by);
+  centre(at);
+}
+// Show the ship, near enough to tell the others in sight apart.
 function findShip() {
-  if (view.zoom < 3) zoom(3 / view.zoom);
-  centre([parseFloat(ship.style.getPropertyValue("--x")), parseFloat(ship.style.getPropertyValue("--y"))]);
+  const { clientWidth: wide, clientHeight: high } = box;
+  const far = sea.sights.map(({ at }) => Math.hypot((at[0] - sea.at[0]) * wide, (at[1] - sea.at[1]) * high) / 100);
+  const fits = far.length ? (0.3 * Math.min(wide, high)) / Math.max(1, ...far) : 3;
+  const next = far.length ? Math.max(3, fits) : Math.max(3, view.zoom);
+  centreOn([parseFloat(ship.style.getPropertyValue("--x")), parseFloat(ship.style.getPropertyValue("--y"))], next / view.zoom);
 }
 document.querySelector(".sea-tools").addEventListener("click", (event) => {
   const how = event.target.closest("button")?.dataset.zoom;
@@ -484,7 +621,7 @@ if (sea.remedy) ship.hidden = true; // the marker shows the party, which is asho
 show();
 function fit() {
   box.style.setProperty("--shape", picture.naturalWidth / picture.naturalHeight);
-  if (phone.matches) findShip();
+  if (phone.matches || sea.sights.length) findShip();
 }
 if (picture.complete) fit();
 else picture.addEventListener("load", fit);

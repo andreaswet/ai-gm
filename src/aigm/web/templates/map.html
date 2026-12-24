@@ -98,6 +98,13 @@
             <input type="hidden" name="csrf" value="{{ session.csrf }}">
             <input type="hidden" name="after" value="{{ turn }}">
             <input type="hidden" name="action" value="">
+            {# The other ships in sight (D-248). #}
+            <fieldset class="sea-sighted" hidden>
+              <legend></legend>
+              <div></div>
+              <details hidden><summary></summary><div></div></details>
+              <p class="section-note">Pick one to close in on it. Any other course keeps away.</p>
+            </fieldset>
             <fieldset class="sea-others" hidden>
               <legend>Who sails with you?</legend>
               <div></div>

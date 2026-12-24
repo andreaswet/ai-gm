@@ -193,3 +193,19 @@ def test_a_critical_choice_uses_the_fight_after_the_attack() -> None:
 
 def _orc(path: str, value: object) -> StateDelta:
     return StateDelta("set", "orc", path, value)
+
+
+def test_a_beaten_party_comes_to_after_a_while() -> None:
+    # D-302, #840: a hero knocked out in a lost brawl walked on as if nothing had happened.
+    state = _state(hp=20, max_hp=20, attack=19)
+    state["entities"]["pc"]["hp"] = 1
+    for seed in range(60):
+        action = Action("freeform", "pc", foes=(Foe("orc"),))
+        result = RS.resolve_attacks(action, Resolution(True, ""), state, Dice(seed))
+        if result.details.get("came_to"):
+            break
+    assert result.details["came_to"] == ["Wren"]
+    assert StateDelta("add", "@clock", "", 90) in result.deltas
+    assert "only now came to" in RS.narration_brief(result)
+    paths = {d.path: d.value for d in result.deltas if d.target == "pc"}
+    assert paths["hp"] == 1 and paths[fights.KNOCKED_OUT] is False

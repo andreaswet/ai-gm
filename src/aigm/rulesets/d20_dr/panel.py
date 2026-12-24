@@ -22,7 +22,7 @@ from aigm.ruleset import (
     Panel,
     PanelRow,
 )
-from aigm.rulesets.d20_dr import effects, fight, port, prizes, sheet
+from aigm.rulesets.d20_dr import aims, effects, fight, port, prizes, sheet
 from aigm.rulesets.d20_dr.ground import UNIT, Ground
 from aigm.rulesets.d20_dr.sheet import Changes
 
@@ -214,6 +214,8 @@ def panel(rules: D20DR, actor: str, state: JSON) -> Panel | None:
         word = state_word(rules, chars[eid], clock)
         if ground is None or eid not in up:
             return word
+        if aims.running(fight_now or {}, eid):
+            word = "fleeing"  # says enough, whatever else ails them
         word = word.removeprefix("standing, ")  # a condition says enough, and rows are short
         if eid != actor:
             away = ground.feet(actor, eid)
@@ -287,6 +289,8 @@ def press(rules: D20DR, actor: str, button: str, option: str | None, state: JSON
         return port.press(actor, button, option)
     if button.startswith(prizes.BUTTON):
         way = button.removeprefix(prizes.BUTTON)
+        if way == "cast_off" and option == "bring":
+            way = option
         key = {"command": "old", "cargo": "what"}.get(way)
         return Action("prize", actor, {"way": way, **({key: option} if key else {})})
     if button == "treat":

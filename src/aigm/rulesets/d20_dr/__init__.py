@@ -22,6 +22,7 @@ from aigm.core.terrain import Terrain
 from aigm.dice import BACKGROUND, Dice
 from aigm.ruleset import (
     DANGER_WORDS,
+    FOE_BREAKS,
     ITEM_WEAR,
     JSON,
     TYPED,
@@ -53,8 +54,10 @@ from aigm.ruleset import (
 )
 from aigm.rulesets import mishaps, telling
 from aigm.rulesets.d20_dr import (
+    aims,
     captives,
     casting,
+    convoy,
     creation,
     defeat,
     effects,
@@ -180,6 +183,8 @@ NOT_FIGHTERS = ("place", "item")
 DEFAULT_HP = 6
 NO_SHIPWRIGHT = "lets no shipwright work on"
 REST_KINDS = ("short", "long")
+SETTLED: JSON = {"settled": True, "test_label": ""}
+"""Business in port that takes no time: the GM need not tell each piece of it (D-294)."""
 
 
 SENTENCES = {"minor": (10, 1), "serious": (50, 7), "grave": (200, 30)}
@@ -514,7 +519,8 @@ class D20DR:
                     "party's own ship), casts off from it, or scuttles it; or it shifts "
                     "the ship's cargo to its own hold (what: one of the goods, or left out "
                     "for all that fits), searches her cabin and stores, or takes her "
-                    "surviving crew prisoner (crew).",
+                    "surviving crew prisoner (crew). bring: some of the party's crew sail the "
+                    "beaten ship along to sell her in port; as old, the party's own ship.",
                     "properties": {
                         "kind": {"const": "prize"},
                         "params": {
@@ -617,6 +623,11 @@ class D20DR:
                             },
                         },
                     },
+                },
+                {
+                    "description": "Sell the captured ship the party has brought to port, with "
+                    "the cargo aboard her, at the rules' fixed price. Code pays the party.",
+                    "properties": {"kind": {"const": "sell_prize"}, "params": {}},
                 },
                 {
                     "description": "Load (slots above 0) or unload (below 0) cargo slots on "
@@ -913,6 +924,7 @@ class D20DR:
             "pay_officials": self._pay_officials,
             "stow_cargo": self._stow_cargo,
             "sell_cargo": self._sell_cargo,
+            "sell_prize": self._sell_prize,
             "cannons": self._cannons,
             "crew_event": self._crew_event,
             "crew_specialist": self._crew_specialist,
@@ -1432,7 +1444,7 @@ class D20DR:
             summary, taken = prizes.plunder(changes, state, action.actor, what, self.pack)
             told = {"notes": changes.notes, "test_label": "", "slip": [["Taken", taken]]}
             return Resolution(True, summary, deltas=changes.deltas, details=told)
-        pcs, spirits = self._pcs(state, action.actor), self.pack.sea and self.pack.sea.spirits
+        pcs = self._pcs(state, action.actor)
         if way == "cabin":
             summary, found = prizes.search(changes, state, action.actor, pcs, self.pack, dice)
             slip = [["Found", ", ".join(found)]]
@@ -1444,14 +1456,15 @@ class D20DR:
             notes = {"notes": changes.notes, "captured": True, **slip}
             return Resolution(True, summary, deltas=changes.deltas, details=notes)
         summary = prizes.settle(
-            changes, state, action.actor, pcs, way, old, self.pack.ships, spirits
+            changes, state, action.actor, pcs, way, old, self.pack.ships, self.pack.sea
         )
         return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
 
     def _captives(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         here, block = self._own_ship(action, state, changes, ashore=True)
         way, count = action.params.get("way"), action.params.get("count")
-        summary = captives.release(changes, here, block, way, count)
+        away = convoy.away(convoy.brought(changes, block, self.pack.ships))
+        summary = captives.release(changes, here, block, way, count, away)
         told: JSON = {"notes": changes.notes}
         if way == captives.HAND_OVER and self.pack.sea is not None:
             handed = captives.held(block) - captives.held(changes[here]["ship"])
@@ -1523,7 +1536,11 @@ class D20DR:
         if (held := sailing.held_course(changes, here, block)) and not action.params.get("to"):
             return self._set_course(changes, here, block, held)
         sailing.leave_chart(changes, here)
-        voyage.sail_day(self.pack.sea, changes, here, block, action.params, dice, action.route)
+        prize = convoy.brought(changes, block, self.pack.ships)
+        voyage.sail_day(
+            *(self.pack.sea, changes, here, block, action.params, dice, action.route),
+            beside=prize[1] if prize else None,
+        )
         summary = f"{changes.name(here)} sails for a day"
         return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
 
@@ -1580,7 +1597,7 @@ class D20DR:
             course,
             sailing.ahead(course),
             (
-                *sailing.ship_facts(self.pack.sea, self.pack.ships, block),
+                *sailing.ship_facts(self.pack.sea, self.pack.ships, block, changes),
                 *notoriety.facts(self.pack.sea, changes),
             ),
             f"{name} can't sail mid-fight"
@@ -1648,7 +1665,8 @@ class D20DR:
         if why := nations.refuses(changes, here, "sells no stores to"):
             return Resolution(False, why)
         voyage.provision(changes, here, action.params)
-        cost = trade.stores_cost(self.pack.sea, block, action.params) if self.pack.sea else 0
+        crewed = convoy.everyone(changes, block, self.pack.ships)
+        cost = trade.stores_cost(self.pack.sea, crewed, action.params) if self.pack.sea else 0
         purse = self._purse(action, state, changes, here)
         had = purse.silver()
         purse.pay(cost, "that much")
@@ -1682,12 +1700,19 @@ class D20DR:
         return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
 
     def _paid(
-        self, what: str, changes: Changes, purse: Purse, had: int, *got: tuple[str, str]
+        self,
+        what: str,
+        changes: Changes,
+        purse: Purse,
+        had: int,
+        *got: tuple[str, str],
+        days: bool = False,
     ) -> Resolution:
-        """What the ship got in port and what it cost, as the strip the player sees too."""
+        """What the ship got in port and what it cost, as the strip the player sees too. The
+        GM tells at once what took ``days``."""
         cost = had - purse.silver()
         rows = [list(row) for row in got] + [["Paid", f"{cost:,} silver"]] * bool(cost)
-        told = {"notes": changes.notes, "test_label": "", "slip": rows}
+        told = {**SETTLED, "settled": not days, "notes": changes.notes, "slip": rows}
         return Resolution(True, what, deltas=changes.deltas, details=told)
 
     def _repair_ship(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
@@ -1699,13 +1724,14 @@ class D20DR:
         purse = self._purse(action, state, changes, here)
         had = purse.silver()
         yard.mend(sea.repair, changes, here, block, action.params, purse)
+        convoy.mended(changes, here, self.pack.ships, block, had - purse.silver())
         now = ships.block(changes[here], self.pack.ships) or block
         got = {
             "hull": ("Hull", f"{now['hp']} of {now['max_hp']}"),
             "armor": ("Armor", "Mended"),
             "careen": ("Hull", "Cleaned"),
         }[action.params.get("work", "hull")]
-        return self._paid(f"{changes.name(here)}: repairs", changes, purse, had, got)
+        return self._paid(f"{changes.name(here)}: repairs", changes, purse, had, got, days=True)
 
     def _upgrade_ship(
         self, action: Action, state: JSON, changes: Changes, dice: Dice
@@ -1752,8 +1778,25 @@ class D20DR:
             return Resolution(False, why)
         purse, what = self._purse(action, state, changes, here), action.params.get("what")
         sold = trade.sell(sea, block, what, action.params.get("slots"), purse)
-        told = {"notes": changes.notes, "pays_most": 0, "test_label": "", "slip": [["Sold", sold]]}
+        told = {**SETTLED, "pays_most": 0, "notes": changes.notes, "slip": [["Sold", sold]]}
         summary = f"{changes.name(action.actor)} sells cargo"
+        return Resolution(True, summary, deltas=changes.deltas, details=told)
+
+    def _sell_prize(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+        here, block, sea = self._at_rest(action, state, changes)
+        if not yard.in_port(changes, here):
+            raise IntentError("a ship is sold in port")
+        prize = convoy.brought(changes, block, self.pack.ships)
+        why = nations.refuses(changes, here, "buys nothing from")
+        if why := why or (port.refuses(changes, here, prize[0]) if prize else ""):
+            return Resolution(False, why)
+        purse = self._purse(action, state, changes, here)
+        eid, silver, back, lost = convoy.sell(sea, changes, here, self.pack.ships, purse)
+        name = convoy.title(changes, eid)
+        crew = f"{back} back aboard" + (f", {lost} left" if lost else "")
+        slip = [["Sold", f"{name} · {silver:,} silver"], ["Crew", crew]]
+        told = {**SETTLED, "pays_most": 0, "notes": changes.notes, "slip": slip}
+        summary = f"{changes.name(action.actor)} sells {changes.name(eid)}"
         return Resolution(True, summary, deltas=changes.deltas, details=told)
 
     def _cannons(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
@@ -2018,8 +2061,9 @@ class D20DR:
         here, block, sea = self._at_rest(action, state, changes)
         pcs = [pc for pc in self._pcs(state, action.actor) if pc in changes]
         purse = self._purse(action, state, changes, here)
-        shared = yard.share_plunder(sea.spirits, block, pcs, action.params, purse)
-        told = {"notes": changes.notes, "test_label": "", "slip": [["Shared", shared]]}
+        crewed = convoy.everyone(changes, block, self.pack.ships)
+        shared = yard.share_plunder(sea.spirits, crewed, pcs, action.params, purse)
+        told = {**SETTLED, "notes": changes.notes, "slip": [["Shared", shared]]}
         summary = f"{changes.name(here)}: the plunder is divided"
         return Resolution(True, summary, deltas=changes.deltas, details=told)
 
@@ -2115,6 +2159,7 @@ class D20DR:
             for foe in foes:
                 seafight.enemy_turn(sail, foe, here)
         going = seafight.end_round(sail)
+        convoy.rescue(changes, state, here, self._pcs(state, action.actor), self.pack.ships)
         for foe in sail.fight["foes"]:
             if foe in changes and not sail.able(foe) and not sail.spot(foe).get("gone"):
                 notoriety.beaten(sea, changes, foe, self._pcs(state, action.actor))
@@ -2354,7 +2399,9 @@ class D20DR:
         if ground is not None:
             if not started:
                 self._watch(state, changes, action.actor)  # before a newcomer is placed
-            ground.place([*here, *(f.id for f in _roster(fight_now, foes, changes))])
+            roster = [f.id for f in _roster(fight_now, foes, changes)]
+            ground.place([*here, *roster])
+            fight_now = aims.settle(self.pack, changes, fight_now, ground, roster)
             details = base.details
             going = phase == "after" and (
                 details.get("refused") is True
@@ -2370,7 +2417,7 @@ class D20DR:
             if phase == "after" and not going:
                 fight_now = targets.remember(fight_now, action, base, [f.id for f in foes], here)
             if phase == "after" and not going:
-                self._morale(changes, _roster(fight_now, foes, changes), dice)
+                self._morale(changes, _roster(fight_now, foes, changes), dice, ground, fight_now)
             if foes_act:
                 picks = _defence_picks(base, phase)
                 # The foes acting now, and after the action the party too, have had their turn.
@@ -2476,16 +2523,39 @@ class D20DR:
             and char.get("surrendered") is not True
         )
 
-    def _morale(self, changes: Changes, foes: list[Foe], dice: Dice) -> None:
+    def _morale(
+        self,
+        changes: Changes,
+        foes: list[Foe],
+        dice: Dice,
+        ground: Ground | None,
+        fight_now: JSON,
+    ) -> None:
         """Foes test morale when half their group is down, their leader falls, or a lone foe
         is down to a third of its HP. A foe tests once a fight. ``foes`` is everyone who has
-        fought the party in this fight, so earlier casualties still count."""
+        fought the party in this fight, so earlier casualties still count. One with a
+        breaking point from the setting flees at that point instead (D-198). On a board
+        those who flee run first (:func:`aims.get_away`)."""
+
+        def flee(eid: str) -> None:
+            changes.notes.append(f"{changes.name(eid)} loses heart and flees.")
+            if ground is None or eid not in ground.at:
+                changes.set(eid, "fled", True)
+            else:
+                fight_now["aims"][eid] = {"aim": aims.RUN}
+
         down = [f for f in foes if not sheet.can_fight(changes[f.id], changes.clock)]
         standing = [f for f in foes if self._standing(changes, f.id)]
         leader_down = any(changes[f.id].get("leader") is True for f in down)
         group = len(foes) > 1 and (len(down) * 2 >= len(foes) or leader_down)
+        if ground is not None:
+            aims.get_away(changes, ground, fight_now)
         for foe in standing:
             char = changes[foe.id]
+            if char.get(FOE_BREAKS):
+                if not aims.running(fight_now, foe.id) and aims.broken(char, leader_down):
+                    flee(foe.id)
+                continue
             morale = char.get("morale")
             if type(morale) is not int or char.get("morale_tested") is True:
                 continue
@@ -2498,10 +2568,13 @@ class D20DR:
             if total <= morale:
                 continue
             (way,) = dice.roll(1, 6, label=f"{changes.name(foe.id)} breaks")
-            fled = way <= self.pack.flee_up_to
-            changes.set(foe.id, "fled" if fled else "surrendered", True)
-            word = "flees" if fled else "surrenders"
-            changes.notes.append(f"{changes.name(foe.id)} loses heart and {word}.")
+            if way <= self.pack.flee_up_to:
+                flee(foe.id)
+            else:
+                changes.set(foe.id, "surrendered", True)
+                changes.notes.append(f"{changes.name(foe.id)} loses heart and surrenders.")
+        if ground is not None:
+            aims.all_gone(changes, ground, fight_now)
 
     def _foes_attack(
         self,
@@ -2519,14 +2592,15 @@ class D20DR:
         actor when nothing sets anyone apart, :mod:`targets`), who rolls to defend each; an
         area attack strikes every player character ``here``. A hit on the actor uses up
         the next defence pick; with ``ask`` a hit with none left pauses. On a board a foe
-        first walks to where it can strike (:meth:`_foe_closes_in`)."""
+        first walks as its aim says (:meth:`_foe_moves`)."""
         actor = action.actor
         rows: list[JSON] = []
         for foe in foes:
             options = fight.foe_attacks(changes[foe.id], self.pack)
             up = self._standing(changes, foe.id)
             if up and not self._skipping(changes[foe.id], changes.clock):
-                if self._foe_treats(changes, foe.id, dice):
+                running = aims.running(fight_now, foe.id)  # no time to stop for its wounds
+                if not running and self._foe_treats(changes, foe.id, dice):
                     continue
             for _ in range(fight.per_round(changes[foe.id])):
                 if not self._standing(changes, foe.id) or self._skipping(
@@ -2538,7 +2612,9 @@ class D20DR:
                 face, able = order[0][0] if order else actor, options
                 if ground is not None:
                     wanted = [pc for pc, _ in order]
-                    face, able = self._foe_closes_in(changes, ground, foe.id, wanted, options)
+                    face, able = self._foe_moves(
+                        changes, ground, fight_now, foe.id, wanted, options
+                    )
                     if not able:
                         break
                 why = dict(order).get(face, "")
@@ -2619,6 +2695,27 @@ class D20DR:
             for p in (actor, *others)
             if (ground is None or p in ground.at) and sheet.awake(changes[p], changes.clock)
         ]
+
+    def _foe_moves(
+        self,
+        changes: Changes,
+        ground: Ground,
+        fight_now: JSON,
+        foe: str,
+        wanted: list[str],
+        options: list[FoeAttack],
+    ) -> tuple[str, list[FoeAttack]]:
+        """Walk a foe as its aim says (:mod:`aims`). Returns whom it faces and which of its
+        attacks get there."""
+        feet = [fight.attack_feet(self.pack, ground.move, o) for o in options]
+        target = None
+        if foe in ground.at:
+            steps = self.steps_left(changes, ground, foe)
+            target = aims.move(changes, ground, fight_now, foe, wanted, feet, steps)
+        if target is None:
+            return self._foe_closes_in(changes, ground, foe, wanted, options)
+        reaches = [bool(target) and ground.in_range(foe, target, limit) for limit in feet]
+        return target, [o for o, ok in zip(options, reaches, strict=True) if ok]
 
     def _foe_closes_in(
         self,
@@ -2902,6 +2999,34 @@ class D20DR:
     def tells_now(self, before: JSON, now: JSON, results: list[Resolution]) -> bool:
         """At the end of a round or at a big moment (D-253)."""
         return telling.round_over(before, now) or telling.big_moment(before, now)
+
+    def resolve_compelled(self, action: Action, state: JSON, dice: Dice) -> Resolution | None:
+        """What a hero who is out cold does instead of what the player wrote (D-302): nothing
+        while a fight goes on or someone else in the party is awake, else lie there until the
+        first of them comes to."""
+        changes = Changes(state)
+        me, now = action.actor, changes.clock
+        if me not in changes or sheet.is_dead(changes[me]) or not sheet.is_out(changes[me], now):
+            return None
+        fight_now = bool(state.get("fight"))
+        if action.kind == "rest" or (fight_now and action.kind != "freeform"):
+            return None  # a rest passes the time anyway, and `resolve` refuses the others
+        here = [pc for pc in panel.party_here(state, me) if pc in changes]
+        if fight_now or any(sheet.awake(changes[pc], now) for pc in here):
+            return Resolution(False, f"{changes.name(me)} is out cold and does nothing")
+        living = [pc for pc in here if not sheet.is_dead(changes[pc])]
+        out = {pc: changes[pc]["out_until"] for pc in living if sheet.is_out(changes[pc], now)}
+        first = min(out, key=lambda pc: out[pc])
+        minutes = (out[first] - now) // sheet.MINUTE
+        changes.tick(out[first] - now)
+        while_ = f"{minutes} minutes" if minutes > 1 else "a minute" if minutes else "a few moments"
+        return Resolution(
+            True,
+            f"{changes.name(me)} is out cold and does nothing of what was meant. After {while_} "
+            f"{changes.name(first)} comes to, right where they lay, and can act from the next "
+            "turn on",
+            deltas=changes.deltas,
+        )
 
     def cannot_act(self, action: Action, state: JSON) -> str | None:
         return self._cannot_act(action.actor, Changes(state))

@@ -17,6 +17,7 @@ the ship types under ``[ships.<id>]``:
   beast: it closes in and rams, and dies at 0 HP) and ``never_yields`` (its crew never tests
   morale, so it never surrenders; nor does a ``monster``). ``crew_min``, ``crew_max`` and
   ``cargo`` may be left out (0) for beasts.
+- ``price``: what one in good shape sells for as a prize (D-293); left out, nobody buys one.
 - ``wind`` (with the wind rules): ``normal``, ``close`` (full speed close to the wind) or
   ``none`` (not moved by the wind at all); ``oars``: hexes it can always move, wind or not.
 
@@ -69,6 +70,8 @@ KEYS = frozenset(
         "upgrades",
         "sunk",
         "boarded",
+        "brings",
+        "sells",
         "lies",
         "voyage",
         "course",
@@ -116,6 +119,8 @@ class ShipType:
     wind: str = "normal"
     oars: int = 0
     traits: frozenset[str] = frozenset()
+    price: int = 0
+    """What one in good shape sells for, or 0 when nobody buys one (D-293)."""
     loot: str = ""
     """What kind of prize it is, see ``loot``."""
 
@@ -177,6 +182,7 @@ def read(data: Mapping[str, Any]) -> dict[str, ShipType]:
             wind=str(row.get("wind", "normal")),
             oars=_whole(row, "oars", where, 0) if "oars" in row else 0,
             traits=frozenset(traits),
+            price=_whole(row, "price", where, 0) if "price" in row else 0,
             loot=str(row.get("loot", "")),
             **guns,
         )
@@ -261,7 +267,7 @@ def _value_ok(key: str, value: object, types: Mapping[str, ShipType]) -> bool:
         return isinstance(value, list) and all(isinstance(place, str) for place in value)
     if key in ("sunk", "broken"):
         return type(value) is bool
-    if key == "boarded":
+    if key in ("boarded", "brings"):
         return value is None or isinstance(value, str)
     if key == "lies":  # how the ship it is lashed to lies: see :func:`seafight.beside`
         return (
@@ -278,6 +284,8 @@ def _value_ok(key: str, value: object, types: Mapping[str, ShipType]) -> bool:
     whole = ("careened", "prize_at", "shared_at", "spirits", "captives", "willing", "unshared")
     if key in whole:
         return type(value) is int and value >= 0
+    if key == "sells":
+        return value is None or type(value) is int and value >= 0
     if key == "luck":
         return type(value) is int and value >= 0
     if key == "songs":

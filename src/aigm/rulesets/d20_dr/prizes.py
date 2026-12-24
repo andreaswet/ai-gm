@@ -9,7 +9,7 @@ isn't taken can only be cast off from.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from aigm.core import decks
@@ -19,6 +19,7 @@ from aigm.core.state import IN_SIGHT_OF, LAST_PLACE, SIGHTED
 from aigm.ruleset import JSON, Button, IntentError, Panel, ShipHold, StateDelta
 from aigm.rulesets.d20_dr import (
     captives,
+    convoy,
     hold,
     loot,
     notoriety,
@@ -28,8 +29,7 @@ from aigm.rulesets.d20_dr import (
     ships,
     yard,
 )
-from aigm.rulesets.d20_dr.purse import UNSHARED
-from aigm.rulesets.d20_dr.sea import STORES, Spirits
+from aigm.rulesets.d20_dr.sea import STORES, Sea, Spirits
 from aigm.rulesets.d20_dr.sheet import ROUND, Changes
 from aigm.rulesets.d20_dr.ships import ShipType
 
@@ -39,16 +39,11 @@ if TYPE_CHECKING:
     from aigm.rulesets.d20_dr.pack import RulesPack
 
 BUTTON = "prize:"
-WAYS = ("command", "cast_off", "scuttle", "cargo", "cabin", "crew")
+WAYS = ("command", "cast_off", "bring", "scuttle", "cargo", "cabin", "crew")
 ALL = "all"
 """The option of the cargo button that takes everything that fits."""
-OLD = ("adrift", "scuttle")
+OLD = ("adrift", "scuttle", "bring")
 """What becomes of the party's old ship when it takes command of a prize."""
-_CREWS = (
-    *("specialists", "shanties", "songs", "boons", "luck", "morale"),
-    *("prize_at", "shared_at", "spirits", UNSHARED, *captives.KEYS),
-)
-"""What a ship's block says of its crew, which goes with them to another ship."""
 
 
 @dataclass(frozen=True)
@@ -178,14 +173,17 @@ def ship_holds(changes: Changes, state: JSON, actor: str, pack: RulesPack) -> tu
     if state.get("fight") or mine not in changes:
         return ()
     pair, out = lashed(changes, state, actor, pack.ships), []
+    along = (changes[mine].get("ship") or {}).get(convoy.BRINGS)
     for eid in changes.ids():
-        place, beside = changes[eid], pair is not None and eid == pair.other
+        place = changes[eid]
+        beside = eid == along or pair is not None and eid == pair.other
         if not (beside or eid == mine or place.get(IN_SIGHT_OF) == mine):
             continue
         block = ships.block(place, pack.ships)
         if block is None or block.get("sunk") or not block["cargo_max"]:
             continue
-        captured, laden = beside and pair is not None and pair.taken, block.get("laden", 0)
+        captured = eid == along or beside and pair is not None and pair.taken
+        laden = block.get("laden", 0)
         # A count from before goods had names is no hold to fill.
         fresh = "hold" not in block and not block["cargo"] and "laden" not in block
         kind, known = loot.kind_of(pack.sea, pack.ships, block), "hold" in block and not laden
@@ -454,6 +452,25 @@ def panel(state: JSON, actor: str, pack: RulesPack) -> Panel | None:
     held = [f"{pair.theirs['cargo']} cargo"] if pair.theirs["cargo"] else []
     held += [f"{survivors} crew"] if survivors else []
     still = [f"Still aboard: {', '.join(held)}."] if held else []
+    before = convoy.brought(changes, pair.block, pack.ships)
+    crew, silver = convoy.strong(pair.block, before), 0
+    if pack.sea is not None:
+        silver = convoy.worth(pack.sea, pack.ships, pair.block, pair.theirs)
+        hers, _ = convoy.cargo(pack.sea, pair.block, pair.theirs)
+    left = f" and leaves {_title(changes, before[0])} adrift" if before else ""
+
+    if lost := convoy.homeless(pair.block, before):
+        left += f". {lost} more on it have no room with you and leave"
+
+    def bringing(whom: str, need: int) -> str:
+        return f"Bringing {whom} in takes {need} of your {crew} crew{left}."
+
+    no_sale = why or wreck or convoy.why_not(pack.ships, crew, pair.theirs)
+    along = not convoy.why_not(pack.ships, crew, pair.block)
+    stay = convoy.split(crew, pair.block, pair.theirs)
+    old_ship = [bringing(mine, stay)]
+    if gone := max(0, crew - pair.theirs["crew_max"]):
+        old_ship.append(f"{gone} of them leave when {mine} is sold.")
     buttons = (
         # What has been taken already is no choice any more, so its button is gone.
         *((_cargo_button(pair, why, pack),) if _no_cargo(pair) != _EMPTY else ()),
@@ -476,16 +493,36 @@ def panel(state: JSON, actor: str, pack: RulesPack) -> Panel | None:
             "Take command",
             not (why or wreck),
             why or wreck,
-            (("adrift", f"Yes, and leave {mine} adrift"), ("scuttle", f"Yes, and sink {mine}")),
+            (
+                *((("bring", f"Yes, and bring {mine} in"),) if along else ()),
+                ("adrift", f"Yes, and leave {mine} adrift"),
+                ("scuttle", f"Yes, and sink {mine}"),
+            ),
             confirm=" ".join(
                 [
                     f"Her hull is {pair.theirs['hp']} of {pair.theirs['max_hp']}.",
                     *_lost_by_command(pair, mine),
+                    *(old_ship if along else []),
                     *unseen,
                 ]
             ),
         ),
-        Button(BUTTON + "cast_off", "Cast off"),
+        # Whoever neither sails nor sinks her casts off, so that is where selling her is asked.
+        Button(BUTTON + "cast_off", "Cast off")
+        if no_sale
+        else Button(
+            BUTTON + "cast_off",
+            "Cast off",
+            options=(("bring", "Yes, and bring her in"), ("adrift", "Yes, and leave her adrift")),
+            confirm=" ".join(
+                [
+                    f"She is {convoy.shape(pair.theirs)[0]} and sells for {silver:,} silver in "
+                    f"port{', cargo included' if hers else ''}.",
+                    bringing("her", convoy.hands(pair.theirs)),
+                    *unseen,
+                ]
+            ),
+        ),
         Button(
             BUTTON + "scuttle",
             "Scuttle",
@@ -493,6 +530,11 @@ def panel(state: JSON, actor: str, pack: RulesPack) -> Panel | None:
             why,
             (("yes", f"Yes, sink {other}"),),
             confirm=" ".join([*still, *unseen]) or "Nothing is left aboard.",
+        ),
+        *(
+            (Button(BUTTON + "bring", "Bring her in", False, no_sale),)
+            if no_sale and not (why or wreck) and convoy.hull(pack.ships, pair.theirs)
+            else ()
         ),
     )
     return Panel("Prize" if pair.taken else "Lashed together", (), buttons, docked=True)
@@ -506,7 +548,7 @@ def settle(
     way: object,
     old: object,
     types: Mapping[str, ShipType],
-    spirits: Spirits | None,
+    sea: Sea | None,
 ) -> str:
     """Do what the party chose, and return it in one line."""
     pair = lashed(changes, state, actor, types)
@@ -521,39 +563,63 @@ def settle(
         raise IntentError(why)
     if way == "command" and pair.theirs["hp"] <= 0:
         raise IntentError(f"{other} is a derelict and can't sail")
-    who = changes.name(actor)
+    along = pair.theirs if way == "bring" else pair.block if old == "bring" else None
+    if along is not None and way in ("bring", "command"):
+        crew = convoy.strong(pair.block, convoy.brought(changes, pair.block, types))
+        if why := convoy.why_not(types, crew, along):
+            raise IntentError(why)
+    who, spirits = changes.name(actor), sea and sea.spirits
     for ship in (pair.mine, pair.other):
         _set(changes, ship, boarded=None)
     changes.tick(ROUND)
     if way == "command":
-        take(changes, pair, pcs, actor, spirits)
+        if old == "bring":  # another prize goes first, so that her hands are back
+            convoy.part(changes, pair.mine, types)
+            pair = replace(pair, block=ships.block(changes[pair.mine], types) or pair.block)
+        take(changes, pair, pcs, actor, spirits, old == "bring")
         if old == "scuttle":
             sink(changes, pair.mine)
-        else:
+        elif old == "adrift":
             changes.notes.append(f"{mine} is left adrift.")
         _go(changes, state, pair.other, pair.mine)
         return f"{who} takes command of {other}"
     if way == "scuttle":
         sink(changes, pair.other)
+    if way == "bring":
+        convoy.man(changes, pair.mine, pair.other, types)
+        if spirits is not None:
+            yard.crew_event(spirits, changes, pair.mine, "prize")
     _go(changes, state, pair.mine, pair.other)
+    if way == "bring":
+        return f"{who} sends hands to bring {other} in"
     return f"{who} scuttles {other}" if way == "scuttle" else f"{mine} casts off from {other}"
 
 
 def take(
-    changes: Changes, pair: Lashed, pcs: list[str], captain: str, spirits: Spirits | None
+    changes: Changes,
+    pair: Lashed,
+    pcs: list[str],
+    captain: str,
+    spirits: Spirits | None,
+    bring: bool = False,
 ) -> None:
-    """The party's crew mans the prize, and the prize's crew is put aboard the old ship."""
+    """The party's crew mans the prize, and the prize's crew is put aboard the old ship; or
+    with ``bring`` some of the party's crew sail the old ship along, and the others get boats."""
     mine, theirs = pair.block, pair.theirs
-    crew, behind = pair.fits, mine["crew"] - pair.fits
+    behind = mine["crew"] - pair.fits
+    if bring:
+        behind = convoy.split(mine["crew"], mine, theirs)
+    crew = mine["crew"] - behind
     blocks = [dict(changes[ship]["ship"]) for ship in (pair.mine, pair.other)]
-    crews = [{key: block.pop(key) for key in _CREWS if key in block} for block in blocks]
+    crews = [{key: block.pop(key) for key in convoy.CREWS if key in block} for block in blocks]
     stores = {store: mine[store] for store in STORES if store in mine}
     old, new = blocks
     freed = captives.carry_over(crews[0], theirs, changes.notes)
     ashore = theirs["crew"] + behind + freed  # whoever isn't aboard the prize
-    crew_left = min(ashore, mine["crew_max"])
+    crew_left = behind if bring else min(ashore, mine["crew_max"])
     rest, cargo, moved = hold.move(mine, theirs)
-    left = {**old, **crews[1], **dict.fromkeys(stores, 0), **rest, "crew": crew_left}
+    beaten = {} if bring else crews[1]
+    left = {**old, **beaten, **dict.fromkeys(stores, 0), **rest, "crew": crew_left}
     changes.set(pair.mine, "ship", left)
     manned = {**new, **crews[0], **stores, **cargo, "crew": crew, "broken": False}
     changes.set(pair.other, "ship", manned)
@@ -573,10 +639,13 @@ def take(
         changes.notes.append(f"Cargo brought over: {hold.words(moved)} (slots).")
     if rest["hold"]:
         changes.notes.append(f"Cargo with no room, left behind: {hold.words(rest['hold'])}.")
-    if behind:
+    if bring:
+        convoy.follow(changes, pair.other, pair.mine, behind)
+    elif behind:
         changes.notes.append(f"She has no room for {behind} of them, who stay behind.")
     if boats := ashore - crew_left:
-        changes.notes.append(f"{boats} don't fit on {changes.name(pair.mine)} and take to boats.")
+        why = "are put off" if bring else f"don't fit on {changes.name(pair.mine)}"
+        changes.notes.append(f"{boats} {why} and take to boats.")
     if crew < theirs["crew_min"]:
         changes.notes.append(f"She is short-handed: she needs {theirs['crew_min']}.")
     if spirits is not None:

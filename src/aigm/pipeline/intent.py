@@ -17,6 +17,7 @@ from aigm.pipeline.unread import ALSO_WORDS
 from aigm.ruleset import (
     CREATURE_WORDS,
     DANGER_WORDS,
+    FOE_AIM,
     FOE_BREAKS,
     FOE_DISTANCE_MAX,
     FOE_PURPOSE,
@@ -440,7 +441,7 @@ def place_foe_deltas(
             free.remove(same)
             deltas.append(StateDelta("set", same, START_FOE, kind))
             deltas.append(StateDelta("set", same, WAITING_FOE, here))
-            for key in (FOE_PURPOSE, FOE_BREAKS):  # what the setting gave it (D-198)
+            for key in (FOE_PURPOSE, FOE_BREAKS, FOE_AIM):  # what the setting gave it (D-198)
                 if key in foe.attrs:
                     deltas.append(StateDelta("set", same, key, foe.attrs[key]))
             continue

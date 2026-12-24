@@ -45,7 +45,7 @@ def test_cargo_sells_at_the_packs_price_and_the_dearest_is_listed_first(rs):
     state = _port(rs, **HOLD)
     sell = _buttons(rs, state)["port:sell"]
     assert sell.roll == "3 slots · 480 silver" and sell.go == "Sell"
-    assert [label for _, label in sell.options] == ["Sell everything", "Bog amber", "Barley"]
+    assert [label for _, label in sell.options] == ["Sell all cargo", "Bog amber", "Barley"]
     assert sell.option_lists[0][-1] == ("Total", "3 slots · 480 silver")
     after, told = _press(rs, state, "port:sell", "*")
     assert _silver(after) == 1480 and _ship(after)["cargo"] == 0

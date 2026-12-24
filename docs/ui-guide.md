@@ -227,15 +227,18 @@ characters.
   worth, the dearest first (D-264, D-268). Above them is "Take everything", or "Take the most
   valuable" when not all fits; it opens a pop-up that lists what the player gets and the total,
   with "Cancel" and "Take". The questions before taking
-  command and scuttling say only what is lost. There is no "At a glance".
+  command and scuttling say only what is lost. There is no "At a glance". "Cast off" asks whether to
+  bring her in, with her state, what she sells for and how many of the crew it takes; when it can't be done it
+  is one press, and the reason stands under "Not possible now" (D-293).
 - While the party's ship lies in port the tool row has "Port" instead of "Wounds" (D-292). Its
   drawer opens with one line, "Silver: 1,240", and a button for each thing the ship can use
-  now, six at most: "Sell cargo", "Mend ship" (hull, armor and cleaning), "Take on stores",
+  now, six at most: "Sell cargo" ("Sell prize", or "Sell" when there are both; D-293), "Mend ship" (hull, armor and cleaning), "Take on stores",
   "Upgrade ship", "Share silver" and "Wounds". A button with nothing to do is not there; one that costs too much
   is under "Not possible now" with its price. Every row to pick says what it costs or brings. A
   pop-up lists the goods, an upgrade's effects or who gets what before it happens, its last row
   is the sum, and its button says "Sell", "Buy" or "Share". After a press the turn shows a strip with what the
-  ship got and "Paid 2,000 silver".
+  ship got and "Paid 2,000 silver". What takes no time is settled with no words from the GM and comes back to the
+  open drawer, with that strip's words as its first line; mending takes days, so the GM tells it at once (D-294).
 - Loot lies under the latest turn: a line per owner with what they leave, then "Take all". One owner
   has a button per thing beside it; with more owners those sit behind "Take one thing (6)", since the
   lines already say it all (D-190, D-291).
@@ -244,7 +247,9 @@ characters.
 - A turn that finds or takes something without a test shows a strip with only that ("Captured 9
   crew"), no "Test" and no "Result" (D-290).
 - The ship's own list has a line for prisoners aboard ("Prisoners: 9 of 10 · 3 would join"), after
-  her cannons and only when there are any (D-290).
+  her cannons and only when there are any (D-290). A prize that sails along has the next line
+  ("Prize: The Raven · damaged · 150 silver"; D-293). Selling her opens a pop-up with her state, her
+  cargo if there is any, and one price.
 - On a phone, the Play page's top shows the party as portrait cards (portrait,
   HP bar, the ruleset's first other bar such as WP, name). The story then opens
   with one small line with the time and place, above the place's description,
@@ -281,7 +286,8 @@ characters.
 - Smallest text 13 px (`0.8125rem`) on a phone.
 - Every control works with the keyboard and has a label. After a button
   press, focus goes to the latest turn, so its result is read out first.
-  Two exceptions: a press that only walked, with the hero still to act and no dice rolled,
+  Three exceptions: a press in the Port drawer that comes back to it, where the focus is on the line
+  that says what it did, and on the latest turn once the drawer closes (D-294); a press that only walked, with the hero still to act and no dice rolled,
   goes to the fight board (D-244), or on the 3D fight page keeps the focus where it was; and a change on the Inventory page needs no turn, so focus
   stays on the thing and a status line says what changed (D-250). A telling that arrives by
   itself takes no focus on the 3D fight page (D-259).

@@ -2,9 +2,10 @@
 
 When the narration puts something between the party and a way on (a guard at a gate, a
 locked door, a drop), the extractor reports it under ``in_the_way``: ``what`` it is, what
-would get ``past`` it, optionally the place it ``bars`` and ``who`` holds it. Code keeps it
-on the party's place under ``in_the_way``, which only code writes, beside the place's
-tasks, and refuses a move past it as it does for a task that blocks the way on (D-179).
+would get ``past`` it, the place it ``bars``, picked from the saved places nearby or ``new``
+(D-301), and optionally ``who`` holds it. Code keeps it on the party's place under
+``in_the_way``, which only code writes, beside the place's tasks, and refuses a move past
+it as it does for a task that blocks the way on (D-179).
 
 It opens only by code: the intent step names the obstacle the player works at and ``how``
 the action meets it (``roll``, ``met`` or ``no``); a roll that succeeded opens it at once, a
@@ -30,6 +31,10 @@ KEPT = 8
 """The most rows a place keeps, open or dealt with; the oldest dealt with go first."""
 WHAT_WORDS = 10
 PAST_WORDS = 15
+NEW = "new"
+"""What an obstacle ``bars`` when the way it shuts leads to no saved place (D-301)."""
+NEARBY_MAX = 20
+"""The most saved places offered for ``bars``."""
 HOWS = ("roll", "met", "no")
 
 BARRIER_SCHEMA: JSON = {
@@ -46,6 +51,31 @@ BARRIER_SCHEMA: JSON = {
         },
     },
 }
+
+
+def nearby(state: GameState) -> list[str]:
+    """The saved places an obstacle here may shut the way to, nearest first: those inside
+    the party's place, those beside it, and so on out to the regions, then those inside one
+    of these, for an obstacle met where the party arrives this turn."""
+    chain = [p.id for p in state.place_chain(state.scene.location)]
+    places = [e for e in state.entities.values() if e.kind == "place" and e.id not in chain]
+    found = [e.id for around in (*chain, None) for e in places if e.attrs.get("inside") == around]
+    found += [e.id for around in found for e in places if e.attrs.get("inside") == around]
+    return list(dict.fromkeys(found))[:NEARBY_MAX]
+
+
+def barrier_schema(state: GameState) -> JSON:
+    """``BARRIER_SCHEMA`` for this turn: ``bars`` is asked for, as one of the places nearby."""
+    item = BARRIER_SCHEMA["items"]
+    bars = {"enum": [*nearby(state), NEW]}
+    return {
+        **BARRIER_SCHEMA,
+        "items": {
+            **item,
+            "required": [*item["required"], "bars"],
+            "properties": {**item["properties"], "bars": bars},
+        },
+    }
 
 
 def _rows(state: GameState, place: str | None) -> list[JSON]:
@@ -86,7 +116,7 @@ def barrier_lines(state: GameState) -> str:
     for _, row in open_barriers(state):
         barred = state.entities.get(row.get("bars") or "")
         where = entity_title(barred.attrs) if barred is not None else None
-        line = f"- {row['id']}: {row['what']}; it bars {where or 'the way on'}"
+        line = f"- {row['id']}: {row['what']}; it bars {where or 'the way to somewhere new'}"
         lines.append(f"{line}; what gets past it: {row['past']}")
     return "\n".join(lines)
 
@@ -117,6 +147,7 @@ def barrier_deltas(
         info = row if isinstance(row, dict) else {}
         what, past = _line(info.get("what"), WHAT_WORDS), _line(info.get("past"), PAST_WORDS)
         bars, who = info.get("bars"), info.get("who")
+        bars = None if bars == NEW else bars
         eid = re.sub(r"[^a-z0-9]+", "_", (what or "").lower()).strip("_")[:40]
         barred = state.entities.get(bars) if isinstance(bars, str) else None
         if what is None or not eid:
@@ -213,24 +244,17 @@ def gone_deltas(state: GameState) -> list[StateDelta]:
 def barrier_refusal(before: GameState, now: GameState, to: str) -> str | None:
     """Why the party can't move to ``to``: an open obstacle where the turn began (D-192).
     ``now`` holds this turn's changes, so one dealt with this turn bars nothing. One that
-    names a place bars that place and all inside it; another bars the way on as a blocking
-    task does (D-179): a new place, or another place beside this one. The way back, to the
-    place the party came from, stays open unless an obstacle names it."""
+    names a place bars that place and all inside it; another bars only the way to a place
+    not saved when the turn began (D-301)."""
     if to not in now.entities:
         return None
-    back = to == before.scene.came_from
     goes = {p.id for p in now.place_chain(to)}
     for place in before.place_chain(before.scene.location):
         for row in _rows(now, place.id):
             if row.get("status") != "open":
                 continue
-            around = place.attrs.get("inside")
-            onward = to not in before.entities or (around in goes and to != around)
-            if (
-                row["bars"] in goes
-                if "bars" in row
-                else (place.id not in goes and onward and not back)
-            ):
+            unseen = to not in before.entities and place.id not in goes
+            if row["bars"] in goes if "bars" in row else unseen:
                 past = f"; what gets past it: {row['past']}" if row.get("past") else ""
                 return f"something is in the way: {row['what']}{past}"
     return None

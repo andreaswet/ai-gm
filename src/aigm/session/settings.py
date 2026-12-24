@@ -41,6 +41,8 @@ from aigm.pipeline.tables import ROW_LIMIT, Asked, Row, Table
 from aigm.pipeline.threats import Threat
 from aigm.ruleset import (
     BREAK_POINTS,
+    FOE_AIM,
+    FOE_AIMS,
     FOE_BREAKS,
     FOE_DISTANCE_MAX,
     FOE_PURPOSE,
@@ -120,6 +122,9 @@ class StartFoe:
     breaks: str = ""
     """When they give up the fight: one of ``BREAK_POINTS``, or empty for the rules' own
     morale (D-198)."""
+    aim: str = ""
+    """How they move on a fight board: one of ``FOE_AIMS``, or empty for what their weapon
+    says (D-310)."""
     joins: int = 1
     """The fight round they join in, hidden until then and striking by surprise (D-208)."""
 
@@ -1312,6 +1317,7 @@ def foe_entities(prefix: str, foes: Sequence[StartFoe], party_size: int) -> list
                         **({START_DISTANCE: foe.distance} if foe.distance else {}),
                         **({FOE_PURPOSE: foe.purpose} if foe.purpose else {}),
                         **({FOE_BREAKS: foe.breaks} if foe.breaks else {}),
+                        **({FOE_AIM: foe.aim} if foe.aim else {}),
                         **({START_JOINS: foe.joins} if foe.joins > 1 else {}),
                     },
                 )
@@ -1327,7 +1333,8 @@ JOINS_MAX = 5
 def _start_foes(rows: object, label: str, errors: list[str]) -> tuple[StartFoe, ...]:
     """A start's ``foes``: each a ``kind``, a ``count``, an optional ``name`` (D-129), an
     optional ``distance`` in meters (issue #620), an optional ``purpose`` and ``breaks``
-    (D-198), and an optional ``joins``: the round a hidden foe joins the fight in (D-208).
+    (D-198), an optional ``aim`` (D-310), and an optional ``joins``: the round a hidden foe
+    joins the fight in (D-208).
 
     The kind is the rules pack's; the ruleset checks it when the fight begins.
     """
@@ -1336,7 +1343,8 @@ def _start_foes(rows: object, label: str, errors: list[str]) -> tuple[StartFoe, 
         return ()
     foes: list[StartFoe] = []
     for row in rows:
-        if row.keys() - {"kind", "count", "name", "distance", "purpose", "breaks", "joins"}:
+        known = {"kind", "count", "name", "distance", "purpose", "breaks", "aim", "joins"}
+        if row.keys() - known:
             errors.append(f"{label}: a foe has unknown fields")
             continue
         kind = _text(row.get("kind"), f"{label} foe kind", errors)
@@ -1357,13 +1365,17 @@ def _start_foes(rows: object, label: str, errors: list[str]) -> tuple[StartFoe, 
         if breaks not in ("", *BREAK_POINTS):
             errors.append(f"{label}: a foe breaks at one of {', '.join(BREAK_POINTS)}")
             continue
+        aim = row.get("aim", "")
+        if aim not in ("", *FOE_AIMS):
+            errors.append(f"{label}: a foe's aim is one of {', '.join(FOE_AIMS)}")
+            continue
         joins = row.get("joins", 1)
         if not (type(joins) is int and 1 <= joins <= JOINS_MAX):
             errors.append(f"{label}: a foe joins the fight in round 1 to {JOINS_MAX}")
             continue
         if kind is not None and name is not None:
             purpose = " ".join(purpose.split())
-            foes.append(StartFoe(kind, count, name, distance, purpose, breaks, joins))
+            foes.append(StartFoe(kind, count, name, distance, purpose, breaks, aim, joins))
     return tuple(foes)
 
 

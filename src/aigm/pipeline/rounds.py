@@ -58,6 +58,20 @@ def told_and_untold(memory: _Events, limit: int) -> tuple[list[Event], list[Even
     return seen[:limit][::-1], waiting[::-1]
 
 
+def settles(ruleset: Ruleset, before: GameState, done: Resolution | None) -> bool:
+    """Whether a pressed button is settled by the rules alone, to be told later: any press in
+    a fight (D-253), and outside one what the ruleset calls ``settled`` (D-294)."""
+    if before.fight:
+        return isinstance(ruleset, FightTelling)
+    return is_business(done)
+
+
+def is_business(done: Resolution | None) -> bool:
+    """Whether the ruleset calls ``done`` plain business that needs no words of the GM's own.
+    The next told turn only mentions it: nothing else of that turn looks back at it (D-294)."""
+    return done is not None and done.success and done.details.get("settled") is True
+
+
 def tells_now(
     ruleset: Ruleset, before: GameState, now: GameState, results: Sequence[Resolution]
 ) -> bool:
@@ -74,10 +88,11 @@ def round_starts(
     event: Event, before: GameState, start: GameState | None, *, copy: bool = False
 ) -> GameState | None:
     """The state before the first press still to be told, after ``event`` was played on
-    ``before``; ``start`` is the one until then. ``copy`` when ``before`` will change."""
+    ``before``; ``start`` is the one until then. ``copy`` when ``before`` will change. Plain
+    business has nothing to look back at, so it never makes a telling due (D-294)."""
     if was_told(event):
         return None
-    if start is None and untold(event):
+    if start is None and untold(event) and not is_business(event.resolution):
         return before.copy() if copy else before
     return start
 
@@ -88,14 +103,25 @@ def actor_of(event: Event) -> str | None:
     return named if isinstance(named, str) else event.action.actor if event.action else None
 
 
+def _who(event: Event, state: GameState) -> str:
+    eid = actor_of(event)
+    entity = state.entities.get(eid or "")
+    return display_name(eid, entity_title(entity.attrs)) if eid and entity else "The party"
+
+
 def round_brief(events: Sequence[Event], state: GameState, ruleset: Ruleset, template: str) -> str:
     """The narrator's list of everything the untold presses brought, in order."""
     rows = []
     for n, event in enumerate(events, 1):
         assert event.resolution is not None
-        eid = actor_of(event)
-        entity = state.entities.get(eid or "")
-        who = display_name(eid, entity_title(entity.attrs)) if eid and entity else "The party"
         text = ruleset.narration_brief(event.resolution)
-        rows.append(f"{n}. {who} ({event.player_input}): {text or 'nothing else happened.'}")
+        what = text or "nothing else happened."
+        rows.append(f"{n}. {_who(event, state)} ({event.player_input}): {what}")
     return Template(template.strip()).safe_substitute(events="\n".join(rows))
+
+
+def business_brief(events: Sequence[Event], template: str) -> str:
+    """The narrator's line on plain business done since the last told turn. It names no sums:
+    a price repeated in the story would be noted down as paid again."""
+    done = dict.fromkeys(e.resolution.summary for e in events if e.resolution is not None)
+    return Template(template.strip()).safe_substitute(done="; ".join(done)) if done else ""

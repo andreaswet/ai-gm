@@ -17,7 +17,7 @@ from aigm.core.names import entity_title
 from aigm.core.standing import STANDING
 from aigm.core.state import IN_SIGHT_OF, LAST_PLACE, SIGHTED
 from aigm.pipeline.apply import _apply_checked, _is_place_create
-from aigm.ruleset import FOE_BREAKS, FOE_PURPOSE, JSON, Ruleset, StateDelta
+from aigm.ruleset import FOE_AIM, FOE_BREAKS, FOE_PURPOSE, JSON, Ruleset, StateDelta
 
 log = logging.getLogger("aigm.pipeline.turn")  # one logger for the whole turn, as before
 
@@ -51,6 +51,7 @@ CODE_ONLY = (
     "lead_told",
     FOE_PURPOSE,
     FOE_BREAKS,
+    FOE_AIM,
     "founder",
     "sheet",
     "sheet_tries",

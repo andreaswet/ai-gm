@@ -44,6 +44,13 @@ FOE_BREAKS = "foe_breaks"
 BREAK_POINTS = ("first_blood", "half", "leader", "never")
 """``leader``: it flees once a leader on its side is down (D-208)."""
 
+FOE_AIM = "foe_aim"
+"""The attribute holding how a setting's foe moves on a fight board: one of :data:`FOE_AIMS`
+(D-310). A ruleset that knows the idea applies it; others ignore it."""
+
+FOE_AIMS = ("close_in", "keep_distance", "hold", "protect")
+"""``hold``: it stays about its first square. ``protect``: it stays by its side's leader."""
+
 START_JOINS = "start_joins"
 """The attribute holding the round in which a hidden start foe joins the fight (D-208)."""
 
@@ -163,6 +170,10 @@ class Resolution:
 
     ``details["pays_most"]`` is the most coins anyone in the story may pay the party this turn
     on top of what the rules paid: 0 when they paid the whole price of a deal (D-292).
+
+    ``details["settled"]`` is ``True`` for plain business that needs no words of the GM's own,
+    such as cargo sold. Pressed as a button outside a fight it makes no model call, and the
+    next turn that is told mentions it (D-294).
 
     ``details["acting"]`` may list the IDs of other characters who took part in the
     action, such as a group making one attempt together; the narrator is not told that

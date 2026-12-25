@@ -39,14 +39,25 @@ function lastWords() {
   return (last.length < 40 ? sentences.slice(-2).join("") || last : last).trim();
 }
 
-// The newest turn's die and whether it succeeded.
+// How the newest turn went: its die and success, or what changed without a test, such as
+// cargo bought or hands hired.
 function lastResult() {
-  const die = newest?.querySelector(".slip-box .die-face");
-  const result = newest?.querySelector(".slip-box :is(.hit, .miss)");
-  if (!die || !result) return null;
+  const notes = [...(newest?.querySelectorAll(".margin-note") ?? [])];
+  const note = notes.reverse().find((one) => one.querySelector(".slip-box, .press-result, .item-notes"));
+  if (!note) return null;
   const line = document.createElement("span");
   line.className = "last-result";
-  line.append(die.cloneNode(true), result.cloneNode(true));
+  const how = note.querySelector(".slip-box :is(.hit, .miss)");
+  if (how) {
+    const parts = [note.querySelector(".slip-box .die-face"), how].filter(Boolean);
+    line.append(...parts.map((part) => part.cloneNode(true)));
+  } else {
+    const plain = (part) => part.textContent.trim().replace(/\s+/g, " ");
+    const rows = [...note.querySelectorAll(".press-result, .attack-row, .item-notes li")];
+    line.textContent = rows
+      .map((row) => (row.matches(".attack-row") ? [...row.children].map(plain).join(" ") : plain(row)))
+      .join(" · ");
+  }
   return line;
 }
 

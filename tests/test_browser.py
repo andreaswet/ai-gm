@@ -763,8 +763,11 @@ def test_the_binnacle_while_exploring(server: str, browser: object, size: str) -
         expect(newest).not_to_be_visible()
         expect(page.locator("#pane-last")).to_be_visible()
         expect(page.locator("textarea[name=action]")).to_be_visible()
-        page.reload()  # it stays folded in this browser
-        expect(page.locator("#pane-last")).to_be_visible()
+        path = data / f"binnacle-{size}.sqlite3"
+        session = CampaignSession.open(path, providers_factory=fake_providers, data_dir=data)
+        session.press_turn("port:crew", "land", None)
+        page.reload()  # it stays folded in this browser, and a result without a test shows too
+        expect(page.locator("#pane-last")).to_contain_text("Ashore ")
         page.locator("#pane-fold").click()
         expect(newest).to_be_in_viewport()
     page.locator(".tool-plate[data-open-sheet]").first.click()

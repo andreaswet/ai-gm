@@ -45,13 +45,21 @@ Each relic, ritual and mishap does one thing (``effect``), with its numbers:
 - ``summon``: ``roll`` (or one) creatures of the pack's ``foe`` kind come to the caster's
   side until the next dawn. They take orders as the caster's companions and attack with
   their sheet's first attack.
+- ``sway``: each target's reaction to the party rises ``amount`` levels, or is rolled anew
+  without one. At the top level already they get ``condition`` for ``roll`` ``unit``.
+- ``weather``: the weather obeys the caster for ``roll`` ``unit``. The ships there sail
+  ``amount`` faster or slower, as the caster asks.
+- ``call``: a ship of the kind ``foe`` (such as a sea monster) rises near the party's.
 - ``wind``: in a sea fight the wind turns to blow from the side the caster asks for.
 - ``aid`` (a prayer only, D-370): said after a roll, without an action. ``roll`` is added to
   any test or attack by a hero there, or a negative ``amount`` lowers the DR of one defence.
 
 ``spirit = true`` adds the caster's Spirit to ``roll``. ``target`` is ``self``, ``one``
-(the default), ``many`` (up to ``most``), ``foes`` (every foe of the fight going on) or
-``random`` (anyone here but the caster, by a roll).
+(the default), ``many`` (up to ``most``, or to the dice ``count``, plus Spirit with
+``count_spirit``, rolled when it works), ``foes`` (every foe of the fight going on) or
+``random`` (anyone here but the caster, by a roll). ``met``: the target may be anyone the party has
+met, wherever they are. ``rebound``: a ``harm`` ritual that fails hits its caster, with no
+mishap. ``dusk``: what a ``summon`` brings leaves at sunset, not at dawn.
 
 For a prayer or spell with a ``dr`` (D-368): ``dr_hurt`` is the DR against someone already
 hurt; ``passed`` and ``failed`` are what is true after the test when the effect comes either
@@ -89,11 +97,14 @@ KINDS = (
     "supply",
     "wind",
     "aid",
+    "sway",
+    "weather",
+    "call",
 )
 UNITS = {"rounds": 1, "minutes": 10, "ten minutes": 100, "hours": 600, "days": 14_400}
 TARGETS = ("self", "one", "many", "foes", "random")
 PERIODS = ("", "night", "hour", "day")
-SELF_KINDS = ("self_harm", "forget", "learn", "raise", "summon", "wind", "aid")
+SELF_KINDS = ("self_harm", "forget", "learn", "raise", "summon", "wind", "aid", "weather", "call")
 
 
 @dataclass(frozen=True)
@@ -136,6 +147,11 @@ class Effect:
     foe_condition: str = ""
     living: bool = False
     within: int = 0
+    count: Roll | None = None
+    count_spirit: bool = False
+    met: bool = False
+    rebound: bool = False
+    dusk: bool = False
 
     @property
     def needs_targets(self) -> bool:
@@ -174,7 +190,8 @@ def _effect(
     if unit not in UNITS or target not in TARGETS:
         raise ValueError(f"{where}: unit is one of {', '.join(UNITS)}; target {TARGETS}")
     condition, ability = str(row.get("condition", "")), str(row.get("ability", ""))
-    if row["effect"] in ("condition", "lift") and condition not in conditions:
+    needed = row["effect"] in ("condition", "lift") or (row["effect"] == "sway" and condition)
+    if needed and condition not in conditions:
         raise ValueError(f"{where}: unknown condition {condition!r}")
     if (row["effect"] == "raise" or row.get("save_ability")) and (
         (ability or row.get("save_ability")) not in ABILITY_IDS
@@ -207,6 +224,7 @@ def _effect(
     counts = ("save", "amount", "dr", "most", "dr_hurt", "tries", "within")
     numbers = {k: row.get(k, 0) for k in counts}
     yes = ("spirit", "once", "passive", "feeds", "soaks", "close", "whole", "living")
+    yes += ("count_spirit", "met", "rebound", "dusk")
     flags = {k: row.get(k, False) for k in yes}
     if any(type(v) is not int for v in numbers.values()) or any(
         type(v) is not bool for v in flags.values()
@@ -216,6 +234,12 @@ def _effect(
         )
     if flags["passive"] and row["effect"] != "revive":
         raise ValueError(f"{where}: only a revive relic can be passive")
+    if flags["rebound"] and (row["effect"] != "harm" or not where.startswith("rituals.")):
+        raise ValueError(f"{where}: only a harm ritual can rebound")
+    if "count" in row and target != "many":
+        raise ValueError(f"{where}: count is for an effect with many targets")
+    if row["effect"] == "weather" and "roll" not in row:
+        raise ValueError(f"{where}: weather needs a roll for how long")
     return Effect(
         name,
         row["effect"],
@@ -240,6 +264,7 @@ def _effect(
         backlash=roll_of(row["backlash"], f"{where}.backlash") if "backlash" in row else None,
         rises_as=rises_as,
         foe_condition=foe_condition,
+        count=roll_of(row["count"], f"{where}.count") if "count" in row else None,
         **numbers,
         **flags,
     )
@@ -267,6 +292,11 @@ def read(
         not isinstance(v, list) or not all(isinstance(x, str) for x in v) for v in lists.values()
     ):
         raise ValueError("magic.no_rituals and magic.metal are lists of names")
+    for table in ("relics", "rituals", "mishaps", "prayers", "powers"):
+        rows = data.get(table, {})
+        for row in rows.values() if isinstance(rows, dict) else rows:
+            if row.get("effect") == "call" and row.get("foe") not in data.get("ships", {}):
+                raise ValueError(f"{table}: call needs a foe from [ships], not {row.get('foe')!r}")
     return Magic(
         dr=raw.get("dr", 12),
         stun=stun,
@@ -285,7 +315,7 @@ def read(
             for n, r in data.get("rituals", {}).items()
         },
         mishaps=tuple(
-            _effect(f"mishap {i + 1}", r, f"mishaps[{i}]", conditions, foes)
+            _effect(f"Mishap {i + 1}", r, f"mishaps[{i}]", conditions, foes)
             for i, r in enumerate(data.get("mishaps", ()))
         ),
         prayers={

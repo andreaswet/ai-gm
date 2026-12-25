@@ -136,6 +136,8 @@ class BrokenRow:
 class Reaction:
     up_to: int
     text: str
+    peace: bool = False
+    """Whether a foe who comes to feel so in a fight stops fighting."""
 
 
 @dataclass(frozen=True)
@@ -253,7 +255,11 @@ def parse(data: dict[str, Any]) -> RulesPack:
     if sorted(broken) != list(range(1, len(broken) + 1)):
         raise ValueError("broken rows must be numbered 1, 2, 3...")
     reaction = tuple(
-        Reaction(_int(r["up_to"], "reaction.up_to"), _text(r["text"], "reaction.text"))
+        Reaction(
+            _int(r["up_to"], "reaction.up_to"),
+            _text(r["text"], "reaction.text"),
+            r.get("peace") is True,
+        )
         for r in data["reaction"]
     )
     danger = {}

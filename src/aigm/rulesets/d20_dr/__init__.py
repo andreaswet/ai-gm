@@ -87,6 +87,7 @@ from aigm.rulesets.d20_dr import (
     port,
     prizes,
     pursuit,
+    rites,
     sailing,
     seafight,
     shanty,
@@ -849,7 +850,8 @@ class D20DR:
                     "time: action, minute (DR -2) or hour (DR -4); duress: "
                     "DR added when pressed; blood: HP spent, DR -1 each; helper: the id of "
                     "another caster here who knows it and casts too (they test as well). "
-                    "A failure brings a mishap.",
+                    "A failure brings a mishap. wind: for one that commands the weather. "
+                    "A target may be far away only for one that names someone met.",
                     "properties": {
                         "kind": {"const": "cast_ritual"},
                         "params": {
@@ -860,6 +862,7 @@ class D20DR:
                                 "duress": {"type": "integer"},
                                 "blood": {"type": "integer"},
                                 "helper": {"type": "string"},
+                                "wind": {"enum": list(rites.WINDS)},
                             },
                         },
                     },
@@ -2271,8 +2274,12 @@ class D20DR:
         ok, strike = casting.use_relic(
             self.pack, changes, action.actor, action.params, dice, here, party, over
         )
-        summary = f"{changes.name(action.actor)} uses a relic"
-        return self._magic_result(ok, summary, changes, strike)
+        who = changes.name(action.actor)
+        relics = self.pack.magic.relics if self.pack.magic is not None else {}
+        name = casting.find(relics, action.params.get("relic")) or "Relic"
+        did = _did(who, name, changes)
+        summary = _with(f"{who} uses a relic", did)
+        return self._daily_result(ok, summary, changes, strike, name, did)
 
     def _cast_ritual(
         self,
@@ -2296,7 +2303,10 @@ class D20DR:
             if ok is None
             else f"{who} casts a ritual" + ("" if ok else ", and it fails")
         )
-        return self._magic_result(bool(ok), summary, changes, strike)
+        rituals = self.pack.magic.rituals if self.pack.magic is not None else {}
+        name = casting.find(rituals, action.params.get("ritual")) or "Ritual"
+        did = _did(who, name, changes) if ok is not None else []
+        return self._daily_result(ok, _with(summary, did), changes, strike, name, did)
 
     def _pray(
         self,
@@ -2460,8 +2470,10 @@ class D20DR:
         name: str,
         did: Sequence[str] = (),
     ) -> Resolution:
-        """A prayer or spell: the slip names it, not the day's roll, and shows its test and
-        what it ``did``."""
+        """One use of magic: the slip names it, not the day's roll, and shows its test and
+        what it ``did``, or why nothing was tried (``ok`` is ``None``)."""
+        if ok is None:
+            did = changes.notes[-1:]
         done = self._magic_result(bool(ok), summary, changes, strike)
         done.details["test_label"] = name
         slip = []
@@ -4191,12 +4203,14 @@ class D20DR:
 
 
 def _did(who: str, name: str, changes: Changes, said: int = 0) -> list[str]:
-    """What a prayer, spell or power did, without the pack's words about it and the count of
-    how often it can be used today."""
-    skip = [f"{name}: "]
+    """What magic did, without the pack's words about it, the count of how often it can be
+    used today and the test the slip has a row for. What a natural 1 or 20 leaves to the
+    game master comes last."""
+    skip = [f"{name}: ", f"{who} can cast ", "Spirit test after the relic: ", "The ritual fails."]
     for use in (casting.PRAYERS, casting.SPELLS):
         skip += [use.failed, f"{who} can {use.can}"]
-    return [n for n in changes.notes[said:] if not n.startswith(tuple(skip))]
+    did = [n for n in changes.notes[said:] if not n.startswith(tuple(skip))]
+    return sorted(did, key=lambda n: n.startswith("A natural "))
 
 
 def _with(summary: str, did: Sequence[str]) -> str:

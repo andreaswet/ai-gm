@@ -31,8 +31,8 @@ reaction = [
   { up_to = 3, text = "hostile" },
   { up_to = 6, text = "wary" },
   { up_to = 8, text = "indifferent" },
-  { up_to = 10, text = "warm" },
-  { up_to = 12, text = "eager to help" },
+  { up_to = 10, text = "warm", peace = true },
+  { up_to = 12, text = "eager to help", peace = true },
 ]
 
 
@@ -308,6 +308,19 @@ fight_only = true
 [conditions."mortally ill"]
 text = "Only a cure in time saves them."
 kills = true
+[conditions.smitten]
+text = "In love."
+
+[conditions."in a glare"]
+text = "A light no one can put out."
+attack_dr = -4
+around = true
+
+[conditions."mortally marked"]
+text = "Dies when the time is up."
+does = "dead when the time is up"
+kills = true
+
 [conditions.steady]
 text = "Fear sharpened into focus: attacks are 2 easier to land. Ends with the fight."
 attack_dr = -2
@@ -1388,6 +1401,58 @@ save = 12
 effect = "harm"
 target = "many"
 roll = "d6"
+
+# Made-up rituals that reach past one body (D-373, issue #1208).
+[rituals."Soft word"]
+effect = "sway"
+amount = 1
+condition = "smitten"
+roll = "d4"
+spirit = true
+unit = "days"
+
+[rituals."Muddled heads"]
+effect = "sway"
+target = "many"
+count = "d4"
+count_spirit = true
+
+[rituals."Lamp of noon"]
+effect = "condition"
+condition = "in a glare"
+target = "self"
+roll = "2d12"
+unit = "hours"
+
+[rituals."Inked name"]
+effect = "condition"
+condition = "mortally marked"
+roll = "d8"
+unit = "days"
+save = 12
+living = true
+met = true
+
+[rituals."Sky's leash"]
+effect = "weather"
+amount = 1
+roll = "d4"
+unit = "hours"
+
+[rituals."Deep call"]
+effect = "call"
+foe = "sea_beast"
+
+[rituals."Toll"]
+effect = "harm"
+roll = "3d8"
+rebound = true
+
+[rituals."Pale hound"]
+effect = "summon"
+foe = "grave-hand"
+target = "self"
+dusk = true
 
 [[mishaps]]
 effect = "self_harm"

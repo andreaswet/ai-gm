@@ -1,8 +1,9 @@
 """What the captains do offstage, decided by the game master model (D-372, issue #1202).
 
-Every few of the plans' days one call gets every captain as code keeps them: means, temper,
-wish, aim, feelings, what they remember and what they know. It answers with a handful of
-developments: who did what, why, how it turned out and what it changed. No dice are rolled.
+Every few of the plans' days, or every so many turns (D-381), one call gets every captain as
+code keeps them: means, temper, wish, aim, feelings, what they remember and what they know. It
+answers with a handful of developments: who did what, why, how it turned out and what it
+changed. No dice are rolled.
 
 Code keeps the facts. It refuses a whole development, with the reason logged, when it names
 somebody who is dead, busy with the party or unknown, when a captain acts on a deed they can't
@@ -75,7 +76,7 @@ from aigm.pipeline.errands import ERRAND
 from aigm.pipeline.extraction import HOME, LAST_PLACE
 from aigm.pipeline.jobs import jobs
 from aigm.pipeline.minds import KNOWS_PLAYER
-from aigm.pipeline.pace import GENTLE, pace
+from aigm.pipeline.pace import FULL, GENTLE, pace
 from aigm.pipeline.relations import relationship, start
 from aigm.pipeline.works import PLAYER, paid, paid_in, unfinished
 from aigm.ruleset import JSON, StateDelta
@@ -83,6 +84,10 @@ from aigm.ruleset import JSON, StateDelta
 ROLE = "developments"
 CYCLE = 3
 """Days between two calls. Time that passes at once is one call, however long."""
+TURNS = {FULL: 25, GENTLE: 50}
+"""Turns between two calls, when fewer days pass, by the plot's pace; never while it is off."""
+RETRY_TURNS = 5
+"""Turns before a failed call is tried again on the same day."""
 REALMS = "nations"
 """The answer's field for a war begun or a peace made: one a call (D-376)."""
 MOST = 10
@@ -236,14 +241,19 @@ DEVELOPMENTS_SCHEMA: JSON = {
 }
 
 
-def days_due(state: GameState, day: int) -> int:
-    """The days the captains have still to live, once a cycle is full; 0 when it isn't, when
-    there is nobody, or when today's call has already failed."""
-    record = record_of(state)
+def days_due(state: GameState, day: int) -> int | None:
+    """The days the captains have still to live, once a cycle of days or of turns is full;
+    ``None`` when neither is, when there is nobody, or just after a call that failed. An evening
+    of play may pass within one day, so 0 is a fair answer (D-381)."""
+    record, turns = record_of(state), TURNS.get(pace(state))
     since = record.get("day")
-    if since is None or not (captains(state) or light(state)) or record.get("tried") == day:
-        return 0
-    return day - since if day - since >= CYCLE else 0
+    if since is None or not (captains(state) or light(state)):
+        return None
+    failed = record.get("failed")
+    if record.get("tried") == day and (failed is None or state.turn - failed < RETRY_TURNS):
+        return None
+    full = turns is not None and state.turn - record.get("turn", 0) >= turns
+    return max(0, day - since) if full or day - since >= CYCLE else None
 
 
 def most(days: int) -> int:
@@ -287,7 +297,9 @@ def faces(state: GameState, pcs: Collection[str], day: int) -> list[str]:
         and stays_at(state, eid) is None
         and _open(state, eid)
     ]
-    turn = day // CYCLE * FACES % len(found) if len(found) > FACES else 0
+    turn = (
+        (day // CYCLE + state.turn // TURNS[FULL]) * FACES % len(found) if len(found) > FACES else 0
+    )
     return [*found[turn:], *found[:turn]][:FACES]
 
 
@@ -441,7 +453,7 @@ def development_slots(
         if w.get("gave")
     ]
     return {
-        "days": str(days),
+        "days": str(days) if days else "0, only some hours",
         "most": str(most(days)),
         "captains": "\n".join(lines),
         "deeds": "\n".join(told) or "(nothing yet: these are the first)",
@@ -773,7 +785,8 @@ def development_deltas(
         data = None
     rows = data.get(ROLE) if isinstance(data, dict) else None
     if not isinstance(rows, list):
-        return [keep_delta(state, {**record, "tried": day})], [(text, f"{ROLE} must be a list")]
+        failed = {**record, "tried": day, "failed": state.turn}
+        return [keep_delta(state, failed)], [(text, f"{ROLE} must be a list")]
     known, unknown = captains(state), light(state)
     everyone = {
         c: {
@@ -908,7 +921,9 @@ def _laid(
     after[LOST] = len(_lost(state, pcs))
     signs = [*record.get(SIGNS, []), *sorted(world.signs, key=lambda n: n["day"])]
     after[SIGNS] = [n for n in signs if day - n["day"] <= NEWS_DAYS][-SIGNS_KEPT:]
-    after.pop("tried", None)
+    after["turn"] = state.turn
+    for key in ("tried", "failed"):
+        after.pop(key, None)
     lay([keep_delta(state, after)])
     for who, place, wid, silver in world.pays:
         lay(paid_in(state, place, wid, who, silver, day)[0])

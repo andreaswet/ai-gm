@@ -68,7 +68,7 @@ def test_a_foe_who_comes_to_mean_well_stands_down(rs):
     state["entities"]["rat"]["reaction"] = "indifferent"
     state["fight"] = {"first": "pcs", "round": 1, "foes": ["rat"]}
     done = _cast(rs, state, "Soft word", targets=["rat"])
-    assert "Rat gives up the fight." in _notes(done)
+    assert "Rat is now warm and gives up the fight." in _notes(done)
     assert _apply(state, done)["entities"]["rat"]["surrendered"] is True
 
 
@@ -99,7 +99,7 @@ def test_a_name_far_away_tests_or_dies_in_time(rs):
     state = _state(rs, rituals=["Inked name"])
     state["scene"]["present"] = ["ann"]
     saved = _cast(rs, state, "Inked name", 2, 12, targets=["rat"])
-    assert "Rat resists (12 vs DR 12)." in _notes(saved)
+    assert "Rat resists (12 against DR 12)." in _notes(saved)
     done = _cast(rs, state, "Inked name", 2, 11, targets=["rat"])
     state = _apply(state, done)
     assert "Rat is mortally marked for 2 days: dead when the time is up." in _notes(done)
@@ -129,6 +129,8 @@ def test_the_wind_shifts_every_ship_there_for_some_hours(rs, wind, shift):
     done = _cast(rs, state, "Sky's leash", 3, **asked)
     after = _apply(state, done)["entities"]
     assert "The weather obeys Ann for 3 hours." in _notes(done)
+    grows = "weaker: every ship here has Speed −1." if shift < 0 else "stronger"
+    assert any(n.startswith(f"The wind grows {grows}") for n in _notes(done))
     for ship in ("gull", "tern"):
         assert yard.boon(after[ship]["ship"], "speed", 3 * HOUR - 1) == shift
         assert yard.boon(after[ship]["ship"], "speed", 3 * HOUR) == 0
@@ -198,6 +200,12 @@ def test_the_slip_names_the_ritual_and_says_what_it_did(rs):
     assert done.details["slip"][1] == ["Effect", "It lasts 4 hours."]
     done = _do(rs, state, "cast_ritual", Script(1, 2, 1, 2), ritual="Sea legs")
     assert done.details["slip"][1] == ["Effect", "Mishap 1: The sea bites back."]
+
+
+def test_a_day_with_no_rituals_left_says_so(rs):
+    state = _state(rs, rituals=["Sea legs"], casts={"day": 0, "left": 0})
+    done = _do(rs, state, "cast_ritual", Script(), ritual="Sea legs")
+    assert done.details["slip"] == [["Effect", "Ann has cast all the rituals they can today."]]
 
 
 def test_the_slip_names_the_relic(rs):

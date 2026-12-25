@@ -41,10 +41,11 @@ def sway(effect: Effect, pack: RulesPack, changes: Changes, eid: str, dice: Dice
         level = pack.reaction.index(pack.reaction_for(total))
     row = pack.reaction[min(level + effect.amount, len(pack.reaction) - 1)]
     changes.set(eid, "reaction", row.text)
-    changes.notes.append(f"{name} is now {row.text}.")
-    if row.peace and eid in changes.foes:
+    yields = row.peace and eid in changes.foes
+    if yields:
         changes.set(eid, "surrendered", True)
-        changes.notes.append(f"{name} gives up the fight.")
+    more = " and gives up the fight" if yields else ""
+    changes.notes.append(f"{name} is now {row.text}{more}.")
     return ""
 
 
@@ -58,12 +59,9 @@ def command_wind(effect: Effect, changes: Changes, caster: str, until: int, aske
     for eid in (ship, *near):
         if isinstance(changes[eid].get("ship"), dict):
             yard.add_boon(changes, eid, "speed", shift, until)
-    speed = f"{abs(shift)} {'faster' if shift > 0 else 'slower'}"
-    changes.notes.append(f"The wind turns {_word(shift)}: every ship sails {speed}.")
-
-
-def _word(shift: int) -> str:
-    return "stronger" if shift > 0 else "weaker"
+    word = "stronger" if shift > 0 else "weaker"
+    speed = f"{shift:+d}".replace("-", "−")
+    changes.notes.append(f"The wind grows {word}: every ship here has Speed {speed}.")
 
 
 def call(effect: Effect, pack: RulesPack, changes: Changes, caster: str) -> None:

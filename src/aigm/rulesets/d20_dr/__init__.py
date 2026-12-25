@@ -2433,7 +2433,9 @@ class D20DR:
         did: Sequence[str] = (),
     ) -> Resolution:
         """One use of magic: the slip names it, not the day's roll, and shows its test and
-        what it ``did``."""
+        what it ``did``, or why nothing was tried (``ok`` is ``None``)."""
+        if ok is None:
+            did = changes.notes[-1:]
         done = self._magic_result(bool(ok), summary, changes, strike)
         done.details["test_label"] = name
         slip = []

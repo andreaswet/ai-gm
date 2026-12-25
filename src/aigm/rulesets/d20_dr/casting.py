@@ -185,7 +185,8 @@ def apply(
         spared = [changes.name(t) for t in targets[max(1, most) :]]
         targets = targets[: max(1, most)]
         if spared:
-            notes.append(f"It reaches {len(targets)} and spares {', '.join(spared)}.")
+            rest = " and ".join([", ".join(spared[:-1]), spared[-1]] if spared[1:] else spared)
+            notes.append(f"It reaches {len(targets)} and spares {rest}.")
     if effect.target == "random" and len(targets) > 1:
         (pick,) = dice.roll(1, len(targets), label=f"{effect.name}: who")
         targets = [targets[pick - 1]]
@@ -351,7 +352,7 @@ def _on_target(
             dr = fight.dr_for(pack, changes[eid], effect.save_ability, dr, changes.clock, [])
         (d20,) = dice.roll(1, 20, label=f"{name} resists {effect.name}")
         if d20 + mod >= dr:
-            notes.append(f"{name} resists ({d20 + mod} vs DR {dr}).")
+            notes.append(f"{name} resists ({d20 + mod} against DR {dr}).")
             return ""
     if effect.effect == "harm":
         notes.append(f"{name} loses {amount} HP.")

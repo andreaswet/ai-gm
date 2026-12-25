@@ -320,7 +320,8 @@ characters.
   scrolls. Brass marks only the chosen thing, the focus and the main button; red only harm and
   foes. IM Fell English is for names and headings, Source Serif 4 for the story and every
   number. Only icons and buttons have outlines. A screen not yet rebuilt keeps the rules above,
-  and so do the other settings.
+  and so do the other settings. The play screen gets two looks of its own instead, The
+  Binnacle and Black Ink (D-354); until they are finished, Play opens as the book.
 - Shape as well as colour tells who is who on the 3D board: a double ring for the hero who
   acts, a single one for friends, a broken one for foes (D-322).
 - Check every changed screen in both themes.

@@ -9,7 +9,7 @@ The engine takes any game system. The game being built on it now is **Pirate Bor
 
 ## Pillars of the game (D-267)
 1. **A game master, not a script.** The player can try anything. The game runs a campaign as closely as it can to how a skilled human game master would: it decides what is true before it tells it, says no with a reason and another way, keeps the world moving when the player doesn't, and lets the player's choices and the dice decide what happens (D-221).
-2. **Story and map weigh the same.** The player sees where they are and what is near, and can still type whatever they like. Fights are tactical and seen from above (D-231, D-236).
+2. **Story and map weigh the same.** The player sees where they are and what is near, and can still type whatever they like. Fights are tactical and seen from above (D-236, D-354).
 3. **The book's rules, fairly rolled.** Mechanics are resolved exactly as the chosen ruleset defines them. The AI never fudges a roll, and death follows the book (D-122).
 4. **A world that remembers.** People remember the player, threads get paid off, places stay as they were left, and nations hold grudges (D-249, D-256).
 5. **Adventure first, told straight.** Most scenes are plain adventure in the book's own world. Horror and humour are both used sparingly, so each still lands. Humour comes from characters and bad luck, never from the GM winking at the player, and a death the player cares about is not joked about. Slavery is shown as a wrong, never traded and never a joke (D-260).

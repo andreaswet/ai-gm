@@ -24,4 +24,4 @@
 
 **Why:** Andreas saw the look on people, a building, props, a ship and the play screen side by side, and said yes to it. A darker, grimmer version of the same style was offered and not picked. Until now only the people and the map had a chosen look, so each new ship, house or screen could go its own way. A harbour with a house, props, a sloop, the sea and a play screen was drawn in the game's own 3D program to test the rules together. By day the browser and the desktop renderer gave nearly the same picture; at night the desktop one had softer shadows and lamp glow. Andreas then asked for the graphics to go further than those pictures, whatever they cost in speed. This rules out outlines or cel shading in this setting's world, leather and gilt on its new screens, green used as an ordinary accent, art that only works in a desktop app, and plainer art chosen for speed's sake before the picture is right.
 
-**Status:** accepted; amended by D-323 (browser and desktop are both targets)
+**Status:** accepted; amended by D-323 (browser and desktop are both targets) and D-354 (the play screen has two looks of its own)

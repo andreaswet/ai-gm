@@ -8,7 +8,7 @@ const Figure := preload("res://figure.gd")
 const PARTY := Color("7fd0e8")
 const FOE := Color("ff7a5c")
 const ACTING := Color("ffd36b")
-const EDGE := Color(0.08, 0.07, 0.1, 0.55)  # round rings and ways, so that they show on pale sand too
+const EDGE := Color(0.08, 0.07, 0.1, 0.7)  # round rings and ways, so that they show on pale sand too
 const EDGE_WIDTH := 0.03
 const LIFT := 0.05  # above the ground, so the two never flicker
 
@@ -49,6 +49,7 @@ func path(ground: Ground, squares: Array) -> void:
 	var end := PackedVector3Array()
 	_tile(ground, Ground.parse(squares[-1]), end)
 	_draw(end, Color(ACTING, 0.5))
+	_draw(_frame(ground, Ground.parse(squares[-1])), EDGE)
 
 
 func _way(ground: Ground, squares: Array, spots: Array[Vector3], half: float) -> PackedVector3Array:
@@ -96,16 +97,30 @@ func _ring(who: Figure, inner: float, outer: float, colour: Color, broken: bool)
 	ring.tree_exited.connect(tie.queue_free)
 
 
+## The edge of a square's tile.
+func _frame(ground: Ground, square: Vector3i) -> PackedVector3Array:
+	var points := PackedVector3Array()
+	for tile: Array in [[0.03, 0.06, 0.03, 0.97], [0.94, 0.97, 0.03, 0.97], [0.06, 0.94, 0.03, 0.06], [0.06, 0.94, 0.94, 0.97]]:
+		_patch(ground, square, tile, points)
+	return points
+
+
 ## A square's tile, lying on its slopes.
 func _tile(ground: Ground, square: Vector3i, points: PackedVector3Array) -> void:
-	var steps := [0.06, 0.25, 0.5, 0.75, 0.94]
-	var at := func(u: float, v: float) -> Vector3:
+	_patch(ground, square, [0.06, 0.94, 0.06, 0.94], points)
+
+
+## A part of a square, from west to east and from north to south, each from 0 to 1.
+func _patch(ground: Ground, square: Vector3i, part: Array, points: PackedVector3Array) -> void:
+	var at := func(across: float, down: float) -> Vector3:
+		var u := lerpf(part[0], part[1], across / 4)
+		var v := lerpf(part[2], part[3], down / 4)
 		var x := (square.x + u) * Ground.SIDE
 		var z := (square.y + v) * Ground.SIDE
 		return Vector3(x, ground.top(square) if square.z else ground.height_at(x, z), z)
 	for u in 4:
 		for v in 4:
-			_quad(points, at.call(steps[u], steps[v]), at.call(steps[u + 1], steps[v]), at.call(steps[u + 1], steps[v + 1]), at.call(steps[u], steps[v + 1]))
+			_quad(points, at.call(u, v), at.call(u + 1, v), at.call(u + 1, v + 1), at.call(u, v + 1))
 
 
 func _quad(points: PackedVector3Array, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:

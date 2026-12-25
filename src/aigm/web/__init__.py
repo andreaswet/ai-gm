@@ -145,10 +145,10 @@ TESTING_COOKIE = "aigm_testing"
 """Browser cookie for testing mode (D-020): display only, for every campaign."""
 SCREEN_COOKIE = "aigm_screen"
 """Browser cookie for the play screen the player picked (D-354): display only. A game whose
-ruleset doesn't name that screen shows the book."""
+ruleset doesn't name that screen shows its first one."""
 SCREENS = {"binnacle": "The Binnacle"}
-"""The play screens beside the book: the ID a ruleset gives (and the style sheet's name) to
-the name the player reads."""
+"""The play screens: the ID a ruleset gives (and the style sheet's name) to the name the
+player reads."""
 TESTING_SECONDS = 365 * 24 * 60 * 60
 LOG = logging.getLogger(__name__)
 QUESTION_LIMIT = 2000
@@ -712,17 +712,18 @@ def create_app(
         portraits = faces(request, name, session)
         screens = {key: SCREENS[key] for key in session.play_screens if key in SCREENS}
         picked = request.cookies.get(SCREEN_COOKIE)
+        screen = picked if picked in screens else next(iter(screens), None)
         # Nothing to rest from before turn 1; a start in a fight keeps its panel (#452).
         panel = session.panel(panel_actor) if history or session.turn_of() else None
-        # Fights and other docked panels keep the book until these screens can show them (#1152).
+        # Fights and other docked panels keep the old page until the screens show them (#1152).
         busy = session.in_fight() or sea is not None or (panel is not None and panel.docked)
         world = session.map_view()
         return render(
             request,
             "play.html",
             screens=screens,
-            screen=picked if picked in screens else "",
-            look=picked if picked in screens and not busy else None,
+            screen=screen,
+            look=None if busy else screen,
             world=world,
             ship=ship,
             board=board,

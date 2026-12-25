@@ -275,13 +275,13 @@
   {% if summary %}<li><button class="button secondary dice-open" type="button" data-dice-turn aria-controls="dice-panel" aria-haspopup="dialog">Dice</button></li>{% endif %}
   {% if summary and testing %}<li><button class="button secondary" id="open-data" type="button" aria-controls="diagnostics" aria-haspopup="dialog">Data</button></li>{% endif %}
   {% endif %}
-  {% if screens %}
+  {% if screens|length > 1 %}
   <li>
     <form class="screen-pick" method="post" action="{{ url_for('play_screen').path }}" role="group" aria-label="Screen">
       Screen
       <input type="hidden" name="csrf" value="{{ session.csrf }}">
       <input type="hidden" name="name" value="{{ name }}">
-      {% for id, title in [("", "Book")] + screens.items()|list %}<button class="chip" name="screen" value="{{ id }}" aria-pressed="{{ 'true' if id == screen else 'false' }}">{{ title }}</button>{% endfor %}
+      {% for id, title in screens.items() %}<button class="chip" name="screen" value="{{ id }}" aria-pressed="{{ 'true' if id == screen else 'false' }}">{{ title }}</button>{% endfor %}
     </form>
   </li>
   {% endif %}

@@ -3,7 +3,7 @@
 Every screen change follows this guide (D-132). The `ui-ux` agent in
 `.claude/agents/ui-ux.md` plans and checks changes against it, and Codex reviews
 against it. It builds on D-028 (book theme), D-065, D-076 and D-155 (dice), D-074
-(theme tokens, light and dark), D-166 (the admin page) and the UI critiques of
+(theme tokens), D-361 (dark only), D-166 (the admin page) and the UI critiques of
 8 and 10 December.
 
 When a rule here and a decision in `docs/decisions/` differ, the decision wins.
@@ -145,8 +145,8 @@ characters.
 - On the pirate play screens that row is the bar at the foot of the world: Sheet, Inventory, Map,
   Abilities, Jobs and the ruleset's panel, as pictures whose names show when pointed at or
   focused, and always on a touch screen. There are no tabs: People, Story, Dice, Data and Undo
-  are in the menu, and Orders stands above the text field. The menu picks the screen, one choice
-  per browser. Below 64rem the world is not drawn and the pane is the page.
+  are in the menu, and Orders stands above the text field. With more than one play screen, the
+  menu picks it, one choice per browser. Below 64rem the world is not drawn and the pane is the page.
 - In the story, a turn's rolls open from a die button inside its result box; its name for
   screen readers is "Show the dice". Result boxes share one width so the die buttons line up.
   From 80rem a fight shows one "Turn order" section (one line per fighter: name and position,
@@ -331,33 +331,32 @@ characters.
   Barley" and "Pays well for: Beeswax" (D-352). An island with one such port says the same; one with
   several leaves it to each port. They name goods only; silver shows in the Port drawer.
 
-## 7. Light and dark
+## 7. Colours and looks
 
+- Every page is dark (D-361). There is no light version and no switch.
 - Every colour, corner and shadow comes from the tokens at the top of
   `theme.css` (D-074). No new rule names a colour.
-- The play page is an open book on leather (D-190): grain and a gilt double
+- The book, where Play still shows it, lies open on leather (D-190): grain and a gilt double
   rule on the pages, the player's words as a red rubric, rolls as a tinted slip,
   framed upright portraits in one gilt frame (D-203). Words that sit on the leather use `--on-leather`.
 - The Inventory page is a sail hung on a ship's wall (D-250). Its surfaces, brass and cloth
   are tokens of their own at the top of `theme.css`, and its item and figure pictures are in
   one folder, `static/items/`, so either can be replaced without touching the page.
-- The pirate game gets a look of its own as its screens are rebuilt (D-322). Each one uses one
-  flat panel material, sailcloth in light and tarred canvas in dark, with no leather, gilt or
-  scrolls. Brass marks only the chosen thing, the focus and the main button; red only harm and
-  foes. IM Fell English is for names and headings, Source Serif 4 for the story and every
-  number. Only icons and buttons have outlines. A screen not yet rebuilt keeps the rules above,
-  and so do the other settings. The play screen gets two looks of its own instead, The
-  Binnacle and Black Ink (D-354); until they are finished, Play opens as the book, and a fight
-  shows as the book whatever was picked. Their shared arrangement is in `stage.css`; each look
-  keeps its colours and lettering, light and dark, at the top of a file of its own.
+- The play screen is The Binnacle (D-354, D-361), and Black Ink will be the other one to pick.
+  Their shared arrangement is in `stage.css`; each look keeps its colours and lettering at the
+  top of a file of its own. Play still falls back to the book for fights, for panels that dock
+  and for the games other than the pirate game, until The Binnacle shows those too (#1152).
+- The pirate game's other pages get a look of their own as they are rebuilt (D-322). Each one uses
+  one flat panel material, tarred canvas, with no leather, gilt or scrolls. Brass marks only the
+  chosen thing, the focus and the main button; red only harm and foes. IM Fell English is for
+  names and headings, Source Serif 4 for the story and every number. Only icons and buttons have
+  outlines. A page not yet rebuilt keeps the rules above, and so do the other games.
 - Shape as well as colour tells who is who on the 3D board: a double ring for the hero who
   acts, a single one for friends, a broken one for foes (D-322).
-- Check every changed screen in both themes.
 
 ## 8. Readable and reachable
 
-- Contrast (WCAG 2.1 AA): text 4.5:1, large text, field borders and icons 3:1,
-  in both themes.
+- Contrast (WCAG 2.1 AA): text 4.5:1, large text, field borders and icons 3:1.
 - Tap targets at least 44 px tall (`2.75rem`). Words tapped inside a sentence are as tall as
   their line (D-270).
 - Smallest text 13 px (`0.8125rem`) on a phone.
@@ -380,5 +379,5 @@ The `ui-ux` agent checks this list and gives a verdict:
 - [ ] Length limits hold in the worst case.
 - [ ] No internal words; rules words come from the ruleset.
 - [ ] Each choice explains itself in one line.
-- [ ] Desktop, light and dark, checked with screenshots; one quick look on a phone.
+- [ ] Desktop checked with screenshots; one quick look on a phone.
 - [ ] Contrast, tap size, text size and keyboard checked.

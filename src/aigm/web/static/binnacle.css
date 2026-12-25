@@ -5,48 +5,9 @@
 @font-face { font-family: "Spectral"; src: url("fonts/Spectral-Italic.woff2") format("woff2"); font-style: italic; font-weight: 400 800; font-display: swap; }
 @font-face { font-family: "Bellefair"; src: url("fonts/Bellefair.woff2") format("woff2"); font-display: swap; }
 
-/* By day: the same instrument, its glass over a pale dial. */
 [data-look="binnacle"] {
   --display: "Bellefair", Georgia, serif;
   --serif: "Spectral", Georgia, serif;
-  --canvas: #b9c3bd;
-  --paper: #f3eee1;
-  --facing-paper: #e9e2d0;
-  --card: #fbf8ef;
-  --paper-edge: #c3ad82;
-  --rule: #94773f;
-  --ink: #16232a;
-  --muted: #4b5558;
-  --red: #74500f; /* the page's accent, which here is brass: red is --bad */
-  --red-dark: #5a3d08;
-  --on-red: #fbf8ef;
-  --gold: #94702c;
-  --gold-hi: #74500f;
-  --bad: #a3271a;
-  --good: #2b6048;
-  --pool: #2b5a78;
-  --shadow: #16232a59;
-  --lift: 0 .6rem 2.2rem #0b151a59;
-  --double-rule: 1px solid var(--paper-edge);
-  --radius: 0;
-  --radius-lg: 0;
-  --glass: linear-gradient(#f3eee1f2, #eee8d9f7);
-  --glass-edge: #f3eee1f0;
-  --lit: #a97a1e;
-  --lit-glow: #ffe9b8b3;
-  --map-light: brightness(.96) saturate(.95);
-  --map-shade: linear-gradient(transparent 70%, #0b151a4d);
-  /* The health bars, their words and the shadow under a portrait: the same by day and night. */
-  --well: #1a1210;
-  --health: #a22f1e;
-  --reserve: #2f5d7c;
-  --on-bar: #fff;
-  --bar-ink: 0 1px 2px #000, 0 0 4px #000;
-  --drop: 0 3px 10px #0009;
-  --pane-lift: -10px 0 34px #00000061;
-}
-
-[data-look="binnacle"][data-theme="dark"] {
   --canvas: #0a1012;
   --paper: #0b1214;
   --facing-paper: #131d20;
@@ -55,7 +16,7 @@
   --rule: #7d6540;
   --ink: #f1ecdf;
   --muted: #c6c0b0;
-  --red: #f4cf8b;
+  --red: #f4cf8b; /* the page's accent, which here is brass: red is --bad */
   --red-dark: #ffe2a4;
   --on-red: #14100a;
   --gold: #c79a58;
@@ -65,12 +26,23 @@
   --pool: #86b4d6;
   --shadow: #04080a99;
   --lift: 0 .6rem 2.4rem #000000b3;
+  --double-rule: 1px solid var(--paper-edge);
+  --radius: 0;
+  --radius-lg: 0;
   --glass: linear-gradient(#090e10ed, #080c0ef4);
   --glass-edge: #090e10eb;
   --lit: #ffe2a4;
   --lit-glow: #ffcd788c;
   --map-light: brightness(.8) saturate(.9);
   --map-shade: linear-gradient(#090e1066, transparent 9rem 62%, #090e10b3);
+  /* The health bars, their words and the shadow under a portrait. */
+  --well: #1a1210;
+  --health: #a22f1e;
+  --reserve: #2f5d7c;
+  --on-bar: #fff;
+  --bar-ink: 0 1px 2px #000, 0 0 4px #000;
+  --drop: 0 3px 10px #0009;
+  --pane-lift: -10px 0 34px #00000061;
 }
 
 .stage { color: var(--ink); background: var(--canvas); font: 500 1.05rem/1.5 var(--serif); }

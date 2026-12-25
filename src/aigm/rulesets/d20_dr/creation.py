@@ -32,8 +32,10 @@ keeps that class; the optional class is its ``calling``. With no such row, the o
 class's own numbers are used. Rows may roll a further ``table`` as usual.
 
 Ready-made heroes: ``[creation.ready."<title>"]`` is a character the player can take as it
-is. ``name`` and any row of ``traits`` may be left out: those stay the player's to choose,
-and a name already typed is kept. The other keys are ``text`` (who they are, for the player
+is. ``name`` may be left out for the player to choose, and a name already typed is kept. So
+may any row of ``traits``: the player may still pick one, but needn't. ``variant_of`` is a
+shared title for one hero in several versions, such as a woman and a man, and starts the
+title of each. The other keys are ``text`` (who they are, for the player
 choosing), ``class`` (not an optional one), ``abilities`` (all five modifiers), ``hp``,
 ``luck``, ``silver``, ``items``, ``weapon``, ``armor``, ``hat``, ``features``, ``prayers``,
 ``rituals`` and ``spells`` (each at rank 1), ``traits`` (a row's number for each traits
@@ -125,6 +127,7 @@ class Ready:
 
     text: str
     draft: JSON
+    variant_of: str = ""
 
 
 @dataclass(frozen=True)
@@ -359,7 +362,7 @@ def _ready(
         "traits": dict(picked),
         "facts": [str(f) for f in row.get("facts", ())],
     }
-    return Ready(str(row.get("text", "")), draft)
+    return Ready(str(row.get("text", "")), draft, str(row.get("variant_of", "")))
 
 
 # --- the steps --------------------------------------------------------------------------
@@ -378,7 +381,13 @@ def steps(c: Creation, pack: Any, draft: JSON) -> list[CreationStep]:
                 READY,
                 "Ready-made",
                 tuple(
-                    CreationOption(n, n, description=h.text, facts=_ready_facts(c, pack, h))
+                    CreationOption(
+                        n,
+                        n,
+                        description=h.text,
+                        facts=_ready_facts(c, pack, h),
+                        variant_of=h.variant_of,
+                    )
                     for n, h in c.ready.items()
                 ),
                 0,
@@ -430,7 +439,7 @@ def steps(c: Creation, pack: Any, draft: JSON) -> list[CreationStep]:
                     for r in table.rows
                 )
                 + roll,
-                0 if picked is not None else 1,
+                0 if picked is not None or draft.get(READY) else 1,
                 (str(picked),) if picked is not None else (),
             )
         )
@@ -749,7 +758,7 @@ def roll_rest(c: Creation, pack: Any, draft: JSON, dice: Dice) -> JSON:
     if not draft.get("kit"):
         draft = apply(c, pack, draft, "kit", ROLL, dice)
     for tid in c.traits:
-        if tid not in (draft.get("traits") or {}):
+        if tid not in (draft.get("traits") or {}) and not draft.get(READY):
             draft = apply(c, pack, draft, f"trait:{tid}", ROLL, dice)
     if not draft.get("name") and c.names:
         draft = apply(c, pack, draft, "name", ROLL, dice)
@@ -761,7 +770,8 @@ def finish(c: Creation, pack: Any, draft: JSON) -> JSON:
     kit, abilities = draft.get("kit"), draft.get("abilities")
     if klass is None or not kit or not abilities:
         raise CreationError("Choose a class and roll the abilities and gear first.")
-    if any(t not in (draft.get("traits") or {}) for t in c.traits):
+    picked = [t for t in c.traits if t in (draft.get("traits") or {})]
+    if len(picked) < len(c.traits) and not draft.get(READY):
         raise CreationError("Pick or roll every table first.")
     if not draft.get("name"):
         raise CreationError("Give your character a name.")
@@ -796,7 +806,7 @@ def finish(c: Creation, pack: Any, draft: JSON) -> JSON:
             f: pack.features[f].text for f in kit["features"] if pack.features[f].text
         },
         "traits": [
-            {"table": t, "text": c.tables[t].row(int(draft["traits"][t])).text} for t in c.traits
+            {"table": t, "text": c.tables[t].row(int(draft["traits"][t])).text} for t in picked
         ],
         **({FACTS: list(draft["facts"])} if draft.get("facts") else {}),
     }

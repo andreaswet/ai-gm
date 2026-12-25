@@ -247,7 +247,11 @@ def test_a_ready_made_hero_can_leave_name_and_past_to_the_player(tmp_path):
     text = READY.replace('name = "Wren Hollis"\n', "").replace("habit = 1, ", "")
     rs = _with_ready(tmp_path, text)
     draft = rs.apply_creation_choice({}, "ready", "Wren Hollis", Dice(1))
-    assert [s.id for s in rs.creation_steps(draft) if s.open] == ["trait:habit", "name"]
+    assert [s.id for s in rs.creation_steps(draft) if s.open] == ["name"]
+    draft = rs.apply_creation_choice(draft, "name", "Bo", Dice(1))
+    assert [t["table"] for t in rs.finish(draft)["traits"]] == ["look"]
+    draft = rs.apply_creation_choice(draft, "trait:habit", "1", Dice(1))
+    assert [t["table"] for t in rs.finish(draft)["traits"]] == ["habit", "look"]
     typed = rs.apply_creation_choice({"name": "Bo"}, "ready", "Wren Hollis", Dice(1))
     assert typed["name"] == "Bo"
 

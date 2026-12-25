@@ -324,7 +324,7 @@ def test_a_won_boarding_fight_goes_on_to_the_prize(page: object) -> None:
             page.evaluate("(on) => window.fightHost.press(JSON.stringify(on))", {"who": "orc"})
         page.wait_for_function(IDLE)
     page.get_by_role("heading", name="Prize").wait_for()
-    assert page.get_by_role("button", name="Capture crew").is_visible()
+    assert page.get_by_role("button", name="Take command").is_visible()
 
 
 def test_every_name_in_the_turn_order_is_whole_and_one_line_shows(page: object) -> None:

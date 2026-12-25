@@ -257,7 +257,7 @@ def faces(state: GameState, pcs: Collection[str], day: int) -> list[str]:
 def _of_player(state: GameState, pcs: Collection[str], day: int) -> dict[str, tuple[str, JSON]]:
     """What captains and old faces remember of the player, by an ID for the call."""
     who = [*captains(state), *faces(state, pcs, day)]
-    rows = [(c, m) for c in who for m in _open(state, c)]
+    rows = [(c, m) for c in who for m in deeds.fitting(state, _open(state, c))]
     return {f"p{n}": row for n, row in enumerate(rows, 1)}
 
 

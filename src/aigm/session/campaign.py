@@ -75,6 +75,7 @@ from aigm.pipeline.extraction import LAST_PLACE, matters, shortened
 from aigm.pipeline.intent import START_FOE, place_foe_deltas
 from aigm.pipeline.items import ITEMS, carried
 from aigm.pipeline.jobs import OPEN, STATUSES, jobs, next_step
+from aigm.pipeline.moments import shared
 from aigm.pipeline.pace import PACES, pace, set_pace
 from aigm.pipeline.plan import today
 from aigm.pipeline.prepared import heard_rumors, start_goal, start_rumors
@@ -172,6 +173,7 @@ HIDDEN = (
     "more_tries",
     "relationship",
     "remembers",
+    "shared",
     "knows_player",
     "companionship",
     "stays",
@@ -2334,7 +2336,13 @@ class CampaignSession:
                     role.strip() if isinstance(role, str) and role.strip() else None,
                     _foe(state, eid, pcs),
                     dead(state, eid),
-                    tuple(self._memory(state, m) for m in reversed(memories(state, eid))),
+                    tuple(
+                        self._memory(state, m)
+                        for m in sorted(
+                            [*memories(state, eid), *shared(state, eid)],
+                            key=lambda m: -m.get("turn", 0),
+                        )
+                    ),
                 )
             )
         return people[::-1]

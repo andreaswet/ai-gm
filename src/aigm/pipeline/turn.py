@@ -271,6 +271,7 @@ from aigm.pipeline.minds import (
     people_sheets,
 )
 from aigm.pipeline.mix import MIX_TURNS, play_mix
+from aigm.pipeline.moments import shared_deltas
 from aigm.pipeline.names import rarer_names
 from aigm.pipeline.orders import (
     PERSUADED,
@@ -369,6 +370,7 @@ from aigm.pipeline.render import (
     _render_scene,
     _turn_line,
     _without_turns,
+    fact_in,
     fact_of,
 )
 from aigm.pipeline.returns import QUIET_SCHEMA, parted_deltas, return_deltas
@@ -747,6 +749,7 @@ class TurnPrompts:
     """Whose turn it is among the companions, and small moments, one line each (D-274)."""
     repay: str = field(default_factory=lambda: load_fragment("repay", 1))
     deed_back: str = field(default_factory=lambda: load_fragment("deed_back", 1))
+    shared_back: str = field(default_factory=lambda: load_fragment("shared_back", 1))
     """Someone present may pay the player back for what they did (D-273)."""
     undone: str = field(default_factory=lambda: load_fragment("undone", 1))
     """A failed roll last turn's story showed as a success, among what was refused (D-272)."""
@@ -2472,7 +2475,13 @@ class TurnPipeline:
         if not return_text:
             new_state = _apply_scene(self.ruleset, new_state, came_back, turn, laid, dropped)
             came_back, return_text = return_deltas(
-                new_state, new_state.pcs(self.player_id), units, dice, quiet, self.prompts.deed_back
+                new_state,
+                new_state.pcs(self.player_id),
+                units,
+                dice,
+                quiet,
+                self.prompts.deed_back,
+                self.prompts.shared_back,
             )
         new_state = _apply_scene(self.ruleset, new_state, came_back, turn, laid, dropped)
         # A try at a task here, counted and paid by code (D-145).
@@ -3321,6 +3330,10 @@ class TurnPipeline:
             extracted,
             dropped,
         )
+
+        # What those who were there went through with the heroes, if it was big (D-375).
+        lived = shared_deltas(start, new_state, pcs, fact_in(output, extracted))
+        new_state = _apply_scene(self.ruleset, new_state, lived, turn, extracted, dropped)
 
         # 7. Persist: entities from the validated state only, then the event
         event = Event(

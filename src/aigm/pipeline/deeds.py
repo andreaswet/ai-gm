@@ -19,8 +19,10 @@ from aigm.ruleset import JSON, StateDelta
 REMEMBERS = "remembers"
 """A person's memories of the player: ``{"what", "good", "place", "at", "turn", "repaid"}``, and
 in a party of several heroes ``hero``, who did it."""
+SHOWN = 6
+"""The most memories of one person a prompt gets. All are kept (D-375)."""
 KEPT = 6
-"""The most memories a person keeps. A repaid one goes first, then the oldest."""
+"""The most memories captains keep of each other. A repaid one goes first, then the oldest."""
 RIPE = 5
 """Turns before a memory comes back, so nobody pays back what just happened."""
 
@@ -40,6 +42,17 @@ REPAID_SCHEMA: JSON = {
 def memories(state: GameState, eid: str) -> list[JSON]:
     rows = state.entities[eid].attrs.get(REMEMBERS)
     return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+
+
+def fitting(state: GameState, rows: list[JSON], limit: int = SHOWN) -> list[JSON]:
+    """The ``limit`` memories that fit the moment, oldest first: those not settled, then those
+    from the place the party is at, then the newest."""
+    here = {p.id for p in state.place_chain(state.scene.location)}
+    order = sorted(
+        range(len(rows)),
+        key=lambda n: (bool(rows[n].get("repaid")), rows[n].get("place") not in here, -n),
+    )
+    return [rows[n] for n in sorted(order[:limit])]
 
 
 def with_memory(old: Iterable[JSON], new: JSON) -> list[JSON]:
@@ -72,7 +85,7 @@ def memory_deltas(
             new["place"] = place
         if hero in state.entities:
             new["hero"] = hero
-        kept = with_memory(memories(state, eid), new)
+        kept = [*memories(state, eid), new]
         deltas.append(StateDelta("set", eid, REMEMBERS, kept))
     return deltas, bad
 
@@ -128,7 +141,7 @@ def hero_name(state: GameState, memory: JSON) -> str:
 def memory_lines(state: GameState, eid: str) -> list[str]:
     """What the person remembers, for the narrator's people brief."""
     lines = []
-    for m in memories(state, eid):
+    for m in fitting(state, memories(state, eid)):
         place = state.entities.get(m.get("place") or "")
         where = f" (at {entity_title(place.attrs)})" if place is not None else ""
         whom = f" of {hero_name(state, m)}" if m.get("hero") else ""

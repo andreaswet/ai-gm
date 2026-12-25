@@ -22,7 +22,7 @@ from aigm.pipeline.bonds import LEVELS as BOND_LEVELS
 from aigm.pipeline.pace import PACES as PLOT_PACES
 from aigm.pipeline.questions import question_text
 from aigm.pipeline.unread import Overfull
-from aigm.ruleset import Button, IntentError, RulesPackError
+from aigm.ruleset import Button, IntentError, Panel, RulesPackError
 from aigm.session.campaign import (
     INTENT_ERROR_MESSAGE,
     MAX_PARTY,
@@ -158,6 +158,7 @@ __all__ = [
     "BoardView",
     "Button",
     "HexView",
+    "Panel",
     "FALLEN",
     "at_floor",
     "parse_square",

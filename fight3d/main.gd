@@ -34,6 +34,7 @@ var _lit := ""  # the light that is in place
 var _marked := {"targets": [], "square": ""}
 var _pointed := {}
 var _mouse := Vector2.ZERO
+var _over := false  # whether the mouse is over the view, not a panel of the page
 var _moved := true  # the mouse, since it was last looked at
 var _held := false
 var _slid := 0.0  # how far the mouse has gone with the button down
@@ -60,7 +61,7 @@ func _ready() -> void:
 	if OS.has_feature("web"):
 		_host = JavaScriptBridge.get_interface("fightHost")
 		var view = JavaScriptBridge.create_object("Object")
-		for call_name: String in ["settle", "play", "skip", "hurry", "mark", "fit"]:
+		for call_name: String in ["settle", "play", "skip", "hurry", "mark", "fit", "over"]:
 			var back := JavaScriptBridge.create_callback(Callable(self, "_on_" + call_name))
 			_calls.append(back)
 			view[call_name] = back
@@ -106,6 +107,12 @@ func _on_hurry(_args: Array) -> void:
 func _on_mark(args: Array) -> void:
 	_marked = JSON.parse_string(args[0])
 	_draw_marks()
+
+
+## Whether the mouse is over the view. The browser tells Godot of a mouse over a panel too.
+func _on_over(args: Array) -> void:
+	_over = args[0]
+	_moved = true
 
 
 ## The part of the window no panel covers, as fractions: left, top, right, bottom.
@@ -509,7 +516,7 @@ func _process(_delta: float) -> void:
 	if fight.is_empty() or not (_moved or camera.moving()):
 		return
 	_moved = false
-	var on := {} if _acting else _pointed if _touch else _under_mouse()
+	var on := {} if _acting else _pointed if _touch else _under_mouse() if _over else {}
 	if on != _pointed:
 		_point(on)
 

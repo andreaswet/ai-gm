@@ -293,9 +293,12 @@ class Button:
     option_whys: tuple[str, ...] = ()
     """What each option adds to ``why``, in the order of ``options`` (D-165)."""
     group: str = ""
-    """Where the fight panel lists it: ``"attack"``, ``"defend"``, ``"end"`` for the one that
-    ends the turn (D-259) or ``""`` for anything else (D-200). The ruleset decides; the engine
-    only sorts and styles by it."""
+    """Where the fight panel lists it: ``"attack"``, ``"defend"``, ``"move"``, ``"end"`` for the
+    one that ends the turn (D-259) or ``""`` for anything else (D-200). The ruleset decides; the
+    engine only sorts and styles by it."""
+    icon: str = ""
+    """What it does, in one word, for its picture on the play screens (D-354), such as
+    ``"shoot"``. The web app draws what it knows and a plain mark for the rest."""
     confirm: str = ""
     """What to know before pressing, for a choice hard to take back: its options then open
     below this line instead of one press doing it (D-255)."""
@@ -382,6 +385,8 @@ class Panel:
     and not in a drawer (D-255)."""
     note: str = ""
     """One line under the heading, such as what the party can pay with (D-292)."""
+    moves: Bar | None = None
+    """How far whoever acts can still move this turn, and in what unit (D-354)."""
 
 
 @dataclass(frozen=True)

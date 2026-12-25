@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 
-from aigm.session import Button, CampaignSession, TurnView, square_name
+from aigm.session import Button, CampaignSession, Panel, TurnView, square_name
 
 JSON = dict[str, object]
 
@@ -85,7 +85,8 @@ def bar(buttons: tuple[Button, ...], walk: bool = False, beside: int = 0) -> lis
     is room for. ``beside`` is how many more buttons stand in the same bar."""
     live = [b for b in buttons if b.enabled]
     attacks, defences, others, end = (
-        tuple(b for b in live if b.group == kind) for kind in ("attack", "defend", "", "end")
+        tuple(b for b in live if b.group in kinds)
+        for kinds in (("attack",), ("defend",), ("", "move"), ("end",))
     )
     if len(live) + walk + beside <= AT_ONCE:
         groups = [Group("", (*attacks, *defences, *others), walk), Group("", end)]
@@ -103,6 +104,64 @@ def bar(buttons: tuple[Button, ...], walk: bool = False, beside: int = 0) -> lis
 def _fold(title: str, buttons: tuple[Button, ...], walk: bool = False) -> Group:
     """One thing alone needs no fold: it takes no more room than the fold would."""
     return Group(title if len(buttons) + walk > 1 else "", buttons, walk)
+
+
+@dataclass(frozen=True)
+class Plate:
+    """One picture in the action bar of the pirate game's play screens (D-354): a button, or
+    all the ways to move. With no ``buttons`` it can't be pressed now, and ``why`` says why."""
+
+    icon: str
+    title: str
+    buttons: tuple[Button, ...]
+    walk: bool = False
+    why: str = ""
+
+
+def plates(buttons: tuple[Button, ...], walk: bool = False) -> list[Plate]:
+    """The bar's pictures: the attack and moving first, so that they keep their keys, and the
+    rest in the ruleset's order. What can't be pressed keeps its place."""
+    out = []
+    main = next((b for b in buttons if b.icon in ("strike", "shoot")), None)
+    moves = [b for b in buttons if b.group == "move"]
+    for button in sorted(buttons, key=lambda b: b is not main and b.group != "move"):
+        if button.group == "end" or button in moves[1:]:
+            continue
+        same = moves if button.group == "move" else [button]
+        live = tuple(b for b in same if b.enabled)
+        moving = button.group == "move"
+        title = "Move" if moving else button.label
+        icon = "move" if moving else button.icon or button.group
+        out.append(Plate(icon, title, live, moving and walk, "" if live else button.reason))
+    return out
+
+
+def _chances(data: JSON) -> dict[tuple[str, str], int]:
+    return {
+        (row["button"], row["option"]): row["chance"]
+        for rows in data["targets"].values()
+        for row in rows
+    }
+
+
+def on_stage(
+    session: CampaignSession, panel: Panel | None, since: int | None, actor: str | None
+) -> dict[str, object]:
+    """What a fight adds to the pirate game's play screens (D-354). ``since`` is the turn a
+    page that sent a press shows already. The first hero may be down: the buttons are then for
+    the hero the fight itself names."""
+    data = session.fight_data(session.summary().turn if since is None else since, actor)
+    if data["actor"] and data["actor"] != actor:
+        actor = data["actor"]
+        panel = session.panel(actor)
+    return {
+        "data": data,
+        "actor": actor,
+        "panel": panel,
+        "plates": plates(panel.buttons, bool(data["reach"])) if panel else [],
+        "ending": next((b for b in panel.buttons if b.group == "end"), None) if panel else None,
+        "chances": _chances(data),
+    }
 
 
 def hud(session: CampaignSession, since: int | None, actor: str | None) -> dict[str, object]:
@@ -130,11 +189,7 @@ def hud(session: CampaignSession, since: int | None, actor: str | None) -> dict[
         "panel": panel,
         "groups": bar(panel.buttons, bool(data["reach"]), bool(summary.abilities)) if panel else [],
         "locked": [b for b in panel.buttons if not b.enabled] if panel else [],
-        "chances": {
-            (row["button"], row["option"]): row["chance"]
-            for rows in data["targets"].values()
-            for row in rows
-        },
+        "chances": _chances(data),
         "told": told,
         "told_new": told is not None and not after and waiting is None,
         "last": last,

@@ -7,7 +7,7 @@ is in `docs/decisions/D-259-the-3d-fight-page.md`).
   `static/fight3d.js`, holds every word and button, gives the view the fight data and sends
   what was clicked. The view asks for nothing by itself.
 - **The talk between the two:** the page calls `window.fightView` (`settle`, `play`, `skip`,
-  `hurry`, `mark`, `fit`) and the view calls `window.fightHost` (`ready`, `point`, `press`,
+  `hurry`, `mark`, `fit`, `over`) and the view calls `window.fightHost` (`ready`, `point`, `press`,
   `act`, `shot`, `landed`, `done`, `rate`). Whole things cross as JSON text.
   `tests/fights3d.py` has a stand-in for the view with the same calls.
 - **Where the party is** comes with the fight data as `scene`: the places, the light and the

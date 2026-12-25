@@ -1,12 +1,19 @@
 // The 3D fight page (D-259). The Godot view draws the fight data and says what the mouse
 // points at. This file shows the words, sends a click as the button that does the same, lets
 // the view act out what the rules answered, and then puts the server's next page in place.
+// On the pirate game's play screens (D-354) it drives the Play page the same way: #hud is then
+// the whole page but the canvas and the menu.
 const page = document.querySelector("#fight3d");
 const canvas = document.querySelector("#fight-canvas");
 const get = (css) => page.querySelector(css);
+const stage = page.matches(".stage *");
+// What the last press did. A folded story keeps one line of it in sight.
+const result = (root = page) =>
+  root.querySelector(document.body.hasAttribute("data-folded") ? "#pane-last" : "#f3-result, #latest-turn");
 const still = window.matchMedia("(prefers-reduced-motion: reduce)");
 // A phone: the layout in fight3d.css, upright or on its side (D-265).
 const small = window.matchMedia("(max-width: 79.99rem)");
+const narrow = window.matchMedia("(max-width: 63.99rem)"); // the pane is no longer over the view (stage.css)
 const sideways = window.matchMedia("(max-width: 79.99rem) and (orientation: landscape) and (max-height: 34rem)");
 const FAILED = "The turn could not be completed. Try again.";
 const read = (root) => JSON.parse(root.querySelector("#fight-data").textContent);
@@ -22,6 +29,7 @@ let acted = null; // called when the view has acted everything out
 let acting = []; // what is being acted out
 let hp = {}; // health while it is acted out
 let held = null; // the control that had the focus before a press locked them all
+let draft = ""; // words typed and not sent, while a roll that waits hides the text field
 let seen = []; // what a turn that waits for a choice has shown already
 
 const figure = (id) => data.figures.find((one) => one.id === id);
@@ -34,6 +42,8 @@ async function ask(url, options) {
     const answer = await fetch(url, options);
     const doc = new DOMParser().parseFromString(await answer.text(), "text/html");
     const hud = doc.querySelector("#hud");
+    // The menu is outside #hud, but its Undo names the turn it takes back.
+    if (hud) document.querySelector(".settings-undo")?.replaceWith(doc.querySelector(".settings-undo") ?? "");
     if (hud) return { hud, next: read(hud) };
     return { error: doc.querySelector(".notice")?.textContent.trim() || FAILED };
   } catch {
@@ -62,7 +72,7 @@ function notice(words) {
   const line = document.createElement("p");
   line.className = "notice f3-notice";
   line.setAttribute("role", "alert");
-  get("#hud .f3-foot").prepend(line);
+  (get("#hud .f3-foot") ?? get("#waiting"))?.prepend(line); // no bar while a roll waits
   line.textContent = words;
   edges();
 }
@@ -71,8 +81,11 @@ async function send(form) {
   if (busy) return;
   lock(true);
   notice("");
+  const thinking = form.querySelector(".thinking");
+  if (thinking) thinking.textContent = "Thinking…";
   const got = await post(form, data);
-  if (got.hud) return show(got);
+  if (got.hud) return show(got, form);
+  if (thinking) thinking.textContent = "";
   lock(false);
   notice(got.error);
 }
@@ -90,7 +103,7 @@ function firstTry(tell) {
   }
 }
 
-async function show({ hud, next }) {
+async function show({ hud, next }, sent) {
   const tell = hud.querySelector("#tell[data-tell]");
   // The GM writes while the figures move.
   const telling = tell && firstTry(tell) ? post(tell, next) : null;
@@ -98,15 +111,21 @@ async function show({ hud, next }) {
   const walked = justWalked(next) && !tell;
   // The die is known for the hero's own first blow only: the page's first roll card with dice.
   const own = next.events.find((one) => one.do === "attack" && one.who === data.actor);
-  if (own) own.die = hud.querySelector("#f3-result")?.dataset.die;
+  if (own) own.die = hud.querySelector("#f3-result, #latest-turn")?.dataset.die;
   if (events.length) await act({ ...next, events });
-  place(hud, next);
-  const refused = get("#hud .f3-foot .notice")?.textContent;
+  if (stage && !next.map && !telling) return void leave();
+  place(hud, next, sent);
+  const refused = get("#hud :is(.f3-foot, .composer) .notice")?.textContent;
   if (refused) said(refused);
   else if (walked) said(`${name(next.actor)} stands on ${figure(next.actor).at}.`);
-  else get("#f3-result")?.focus({ preventScroll: true });
+  else result()?.focus({ preventScroll: true });
   if (telling) await told(telling);
   else lock(false);
+}
+
+// The fight is over: the Play page without a board, from its own address.
+function leave() {
+  window.location.replace(`${page.dataset.home}?told=${data.turn}#latest-turn`);
 }
 
 async function told(telling) {
@@ -124,6 +143,7 @@ async function told(telling) {
     } catch {
       // Then the next telling waits for its button.
     }
+    if (stage && !got.next.map && !failed) return void leave();
     place(got.hud, got.next);
     said(failed ?? "The GM has told the round.");
   } else {
@@ -150,8 +170,16 @@ function justWalked(next) {
 }
 
 // Put the server's page in place of this one.
-function place(hud, next) {
+function place(hud, next, sent) {
   const old = get("#hud");
+  // Words still in the text field stay there, unless they are what was sent.
+  const typed = old.querySelector("#action");
+  const line = hud.querySelector("#action");
+  if (typed) draft = sent?.contains(typed) ? "" : typed.value;
+  if (line && draft) {
+    line.value = draft;
+    if (typed) line.setSelectionRange(typed.selectionStart, typed.selectionEnd);
+  }
   const focus = focusKey(old) ?? held;
   held = null;
   const order = old.querySelector("#f3-order");
@@ -160,9 +188,10 @@ function place(hud, next) {
   if (small.matches) shut(now, "#f3-told");
   old.replaceWith(now);
   data = next;
+  document.dispatchEvent(new Event("placed")); // play.js and stage.js set up what is new
   view?.settle(JSON.stringify(next));
   chosen = null;
-  if (focus) (inSight(now.querySelector(focus)) ?? now.querySelector("#f3-result"))?.focus({ preventScroll: true });
+  if (focus) (inSight(now.querySelector(focus)) ?? result(now))?.focus({ preventScroll: true });
   fit();
   mark();
 }
@@ -226,6 +255,11 @@ function doing(at) {
   const who = acting[at]?.who ?? acting[at + 1]?.who;
   if (!who) return;
   get("#f3-doing").textContent = figure(who)?.party ? `${name(who)} acts…` : "The foes act…";
+  // The turn order on the play screens lights whoever moves; the next page puts it right again.
+  for (const row of page.querySelectorAll(".turn-order [data-who]")) {
+    if (row.dataset.who === who) row.setAttribute("aria-current", "true");
+    else row.removeAttribute("aria-current");
+  }
 }
 
 // The blow lands: what it did rises over the target for a moment, or shows on the shot's card.
@@ -235,7 +269,7 @@ function landed({ at, x, y }) {
   const [now, most] = hp[id] ?? [0, 1];
   hp[id] = [Math.max(0, now - (blow.damage || 0)), most];
   if (blow.shot) {
-    get("#f3-shot .f3-damage").textContent = `${blow.damage} damage`;
+    get("#f3-shot .f3-damage").textContent = stage ? blow.damage : `${blow.damage} damage`;
     health(id);
     return;
   }
@@ -261,7 +295,10 @@ function shot(at) {
   get("#f3-shot").hidden = !open;
   get("#f3-acting").hidden = open || !acted;
   if (!open) return;
-  get("#f3-shot .f3-die").textContent = acting[at].die ?? "";
+  // Its first die large on the play screens, all of them in words on the page of its own.
+  const [, sides, face] = acting[at].die?.match(/^(d\d+): (\d+)/) ?? [];
+  if (stage) get("#f3-shot .f3-die").replaceChildren(...(face ? [line(face, "main"), line(sides)] : []));
+  else get("#f3-shot .f3-die").textContent = acting[at].die ?? "";
   get("#f3-shot .f3-damage").textContent = "";
   health(acting[at].target);
 }
@@ -294,6 +331,7 @@ const heroLink = (id) => get(`#hud [data-hero="${CSS.escape(id)}"]:not([aria-cur
 // What stands beside the mouse, or above the bar for a finger, which would hide it: a square's
 // way and what it leaves, or a foe's chances.
 function tip() {
+  uses();
   const box = get("#f3-tip");
   const lines = [];
   if (pointed && (touch || mouse.over) && !busy) {
@@ -312,8 +350,13 @@ function tip() {
     } else if (pointed.square && data.actor) {
       const row = data.reach.find((way) => way.at === pointed.square);
       const { unit } = data.map;
-      lines.push(line(row ? `${row.at} · ${row.cost} ${unit}` : `${pointed.square} · out of reach this turn`));
-      if (row) lines.push(line(`${row.left} ${unit} left to move after it`));
+      if (stage) {
+        // The ring round End turn shows the rest. Out of reach is worth a word only while Move is open.
+        if (row || get("#f3-walk")?.open) lines.push(line(row ? `${row.cost} ${unit}` : "Out of reach this turn"));
+      } else {
+        lines.push(line(row ? `${row.at} · ${row.cost} ${unit}` : `${pointed.square} · out of reach this turn`));
+        if (row) lines.push(line(`${row.left} ${unit} left to move after it`));
+      }
       if (row && touch && again()) lines.push(line(again(), "muted"));
     }
   }
@@ -323,8 +366,9 @@ function tip() {
   box.style.translate = "";
   if (!lines.length || touch) return;
   const { offsetWidth: w, offsetHeight: h } = box;
-  const foot = get("#hud .f3-foot")?.getBoundingClientRect().top ?? innerHeight;
-  const x = mouse.x + 12 + w > innerWidth ? mouse.x - 12 - w : mouse.x + 12;
+  const foot = get(stage ? ".world-foot" : "#hud .f3-foot")?.getBoundingClientRect().top ?? innerHeight;
+  const end = stage ? get(".world").getBoundingClientRect().right : innerWidth;
+  const x = mouse.x + 12 + w > end ? mouse.x - 12 - w : mouse.x + 12;
   const y = Math.min(mouse.y + 12, foot - h - 8);
   box.style.translate = `${Math.max(0, x)}px ${Math.max(0, y)}px`;
 }
@@ -332,7 +376,7 @@ function tip() {
 function press({ who, square }) {
   if (busy) return;
   page.classList.add("used");
-  if (get("#waiting")) return void notice("Choose below first.");
+  if (get("#waiting")) return void notice(stage ? "Answer the waiting roll first." : "Choose below first.");
   const one = who && figure(who);
   if (one?.party) {
     heroLink(who)?.click();
@@ -341,7 +385,7 @@ function press({ who, square }) {
     const forms = [...page.querySelectorAll("#hud form[data-button]")];
     const form = row && forms.find((f) => f.dataset.button === row.button && f.dataset.option === row.option);
     if (form) send(form);
-    else if (!one.lying || one.lying === "prone") notice(`No attack reaches ${one.name}. See Not possible now.`);
+    else if (!one.lying || one.lying === "prone") notice(`No attack reaches ${one.name}.${stage ? "" : " See Not possible now."}`);
   } else if (data.reach.some((way) => way.at === square)) {
     get("#walk-square").value = square;
     send(get("#walk"));
@@ -354,6 +398,16 @@ function mark() {
   const walk = get("#f3-walk")?.open ? get("#walk-square").value : "";
   view?.mark(JSON.stringify({ targets: targets.map(([id]) => id), square: walk }));
   tip();
+}
+
+// The ring round End turn shows how much of the movement left the way pointed at would use.
+function uses() {
+  const ring = get(".dial-use");
+  if (!ring) return;
+  const square = pointed?.square ?? (get("#f3-walk")?.open ? get("#walk-square")?.value : null);
+  const way = data.reach.find((one) => one.at === square);
+  ring.setAttribute("stroke-dasharray", `${way?.cost ?? 0} 9999`);
+  ring.setAttribute("stroke-dashoffset", -(way?.left ?? 0));
 }
 
 // On a phone the turn order and the telling lie over the board when open.
@@ -373,7 +427,12 @@ function edges() {
     order && get("#f3-order").open ? order.left : innerWidth,
     foot?.top ?? innerHeight,
   ];
-  if (sideways.matches) {
+  if (stage) {
+    const pane = document.body.hasAttribute("data-folded") ? 0 : get(".pane").offsetWidth;
+    const world = box(".world");
+    const right = narrow.matches ? world.right : innerWidth - pane;
+    free = [0, box(".turn-order")?.bottom ?? 0, right, box(".world-foot").top];
+  } else if (sideways.matches) {
     free = [Math.max(box(".f3-head").right, box("#f3-result")?.right ?? 0), 0, foot?.left ?? innerWidth, innerHeight];
   } else if (small.matches) {
     const rows = [".f3-head", "#f3-result", "#f3-told > summary", "#f3-order > summary"];
@@ -393,8 +452,11 @@ function fit() {
 for (const kind of ["pointerdown", "pointermove"]) {
   page.addEventListener(kind, (event) => {
     touch = event.pointerType === "touch";
-    mouse = { x: event.clientX, y: event.clientY, over: event.target === canvas };
+    const over = event.target === canvas;
+    if (over !== mouse.over) view?.over(over);
+    mouse = { x: event.clientX, y: event.clientY, over };
     if (kind === "pointerdown" && mouse.over && small.matches) shut(page);
+    if (kind === "pointerdown" && stage && page.classList.contains("close")) view?.hurry();
     tip();
   });
 }
@@ -409,7 +471,7 @@ page.addEventListener("submit", (event) => {
   } else send(event.target);
 });
 page.addEventListener("click", async (event) => {
-  const opening = event.target.closest(".f3-pick > summary")?.parentElement;
+  const opening = !stage && event.target.closest(".f3-pick > summary")?.parentElement;
   if (opening) { // one fold of the bar at a time
     for (const other of page.querySelectorAll(".f3-pick[open]")) if (!other.contains(opening)) other.open = false;
   }
@@ -442,7 +504,7 @@ function above(fold) {
 // A fold's toggle doesn't bubble: listen on the way down.
 page.addEventListener("toggle", (event) => {
   const fold = event.target;
-  if (fold.matches?.(".f3-pick[open]")) above(fold);
+  if (!stage && fold.matches?.(".f3-pick[open]")) above(fold);
   if (fold.matches?.("details[data-button]")) {
     if (fold.open) chosen = fold.dataset.button;
     else if (chosen === fold.dataset.button) chosen = null;
@@ -458,7 +520,7 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
     if (get("#f3-shot").hidden) view.skip();
     else view.hurry();
-  } else if (event.key === "Escape") {
+  } else if (!stage && event.key === "Escape") {
     const open = [...page.querySelectorAll(".f3-pick[open]")].pop();
     if (!open) return;
     open.open = false;
@@ -473,7 +535,7 @@ function cannot() {
   view = null;
   acted?.();
   get("#f3-loading").hidden = true;
-  get("#f3-cannot").hidden = false;
+  if (!stage) get("#f3-cannot").hidden = false; // there the flat board shows instead
   page.dataset.state = "cannot";
 }
 
@@ -503,6 +565,8 @@ window.fightHost = {
   ready() {
     view = window.fightView;
     view.settle(JSON.stringify(data));
+    view.over(mouse.over);
+    canvas.tabIndex = -1; // every place on it has a control in the bar
     unseen(data);
     get("#f3-loading").hidden = true;
     page.dataset.state = "ready";
@@ -521,6 +585,7 @@ window.fightHost = {
 };
 
 function begin() {
+  if (stage && !data.map) return leave();
   if (!data.map) {
     get("#f3-loading").hidden = true;
     page.dataset.state = "over";

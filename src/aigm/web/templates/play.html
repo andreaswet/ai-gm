@@ -259,6 +259,35 @@
         </form>
       </details>
 {% endmacro %}
+{# The flat fight board, a picture for each floor, with its key. #}
+{% macro board_figure() %}
+<figure class="board-figure">
+  {% if board_floors|length == 1 %}
+  <div class="board-scroll" data-label="{{ board_floors[0].label }}">{{ board_floors[0].svg }}</div>
+  {% else %}{% for floor in board_floors %}
+  <details class="board-floor"{% if floor.busy %} open{% endif %}>
+    <summary>{{ floor.title }}</summary>
+    <div class="board-scroll" data-label="{{ floor.label }}">{{ floor.svg }}</div>
+  </details>
+  {% endfor %}{% endif %}
+  <figcaption class="board-legend">
+    <span><i class="key party"></i>party</span>
+    <span><i class="key foe"></i>foes</span>
+    {% if not board.picture %}<span><i class="key wall"></i>wall</span>{% endif %}
+    {% for tag, look in board_tags %}<span><i class="key {{ look }}"></i>{{ tag }}</span>{% endfor %}
+    {% if board.reach %}<span><i class="key reach"></i>can reach this turn</span>{% endif %}
+    {% for key, names in board_legend %}<span>{{ key }} {{ names }}</span>{% endfor %}
+  </figcaption>
+  {% if board_list %}
+  <details class="board-list">
+    <summary>On this map ({{ board_list|length }})</summary>
+    <ul>{% for thing, squares in board_list %}<li><b>{{ thing }}</b>: {{ squares }}</li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+</figure>
+{% endmacro %}
+{# The dice of a turn's first roll, for the 3D view's close shot of its blow (D-259). #}
+{% macro thrown(turn) %}{% set rolled = turn.cards|selectattr("dice")|first if swapped %}{% if rolled %} data-die="{% for die in rolled.dice %}d{{ die.sides }}: {{ die.face }}{{ ", " if not loop.last }}{% endfor %}"{% endif %}{% endmacro %}
 {% block title %}{{ name|replace("-", " ") }} · AI Game Master{% endblock %}
 {% block viewport %}, viewport-fit=cover, interactive-widget=resizes-content{% endblock %}
 {# The pirate game's play screens (D-354) are this same page, arranged by stage.css and styled
@@ -272,6 +301,13 @@
 {% block menu_icon %}{% if look %}{{ line_icon("menu") }}{% else %}{{ super() }}{% endif %}{% endblock %}
 {% block settings %}
   {% if look %}
+  {# In a fight the action bar stands where these tools are (D-354). #}
+  {% if fight and summary %}
+  <li><button class="button secondary" type="button" data-open-sheet>Sheet</button></li>
+  {% if has_inventory %}<li><a class="button secondary" href="{{ url_for('inventory', name=name).path }}">Inventory</a></li>{% endif %}
+  {% if has_map %}<li><a class="button secondary" href="{{ url_for('campaign_map', name=name).path }}">Map</a></li>{% endif %}
+  {% if summary.jobs or summary.rumors %}<li><button class="button secondary" type="button" data-opens="jobs" aria-haspopup="dialog">Jobs</button></li>{% endif %}
+  {% endif %}
   {% if summary %}<li><button class="button secondary dice-open" type="button" data-dice-turn aria-controls="dice-panel" aria-haspopup="dialog">Dice</button></li>{% endif %}
   {% if summary and testing %}<li><button class="button secondary" id="open-data" type="button" aria-controls="diagnostics" aria-haspopup="dialog">Data</button></li>{% endif %}
   {% endif %}
@@ -295,12 +331,22 @@
   </li>
   {% if summary and not waiting and not ended %}<li><button class="button secondary" id="open-plot" type="button" aria-controls="plot" aria-haspopup="dialog">Plot: {{ paces[plot][0] }}</button></li>{% endif %}
   {# On a phone Undo sits here, not under the text box where it was cut off (#451). #}
-  {% if (latest or (summary and summary.sailed)) and not waiting and not ended %}<li class="settings-undo">{{ undo_fold() }}</li>{% endif %}
+  {# A fight on a play screen swaps the page but the menu: fight3d.js puts the newest one here. #}
+  {% if (latest or (summary and summary.sailed)) and not waiting and not ended %}<li class="settings-undo">{{ undo_fold() }}</li>{% elif swapped %}<li class="settings-undo" hidden></li>{% endif %}
   <li><button class="button secondary" id="open-help" type="button" aria-controls="help" aria-haspopup="dialog">Help</button></li>
 {% endblock %}
 {% block page %}
   {% set rest_panel = panel and not turn_of and not in_fight and not panel.docked %}
   {% set orders_each = summary and summary.party|length > 1 and not in_fight and not turn_of and not waiting and not ended %}
+  {% if swapped %}
+  {# The 3D view draws on this canvas; fight3d.js puts the server's next #hud in place of this
+     one after each press, as on the 3D fight page (D-259). #}
+  <div id="fight3d" data-home="{{ url_for('play', name=name).path }}" data-build="{{ url_for('fight_3d_file', version=fight3d_version, file='index').path if has_fight3d else '' }}">
+  <canvas id="fight-canvas" aria-hidden="true" tabindex="-1"></canvas>
+  <p class="visually-hidden" id="f3-said" role="status"></p>
+  <div id="hud">
+  <script type="application/json" id="fight-data">{{ data|tojson }}</script>
+  {% endif %}
   {% if look %}{% include "_stage.html" %}{% endif %}
   <div class="{{ 'pane' if look else 'wrapper' }}">
     {% if look %}<button class="pane-fold" id="pane-fold" type="button" aria-expanded="true" aria-controls="pane-story" aria-label="Fold the story">{{ line_icon("fold") }}</button>{% endif %}
@@ -378,35 +424,12 @@
           </figure>
         </details>
         {% endif %}
-        {% if board_floors %}
+        {% if board_floors and not look %}
         <details class="fight-board" id="fight-board" tabindex="-1" open>
           <summary>Board · {{ board.board.name }}</summary>
           {# Shown by play.js where the browser can draw it (D-259, D-265). #}
           {% if has_fight3d %}<p class="board-3d" data-needs-3d hidden><a class="button secondary" href="{{ url_for('fight_3d', name=name).path }}">Fight in 3D</a></p>{% endif %}
-          <figure class="board-figure">
-            {% if board_floors|length == 1 %}
-            <div class="board-scroll" data-label="{{ board_floors[0].label }}">{{ board_floors[0].svg }}</div>
-            {% else %}{% for floor in board_floors %}
-            <details class="board-floor"{% if floor.busy %} open{% endif %}>
-              <summary>{{ floor.title }}</summary>
-              <div class="board-scroll" data-label="{{ floor.label }}">{{ floor.svg }}</div>
-            </details>
-            {% endfor %}{% endif %}
-            <figcaption class="board-legend">
-              <span><i class="key party"></i>party</span>
-              <span><i class="key foe"></i>foes</span>
-              {% if not board.picture %}<span><i class="key wall"></i>wall</span>{% endif %}
-              {% for tag, look in board_tags %}<span><i class="key {{ look }}"></i>{{ tag }}</span>{% endfor %}
-              {% if board.reach %}<span><i class="key reach"></i>can reach this turn</span>{% endif %}
-              {% for key, names in board_legend %}<span>{{ key }} {{ names }}</span>{% endfor %}
-            </figcaption>
-            {% if board_list %}
-            <details class="board-list">
-              <summary>On this map ({{ board_list|length }})</summary>
-              <ul>{% for thing, squares in board_list %}<li><b>{{ thing }}</b>: {{ squares }}</li>{% endfor %}</ul>
-            </details>
-            {% endif %}
-          </figure>
+          {{ board_figure() }}
         </details>
         {% endif %}
         {% if summary %}
@@ -432,10 +455,13 @@
           {% for turn in history %}
             {% if not loop.first and not (loop.previtem.result and turn.result) %}<div class="ornament" aria-hidden="true"><span class="imprint"></span></div>{% endif %}
             {% if loop.last and not waiting %}{{ last_time() }}{% endif %}
-            <article class="turn" aria-label="Turn {{ turn.turn }}"{% if loop.last and not waiting %} id="latest-turn" tabindex="-1"{% endif %}>
+            <article class="turn" aria-label="Turn {{ turn.turn }}"{% if loop.last and not waiting %} id="latest-turn" tabindex="-1"{{ thrown(turn) }}{% endif %}>
               {{ story_turn(turn, summary.player_name, dice=true, faces=look, open_question=loop.last and not waiting and summary.open_question) }}
             </article>
           {% endfor %}
+          {% if look and fight and panel and panel.log|length > 1 %}
+          <details class="round-log"><summary>This round so far ({{ panel.log|length }})</summary><ol class="fight-log">{% for line in panel.log %}<li>{{ line }}</li>{% endfor %}</ol></details>
+          {% endif %}
           {% if telling_due %}
           {# play.js sends this by itself, once, while the result above can be read (D-253). #}
           <form id="tell" class="choice" method="post" action="{{ url_for('tell', name=name).path }}" data-turn data-says="The GM tells what happened…"{% if not tell_error %} data-tell="{{ summary.turn }}"{% endif %}>
@@ -452,7 +478,7 @@
           {% if waiting %}
             {% if history %}<div class="ornament" aria-hidden="true"><span class="imprint"></span></div>{% endif %}
             {{ last_time() }}
-            <article class="turn waiting-turn" aria-label="Turn {{ waiting.turn.turn }}, waiting" id="latest-turn" tabindex="-1">
+            <article class="turn waiting-turn" aria-label="Turn {{ waiting.turn.turn }}, waiting" id="latest-turn" tabindex="-1"{{ thrown(waiting.turn) }}>
               {{ story_turn(waiting.turn, summary.player_name, dice=true, faces=look) }}
             </article>
           {% endif %}
@@ -587,7 +613,7 @@
         {% endif %}
         {% endif %}
       </main>
-      {% if look %}<p class="pane-last" id="pane-last" hidden></p>{% endif %}
+      {% if look %}<p class="pane-last" id="pane-last" tabindex="-1" hidden></p>{% endif %}
       {% if waiting %}
       {{ waiting_panel(waiting, name, error) }}
       {% elif ended and telling_due and not tell_error %}
@@ -610,7 +636,7 @@
         </form>
       </section>
       {% else %}
-      {% if panel %}
+      {% if panel and not (look and fight) %}
       {% set locked = panel.buttons|rejectattr("enabled")|list %}
       {% set me = panel_actor or turn_of %}
       {% set heading = ("Fight · " if turn_of else "") ~ panel.heading %}
@@ -706,9 +732,9 @@
         {# One short button per action; one with several targets opens a row of targets below it.
            The ruleset sorts them into attacks, defence and the rest (D-200). #}
         {% set live = panel.buttons|selectattr("enabled")|list %}
-        {% set other = ["", "end"] %}
+        {% set other = ["", "move", "end"] %}
         {# A heading that would stand alone tells nothing apart (D-287). #}
-        {% set grouped = live|rejectattr("group", "in", other)|list and live|map(attribute="group")|map("replace", "end", "")|unique|list|length > 1 %}
+        {% set grouped = live|rejectattr("group", "in", other)|list and live|map(attribute="group")|map("replace", "end", "")|map("replace", "move", "")|unique|list|length > 1 %}
         {% for gid, gname in (("attack", "Attacks"), ("defend", "Defence"), ("", "Other moves")) %}
         {% set group_buttons = live|selectattr("group", "in", [gid] if gid else other)|list %}
         {% if group_buttons %}
@@ -982,18 +1008,35 @@
         </div>
       </dialog>
       {% endif %}
-      {% include "_help.html" %}
       {{ dice_panel(diced) }}
       {% set newest = waiting.turn if waiting else (history|last) %}
       {# Settled without a test: the strip shows it all, and the next press is beside it (D-305). #}
       {% set strip_only = newest and newest.result and newest.combat_test == "" and newest.slip %}
-      {% if newest and not (error or intent_error or overfull or strip_only) %}{{ roll_show(newest) }}{% endif %}
+      {# In a fight the figures show it instead. #}
+      {% if newest and not (error or intent_error or overfull or strip_only or (look and fight)) %}{{ roll_show(newest) }}{% endif %}
       {% endif %}
     </div>
   </div>
+  {% if swapped %}
+  </div>
+  {# Shown while figures act, in the action bar's place. #}
+  <div class="f3-acting-out" id="f3-acting" hidden><p><span id="f3-doing"></span> <button class="button secondary" type="button" id="f3-skip">Skip</button></p></div>
+  {# The close shot of a blow: only the die, the damage and the target's health. #}
+  <div class="f3-shot" id="f3-shot" hidden>
+    <p class="f3-die"></p><p class="f3-damage"></p>
+    <p class="f3-target"><span></span><meter min="0"></meter></p>
+    <button class="button secondary" type="button">Skip</button>
+  </div>
+  <div class="f3-tip" id="f3-tip" hidden></div>
+  <p class="visually-hidden" id="f3-rate" aria-hidden="true"></p>
+  <p class="f3-loading" id="f3-loading"><span>Loading the board…</span><progress id="f3-progress" max="1"></progress></p>
+  </div>
+  {% endif %}
+  {% if summary %}{% include "_help.html" %}{% endif %}
 {% endblock %}
 {% block scripts %}
   <script src="{{ url_for('static', path='/play.js').path }}?v={{ asset_version }}" defer></script>
   {% if look %}<script src="{{ url_for('static', path='/stage.js').path }}?v={{ asset_version }}" defer></script>{% endif %}
-  <script src="{{ url_for('static', path='/dice.js').path }}?v={{ asset_version }}" defer></script>
+  {% if swapped %}<script type="module" src="{{ url_for('static', path='/fight3d.js').path }}?v={{ asset_version }}"></script>
+  {% else %}<script src="{{ url_for('static', path='/dice.js').path }}?v={{ asset_version }}" defer></script>{% endif %}
 {% endblock %}

@@ -6,28 +6,12 @@
 {% from "_dice_panel.html" import roll_card %}
 {% from "_fight_reasons.html" import explained_by, loose_reasons, pick_reasons %}
 {% from "_story_turn.html" import story_turn %}
+{% from "_fight_press.html" import press_form, walk_form with context %}
 {% block title %}Fight · {{ name|replace("-", " ") }}{% endblock %}
 {% block styles %}<link rel="stylesheet" href="{{ url_for('static', path='/fight3d.css').path }}?v={{ asset_version }}">{% endblock %}
 {% block body_attributes %} class="fight-3d"{% endblock %}
 {% set home = url_for("campaigns").path if test else url_for("play", name=name).path %}
 {% macro way_out(words="Back to the story", kind="secondary") %}<a class="button {{ kind }}" data-way-out href="{{ home }}">{{ words }}</a>{% endmacro %}
-{# One press as a form: the same a click on the board sends. #}
-{% macro press_form(button, value=none, label="") %}
-{% set chance = chances.get((button.id, value)) %}
-{% set at = (button.options|map(attribute=0)|list).index(value) if value is not none else none %}
-{% set roll = (button.option_rolls[at] if button.option_rolls else "") if button.options|length > 1 else button.roll %}
-<form class="fight-button" method="post" action="{{ url_for('press', name=name).path }}" data-turn data-button="{{ button.id }}"{% if value is not none %} data-option="{{ value }}"{% endif %}>
-  <input type="hidden" name="csrf" value="{{ session.csrf }}">
-  <input type="hidden" name="after" value="{{ summary.turn }}">
-  <input type="hidden" name="button" value="{{ button.id }}">
-  <input type="hidden" name="actor" value="{{ actor or '' }}">
-  {% if value is not none %}<input type="hidden" name="option" value="{{ value }}">{% endif %}
-  <button class="button secondary" type="submit"{% if label %}{{ explained_by(button, at) }}{% endif %}><span>{{ label or button.label }}</span>
-    {%- if not label and value is not none or chance is defined and chance is not none or roll %}<span class="fight-roll">
-      {{- [button.options[0][1] if not label and value is not none else "", (chance ~ "% to hit") if chance is not none and chance is defined else roll]|select|join(" · ") -}}
-    </span>{% endif %}</button>
-</form>
-{% endmacro %}
 {% macro action(button) %}
 {% if button.options|length > 1 or button.confirm %}
 <details class="f3-pick" data-button="{{ button.id }}">
@@ -45,17 +29,7 @@
 {# The keyboard's way to do what a click on the ground does. #}
 {% macro walk() %}
 <details class="f3-pick" id="f3-walk"><summary class="button secondary">Walk to a square</summary>
-  <form class="f3-sheet" id="walk" method="post" action="{{ url_for('press', name=name).path }}" data-turn>
-    <input type="hidden" name="csrf" value="{{ session.csrf }}">
-    <input type="hidden" name="after" value="{{ summary.turn }}">
-    <input type="hidden" name="button" value="walk_to">
-    <input type="hidden" name="actor" value="{{ actor or '' }}">
-    <label class="field-label" for="walk-square">Square</label>
-    <select id="walk-square" name="option">
-      {% for row in data.reach|sort(attribute="cost") %}<option value="{{ row.at }}">{{ row.at }} · {{ row.cost }} {{ data.map.unit }}</option>{% endfor %}
-    </select>
-    <button class="button" type="submit">Walk there</button>
-  </form></details>
+  {{ walk_form("f3-sheet") }}</details>
 {% endmacro %}
 {% block page %}
 <main id="fight3d" data-build="{{ url_for('fight_3d_file', version=fight3d_version, file='index').path if has_fight3d else '' }}"{% if test %} data-test{% endif %}>

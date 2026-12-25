@@ -1,11 +1,16 @@
-const forms = document.querySelectorAll("form[data-turn]");
+// On a page with a 3D fight fight3d.js sends every turn and puts the server's next page in
+// place of this one, with a "placed" event, so what belongs to those parts is set up again (D-354).
+const swapped = document.querySelector("#fight3d") !== null;
+const forms = swapped ? [] : document.querySelectorAll("form[data-turn]");
 const action = document.querySelector("#action");
 const desktop = window.matchMedia("(hover: hover) and (pointer: fine)");
 
-action?.addEventListener("keydown", (event) => {
-  if (desktop.matches && event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+document.addEventListener("keydown", (event) => {
+  if (event.target.id !== "action" || !desktop.matches) return;
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
     event.preventDefault();
-    if (!action.form.querySelector('button[type="submit"]').disabled) action.form.requestSubmit();
+    const { form } = event.target;
+    if (!form.querySelector('button[type="submit"]').disabled) form.requestSubmit();
   }
 });
 
@@ -41,8 +46,9 @@ window.addEventListener("pageshow", () => {
 
 // A line with more acts than one turn plays: asked in the middle of the screen (D-270).
 // Edit goes back to the text box, with the line still in it.
-const askFirst = document.querySelector("#ask-first");
-if (askFirst) {
+function askAboutLine() {
+  const askFirst = document.querySelector("#ask-first");
+  if (!askFirst) return;
   askFirst.removeAttribute("open"); // shown without scripts; now as a real pop-up
   // After load: the address ends in #latest-turn, and the browser's move there takes the focus.
   const ask = () => askFirst.showModal();
@@ -53,15 +59,17 @@ if (askFirst) {
   });
   askFirst.addEventListener("close", () => {
     window.history.replaceState(null, "", window.location.pathname); // asked once
-    action?.focus();
-    action?.setSelectionRange(action.value.length, action.value.length);
+    const line = document.querySelector("#action");
+    line?.focus();
+    line?.setSelectionRange(line.value.length, line.value.length);
   });
 }
+askAboutLine();
 
 // A fight's round is over, or something big happened: the GM tells it, with no button to
 // press (D-253). Sent in the background, so the roll card and the result can be read
 // meanwhile. Sent once for each telling: after a failure or a reload the button is there.
-const tell = document.querySelector("#tell[data-tell]");
+const tell = swapped ? null : document.querySelector("#tell[data-tell]");
 function tellTried() {
   const key = `${window.location.pathname} ${tell.dataset.tell}`;
   try {
@@ -120,8 +128,8 @@ async function sendTell() {
 if (tell && !tellTried()) window.addEventListener("load", () => setTimeout(sendTell));
 
 // The Sheet shows one hero at a time when there is a party (D-157); without scripts, all show.
-const sheetTabs = [...document.querySelectorAll("[data-sheet]")];
 function showSheet(id) {
+  const sheetTabs = [...document.querySelectorAll("[data-sheet]")];
   const shown = sheetTabs.some((tab) => tab.dataset.sheet === id) ? id : sheetTabs[0]?.dataset.sheet;
   sheetTabs.forEach((tab) => {
     const on = tab.dataset.sheet === shown;
@@ -129,7 +137,10 @@ function showSheet(id) {
     document.getElementById(`sheet-${tab.dataset.sheet}`).hidden = !on;
   });
 }
-sheetTabs.forEach((tab) => tab.addEventListener("click", () => showSheet(tab.dataset.sheet)));
+document.addEventListener("click", (event) => {
+  const tab = event.target.closest("[data-sheet]");
+  if (tab) showSheet(tab.dataset.sheet);
+});
 // Each hero's sheet shows one part at a time behind tabs (D-168). The open tab is kept for the
 // browser tab's session, by name, so it stays put across turns and heroes.
 const partKey = "aigm-sheet-part";
@@ -152,7 +163,7 @@ function showPart(list, name) {
   });
   return pick;
 }
-document.querySelectorAll(".sheet-tabs").forEach((list) => {
+const setUpTabs = () => document.querySelectorAll(".sheet-tabs").forEach((list) => {
   list.hidden = false;
   list.closest(".sheet").classList.add("tabbed");
   showPart(list, savedPart());
@@ -178,6 +189,7 @@ document.querySelectorAll(".sheet-tabs").forEach((list) => {
     next.click();
   });
 });
+setUpTabs();
 showSheet("");
 // The Sheet tab opens the sheet drawer here, on the hero picked to act (D-175).
 function openSheet() {
@@ -186,8 +198,8 @@ function openSheet() {
   showSheet(document.querySelector("#actor")?.value || "");
   sheet.showModal();
 }
-document.querySelector("[data-open-sheet]")?.addEventListener("click", (event) => {
-  if (!document.querySelector("#character-sheet")) return;
+document.addEventListener("click", (event) => {
+  if (!event.target.closest("[data-open-sheet]") || !document.querySelector("#character-sheet")) return;
   event.preventDefault();
   openSheet();
 });
@@ -217,9 +229,7 @@ document.querySelector("#plot")?.addEventListener("close", () => {
 const help = document.querySelector("#help");
 if (help) {
   const tour = help.querySelector("#tour");
-  const steps = [...tour.querySelectorAll("[data-part]")]
-    .map((line) => [line, document.querySelector(line.dataset.part)])
-    .filter(([line, part]) => part || line.remove());
+  let steps = []; // each line of the tour and the part of the page it is about
   const offer = document.querySelector("#first-visit");
   let at = 0;
   const seen = () => {
@@ -247,6 +257,10 @@ if (help) {
     tour.hidden = !touring;
     if (!help.open) help.showModal();
     if (touring) {
+      steps = [...tour.querySelectorAll("[data-part]")].map((line) => {
+        line.hidden = true;
+        return [line, document.querySelector(line.dataset.part)];
+      }).filter(([, part]) => part?.checkVisibility({ visibilityProperty: true }));
       step(0);
       tour.querySelector("#tour-next").focus();
     }
@@ -504,7 +518,7 @@ if (actingNow) {
 
 // A large fight board scrolls inside its frame: start with whoever acts now in the middle, on
 // every floor. The column letters and row numbers stay in view.
-document.querySelectorAll(".board-scroll").forEach((frame) => {
+const setUpBoards = () => document.querySelectorAll(".board-scroll").forEach((frame) => {
   const picture = frame.querySelector("svg");
   const label = frame.dataset.label ?? "Fight board, scrolls";
   const [columns, rows, corner] = ["cols", "rows", "corner"].map((part) => frame.querySelector(`.b-${part}`));
@@ -536,6 +550,13 @@ document.querySelectorAll(".board-scroll").forEach((frame) => {
   const fold = frame.closest(".board-floor:not([open])");
   fold?.addEventListener("toggle", centre, { once: true });
 });
+setUpBoards();
+document.addEventListener("placed", () => {
+  askAboutLine();
+  setUpTabs();
+  showSheet("");
+  setUpBoards();
+});
 
 // After each result a phone shows the story first: the fight panel starts folded to its one
 // summary line, and the player opens it for the buttons (#451).
@@ -556,19 +577,19 @@ document.querySelectorAll("[data-leave]").forEach((button) => {
 });
 
 // The dice panel (D-065): a button opens it, at a turn's first roll when it names one.
-const dicePanel = document.querySelector("#dice-panel");
-document.querySelectorAll("[data-dice-turn]").forEach((button) => {
-  button.addEventListener("click", () => {
-    dicePanel.showModal();
-    const id = button.dataset.diceTurn;
-    const turn = id && dicePanel.querySelector(`#dice-turn-${id}`);
-    if (!turn) return;
-    const cards = turn.querySelectorAll(".roll-card");
-    const card = cards[Number(button.dataset.diceCard || 0)] ?? cards[0];
-    if (card) card.open = true;
-    turn.scrollIntoView({ block: "start" });
-    (card?.querySelector("summary") ?? turn).focus?.();
-  });
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-dice-turn]");
+  if (!button) return;
+  const dicePanel = document.querySelector("#dice-panel");
+  dicePanel.showModal();
+  const id = button.dataset.diceTurn;
+  const turn = id && dicePanel.querySelector(`#dice-turn-${id}`);
+  if (!turn) return;
+  const cards = turn.querySelectorAll(".roll-card");
+  const card = cards[Number(button.dataset.diceCard || 0)] ?? cards[0];
+  if (card) card.open = true;
+  turn.scrollIntoView({ block: "start" });
+  (card?.querySelector("summary") ?? turn).focus?.();
 });
 
 // Tapping a hero's portrait picks who acts this turn; tapping them again goes back to whoever

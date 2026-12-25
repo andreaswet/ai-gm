@@ -94,14 +94,18 @@ def test_nobody_pays_silver_they_do_not_have() -> None:
     assert "does not have" in text
 
 
-def test_a_captain_listens_only_after_the_player_has_paid() -> None:
-    state, text = _do(_state(), ask="ann")
-    assert "100 silver more" in text and "gave" not in _work(state)
-    state, text = _do(state, give=100, ask="ann")
-    assert _work(state)["gave"] == {PLAYER: 100, "ann": 200}
+def test_the_player_may_pay_nothing_and_ask() -> None:
+    state, _ = _do(_state(), ask="ann")
+    assert _work(state)["gave"] == {"ann": 200} and _purse(state) == 2000
     assert state.entities["ann"].attrs[CAPTAIN]["silver"] == 800
     again, text = _do(state, ask="ann")
     assert "not long ago" in text and again.to_json() == state.to_json()
+
+
+def test_the_player_may_pay_for_all_of_it_at_once() -> None:
+    state, _ = _do(_state(), give=1000)
+    assert _work(state)["gave"] == {PLAYER: 1000} and _purse(state) == 1000
+    assert _work(state)["status"] == "done"
 
 
 @pytest.mark.parametrize(
@@ -141,7 +145,7 @@ def test_captains_it_suits_pay_by_themselves_once_it_has_begun() -> None:
     state = _state(purse=1)
     state.scene.present = ["pc"]
     assert works_upkeep(state, 12, Dice(1)) == []
-    state.entities["town"].attrs[WORKS][0]["gave"] = {PLAYER: 100}
+    state.entities["town"].attrs[WORKS][0]["gave"] = {"ann": 100}
     dice = Dice(1)
     deltas = works_upkeep(state, 60, dice)
     assert deltas == works_upkeep(state, 60, Dice(1))
@@ -150,7 +154,7 @@ def test_captains_it_suits_pay_by_themselves_once_it_has_begun() -> None:
     for delta in deltas:
         after = apply_delta(after, delta)
     gone = 1000 - after.entities["ann"].attrs[CAPTAIN]["silver"]
-    assert _work(after)["gave"]["ann"] == gone > 0
+    assert _work(after)["gave"]["ann"] == 100 + gone > 100
 
 
 def test_a_model_can_not_touch_the_works() -> None:

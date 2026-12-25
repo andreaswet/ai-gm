@@ -2,10 +2,11 @@
 
 A place in a setting pack may list ``works``: a harbour to clear, a wall to raise. Each has a
 price in silver, the ambitions it suits and what the place looks like once it is done. The
-player pays first; after a tenth of the price each captain here can be asked, and those it
-suits add some by themselves over the months. The intent model only names what the player does;
-code moves the silver, decides each answer from what the captain wants, has and thinks, and
-gives the narrator the reason. An answer is never rolled, so asking twice changes nothing.
+player may pay all of it, a part or nothing, and may ask any captain here to pay. Once someone
+has paid, the captains it suits add some by themselves over the months.
+The intent model only names what the player does; code moves the silver, decides each answer
+from what the captain wants, has and thinks, and gives the narrator the reason. An answer is
+never rolled, so asking twice changes nothing.
 """
 
 from __future__ import annotations
@@ -37,8 +38,6 @@ last gave when asked, and the ``status``."""
 WORK = "work"
 """The intent's field."""
 PLAYER = "player"
-FIRST = 10
-"""The player gives one part in this many before a captain will listen."""
 AGAIN = 6
 """Months before a captain who gave can be asked again."""
 LEAST = 200
@@ -66,8 +65,8 @@ def works_problem(value: object) -> str | None:
             return "the id, name, done and news of works are texts"
         if len(row["done"].split()) > 60:
             return "done must be at most 60 words, as it becomes the place's description"
-        if type(row["price"]) is not int or row["price"] < FIRST:
-            return f"the price of works is a whole number of at least {FIRST}"
+        if type(row["price"]) is not int or row["price"] < 1:
+            return "the price of works is a whole number of at least 1"
         if not isinstance(row["suits"], list) or any(a not in [*AMBITIONS] for a in row["suits"]):
             return f"suits lists ambitions: {', '.join(AMBITIONS)}"
     if len({row["id"] for row in value}) < len(value):
@@ -128,8 +127,6 @@ def _answer(state: GameState, work: JSON, who: str) -> tuple[str, dict[str, obje
     captain, score = captains(state)[who], standing(state.entities[who].attrs) or 0
     gave, mine = work.get("gave", {}), work.get("gave", {}).get(PLAYER, 0)
     month = _month(state)
-    if mine * FIRST < work["price"]:
-        return "first", {"silver": -(-work["price"] // FIRST) - mine}
     if score < NEUTRAL:
         return "distrust", {}
     if month - work.get("asked", {}).get(who, month - AGAIN) < AGAIN:
@@ -271,7 +268,7 @@ def works_upkeep(state: GameState, months: int, dice: Dice) -> list[StateDelta]:
                     w
                     for w in (place.attrs.get(WORKS) or [] if place else [])
                     if w.get("status") != "done"
-                    and w.get("gave", {}).get(PLAYER, 0) * FIRST >= w["price"]
+                    and w.get("gave")
                     and captain["ambition"] in w["suits"]
                 ),
                 None,

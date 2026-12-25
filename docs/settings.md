@@ -471,10 +471,10 @@ feels = { a_rival = -45 }
 ```
 
 - **Works** are things the player and the captains build together, listed under
-  the place they change (D-364). The player pays silver first; after a tenth of
-  the `price` each captain who is there can be asked, and code decides from what
-  they want, have and think. `suits` lists the ambitions it serves, and those
-  captains also pay by themselves over the months. When it is paid for, `done`
+  the place they change (D-364). The player may pay all of the `price` in silver,
+  a part or nothing, and may ask any captain who is there; code decides from
+  what they want, have and think. `suits` lists the ambitions it serves, and
+  once someone has paid, those captains also pay by themselves over the months. When it is paid for, `done`
   becomes the place's description and `news` is what people pass on.
 
 ```toml

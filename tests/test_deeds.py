@@ -231,6 +231,21 @@ def test_a_death_and_a_finished_job_are_shared_too() -> None:
     assert [d.target for d in done] == ["tova", "ulf"]
 
 
+def test_who_saw_it_and_left_or_stayed_behind_keeps_it_too() -> None:
+    before, after = _fought()
+    after.scene = Scene("mill", ["pc"])  # the heroes moved on when the fight was over
+    (won,) = shared_deltas(before, after, ["pc"], "You beat Ulf.")
+    assert (won.target, won.value[0]["place"]) == ("tova", "dock")
+    # A job may be done on arrival, so those left behind did not see it.
+    before.fight = None
+    for state, status in ((before, "accepted"), (after, "done")):
+        state.add(Entity("job_1", "job", {"status": status}))
+    assert shared_deltas(before, after, ["pc"], "The mill is safe.") == []
+    after.scene = Scene("dock", ["pc"])  # done where they all were, and Tova walked off
+    done = shared_deltas(before, after, ["pc"], "The dock is safe.")
+    assert [d.target for d in done] == ["tova", "ulf"]
+
+
 def test_a_whole_turn_keeps_what_they_went_through() -> None:
     ruleset = registry.load("d20_dr", Path(__file__).parents[1] / "playtests/rules/d20_dr-sample")
     state = GameState(scene=Scene(None, ["pc", "tova", "ulf"]))
@@ -239,7 +254,7 @@ def test_a_whole_turn_keeps_what_they_went_through() -> None:
         state.add(Entity(eid, "character", {**sheet, "knows_player": {"how": "met"}}))
     report = {
         "deltas": [],
-        "scene": {"came_along": [], "shown": []},
+        "scene": {"came_along": [], "shown": [], "left": ["tova"]},
         "deaths": [{"id": "ulf", "cause": "a fever"}],
         "happened": "Ulf died of his fever while you and Tova sat with him.",
     }
@@ -248,5 +263,6 @@ def test_a_whole_turn_keeps_what_they_went_through() -> None:
     with MemoryStore(":memory:") as memory:
         pipeline = TurnPipeline(ruleset, providers, memory, TurnPrompts.load(), "pc")
         after = pipeline.run("I sit with him.", state, 1).state
+    assert "tova" not in after.scene.present  # she left when it was over
     assert [m["what"] for m in shared(after, "tova")] == [report["happened"]]
     assert shared(after, "ulf") == []

@@ -59,7 +59,11 @@ def shared_deltas(
     results: Iterable[Resolution | None] = (),
 ) -> list[StateDelta]:
     """The turn ``happened`` tells of, kept with everybody who went through it, when it was
-    one to remember. ``results`` are what the rules did between ``before`` and ``state``."""
+    one to remember. ``results`` are what the rules did between ``before`` and ``state``.
+
+    Who saw it keeps it, also when they left since. When the heroes moved on, a fight was
+    where they set out from; anything else may be where they arrived, so only those who came
+    along surely saw it."""
     fights = _fights(before, results)
     foes = {
         eid
@@ -75,13 +79,15 @@ def shared_deltas(
     over = bool(fights) and not state.fight
     if not happened or not (over or _big(before, state, foes)):
         return []
+    here = over or before.scene.location == state.scene.location
+    place = (before if here else state).scene.location
     row: JSON = {"what": happened, "at": state.clock, "turn": state.turn}
-    if state.scene.location in state.entities:
-        row["place"] = state.scene.location
+    if place in state.entities:
+        row["place"] = place
     return [
         StateDelta("set", eid, SHARED, [*shared(state, eid), row])
-        for eid in state.scene.present
-        if eid in before.scene.present
+        for eid in before.scene.present
+        if (here or eid in state.scene.present)
         and eid not in pcs
         and eid not in foes
         and (e := state.entities.get(eid)) is not None

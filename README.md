@@ -1,8 +1,8 @@
 # ai-gm
 
-A rules-agnostic AI game master for long-running solo campaigns.
+An AI game master for long-running solo campaigns: one shared engine, and standalone games built on it.
 
-- **Rulesets are plug-ins.** Game mechanics live in code under `src/aigm/rulesets/`; the engine core knows only the `Ruleset` interface.
+- **Each game is its own.** Its rules and world live in code under `src/aigm/rulesets/<id>/`. A game uses the engine; the engine never knows a game (D-383).
 - **Persistent memory.** Every turn and entity is stored in SQLite and retrieved when relevant, so long campaigns stay coherent.
 - **Split model roles.** A strong model narrates; cheaper models parse intent and extract state changes. Any provider can fill any role.
 

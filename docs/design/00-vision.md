@@ -5,7 +5,7 @@
 ## Pitch
 An AI game master that runs a campaign for one player over hundreds or thousands of turns without losing track of who's who, what happened, or what the rules say.
 
-The engine takes any game system. The game being built on it now is **Pirate Borg**: you captain a pirate crew in a cursed Caribbean, sail where you like, say or click what you do, and live with what follows. The AI tells the story and plays the people. Code keeps the map, the rules and the dice.
+A shared engine carries standalone games, each with its own rules, world and look (D-383). The game being built on it now is **Pirate Borg**: you captain a pirate crew in a cursed Caribbean, sail where you like, say or click what you do, and live with what follows. The AI tells the story and plays the people. Code keeps the map, the rules and the dice.
 
 ## Pillars of the game (D-267)
 1. **A game master, not a script.** The player can try anything. The game runs a campaign as closely as it can to how a skilled human game master would: it decides what is true before it tells it, says no with a reason and another way, keeps the world moving when the player doesn't, and lets the player's choices and the dice decide what happens (D-221).
@@ -15,7 +15,7 @@ The engine takes any game system. The game being built on it now is **Pirate Bor
 5. **Adventure first, told straight.** Most scenes are plain adventure in the book's own world. Horror and humour are both used sparingly, so each still lands. Humour comes from characters and bad luck, never from the GM winking at the player, and a death the player cares about is not joked about. Slavery is shown as a wrong, never traded and never a joke (D-260).
 
 ## What the engine keeps to
-- **Any system.** Swapping the ruleset swaps the game; the engine stays the same.
+- **The game first.** The quality of the game comes before how general the engine is. Something moves into the engine only when a second game being worked on needs it (D-383).
 - **Cheap to run.** About $0.03 per turn on default models (tracked per turn). Sailing calls no model.
 
 ## One round of play
@@ -35,7 +35,7 @@ One island, its one town, one ship of the player's own, and the setting pack's e
 
 ## Out of scope
 - Multiplayer and voice.
-- New features for Dragonbane until the first polished version is done. It keeps working and gets bug fixes.
+- New features for Dragonbane until Andreas says otherwise. It keeps working and gets bug fixes (D-383).
 
 ## Build order
 Ten steps, one at a time (D-262). Andreas plays after step 2 and after step 5, and the work goes on only if it is fun.

@@ -12,6 +12,7 @@
 - **Play may leave history at any point,** as long as it stays true to the spirit of the time. The King's pardon, a royal governor and raids are what tends to happen, not fixed dates.
 - **Three captains are there from the start:** Benjamin Hornigold, Henry Jennings and Thomas Barrow. The other four Andreas had picked (#1141) come later.
 - **The Brethren of the Coast exist** (Andreas, the same day). They are the rulebook's own; what we add to them is shown to Andreas like everything else we invent.
+- **The tone blends history, swashbuckling adventure, fantasy and horror** (Andreas, the same day). The supernatural can tempt and threaten the captains too. Horror stays rare, as pillar 5 in `docs/design/00-vision.md` says, so that it still frightens.
 - **A whole season may pass at once,** so that years go by in a campaign.
 - **A trial comes first, outside the game:** the captains live through ten years on their own, and Andreas reads what happened before anything is built.
 

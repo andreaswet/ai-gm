@@ -95,6 +95,16 @@ class Flow:
         return q[left]
 
 
+def crossing(inside):
+    """Where each row of numbers first falls below 0, as a share of its length, between two points if need be; 1 where it never does."""
+    n, rows = inside.shape[1], np.arange(len(inside))
+    out = inside < 0
+    first = np.maximum(out.argmax(1), 1)
+    a, b = inside[rows, first - 1], inside[rows, first]
+    at = (first - 1 + a / np.where(a > b, a - b, 1)) / (n - 1)
+    return np.where(out[:, 0], 0, np.where(out.any(1), at, 1))
+
+
 def grown(flow, field, roots, long, half, lift, tone, rng, n=9, thick=0.26, wander=0.25, shape=None, free=None, within=None, under=False, sides=4):
     """Locks that start at the roots and lie along the flow over the surface of a field.
 
@@ -125,9 +135,10 @@ def grown(flow, field, roots, long, half, lift, tone, rng, n=9, thick=0.26, wand
     if shape is not None:
         lines = shape(lines, rng)
     if within is not None:
-        over = within(lines.reshape(-1, 3)).reshape(len(lines), n) < 0
-        stop = np.where(over.any(1), np.maximum(over.argmax(1), 1), n - 1) / (n - 1)
-        lines, ups = (np.stack([resampled(k, t, t * s) for k, s in zip(what, stop)]) for what in (lines, ups))
+        stop = crossing(within(lines.reshape(-1, 3)).reshape(len(lines), n))
+        keep = stop > 0.1  # what is left of a lock that starts at the edge is only a crumb
+        lines, ups, half, tone, stop = (k[keep] for k in (lines, ups, half, tone, stop))
+        lines, ups = (np.array([resampled(k, t, t * s) for k, s in zip(what, stop)]).reshape(-1, n, 3) for what in (lines, ups))
     out = Locks(around=sides, along=n, ridge=0.2, bend=0.05)
     for line, up, wide, own in zip(lines, ups, half, tone):
         w = wide * np.interp(t, [0, 0.2, 0.5, 0.8, 1], [root, 0.85, 1.0, 0.62, 0.02])

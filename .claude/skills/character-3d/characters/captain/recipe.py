@@ -651,9 +651,9 @@ def whole_beard(me, mass, skin, gather, rng):
     long = np.interp(low(r), [640, 800, 880, 960, 1060], [0.018, 0.026, 0.046, 0.056, 0.026]) * rng.uniform(0.7, 1.3, len(r)) * (0.5 + 0.5 * deep(r))
     out = [grown(flow, field, r, long, 0.0013 * rng.uniform(0.6, 1.5, len(r)) * (0.45 + 0.55 * deep(r)), (-0.0006, 0.0030), tone(r) + rng.normal(0, 0.05, len(r)), rng, n=8, wander=0.20, **way)]
     # thin single hairs over them
-    r = flow.roots(0.0044, rng)
+    r = flow.roots(0.0050, rng)
     long = np.interp(low(r), [640, 800, 880, 960, 1060], [0.016, 0.026, 0.048, 0.060, 0.030]) * rng.uniform(0.8, 1.3, len(r))
-    out.append(grown(flow, field, r, long, 0.00040, (0.0, 0.0042), tone(r) + 0.08, rng, n=7, wander=0.30, sides=3, **way))
+    out.append(grown(flow, field, r, long, 0.00040, (0.0, 0.0042), tone(r) + 0.08, rng, n=6, wander=0.30, sides=3, **way))
     # the edge thins out into the cheek
     edge_ = np.clip(1 - np.abs(inside_ - 0.0005) / 0.0035, 0, 1) * (low(v) < 900)
     r = flow.roots(0.0023, rng, edge_)

@@ -888,7 +888,8 @@ def hat(fig, me):
     v, light = folded(v, f, (dent, Relief([wedge(*w) for w in HAT_FOLDS], steep=0.30, reach=0.06, most=0.006, clear=1.0), None))
     sheet = v.reshape(sheet.shape)
     sheet[:, -1] = sheet[:, 0]
-    sheet_of_cloth(fig, "hat", sheet, (7, 61), (5, 37), 0.007, FELT, FELT2, centre, light, bones="Head", sheet="gear", grain=HAT_HIDE)
+    thick = 0.007 * np.clip(np.linspace(0, 6, rows), 0, 1)[:, None, None]  # outside and lining meet at the head, or one looks between them
+    sheet_of_cloth(fig, "hat", sheet, (7, 61), (5, 37), thick, FELT, FELT2, centre, light, bones="Head", sheet="gear", grain=HAT_HIDE)
     fig.add("hat_trim", *band(sheet[::-1], 0.020, 2, lift=0.0028, thick=0.007, braid=True), GOLD, bones="Head", sharp=60, rounds=1, sheet="gear", grain=braid(sheet[-1], 0.0095))
     a, up = np.meshgrid(np.linspace(0, 2 * math.pi, 36, endpoint=False), np.linspace(0, 1, 10))
     high = 0.102
@@ -912,7 +913,7 @@ def hat(fig, me):
     f = facing(v, f, c)
     fig.add("crown", v, f, FELT, bones="Head", sharp=60, rounds=1, sheet="gear", grain=HAT_HIDE)
     deep = c + vec(0, 0, 0.03)  # from below one looks past the scarf into it, so it has an inside
-    fig.add("crown_lining", deep + (v - deep) * np.where(np.arange(len(v)) < 36, 1.02, 0.965)[:, None], f[:, ::-1], FELT2, bones="Head", sharp=60, sheet="gear", density=0.3)
+    fig.add("crown_lining", deep + (v - deep) * np.where(np.arange(len(v)) < 36, 0.998, 0.965)[:, None], f[:, ::-1], FELT2, bones="Head", sharp=60, sheet="gear", density=0.3)
 
 
 def both(locks, draw):

@@ -53,7 +53,9 @@ def main(a):
     shoot(scenes)
     small = [[Image.open(f).convert("RGB") for f in r] for r in rows]
     small = [[p if v.startswith("fight") else p.resize((a.size, a.size), Image.LANCZOS) for p, v in zip(r, a.views)] for r in small]
-    sheet([r[i : i + a.across] for r in small for i in range(0, len(r), a.across)], a.out)
+    lines = [r[i : i + a.across] for r in small for i in range(0, len(r), a.across)]
+    blank = Image.new("RGB", (a.size, a.size), (38, 40, 44))  # a short last row is filled up, not blown up
+    sheet([q + [blank] * (max(map(len, lines)) - len(q)) for q in lines], a.out)
     for r in rows:
         for f in r:
             os.remove(f)

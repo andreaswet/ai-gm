@@ -78,7 +78,7 @@ Measured on the captain in Godot 4.6.3, Compatibility renderer. Nobody has measu
 
 | | Full | Light copy | Older way, for comparison |
 |---|---|---|---|
-| Triangles close up | 462,200 | 89,400 | 30,000 |
+| Triangles close up | 462,200 | 95,500 | 30,000 |
 | File | 169 MB | 24 MB | 6 to 9 MB |
 | Texture memory | 321 MB | 52 MB | about 30 MB |
 | Draws for each figure, without weapon | 4, and 4 for its shadow | the same | 1, and 1 for its shadow |

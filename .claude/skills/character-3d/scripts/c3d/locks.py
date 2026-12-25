@@ -167,22 +167,23 @@ class Locks:
         strip and its number. Single hairs take turns on a few strips, or thousands of them would fill the page.
         dense: how much of the page they get. It takes a real page to show single hairs, and thousands of round
         pieces leave most of it empty; strips fill it.
-        light: for web browsers, every second row and column, no under sides and only every third single hair."""
+        light: for web browsers, every second row and column, plain under sides and only every third single hair."""
         out = [[] for _ in range(6)]
         count, single, turns, thin = 0, [], 0, 0
+        broad = max(a[3][:, 5].max() for a in self.all) > 0.002
         for v, f, n, marks in self.all:
             if light and marks[:, 5].max() < 0.0007:
                 thin += 1
-                if thin % 3:
+                if thin % 3 or (broad and marks[:, 5].max() < 0.00045):  # beside broad locks the finest hairs break up into floating specks
                     continue
             k = int((marks[:-1, 0] == 0).sum())
             h, m, wide = k // 2, (len(v) - 1) // k, marks[:, 5].max()
             grid = np.arange(m * k).reshape(m, k)
             flip = f[0, 0] != grid[0, 0]
-            for columns, share in ((np.arange(h + 1), 1.0), (np.r_[np.arange(h, k), 0], 0.4))[: 2 if under and wide > 0.004 and not light else 1]:
+            for columns, share in ((np.arange(h + 1), 1.0), (np.r_[np.arange(h, k), 0], 0.4))[: 2 if under and wide > (0.006 if light else 0.004) else 1]:
                 i = grid[:, columns]
                 if light:
-                    i = i[half(m)][:, half(len(columns))]
+                    i = i[half(m)][:, half(len(columns)) if share == 1 else [0, len(columns) // 2, -1]]
                 p = v[i]
                 across = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=1), axis=2).max(0))] * dense * share
                 along = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p[:, p.shape[1] // 2], axis=0), axis=1))] * dense * share

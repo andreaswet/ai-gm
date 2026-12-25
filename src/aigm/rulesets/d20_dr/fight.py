@@ -15,7 +15,7 @@ from dataclasses import dataclass, field, replace
 from aigm.dice import Dice
 from aigm.dice import Roll as DiceRoll
 from aigm.ruleset import ALLY, ITEM_WEAR, JSON
-from aigm.rulesets.d20_dr import effects, features, sheet
+from aigm.rulesets.d20_dr import effects, features, luck, sheet
 from aigm.rulesets.d20_dr.bouts import Bout
 from aigm.rulesets.d20_dr.effects import Condition, OnHit
 from aigm.rulesets.d20_dr.gear import Armor, FoeAttack, FoeSheet, Hat, Weapon
@@ -71,6 +71,10 @@ class Strike:
     """What hit deals no damage at all, such as a net."""
     befell: list[str] = field(default_factory=list)
     """What the hit did besides damage, for the roll card."""
+    ambush: tuple[str, int, int] | None = None
+    """The skill that was tried first, from the shadows, with its modifier and DR."""
+    tried: str = ""
+    """What that test came to when it failed, for the roll card."""
 
 
 def weapon_in_hand(pack: RulesPack, char: JSON) -> Weapon | None:
@@ -397,12 +401,13 @@ def player_attack(
     bout: Bout | None = None,
     sure: bool = False,
     thrown: bool = False,
+    leap: tuple[str, features.Knack] | None = None,
 ) -> Strike:
     """A player character attacks with the weapon in hand, or bare-handed. A creature with
     no weapon, such as a summoned one or an ally of the moment, uses its sheet's first attack.
     ``unseen``: the target hasn't noticed them, which some features make more of (D-357);
     ``bout`` is how the fight has gone so far; a ``sure`` attack hits without a roll; one
-    ``thrown`` flies and leaves the hand."""
+    ``thrown`` flies and leaves the hand; one out of a ``leap`` rolls what that skill says."""
     over, bout = over or Overrides(), bout or Bout()
     char = changes[actor]
     weapon = weapon_in_hand(pack, char)
@@ -425,19 +430,37 @@ def player_attack(
     elif weapon is not None and weapon.close_dr and close:
         dr += weapon.close_dr - pack.normal_dr
         rows.append(["Up close", f"DR {weapon.close_dr - pack.normal_dr:+d}"])
+    if leap is not None:
+        ability, dr = leap[1].ability, leap[1].dr
     kind = "ranged" if ranged else "melee"
     armed = weapon.name if weapon else None
     tricks = features.by_surprise(pack.features, char, armed) if unseen else []
-    for trick in tricks:
-        dr += trick.surprise_dr
-        rows.append([trick.name, f"DR {trick.surprise_dr:+d}"])
+    for name, shift, _ in tricks:
+        dr += shift
+        rows.append([name, f"DR {shift:+d}"])
     fists = features.unarmed(pack.features, char) if weapon is None and not own else None
     if fists is not None:
         over = replace(over, no_fumble=True)
+    ambush = features.ambush(pack.features, char) if unseen and leap is None else None
+    first = None
+    if ambush is not None:
+        skill, knack = ambush
+        own_rows: list[list[str]] = []
+        first = test(pack, changes, actor, knack.ability, knack.dr, dice, own_rows)
     if sure:
         strike = Strike(0, 0, dr, True, rows=rows, sure=True)
+    elif first is not None and first.hit:
+        strike, ability = first, knack.ability
+        strike.rows, strike.crit = [rows[0], *own_rows], True
     else:
         strike = test(pack, changes, actor, ability, dr, dice, rows, over, kind, target, bout)
+    if first is not None:
+        strike.ambush = (skill, first.modifier, first.dr)
+        strike.tried = (
+            f"{skill}: a sure critical hit."
+            if first.hit
+            else f"{skill}: d20 {first.d20} {first.modifier:+d} vs DR {first.dr}, seen."
+        )
     strike.ranged, strike.fumbles, strike.ability = ranged, fists is None, ability
     strike.thrown = throw is not None
     bonus = boost(pack, char, changes.clock, "damage")  # before a fragile one ends
@@ -456,7 +479,9 @@ def player_attack(
         spec = weapon.close
     low = False
     if spec.count or spec.bonus:  # a net deals none of its own, so nothing adds to it
-        extra = [(t.name, t.surprise_damage) for t in tricks if t.surprise_damage is not None]
+        extra = [(name, more) for name, _, more in tricks if more is not None]
+        if leap is not None and leap[1].damage:
+            extra.append((leap[0], Roll(0, 1, leap[1].damage)))
         named = weapon.name if weapon else None
         extra += features.bout_damage(pack.features, char, named, bout)
         bonus += features.damage_bonus(pack.features, char, named)
@@ -475,7 +500,37 @@ def player_attack(
         befall(pack, changes, target, more, dice, pc=target_is_pc)
         rule = f"{changes.name(target)}: {more.text}" if more.condition else ""
         strike.befell += [n for n in changes.notes[said:] if n != rule]
+    if not strike.harmless and not ranged:
+        _brewed(pack, changes, actor, target, strike, dice, target_is_pc)
     return strike
+
+
+def _brewed(
+    pack: RulesPack,
+    changes: Changes,
+    actor: str,
+    target: str,
+    strike: Strike,
+    dice: Dice,
+    pc: bool,
+) -> None:
+    """A serving of what the attacker brews goes into the wound, which only matters to a
+    target that still stands."""
+    brew = features.brew(pack.features, changes[actor])
+    if brew is None or not sheet.carries(changes[actor], brew.item):
+        return
+    sheet.use_item(changes, actor, brew.item)
+    if not sheet.can_fight(changes[target], changes.clock):
+        return
+    before, said = sheet.hp(changes[target]), len(changes.notes)
+    hit = OnHit(brew.ability, brew.dr, damage=brew.damage)
+    if befall(pack, changes, target, hit, dice, pc=pc):
+        lost = before - sheet.hp(changes[target])
+        told = f"{brew.item} in the wound: {changes.name(target)} loses {lost} HP."
+        changes.notes.insert(said, told)
+    else:
+        changes.notes[said:] = [f"{changes.name(target)} shrugs off the {brew.item}."]
+    strike.befell += changes.notes[said:]
 
 
 def _wound(
@@ -736,11 +791,11 @@ def defend(
         damage = 0
         changes.set(defender, "hat_broken", True)
         changes.notes.append(f"{name}'s {hat.name} takes the blow and breaks.")
-    if spend is not None and spend.luck and _luck(changes[defender]) > 0:
+    if spend is not None and spend.luck and luck.of(changes[defender]) > 0:
         (cut,) = dice.roll(1, LUCK_CUT, label=f"{name} luck")
         damage = max(0, damage - cut)
-        changes.set(defender, "luck", _luck(changes[defender]) - 1)
         changes.notes.append(f"{name} spends luck to take {cut} off the hit.")
+        luck.spend(pack, changes, defender, dice)
     if strike.fumble:
         drop_tier(changes, defender)
     row["damage"] = damage
@@ -750,11 +805,6 @@ def defend(
         if befall(pack, changes, defender, attack.on_hit, dice, pc=pc):
             row["effect"] = True
     return row, strike
-
-
-def _luck(char: JSON) -> int:
-    value = char.get("luck", 0)
-    return value if type(value) is int else 0
 
 
 class KeptDice(Dice):

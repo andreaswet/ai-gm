@@ -680,6 +680,46 @@ weapons = ["Club"]
 attacks = 2
 follow_up = true
 
+[features."knife in the dark"]
+text = "Strikes before anyone looks round."
+most = 4
+surprise = { dr = -2, damage = "d2" }
+cards = { black = -1, red = ["d4", "d6", "d8"] }
+
+[features."light fingers"]
+text = "Good with other people's locks and pockets."
+most = 4
+about = { subjects = ["picking pockets", "traps"], dr = -4, again = -2 }
+
+[features."from the shadows"]
+text = "One clean blow before they see it."
+most = 4
+ambush = { ability = "agility", dr = 12, again = -2 }
+
+[features."flying leap"]
+text = "Comes down on them from above."
+most = 4
+leap = { ability = "agility", dr = 10, damage = 2, again = 1 }
+
+[features."old debt"]
+text = "Someone below likes them."
+most = 4
+[features."old debt".luck_back]
+card = 9
+again = -1
+jokers = [
+    { to = 1, dies = true, text = "The debt is called in." },
+    { to = 9, set = 0, text = "All luck is gone." },
+    { to = 19, add = 2, text = "Two luck come back." },
+    { to = 20, set = 4, text = "Luck runs over." },
+]
+
+[features."swamp brewer"]
+text = "Brews something nobody should drink."
+most = 4
+brew = { item = "Black brew", servings = "d4", ability = "toughness", dr = 14, damage = "d6" }
+cards = { black = 2, red = ["d8", "d10", "d12"] }
+
 [features."gun belt"]
 text = "Draws one cannon after another."
 weapons = ["Hand cannon"]

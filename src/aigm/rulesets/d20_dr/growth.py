@@ -7,7 +7,7 @@ from dataclasses import replace
 
 from aigm.dice import Dice
 from aigm.ruleset import IntentError
-from aigm.rulesets.d20_dr import casting, fight, sheet
+from aigm.rulesets.d20_dr import cards, casting, fight, sheet
 from aigm.rulesets.d20_dr.creation import (
     ABILITY_IDS,
     CALLING,
@@ -104,6 +104,10 @@ def _new_feature(
     feature = pack.features.get(row.feature)
     if feature is not None:
         changes.set(eid, "features", [*have, feature.name])
+        if feature.draws and feature.name in have:
+            card = cards.draw(dice, who)
+            changes.set(eid, cards.DRAWN, cards.add(changes[eid], feature.name, card))
+            changes.notes.append(f"{who} draws {card} for {feature.name}.")
         if feature.text:
             text = {**(changes[eid].get("feature_text") or {}), feature.name: feature.text}
             changes.set(eid, "feature_text", text)

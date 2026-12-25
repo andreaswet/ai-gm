@@ -696,7 +696,8 @@ def dawn(
         luck = [f.daily_luck for f in held if f.daily_luck]
         unused = [f.dawn_ritual for f in held if f.dawn_ritual]
         dries = any(f.dries_out for f in held)
-        if not hunger and not luck and not unused and not dries:
+        brew = features.brew(pack.features, char)
+        if not hunger and not luck and not unused and not dries and not brew:
             continue
         last = char.get(DAWN)
         if type(last) is int and last >= today:
@@ -718,6 +719,10 @@ def dawn(
                 lost = sheet.roll(dice, unused[0], f"{who} unused ritual")
                 changes.notes.append(f"{who} did not cast {char[GIFT]} and loses {lost} HP.")
                 sheet.take_damage(changes, eid, lost, dice, pack, pc=True, spec=unused[0])
+        if brew is not None and not sheet.is_dead(changes[eid]):
+            made = sheet.roll(dice, brew.servings, f"{who} {brew.item}")
+            sheet.set_item(changes, eid, brew.item, made)
+            changes.notes.append(f"{who} brews {made} servings of {brew.item}.")
         if dries and not sheet.is_dead(changes[eid]):
             _dry_out(changes, eid, today)
         if unused and not sheet.is_dead(changes[eid]):

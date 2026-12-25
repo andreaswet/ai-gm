@@ -392,15 +392,19 @@ def carried_key(char: JSON, names: tuple[str, ...]) -> str | None:
 
 def use_item(changes: Changes, eid: str, item: str, times: int = 1) -> None:
     """One of a carried item is used up, or ``times`` of it."""
+    count = carries(changes[eid], item)
+    if count > 0:
+        set_item(changes, eid, item, max(0, count - times))
+
+
+def set_item(changes: Changes, eid: str, item: str, count: int) -> None:
+    """How many of ``item`` they carry from now on."""
     item = carried_key(changes[eid], (item,)) or item
     held = dict(changes[eid].get("items") or {})
-    count = held.get(item, 0)
-    if type(count) is not int or count <= 0:
-        return
-    if count <= times:
-        del held[item]
+    if count:
+        held[item] = count
     else:
-        held[item] = count - times
+        held.pop(item, None)
     changes[eid]["items"] = held
     if "." in item:  # a name with a point in it is no path, so the whole map is set
         changes.deltas.append(StateDelta("set", eid, "items", held))

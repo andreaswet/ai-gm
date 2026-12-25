@@ -10,6 +10,7 @@ from aigm.core import Entity, GameState, Scene, apply_delta
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
+from aigm.pipeline.items import Move
 from aigm.pipeline.pasts import PASTS, past_deltas, pasts, pasts_brief
 
 RULES = registry.load("d20_dr", Path(__file__).parents[1] / "playtests/rules/d20_dr-sample")
@@ -162,7 +163,7 @@ def test_what_was_found_on_the_beaten_and_taken_in_one_turn() -> None:
     state.entities["tess"].attrs.update(items={}, dead=True)
     after = state.copy()
     after.entities["pc"].attrs["items"] = {RING: 1}
-    loot = {"items": [{"id": "pc", "item": RING, "change": "taken", "from": "tess"}]}
+    loot = [Move(RING, "tess", "pc", True)]
     (delta,) = past_deltas(RULES, state, after, ["pc", "bo"], loot)
     assert delta.value[RING][0]["from"] == "tess" and delta.value[RING][0]["taken"] is True
 
@@ -174,7 +175,18 @@ def test_a_gift_passed_on_in_one_turn_keeps_both_hands() -> None:
     for row, froms in ((rows[1], ["tess"]), (rows[2], ["tess", "pc"])):
         after = _told(state, [rows[0], row], [])
         assert [r["from"] for r in pasts(after.entities[row["to"]].attrs)[RING]] == froms
+    # From Tess to Wren to Nell and back to Wren: every hand counts, in order.
+    back = {"id": "pc", "item": RING, "change": "gained", "from": "nell"}
+    round_trip = pasts(_told(state, [rows[0], rows[2], back], []).entities["pc"].attrs)[RING]
+    assert [r["from"] for r in round_trip] == ["tess", "pc", "nell"]
+    # Dropped where they stand, it still knows; picked up later, it goes along.
+    drop = {"id": "pc", "item": RING, "change": "dropped"}
+    quay = _told(state, [rows[0], drop], [])
+    assert [r["from"] for r in pasts(quay.entities["quay"].attrs)[RING]] == ["tess"]
+    pick = {"id": "bo", "item": RING, "change": "picked up"}
+    assert len(pasts(_told(quay, [pick], []).entities["bo"].attrs)[RING]) == 1
     # Someone who gave it and died the same turn was not robbed.
     after.entities["tess"].attrs["dead"] = True
-    (delta,) = past_deltas(RULES, state, after, ["pc", "bo"], {"items": [rows[0], rows[2]]})
+    moves = [Move(RING, "tess", "pc", False), Move(RING, "pc", "nell", False)]
+    (delta,) = past_deltas(RULES, state, after, ["pc", "bo"], moves)
     assert "taken" not in delta.value[RING][0]

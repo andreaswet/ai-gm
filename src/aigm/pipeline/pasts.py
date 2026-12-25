@@ -15,6 +15,7 @@ from aigm.core import Entity, GameState
 from aigm.core.names import entity_name, entity_title
 from aigm.goods import carried
 from aigm.pipeline.deaths import dead
+from aigm.pipeline.items import Move
 from aigm.pipeline.returns import ago
 from aigm.ruleset import JSON, ClockUnit, Coins, Loot, Ruleset, StateDelta, WornItems
 
@@ -42,36 +43,16 @@ def _held(ruleset: Ruleset, state: GameState, eid: str, plain: JSON) -> Counter[
     return held
 
 
-def _told(report: object, refused: Sequence[object]) -> dict[tuple[str, str], tuple[str, bool]]:
-    """Who each thing came from and whether it was taken, by who got it and its name, from the
-    extractor's item rows that code didn't refuse."""
-    rows = report.get("items") if isinstance(report, dict) else None
-    told = {}
-    for row in rows if isinstance(rows, list) else []:
-        if not isinstance(row, dict) or any(row is no for no in refused):
-            continue
-        source, target = row.get("from"), row.get("id")
-        if row.get("change") in ("given", "lent", "returned"):
-            source, target = row.get("id"), row.get("to")
-        if all(isinstance(v, str) for v in (source, target, row.get("item"))):
-            told[target, " ".join(row["item"].split()).lower()] = (
-                source,
-                row["change"] == "taken",
-            )
-    return told
-
-
 def past_deltas(
     ruleset: Ruleset,
     before: GameState,
     state: GameState,
     pcs: Collection[str],
-    report: object = None,
-    refused: Sequence[object] = (),
+    moves: Sequence[Move] = (),
     happened: str | None = None,
 ) -> list[StateDelta]:
-    """The pasts of the things that changed hands between ``before`` and ``state``. ``report``
-    is what the extractor answered, ``refused`` its item rows that code didn't apply, and
+    """The pasts of the things that changed hands between ``before`` and ``state``. ``moves``
+    are those the story told and code accepted, in order (:func:`item_deltas`), and
     ``happened`` the turn's own line, if it was told."""
     moved = [
         eid
@@ -86,7 +67,6 @@ def past_deltas(
         for eid in moved
     }
     has = {eid: _held(ruleset, state, eid, now) for eid in moved}
-    told = _told(report, refused)
 
     def person(eid: object) -> Entity | None:
         entity = state.entities.get(eid) if isinstance(eid, str) else None
@@ -108,6 +88,9 @@ def past_deltas(
     def old_pasts(eid: str | None) -> dict[str, list[JSON]]:
         return pasts(before.entities[eid].attrs) if eid in before.entities else {}
 
+    def had_one(eid: str, name: str) -> bool:
+        return eid in before.entities and _held(ruleset, before, eid, raw)[name] > 0
+
     def lost(eid: str, name: str) -> bool:
         return eid in moved and had[eid][name] > has[eid][name]
 
@@ -125,13 +108,18 @@ def past_deltas(
         for name in (has[eid] - had[eid]).keys():
             if name in kept or has[eid][name] > 1:
                 continue  # one more of what they had
-            # The hands it went through this turn, the first one first.
-            hands = [(told.get((eid, name)) or (only_source(name), None), eid)]
-            while (more := told.get((hands[0][0][0], name))) and len(hands) < len(told):
-                hands.insert(0, (more, hands[0][0][0]))
-            first = hands[0][0][0]
-            rows = old_pasts(first).get(name, []) if first and lost(first, name) else []
-            for (source, taken), to in hands:
+            # The hands it went through this turn, followed back from who has it now.
+            hands: list[tuple[str, str, bool | None]] = []
+            first = eid
+            for move in reversed(moves):
+                if move.name == name and move.target == first:
+                    hands.insert(0, (move.source, first, move.taken))
+                    first = move.source
+            if not had_one(first, name) and (source := only_source(name)):
+                hands.insert(0, (source, first, None))
+                first = source
+            rows = old_pasts(first).get(name, []) if lost(first, name) else []
+            for source, to, taken in hands:
                 giver = person(source)
                 if not giver or not person(to) or (giver.id in pcs) == (to in pcs):
                     continue

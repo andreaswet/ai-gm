@@ -231,6 +231,7 @@ from aigm.pipeline.items import (
     ITEMS,
     Beaten,
     Gear,
+    Move,
     Told,
     bookkeeping,
     carried,
@@ -3206,9 +3207,10 @@ class TurnPipeline:
         special = used_up(new_state, self.ruleset)
         seen = new_state  # where finds lay before items moved, for naming them below
         limits = [r.details["pays_most"] for r in done_now if "pays_most" in r.details]
+        hands: list[Move] = []  # each thing that changed hands, in order (D-380)
         moved, bad_items = item_deltas(
             *(output, new_state, pcs, units, spent, earned),
-            *(beaten, gear, bodies, special, got, sum(limits) if limits else None, paid_in),
+            *(beaten, gear, bodies, special, got, sum(limits) if limits else None, paid_in, hands),
         )
         unseen += [why for why in told_refusals(bad_items) if why not in stopped]
         found = found_delta(new_state, claims, bad_items)  # only pieces the party got
@@ -3373,8 +3375,7 @@ class TurnPipeline:
         lived = shared_deltas(start, told_scene, new_state, pcs, fact, outcomes)
         new_state = _apply_scene(self.ruleset, new_state, lived, turn, extracted, dropped)
         # Where the things that changed hands came from (D-380).
-        refused_rows = [row for row, _ in bad_items]
-        traced = past_deltas(self.ruleset, state, new_state, pcs, output, refused_rows, fact)
+        traced = past_deltas(self.ruleset, state, new_state, pcs, hands, fact)
         new_state = _apply_scene(self.ruleset, new_state, traced, turn, extracted, dropped)
 
         # 7. Persist: entities from the validated state only, then the event

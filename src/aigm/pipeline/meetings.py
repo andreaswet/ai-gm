@@ -91,7 +91,7 @@ def vessel_deltas(
             if not any(not m.get("good") and m.get("at", -1) >= vessel["at"] for m in rows):
                 new = {"what": lines[f"{lost}_deed"], "good": False}
                 new |= {"at": state.clock, "turn": state.turn}
-                out.append(StateDelta("set", eid, deeds.REMEMBERS, deeds.with_memory(rows, new)))
+                out.append(StateDelta("set", eid, deeds.REMEMBERS, [*rows, new]))
         else:
             captain["crew"] = round(now.manned * CREW[vessel["size"]])
             captain[VESSEL] = {k: v for k, v in vessel.items() if k != "at"}

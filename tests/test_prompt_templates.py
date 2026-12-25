@@ -152,6 +152,8 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "prep.v8.md",
         "captain.v1.md",
         "captains.v1.md",
+        "work.v1.md",
+        "works.v1.md",
         "changed.v1.md",
         "round.v2.md",
         "business.v1.md",

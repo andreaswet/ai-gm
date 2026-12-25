@@ -105,6 +105,7 @@ from aigm.pipeline.captains import (
     captain_slots,
     captains_brief,
     live,
+    months_due,
     risen_deltas,
 )
 from aigm.pipeline.changes import change_deltas, ending_brief, return_brief
@@ -492,6 +493,14 @@ from aigm.pipeline.voices import voices_brief, voices_deltas
 from aigm.pipeline.walks import walk_brief, walk_deltas, walk_time
 from aigm.pipeline.wants import want_deltas
 from aigm.pipeline.watch import watch_deltas, watch_leaves
+from aigm.pipeline.works import (
+    open_works,
+    work_deltas,
+    work_lines,
+    work_schema,
+    works_lines,
+    works_upkeep,
+)
 from aigm.ruleset import (
     JSON,
     ONWARD,
@@ -652,6 +661,8 @@ class TurnPrompts:
     captain: PromptTemplate = field(default_factory=lambda: load_prompt("captain", 1))
     """Invents a captain who steps up when few are left (D-364)."""
     captains: Mapping[str, str] = field(default_factory=captain_lines)
+    works: Mapping[str, str] = field(default_factory=work_lines)
+    """What is said of silver paid for something built together, a line each (D-364)."""
     """What the captains did, a line each (D-364)."""
     question: PromptTemplate = field(default_factory=lambda: load_prompt("question", 1))
     """Answers a question to the GM, outside the story (D-223)."""
@@ -784,6 +795,8 @@ class TurnPrompts:
     """How to list orders to companions in ``also``, added to the intent message (D-146)."""
     task: str = field(default_factory=lambda: load_fragment("task", 1))
     """How to name work at a task here, added to the intent message (D-145)."""
+    work: str = field(default_factory=lambda: load_fragment("work", 1))
+    """How to name silver paid in and captains asked, added to the intent message (D-364)."""
     task_trap: str = field(default_factory=lambda: load_fragment("task_trap", 1))
     """A failed task try's trap, rolled by code, for the narrator's brief (D-183)."""
     way: str = field(default_factory=lambda: load_fragment("way", 1))
@@ -1129,6 +1142,10 @@ class TurnPipeline:
             if tasks:  # open tasks here the player may work at (D-145)
                 text = "\n\n" + self.prompts.task + "\n" + task_lines(state)
                 messages[-1] = {**messages[-1], "content": messages[-1]["content"] + text}
+            works = work_schema(state)
+            if works:  # what is being built together here (D-364)
+                text = "\n\n" + self.prompts.work + "\n" + works_lines(state)
+                messages[-1] = {**messages[-1], "content": messages[-1]["content"] + text}
             barred = obstacle_schema(state)
             if barred:  # things in the way here the player may try to get past (D-192)
                 text = "\n\n" + self.prompts.obstacle + "\n" + barrier_lines(state)
@@ -1152,6 +1169,7 @@ class TurnPipeline:
                         {
                             **(tasks or {}),
                             **(barred or {}),
+                            **works,
                             **QUIET_SCHEMA,  # every turn: a stall is not a quiet turn (D-193)
                             **TALKING_SCHEMA,  # nor a turn of talk with someone here
                             # The player may answer last turn's question with a detail (D-201).
@@ -2452,6 +2470,18 @@ class TurnPipeline:
                     # The rules' lines again, so who the trap dropped is told as they are now.
                     redone = self.ruleset.narration_brief(resolution)
                     brief, mechanics = brief.replace(mechanics, redone, 1), redone
+        # Silver for what is built together here, and what a captain answers (D-364).
+        works_text = ""
+        if units and (
+            self.ruleset.cannot_act(Action(FREEFORM, acting), (acting_state or state).to_json())
+            is None
+        ):
+            coins = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else {}
+            paid_in, works_text = work_deltas(
+                intent_out, new_state, acting, new_state.pcs(self.player_id), coins,
+                plan_day(new_state, units), self.prompts.works,
+            )  # fmt: skip
+            new_state = _apply_scene(self.ruleset, new_state, paid_in, turn, laid, dropped)
         # A place's threat grows with time spent there, a task's time too (D-160), and
         # with a failed roll (D-187).
         brief += cost_text
@@ -2610,6 +2640,10 @@ class TurnPipeline:
             brief += task_lines(new_state)
             if any(t.get("blocks") for _, t in open_tasks(new_state)):
                 brief += "\n" + self.prompts.way
+        if open_works(new_state):
+            brief += "\nBeing built here together (code counts the silver):\n"
+            brief += works_lines(new_state)
+        brief += works_text
         if open_barriers(new_state):  # what the story put in the way (D-192)
             brief += "\n" + self.prompts.barred + "\n" + barrier_lines(new_state)
         brief += way_text
@@ -3449,8 +3483,11 @@ class TurnPipeline:
         (D-364). A failed call is logged with no text, and another month may bring one."""
         day = plan_day(state, self.ruleset.clock_units())
         with_party = {*state.scene.present, *state.pcs(self.player_id)}
+        months = months_due(state, day)
         lived, wanted = live(state, day, with_party, dice, self.prompts.captains)
         state = _apply_scene(self.ruleset, state, lived, turn, laid, dropped)
+        helped = works_upkeep(state, months, dice)
+        state = _apply_scene(self.ruleset, state, helped, turn, laid, dropped)
         if not wanted or self.providers.prep is None:
             return state
         slots = captain_slots(state, story_and_turn(self.memory, turn - 1)[0])

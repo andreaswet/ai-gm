@@ -141,8 +141,15 @@ def _keep(state: GameState, record: JSON) -> StateDelta:
     return StateDelta("set", CAMPAIGN_TARGET, "", {**(state.campaign or {}), CAPTAINS: record})
 
 
-def _name(state: GameState, eid: str) -> str:
+def captains_name(state: GameState, eid: str) -> str:
     return entity_title(state.entities[eid].attrs) or eid
+
+
+def news_delta(state: GameState, day: int, text: str, about: Sequence[str]) -> StateDelta:
+    """One more thing worth hearing, which people may pass on."""
+    record = {"month": day // MONTH, **_record(state)}
+    news = [*record.get("news", []), {"day": day, "text": text, "about": [*about]}]
+    return _keep(state, {**record, "news": news[-NEWS_KEPT:]})
 
 
 @dataclass
@@ -369,7 +376,7 @@ def live(
         return [], False
     busy = {c for c in everyone if c in with_party or ERRAND in state.entities[c].attrs}
     free = {c: copy.deepcopy(r) for c, r in everyone.items() if c not in busy}
-    life = _Life(free, {c: _name(state, c) for c in everyone}, lines, dice)
+    life = _Life(free, {c: captains_name(state, c) for c in everyone}, lines, dice)
     rose, wanted = record.get("rose", record["month"] - RISE_REST), False
     for month in range(record["month"] + 1, record["month"] + due + 1):
         life.day = month * MONTH
@@ -397,9 +404,8 @@ def live(
 def _describe(state: GameState, eid: str) -> str:
     entity = state.entities[eid]
     record = entity.attrs[CAPTAIN]
-    text = (
-        f"- {eid}: {_name(state, eid)}, {record['temper']}, wants {AMBITIONS[record['ambition']]}"
-    )
+    wants = AMBITIONS[record["ambition"]]
+    text = f"- {eid}: {captains_name(state, eid)}, {record['temper']}, wants {wants}"
     return f"{text}. {entity.attrs.get('description', '')}".rstrip()
 
 
@@ -412,7 +418,7 @@ def captain_slots(state: GameState, story: str) -> dict[str, str]:
     home = _home(state)
     place = state.entities.get(home or "")
     return {
-        "home": f"{_name(state, home)}. {place.place_description}"
+        "home": f"{captains_name(state, home)}. {place.place_description}"
         if home and place
         else "(unknown)",
         "living": "\n".join(_describe(state, c) for c in living) or "(none)",
@@ -474,7 +480,7 @@ def risen_deltas(
         record["feels"][other] = by
         theirs = {**living[other], "feels": {**living[other]["feels"], eid: by}}
         deltas.append(StateDelta("set", other, CAPTAIN, theirs))
-        notes += f". {tie['kind'].title()} of {_name(state, other)}: {reason}"
+        notes += f". {tie['kind'].title()} of {captains_name(state, other)}: {reason}"
     attrs = {"name": said["name"], "description": said["description"], "notes": notes}
     attrs |= {CAPTAIN: record}
     if (home := _home(state)) is not None:
@@ -528,9 +534,9 @@ def captains_brief(
             f"sees this place as {captain['vision']}",
         ]
         feels = [(n, c) for c, n in sorted(captain["feels"].items()) if c in living]
-        facts += [f"trusts {_name(state, c)}" for n, c in feels if n >= 45]
-        facts += [f"hates {_name(state, c)}" for n, c in feels if n <= -35]
+        facts += [f"trusts {captains_name(state, c)}" for n, c in feels if n >= 45]
+        facts += [f"hates {captains_name(state, c)}" for n, c in feels if n <= -35]
         text += "\n" + Template(lines["here"]).safe_substitute(
-            name=_name(state, eid), facts="; ".join(facts), they="they", their="their"
+            name=captains_name(state, eid), facts="; ".join(facts), they="they", their="their"
         )
     return text, deltas

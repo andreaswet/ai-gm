@@ -535,8 +535,8 @@ def cast(
     rows: list[list[str]] = []
     strike = fight.test(pack, changes, eid, "spirit", dr, dice, rows, over)
     if helper is not None and not strike.hit:  # the other caster's test can carry it
-        # What a leader's words add is the caster's own to spend, on the caster's own roll.
-        alone = replace(over, inspired=False) if over is not None else None
+        # What a leader's words or a prayer add is for the caster's own roll.
+        alone = replace(over, inspired=False, helped=()) if over is not None else None
         second = fight.test(pack, changes, helper, "spirit", dr, dice, rows, alone)
         if second.hit:  # their cast is spent; a failure locks the ritual for them too
             strike = second
@@ -635,8 +635,41 @@ def pray(
         known = ", ".join(char.get("prayers") or ()) or "none"
         raise IntentError(f"{who} knows these prayers: {known}")
     prayer = magic.prayers[name]
+    if prayer.effect == "aid":
+        raise IntentError(f"{name} is said after a roll")
     use = (prayer, PRAYERS, magic.prayer_uses)
     return _daily(pack, changes, eid, name, use, params, dice, here, party, over)
+
+
+def _today_left(char: JSON, daily: Daily, clock: int) -> int | None:
+    """The uses left of the day's, or ``None`` when they aren't rolled yet."""
+    uses = char.get(daily.key)
+    if not isinstance(uses, dict) or uses.get("day") != (clock - daily.offset) // DAY:
+        return None
+    return max(0, int(uses.get("left", 0)))
+
+
+def prayers_left(char: JSON, clock: int) -> int | None:
+    return _today_left(char, PRAYERS, clock)
+
+
+def spend_prayer(pack: RulesPack, changes: Changes, eid: str, dice: Dice) -> bool:
+    """One of the day's prayers goes; false when there is none."""
+    return _spend(changes, eid, PRAYERS, _magic(pack).prayer_uses, dice)
+
+
+def _spend(changes: Changes, eid: str, daily: Daily, roll: Roll, dice: Dice) -> bool:
+    char, who, clock = changes[eid], changes.name(eid), changes.clock
+    left = _today_left(char, daily, clock)
+    if left is None:  # rolled at the first use of the day
+        spirit = sheet.ability(char, "spirit", clock)
+        left = max(0, sheet.roll(dice, roll, f"{who}'s {daily.label}") + spirit)
+        times = "once" if left == 1 else f"{left} times"
+        can = f"can {daily.can} {times}" if left else f"can't {daily.can}"
+        changes.notes.append(f"{who} {can} {daily.when}.")
+    day = (clock - daily.offset) // DAY
+    changes.set(eid, daily.key, {"day": day, "left": max(0, left - 1)})
+    return left > 0
 
 
 def cast_spell(
@@ -682,19 +715,9 @@ def _daily(
     until = waits.get(name)
     if type(until) is int and clock < until:  # still there from an earlier try
         return _try(pack, changes, eid, name, effect, targets, dice, party, over, waits)
-    day = (clock - daily.offset) // DAY
-    uses = dict(char.get(daily.key) or {})
-    if uses.get("day") != day:  # rolled at the first use of the day
-        spirit = sheet.ability(char, "spirit", clock)
-        left = max(0, sheet.roll(dice, roll, f"{who}'s {daily.label}") + spirit)
-        uses = {"day": day, "left": left}
-        times = {0: "not at all", 1: "once"}.get(left, f"{left} times")
-        changes.notes.append(f"{who} can {daily.can} {times} {daily.when}.")
-    if int(uses.get("left", 0)) <= 0:
-        changes.set(eid, daily.key, uses)
+    if not _spend(changes, eid, daily, roll, dice):
         changes.notes.append(f"{who} has {daily.spent}.")
         return None, None
-    changes.set(eid, daily.key, {**uses, "left": int(uses["left"]) - 1})
     if effect.tries:
         waits = {**waits, name: clock + effect.tries}
         return _try(pack, changes, eid, name, effect, targets, dice, party, over, waits)

@@ -1368,14 +1368,9 @@ def shirt(fig, me):
     def lies(q, t):
         return np.c_[q[:, 0], q[:, 1] + (np.minimum(q[:, 1], front(q) - 0.0045 * np.r_[ends[::-1], ends[1:]]) - q[:, 1]) * edge_(q), q[:, 2]]
 
+    v, f, sheet_ = collar(low, fold, free, lies=lies, cut=cut)
     fig.add(
-        "collar",
-        *collar(low, fold, free, lies=lies, cut=cut),
-        LINEN,
-        bones=Sewn(("shirt",), fold, low),
-        sharp=60,
-        sheet="gear",
-        grain=Woven(flat_front, **SHIRTING, seams=[Seam(Along(free).field, (0.0055,), 0)]),
+        "collar", v, f, LINEN, bones=Sewn(("shirt",), fold, low, over=sheet_, soft=0.03), sharp=60, sheet="gear", grain=Woven(flat_front, **SHIRTING, seams=[Seam(Along(free).field, (0.0055,), 0)])
     )
 
 

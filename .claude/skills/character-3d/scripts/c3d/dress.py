@@ -684,7 +684,7 @@ def collar(low, fold, free, roll=0.004, bulge=0.010, lies=None, cut=None, thick=
     low, fold, free: three lines with as many points each, along the seam on the cloth, along the fold and along the free edge.
     roll: how round the fold is, bulge: how far the fall stands off between fold and edge. lies(points): moves places out of what
     lies under the fall. cut(points): negative where a notch is cut out, such as the one between collar and lapel. A notch never
-    reaches the fold, so that the piece stays whole."""
+    reaches the fold, so that the piece stays whole. Gives back points, faces and the sheet as it was before the cut, for rig.Sewn."""
     low, fold, free = (np.asarray(k, float) for k in (low, fold, free))
     wide = np.linalg.norm(free - fold, axis=1, keepdims=True)
     along, down = unit(np.gradient(fold, axis=0)), unit(free - fold)
@@ -713,7 +713,7 @@ def collar(low, fold, free, roll=0.004, bulge=0.010, lies=None, cut=None, thick=
     v, f = thicken(v, f, 1, len(v), thick)[:2]
     f = tris(f)
     f = f[(f[:, 0] != f[:, 1]) & (f[:, 1] != f[:, 2]) & (f[:, 2] != f[:, 0])]
-    return v, f[:, [0, 1, 2, 2]]
+    return v, f[:, [0, 1, 2, 2]], g
 
 
 def _faced(g, n):

@@ -31,4 +31,4 @@ The full captain has 463,000 triangles and pictures of about 870 MB unpacked or 
 
 **Why:** the art was allowed to cost whatever it cost, with speed to be tuned later, and no decision named a computer. Andreas also dropped a move to Unreal Engine 5, which would have needed a far more expensive PC. A named PC gives every place and character something to be checked against. This rules out graphics that need a strong card, a move to an engine that does, and leaving speed until the end. The harbour itself isn't changed (D-325). What is learned goes into the places after it.
 
-**Status:** accepted
+**Status:** accepted; amended by D-385 (no visible loss without Andreas's yes)

@@ -263,7 +263,13 @@ from aigm.pipeline.orders import (
     unmarked,
 )
 from aigm.pipeline.pace import pace_upkeep
-from aigm.pipeline.passages import helm_of, passage_lines, passages_brief, with_waters, with_way
+from aigm.pipeline.passages import (
+    passage_lines,
+    passages_brief,
+    ship_weather,
+    with_waters,
+    with_way,
+)
 from aigm.pipeline.paths import Waypoint, path_brief, path_refusal, trail_deltas
 from aigm.pipeline.people import (
     MORE_SCHEMA,
@@ -507,7 +513,6 @@ from aigm.ruleset import (
     RelatedActions,
     Resolution,
     Ruleset,
-    Sails,
     Sessions,
     StateDelta,
     StoryOnly,
@@ -2709,9 +2714,7 @@ class TurnPipeline:
         if isinstance(self.ruleset, Company) and (helpers := self.ruleset.company(now_json)):
             brief += "\n\n" + Template(self.prompts.company).safe_substitute(who=helpers)
         # The weather: the ship's own when the party has one at sea, else the land's (D-285).
-        words = ""
-        if isinstance(self.ruleset, Sails) and helm_of(self.ruleset, new_state, self.atlas):
-            words = self.ruleset.weather(new_state.to_json(), self.campaign_seed)
+        words = ship_weather(self.ruleset, new_state, self.atlas, self.campaign_seed)
         if not words:
             turned = sky_deltas(new_state, clock_units, dice)
             new_state = _apply_scene(self.ruleset, new_state, turned, turn, laid, dropped)

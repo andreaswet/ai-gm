@@ -62,18 +62,26 @@ def sky_deltas(state: GameState, units: Sequence[ClockUnit], dice: Dice) -> list
     return [StateDelta("set", CAMPAIGN_TARGET, "", {**(state.campaign or {}), SKY: new})]
 
 
-def sky_words(state: GameState, units: Sequence[ClockUnit], climate: str | None) -> str:
-    """The weather now in a few words, or nothing before the first roll."""
+def sky_now(
+    state: GameState, units: Sequence[ClockUnit], climate: str | None
+) -> tuple[str, str, str]:
+    """The sky, one of :data:`SKIES` or :data:`SNOW`, with how warm it is and the season
+    where the climate tells. All empty before the first roll."""
     if not units or (record := _record(state)) is None:
-        return ""
+        return "", "", ""
     sky = SKIES[record["step"]]
     if climate is None:
-        return sky
+        return sky, "", ""
     season = (record["season"] + state.clock // units[-1].size // SEASON_DAYS) % len(SEASONS)
     feels = CLIMATES[climate][season]
     if "freezing" in feels:
         sky = SNOW.get(sky, sky)
-    return f"{sky}, {feels}" + ("" if climate == "warm" else f", {SEASONS[season]}")
+    return sky, feels, "" if climate == "warm" else SEASONS[season]
+
+
+def sky_words(state: GameState, units: Sequence[ClockUnit], climate: str | None) -> str:
+    """The weather now in a few words, or nothing before the first roll."""
+    return ", ".join(filter(None, sky_now(state, units, climate)))
 
 
 def sky_brief(words: str) -> str:

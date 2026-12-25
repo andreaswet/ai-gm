@@ -143,7 +143,7 @@ def test_a_hidden_start_foe_is_not_shown_in_the_scene(tmp_path: Path) -> None:
         start="ferry_brawl",
     )
     names = [v.name for v in game.scene_snapshot().present]
-    assert "Lurker" not in names
+    assert "Lurker" not in names and "Lurker" not in str(game.scene_data())
     (lurker,) = [e for e, v in game._state.entities.items() if v.attrs.get("name") == "Lurker"]
     game._state.turn = 1  # a ruleset without late joining shows it once play is under way
     assert "Lurker" in [v.name for v in game.scene_snapshot().present]

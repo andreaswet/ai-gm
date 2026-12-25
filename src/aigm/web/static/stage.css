@@ -107,12 +107,17 @@
   pointer-events: none;
   transition: opacity .14s;
 }
-.party-hero:first-child .edge-name, .bystander:first-child .edge-name { inset-inline-start: 0; transform: none; }
+.party-hero .edge-name, .bystander:first-child .edge-name { inset-inline-start: 0; transform: none; }
+/* A hero's name with the conditions under it. */
+.party-hero .edge-name { inline-size: max-content; max-inline-size: 20rem; white-space: normal; }
+.party-hero .edge-role { display: block; }
+.party-hero .edge-role::first-letter { text-transform: uppercase; }
 .bystander .edge-name { inset-block: calc(100% + .4rem) auto; }
 :is(.party-hero, .bystander, .tool-plate):is(:hover, :focus-visible, :focus-within) > :is(.edge-name, .tool-name) { opacity: 1; }
 @media (hover: none) {
   .edge-name, .tool-name { position: static; display: block; transform: none; opacity: 1; overflow: hidden; text-align: center; text-overflow: ellipsis; }
-  .edge-role { display: none; }
+  .party-hero .edge-name { inline-size: auto; white-space: nowrap; }
+  .edge-name .edge-role { display: none; }
   .bystander { inline-size: 5rem; }
   .bystander :is(.face, .plate-portrait) { margin-inline: auto; }
   .tool-plate { inline-size: 4.6rem; block-size: 4.4rem; align-content: center; }

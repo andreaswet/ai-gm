@@ -10,13 +10,15 @@
     </div>
 {% endmacro %}
 {% macro hero(entity, acts) %}
-  {% set ails = summary.sheets|selectattr("id", "equalto", entity.id)|map(attribute="view.conditions")|first %}
+  {# Only what each condition is called; what it does is on the sheet. #}
+  {% set ails = [] %}
+  {% for sheet in summary.sheets if sheet.id == entity.id %}{% for line in sheet.view.conditions %}{% set _ = ails.append(line.split(": ")[0]) %}{% endfor %}{% endfor %}
   <li class="party-hero{% if entity.dead or (entity.health and entity.health[0] == 0) %} down{% endif %}">
     {% if acts %}<button class="acts-pick" type="button" data-acts="{{ entity.id }}" aria-pressed="false" aria-label="{{ entity.title }} acts">{{ oval(entity) }}</button>
     {% elif entity.id in profiles %}{{ profile_opener(entity.id, entity.title, false) }}
     {% else %}{{ oval(entity) }}{% endif %}
-    {% if ails %}<span class="hero-harm">{{ line_icon("harm") }}<span class="visually-hidden">{{ ails|join("; ") }}</span></span>{% endif %}
-    <strong class="edge-name">{{ entity.title }}{% if ails %} <span class="edge-role" aria-hidden="true">{{ ails|join("; ") }}</span>{% endif %}</strong>
+    {% if ails %}<span class="hero-harm">{{ line_icon("harm") }}<span class="visually-hidden">{{ ails|join(", ") }}</span></span>{% endif %}
+    <strong class="edge-name">{{ entity.title }}{% if ails %}<span class="edge-role" aria-hidden="true">{{ ails|join(", ") }}</span>{% endif %}</strong>
     {% if entity.health %}{{ pool(entity.title, "HP", *entity.health, words="Dead" if entity.dead else "Down" if entity.health[0] == 0) }}{% endif %}
     {% for bar in entity.bars %}{{ pool(entity.title, bar.label, bar.current, bar.maximum) }}{% endfor %}
   </li>

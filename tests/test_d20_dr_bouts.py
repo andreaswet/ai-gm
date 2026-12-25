@@ -176,6 +176,15 @@ def test_a_foe_brought_down_by_magic_counts_too(rs):
     assert _attack(rs, state, 15, 1, target="other").player_attack.damage == 3
 
 
+def test_only_the_first_of_two_attacks_uses_an_allys_blow(rs):
+    helped = {"set_on": {"foe": {"mate": {"round": 2, "seen": []}}}}
+    skills, second = ["jackal", "two clubs"], {"Club": 1}
+    state = _state(rs, weapon="Club", items=second, features=skills, fight=helped)
+    result = _attack(rs, state, 5, 11)
+    assert result.details["test"]["dr"] == 10
+    assert result.details["more"] == ["Next attack: d20 11 +0 vs DR 12, miss."]
+
+
 def test_harmful_magic_sets_an_ally_on_too(rs):
     state = _state(rs, weapon="Club", features=["jackal"])
     mage = {**state["entities"]["pc"], "name": "Mage", "features": [], "spirit": 3}

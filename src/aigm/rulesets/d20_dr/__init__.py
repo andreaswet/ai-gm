@@ -1301,7 +1301,8 @@ class D20DR:
         while it stands and the weapon, or another like it, is ready; a fumble ends the turn."""
         out: list[fight.Strike] = []
         actor = action.actor
-        bout = replace(bout, shot_before=bout.shot_before or first.ranged)
+        # The first attack has shot at them by now, and has used up an ally's blow.
+        bout = replace(bout, shot_before=bout.shot_before or first.ranged, set_on=False)
         for n in range(2, fight.attacks_a_turn(self.pack, changes[actor], changes.clock) + 1):
             last = out[-1] if out else first
             if last.fumble:

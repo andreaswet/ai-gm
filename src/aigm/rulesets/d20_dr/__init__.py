@@ -10,7 +10,7 @@ the book's own words (D-122); no book text is in this repo.
 from __future__ import annotations
 
 import copy
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -56,6 +56,7 @@ from aigm.ruleset import (
 )
 from aigm.rulesets import mishaps, telling
 from aigm.rulesets.d20_dr import (
+    aid,
     aims,
     bouts,
     captain,
@@ -3409,15 +3410,11 @@ class D20DR:
                         continue
                     spend = fight.Defence()
                     if defender == actor and (ask or picks):
-                        offered = self._defence_offer(changes, defender, foe.id, dice)
-                        if offered and not self._would_defend(changes, defender, foe.id, dice):
+                        offered = self._defence_offer(changes, defender, foe.id, dice, here)
+                        if offered:
                             if picks:
-                                entry = picks.pop(0)
-                                spend = fight.Defence(
-                                    luck=entry.get("choice") == "defend:luck",
-                                    hat=entry.get("choice") == "defend:hat",
-                                    inspired=entry.get("choice") == "defend:inspired",
-                                )
+                                pick = str(picks.pop(0).get("choice"))
+                                spend = self._defends_with(changes, defender, pick, dice)
                             elif ask:
                                 return rows, offered
                     row, strike = fight.defend(
@@ -3527,16 +3524,28 @@ class D20DR:
             )
         return wanted[0] if wanted else "", []
 
-    def _would_defend(
+    def _next_defence(
         self, changes: Changes, defender: str, foe: str, dice: Dice, inspired: bool = False
-    ) -> bool:
-        """Peek with a copy of the dice: does the next defence roll succeed?"""
+    ) -> fight.Strike:
+        """Peek with a copy of the dice at the next defence roll."""
         people = {defender: {**changes[defender]}, foe: changes[foe]}
         alone = Changes({"entities": people, "clock": changes.clock})
         dr = _dr_to_defend(changes[foe], self.pack)
         peek = copy.deepcopy(dice)
         over = fight.Overrides(inspired=inspired)
-        return fight.test(self.pack, alone, defender, "defence", dr, peek, [], over, other=foe).hit
+        return fight.test(self.pack, alone, defender, "defence", dr, peek, [], over, other=foe)
+
+    def _defends_with(
+        self, changes: Changes, defender: str, pick: str, dice: Dice
+    ) -> fight.Defence:
+        """What a pick at a blow that lands puts into the defence. A prayer comes after the
+        d20, so that is rolled first."""
+        if not pick.startswith("defend:aid:"):
+            names = ("luck", "hat", INSPIRED)
+            return fight.Defence(**{n: pick == f"defend:{n}" for n in names})
+        (d20,) = dice.roll(1, 20, label=f"{changes.name(defender)} defence")
+        given = aid.give(self.pack, changes, pick.removeprefix("defend:"), dice)
+        return fight.Defence(d20=d20, helped=(given,))
 
     def _strike_back(
         self,
@@ -3575,14 +3584,30 @@ class D20DR:
             + (f"hit for {free.damage}." if free.hit else "miss.")
         )
 
-    def _defence_offer(self, changes: Changes, defender: str, foe: str, dice: Dice) -> list[Choice]:
-        """What the defender may spend when a hit lands: a leader's words if they are enough
-        to stop it, luck, or a breakable hat."""
+    def _defence_offer(
+        self, changes: Changes, defender: str, foe: str, dice: Dice, here: list[str]
+    ) -> list[Choice]:
+        """What the defender may spend when a hit lands: a leader's words or a prayer if they
+        can stop it, luck, or a breakable hat."""
         char = changes[defender]
+        rolled = self._next_defence(changes, defender, foe, dice)
+        if rolled.hit:
+            return []
         offer = []
         heart = sheet.inspired(char)
-        if heart and self._would_defend(changes, defender, foe, dice, inspired=True):
+        if heart and self._next_defence(changes, defender, foe, dice, inspired=True).hit:
             offer.append(_add(heart, "The hit misses.", "defend:"))
+        short = 99 if rolled.fumble else rolled.dr - rolled.d20 - rolled.modifier
+        prayers = []
+        for one in aid.known(self.pack, changes, here, defender, ()):
+            if short <= max(one.dr, 1):
+                hint = "The hit misses."
+            elif short <= one.die:
+                hint = f"{_adds(self.pack, one)} {short} or more stops the hit."
+            else:
+                continue
+            prayers.append(aid.choice(one, changes.name(one.by), defender, hint, "defend:"))
+        offer += aid.fewest(prayers)
         luck = char.get("luck", 0)
         if type(luck) is int and luck > 0:
             offer.append(
@@ -3591,11 +3616,11 @@ class D20DR:
         hat = fight.worn_hat(self.pack, char)
         if hat is not None and hat.breakable:
             offer.append(Choice("defend:hat", f"Break your {hat.name}", "Ignore this hit."))
-        return offer
+        return offer if any(c.enabled for c in offer) else []
 
     def choices(self, action: Action, resolution: Resolution, state: JSON) -> list[Choice]:
-        """Spending a point of luck, or what a leader's words gave, after the player's own
-        test or attack."""
+        """Spending a point of luck, what a leader's words gave, or a prayer said for the roll,
+        after the player's own test or attack."""
         test = resolution.details.get("test")
         char = state["entities"].get(action.actor) or {}
         luck = char.get("luck", 0)
@@ -3622,17 +3647,38 @@ class D20DR:
         if fumbled and "fumble" not in spent:
             options.append(("fumble", "Cancel the fumble"))
         offered = []
-        if heart and not resolution.success and not fumbled and INSPIRED not in spent:
+        if not resolution.success and not fumbled:
             short = test.get("dr", 0) - test.get("d20", 0) - test.get("modifier", 0)
-            helped = fight.LUCK_DR if luck and "dr" not in spent else 0
-            if short <= heart:
-                offered.append(_add(heart, "The roll succeeds."))
-            elif short <= heart + helped:
-                offered.append(_add(heart, "Fails unless you spend luck too."))
+            shift = fight.LUCK_DR if luck and "dr" not in spent else 0
+            heart = heart if INSPIRED not in spent else 0
+            aids = self._aids(action, resolution, state, spent)
+            most = sum(a.die for a, _ in aids if a.left != 0)
+            if heart and (hint := _enough(heart, heart, short, shift, most)):
+                offered.append(_add(heart, hint))
+            prayers = []
+            for one, who in aids:
+                others = heart + most - (one.die if one.left != 0 else 0)
+                hint = _enough(1, one.die, short, shift, others)
+                if hint and short > 1:
+                    hint = f"{_adds(self.pack, one)} {hint}"
+                if hint:
+                    prayers.append(aid.choice(one, who, action.actor, hint))
+            offered += aid.fewest(prayers)
         if luck and options:
             hint = f"You have {luck} luck. Each use costs one."
             offered.append(Choice("luck", "Spend luck", hint, tuple(options)))
-        return offered
+        return offered if any(c.enabled for c in offered) else []
+
+    def _aids(
+        self, action: Action, resolution: Resolution, state: JSON, spent: Collection[str]
+    ) -> list[tuple[aid.Aid, str]]:
+        """The prayers that can add to this roll, and the names of those who would say them."""
+        changes = Changes(state)
+        for eid, uses in _prayed(resolution).items():
+            changes[eid][casting.PRAYERS.key] = uses
+        here = panel.party_here(state, action.actor)
+        found = aid.known(self.pack, changes, here, action.actor, spent)
+        return [(a, changes.name(a.by)) for a in found if a.die]
 
     def choose(
         self, action: Action, resolution: Resolution, pick: Pick, state: JSON, dice: Dice
@@ -3640,12 +3686,26 @@ class D20DR:
         offered = {c.id: [o for o, _ in c.options] for c in self.choices(action, resolution, state)}
         if pick.choice == INSPIRED and INSPIRED in offered:
             pick = Pick(INSPIRED, INSPIRED)
+        elif pick.choice.startswith("aid:") and pick.choice in offered:
+            pick = Pick(pick.choice, pick.choice)
         elif pick.choice != "luck" or pick.option not in offered.get("luck", ()):
             raise IntentError(f"no choice {pick.choice!r} is offered")
         spent = [*(resolution.details.get("luck_spent") or ()), pick.option]
         test = resolution.details["test"]
         magic = action.kind in MAGIC_TESTS
         kept = resolution.details.get("rolls") if pick.option != "reroll" or magic else None
+        # What the spends before this one left, apart from what the action itself does.
+        purse = Changes(state)
+        aided = list(resolution.details.get("aided") or ())
+        prayed, key = _prayed(resolution), casting.PRAYERS.key
+        for by in dict.fromkeys(one["by"] for one in aided):
+            purse.set(by, key, prayed[by])
+        if pick.choice.startswith("aid:"):
+            by = pick.choice.split(":", 2)[1]
+            purse[by][key] = prayed.get(by, purse[by].get(key))
+            given = aid.give(self.pack, purse, pick.choice, dice)
+            aided.append({"by": by, "gave": given, "notes": list(purse.notes)})
+        helped = tuple(one["gave"] for one in aided)
         over = fight.Overrides(
             # Kept rolls give the d20s back in order (magic may test twice, a turn may
             # hold more attacks); a reroll rolls anew.
@@ -3654,6 +3714,7 @@ class D20DR:
             max_damage="max" in spent,
             no_fumble="fumble" in spent,
             inspired=INSPIRED in spent,
+            helped=helped,
         )
         changes = Changes(state)
         changes.acted = _acted_before(state, action)
@@ -3680,12 +3741,11 @@ class D20DR:
         self._watch(state, changes, action.actor)
         again = handler(action, state, changes, rolling, over)
         again = self._acted(again, state, changes, action.actor)
-        purse = Changes(state)  # the luck alone, as the spends before this one left it
         purse[action.actor]["luck"] = resolution.details.get(
             "luck_left", purse[action.actor]["luck"]
         )
         purse.cards = list(resolution.details.get("luck_cards") or ())
-        if pick.option != INSPIRED:
+        if pick.choice == "luck":
             luck.spend(self.pack, purse, action.actor, dice)
         elif "luck_left" in resolution.details:  # what the spends before this one left
             purse.set(action.actor, "luck", luck.of(purse[action.actor]))
@@ -3700,7 +3760,12 @@ class D20DR:
             "luck_left": luck.of(purse[action.actor]),
             "own": len(mine),
             "rolls": fight.rolls_since(dice, start),
+            **({"aided": aided} if aided else {}),
         }
+        if aided:
+            said = [n for one in aided for n in one["notes"]]
+            told = [n for n in details.get("notes") or () if n not in said]
+            details["notes"] = [*told, *said]
         if purse.cards:  # what the spends drew goes after everything else, once
             old = resolution.details.get("luck_cards") or []
             said = [n for c in old for n in c["notes"]]
@@ -3715,6 +3780,11 @@ class D20DR:
         if pick.option == INSPIRED and not again.success:
             heart = sheet.inspired(state["entities"][action.actor])
             summary += f". {changes.name(action.actor)} adds {heart}: not enough"
+        elif pick.choice.startswith("aid:") and not any(aided[-1]["gave"][1:]):
+            summary += f". {changes.name(aided[-1]['by'])} has no prayers left today"
+        elif pick.choice.startswith("aid:") and not again.success:
+            name, plus, _ = aided[-1]["gave"]
+            summary += f". {name} adds {plus}: not enough"
         return Resolution(again.success, summary, [*kept, *mine], details)
 
     def defence_choices(
@@ -4098,10 +4168,14 @@ def _test_card(title: str, outcome: str, good: bool, test: JSON) -> RollCard:
     if not all(type(v) is int for v in (d20, modifier, dr)):
         return RollCard(title, outcome, good)
     total = d20 + modifier
-    added = test.get("inspired", 0)
-    lines = [("d20", str(d20)), (str(test.get("ability", "")), f"{modifier - added:+d}")]
+    added, helped = test.get("inspired", 0), test.get("helped") or ()
+    own = modifier - added - sum(plus for _, plus, _ in helped)
+    lines = [("d20", str(d20)), (str(test.get("ability", "")), f"{own:+d}")]
     if added:
         lines.append(("Inspired", f"+{added}"))
+    for name, plus, shift in helped:
+        does = f"DR {shift:+d}".replace("-", "−") if shift else "none left today"
+        lines.append((name, f"+{plus}" if plus else does))
     part = CardPart("Roll", str(total), tuple(lines))
     versus = CardVersus(str(total), f"DR {dr}", f"by {abs(total - dr)}", good)
     return RollCard(title, outcome, good, "Test", (), (part,), versus, dice=(CardDie(20, d20),))
@@ -4190,7 +4264,33 @@ def _test_record(ability: str, strike: fight.Strike) -> JSON:
         out["fumbles"] = False
     if strike.added:
         out["inspired"] = strike.added
+    if strike.helped:
+        out["helped"] = list(strike.helped)
     return out
+
+
+def _prayed(resolution: Resolution) -> dict[str, JSON]:
+    """Who has prayed in this resolution, and their uses after it."""
+    key = casting.PRAYERS.key
+    return {d.target: d.value for d in resolution.deltas if d.path == key}
+
+
+def _adds(pack: RulesPack, one: aid.Aid) -> str:
+    assert pack.magic is not None
+    return f"Adds {pack.magic.prayers[one.name].roll}."
+
+
+def _enough(least: int, most: int, short: int, shift: int, more: int) -> str:
+    """Whether adding ``least`` to ``most`` makes up for a roll that fell ``short``, with the
+    DR that luck can still lower by ``shift`` and with ``more`` from others. Empty when it
+    can't help."""
+    if short <= least:
+        return "The roll succeeds."
+    if short <= most:
+        return f"{short} or more succeeds."
+    if short <= most + shift:
+        return "Needs luck too."
+    return "Not enough alone." if short <= most + shift + more else ""
 
 
 def _dr_to_defend(foe: JSON, pack: RulesPack) -> int:

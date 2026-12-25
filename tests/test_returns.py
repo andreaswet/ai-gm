@@ -12,6 +12,7 @@ from aigm.llm import Completion, FakeProvider, Usage, load_fragment
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.pipeline.deeds import REMEMBERS
+from aigm.pipeline.moments import SHARED
 from aigm.pipeline.returns import (
     DAYS_APART,
     LAST_DAY,
@@ -23,6 +24,7 @@ from aigm.pipeline.returns import (
 
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
 DEED = load_fragment("deed_back", 1)
+LINES = (DEED, load_fragment("shared_back", 1))
 UNITS = registry.load("d20", SAMPLE).clock_units()
 DAY = UNITS[-1].size
 
@@ -49,7 +51,7 @@ def _state(score: int = 0, last: int = 0, **attrs: object) -> GameState:
 
 def _first_hit(state: GameState) -> tuple[list, str, int]:
     for seed in range(60):
-        deltas, line = return_deltas(state, ["pc"], UNITS, Dice(seed=seed), False, DEED)
+        deltas, line = return_deltas(state, ["pc"], UNITS, Dice(seed=seed), False, *LINES)
         if line:
             return deltas, line, seed
     raise AssertionError("no return in 60 seeds")
@@ -60,7 +62,7 @@ def test_someone_seen_long_ago_can_return_and_yesterday_cannot() -> None:
     assert candidates(_state(last=DAYS_APART - 1), ["pc"], UNITS) == []
     deltas, line, seed = _first_hit(_state())
     assert "Hob, last with the party 7 days ago at Mill" in line
-    again, line_again = return_deltas(_state(), ["pc"], UNITS, Dice(seed=seed), False, DEED)
+    again, line_again = return_deltas(_state(), ["pc"], UNITS, Dice(seed=seed), False, *LINES)
     assert (again, line_again) == (deltas, line)  # replays
 
 
@@ -68,11 +70,11 @@ def test_at_most_one_a_day_and_none_in_a_fight_or_a_quiet_turn() -> None:
     state = _state()
     deltas, _, _ = _first_hit(state)
     state.campaign = deltas[0].value
-    assert return_deltas(state, ["pc"], UNITS, Dice(seed=1), False, DEED) == ([], "")
+    assert return_deltas(state, ["pc"], UNITS, Dice(seed=1), False, *LINES) == ([], "")
     fight = _state()
     fight.fight = {"round": 1}
-    assert return_deltas(fight, ["pc"], UNITS, Dice(seed=1), False, DEED) == ([], "")
-    assert return_deltas(_state(), ["pc"], UNITS, Dice(seed=1), True, DEED) == ([], "")
+    assert return_deltas(fight, ["pc"], UNITS, Dice(seed=1), False, *LINES) == ([], "")
+    assert return_deltas(_state(), ["pc"], UNITS, Dice(seed=1), True, *LINES) == ([], "")
 
 
 def test_a_hostile_person_only_returns_as_a_grudge_and_the_dead_never() -> None:
@@ -84,7 +86,7 @@ def test_a_hostile_person_only_returns_as_a_grudge_and_the_dead_never() -> None:
 
 def test_word_moves_nobody() -> None:
     for seed in range(200):
-        deltas, line = return_deltas(_state(), ["pc"], UNITS, Dice(seed=seed), False, DEED)
+        deltas, line = return_deltas(_state(), ["pc"], UNITS, Dice(seed=seed), False, *LINES)
         if "sends word" in line:
             assert not any(d.path == "present" for d in deltas)
             return
@@ -198,7 +200,9 @@ def test_who_has_a_deed_open_comes_sooner_than_the_others() -> None:
     for n in range(9):
         other = {"name": f"Other {n}", "knows_player": {"how": "met"}, LAST_DAY: 0}
         state.add(Entity(f"other{n}", "character", other))
-    lines = [return_deltas(state, ["pc"], UNITS, Dice(seed=s), False, DEED)[1] for s in range(300)]
+    lines = [
+        return_deltas(state, ["pc"], UNITS, Dice(seed=s), False, *LINES)[1] for s in range(300)
+    ]
     told = [line for line in lines if line]
     assert 0.4 < sum("Hob" in line for line in told) / len(told) < 0.7
 
@@ -223,3 +227,9 @@ def test_a_turn_brings_the_deed_back_and_offers_it_once() -> None:
         raise AssertionError("no return in 60 seeds")
     assert after.entities["hob"].attrs[REMEMBERS][0]["repaid"] is True
     assert "If this moment gives them" not in str(narrator.calls)  # not offered twice
+
+
+def test_what_they_went_through_together_may_come_up_but_not_in_a_grudge() -> None:
+    row = {"what": "You held the bridge with Hob.", "at": 0, "turn": 1}
+    assert '"You held the bridge with Hob."' in _first_hit(_state(**{SHARED: [row]}))[1]
+    assert "bridge" not in _first_hit(_state(score=-80, **{SHARED: [row]}))[1]

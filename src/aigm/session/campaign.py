@@ -75,11 +75,13 @@ from aigm.pipeline.extraction import LAST_PLACE, matters, shortened
 from aigm.pipeline.intent import START_FOE, place_foe_deltas
 from aigm.pipeline.items import ITEMS, carried
 from aigm.pipeline.jobs import OPEN, STATUSES, jobs, next_step
+from aigm.pipeline.moments import shared
 from aigm.pipeline.pace import PACES, pace, set_pace
 from aigm.pipeline.plan import today
 from aigm.pipeline.prepared import heard_rumors, start_goal, start_rumors
 from aigm.pipeline.rooms import RoomPlan, room_plan, site_of
 from aigm.pipeline.rounds import (
+    fighters,
     is_telling,
     round_starts,
     tells_now,
@@ -173,6 +175,7 @@ HIDDEN = (
     "more_tries",
     "relationship",
     "remembers",
+    "shared",
     "knows_player",
     "companionship",
     "stays",
@@ -1897,7 +1900,7 @@ class CampaignSession:
         pcs = state.party or [self._player_id]
         extra = self.ruleset if isinstance(self.ruleset, ExtraBars) else None
 
-        fighters = _fighters(state)
+        fighting = fighters(state.fight)
         fight = state.fight if isinstance(state.fight, dict) else {}
 
         def view(eid: str) -> EntityView:
@@ -1922,7 +1925,7 @@ class CampaignSession:
             if entity is not None and entity.attrs.get(START_JOINS):
                 if eid in fight.get("late", {}) or (state.turn == 0 and not fight):
                     return False
-            return eid in pcs or eid in fighters or not dead(state, eid)
+            return eid in pcs or eid in fighting or not dead(state, eid)
 
         return SceneSnapshot(
             turn=state.turn,
@@ -2342,7 +2345,13 @@ class CampaignSession:
                     role.strip() if isinstance(role, str) and role.strip() else None,
                     _foe(state, eid, pcs),
                     dead(state, eid),
-                    tuple(self._memory(state, m) for m in reversed(memories(state, eid))),
+                    tuple(
+                        self._memory(state, m)
+                        for m in sorted(
+                            [*memories(state, eid), *shared(state, eid)],
+                            key=lambda m: -m.get("turn", 0),
+                        )
+                    ),
                 )
             )
         return people[::-1]
@@ -2906,19 +2915,12 @@ def _cost_by_role(event: Event) -> tuple[RoleCost, ...]:
     return tuple(totals.values())
 
 
-def _fighters(state: GameState) -> list[str]:
-    """Everyone in the fight, joiners too; empty outside a fight. Rules without a card for
-    each fighter keep only the ``foes``."""
-    fight = state.fight if isinstance(state.fight, dict) else {}
-    return [eid for key in ("fighters", "joining", "foes") for eid in fight.get(key) or ()]
-
-
 def _foe(state: GameState, eid: str, pcs: Collection[str]) -> bool:
     """Fighting the party now, or waiting to as a start's foe (issues #537, #453)."""
     entity = state.entities.get(eid)
     if entity is None or eid in pcs or entity.attrs.get(COMPANION) is True:
         return False
-    return START_FOE in entity.attrs or eid in _fighters(state)
+    return START_FOE in entity.attrs or eid in fighters(state.fight)
 
 
 def _entity_view(state: GameState, entity_id: str) -> EntityView:

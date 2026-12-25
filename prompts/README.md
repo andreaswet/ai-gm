@@ -77,6 +77,7 @@ Only the version each role loads is kept; git has the history of earlier ones
 | `task` v1 | none. A fragment: code adds it to the intent message, with the open tasks at the party's place and a `task` field, while a setting place has an open task; the ruleset then rolls the task's own roll and code counts the try and charges its cost (D-145). |
 | `tell` v1 | `what` (what the trap lies on). A fragment: code adds it to the narrator's brief on the turn a trap's tell is first shown; the trap springs only on a later turn (D-196). |
 | `threat_sign` v1 | none. A fragment: code adds it to a threat's line in the narrator's brief on the turn the threat stands one step from striking (D-196). |
+| `shared_back` v1 | `what` (what they went through together). A fragment: added to the line about an old acquaintance who comes back without a deed to settle (D-375). |
 | `foes_near` v1 | `places` (the places where foes wait). A fragment: code adds it to the narrator's brief while a setting's foes wait unmet in a place next to the party's or inside it (D-196). |
 | `risen` v1 | `names` (who got up). A fragment: code adds it to the narrator's brief when the dead of a cursed region rise before the party (D-336). |
 | `dead_here` v1 | `names` (who died). A fragment: code adds it to the narrator's brief while the party is at the home of someone dead (D-343). |

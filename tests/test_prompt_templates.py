@@ -262,6 +262,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "unread.v1.md",
         "repay.v1.md",
         "deed_back.v1.md",
+        "shared_back.v1.md",
         "voices.v1.md",
         "undone.v1.md",
         "undone_report.v1.md",

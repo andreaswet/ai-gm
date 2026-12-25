@@ -250,6 +250,7 @@ def test_a_running_campaign_rolls_what_a_grown_pack_adds(tmp_path: Path) -> None
         ('"2d6"', '"2d6 and more"', "items needs a whole-number count of 1 or more, or dice"),
         ('"3d6 x 100"', '"lots"', "opens needs a whole-number count"),
         ('{ silver = "3d6 x 100" }', '"silver"', "opens needs a whole-number count"),
+        ('{ silver = "3d6 x 100" }', '{ "a chart with a cross on it" = 1 }', "at most 6 words"),
         ('"brass key"', "3", "key must be an item's name"),
     ],
 )

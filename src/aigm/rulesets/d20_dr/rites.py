@@ -1,5 +1,5 @@
 """Rituals that reach past one body: what others feel, the weather and what the sea hides
-(D-372). The pack's side is in ``magic``; ``casting`` calls these."""
+(D-373). The pack's side is in ``magic``; ``casting`` calls these."""
 
 from __future__ import annotations
 

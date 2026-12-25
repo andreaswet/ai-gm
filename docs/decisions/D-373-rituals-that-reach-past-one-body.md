@@ -1,4 +1,4 @@
-# D-372 · Rituals that reach past one body
+# D-373 · Rituals that reach past one body
 
 **Date:** 2026-12-25
 

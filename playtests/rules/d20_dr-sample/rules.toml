@@ -1402,7 +1402,7 @@ effect = "harm"
 target = "many"
 roll = "d6"
 
-# Made-up rituals that reach past one body (D-372, issue #1208).
+# Made-up rituals that reach past one body (D-373, issue #1208).
 [rituals."Soft word"]
 effect = "sway"
 amount = 1

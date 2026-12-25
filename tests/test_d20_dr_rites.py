@@ -1,4 +1,4 @@
-"""Rituals that reach past one body (D-372, #1208), on the sample pack's made-up ones."""
+"""Rituals that reach past one body (D-373, #1208), on the sample pack's made-up ones."""
 
 from __future__ import annotations
 

@@ -29,11 +29,6 @@
           {% if active_tab %}<li><a class="button secondary" href="{{ url_for('campaigns').path }}">All campaigns</a></li>
           <li><a class="button secondary" href="{{ url_for('campaign_people', name=name).path }}"{% if active_tab == "people" %} aria-current="page"{% endif %}>People</a></li>
           <li><a class="button secondary" href="{{ url_for('story', name=name).path }}"{% if active_tab == "story" %} aria-current="page"{% endif %}>Story</a></li>{% endif %}
-          <li>
-            <button class="button secondary" type="button" data-theme-switch>
-              <span class="when-light">Switch to dark mode</span><span class="when-dark">Switch to light mode</span>
-            </button>
-          </li>
           {% block settings %}{% endblock %}
           {% if devnotes %}<li><button class="button secondary" type="button" data-devnote-open aria-keyshortcuts="F1">Write a note</button></li>{% endif %}
           <li><a class="button secondary" href="{{ url_for('admin').path }}">Packs and storage</a></li>

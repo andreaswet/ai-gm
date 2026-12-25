@@ -730,10 +730,11 @@ class Inventory(Protocol):
 
 @runtime_checkable
 class PlayScreens(Protocol):
-    """Rulesets whose game has play screens of its own beside the book (D-354)."""
+    """Rulesets whose game has play screens of its own (D-354)."""
 
     def play_screens(self) -> tuple[str, ...]:
-        """The IDs of the web app's play screens the player may switch to."""
+        """The IDs of the web app's play screens the player may switch to. The first one shows
+        until the player picks."""
         ...
 
 

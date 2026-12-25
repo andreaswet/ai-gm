@@ -18,6 +18,7 @@
     {% endfor %}
   </ul>
 {% endmacro %}
+{% from "_looks.html" import look_grid, look_page_right with context %}
 {% block page %}
   {% set here = url_for('creator', name=name, pc=view.pc).path %}
   {% set ids = nav|map(attribute='id')|list %}
@@ -90,6 +91,7 @@
           <button class="button secondary" name="action" value="past">Save</button>
         </form>
         {% endif %}
+        {% if step.id == look_page %}{{ look_grid(here) }}{% endif %}
         {% if step.facts %}{{ tiles(step.facts) }}{% endif %}
         {% set families = step.options|map(attribute='family')|unique|list %}
         {% set headed = [] %}
@@ -172,7 +174,9 @@
         {% endfor %}
       </section>
       <section class="creator-right" id="detail" aria-label="Details">
-        {% if shown %}
+        {% if panel[0].id == look_page and pick is none %}
+          {{ look_page_right(here) }}
+        {% elif shown %}
           {% set picked = shown.id in step.picked %}
           {# One sentence stands beside the picture; a longer text shows once, whole, below (#789). #}
           {% set sentences = shown.description.split(". ") %}
@@ -236,6 +240,7 @@
           {% if sentences|length > 1 %}<p class="drop-cap">{{ shown.description }}</p>{% endif %}
         {% else %}
           <div class="detail-head">
+            {% if view.look %}<span class="look-frame small"><img src="{{ url_for('look_picture', look=view.look).path }}" alt="" data-picture></span>{% endif %}
             <span class="plate" aria-hidden="true">{{ view.name|initial }}</span>
             <div>
               <h2>{{ view.name }}</h2>
@@ -263,7 +268,8 @@
     </div>
     <footer class="creator-bar">
       <a class="hero" href="{{ here }}?step={{ step.id }}&amp;pick=#detail" aria-label="{{ view.name }}: picked so far">
-        <span class="face" aria-hidden="true">{{ view.name|initial }}</span>
+        {% if view.look %}<img class="face look-face" src="{{ url_for('look_picture', look=view.look).path }}" alt="">
+        {% else %}<span class="face" aria-hidden="true">{{ view.name|initial }}</span>{% endif %}
         <span class="hero-name">{{ view.name }}
           <small class="left">{% if view.open %}{{ view.open }} {{ "step" if view.open == 1 else "steps" }} left{% else %}Ready{% endif %}</small>
         </span>

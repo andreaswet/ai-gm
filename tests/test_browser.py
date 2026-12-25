@@ -722,7 +722,7 @@ def test_the_inventory_page(server: str, browser: object, size: str) -> None:
 
 @pytest.mark.parametrize("size", SIZES)
 def test_the_binnacle_while_exploring(server: str, browser: object, size: str) -> None:
-    """Pick the screen in the menu, play a turn, fold the story and open a drawer (D-354)."""
+    """Play a turn, fold the story and open a drawer (D-354)."""
     data = Path(os.environ["AIGM_DATA_DIR"])
     CampaignSession.create(
         data / f"binnacle-{size}.sqlite3",
@@ -744,8 +744,6 @@ def test_the_binnacle_while_exploring(server: str, browser: object, size: str) -
     page.fill("input[name=password]", PASSWORD)
     page.locator("form button[type=submit]").click()
     page.goto(f"{server}/campaigns/binnacle-{size}")
-    page.locator(".settings > summary").click()
-    page.locator(".screen-pick button", has_text="The Binnacle").click()
     expect(page.locator("html")).to_have_attribute("data-look", "binnacle")
     expect(page.locator(".party-hero")).to_have_count(2)
     page.fill("textarea[name=action]", "I look for a boat.")

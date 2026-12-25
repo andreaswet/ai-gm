@@ -9,11 +9,12 @@ A chart gives flat coordinates in metres, across and along, for any place on a p
 import numpy as np
 from scipy.spatial import cKDTree
 
-from .paint import _noise
+from .paint import LIGHT, _noise
 from .pictures import rgb
-from .strokes import unit
+from .strokes import Painted, unit
 
 STEP = 400_000  # points worked on at once
+TURNED = np.array([[0.36, 0.48, -0.8], [-0.8, 0.6, 0.0], [0.48, 0.64, 0.6]])  # noise lies on a grid: turned, its edges never run along a thing
 
 
 def _some(i, seed=0.0):
@@ -303,61 +304,101 @@ class Leather:
 
 
 class Brass:
-    """Brass that nobody polishes: dark in its corners, spotted, bright where hands and cloth rub it."""
+    """Brass that nobody polishes: dark and a little green in its corners, spotted, bright where hands and cloth rub it."""
 
-    def __init__(self, dark="#4e3315", bright="#e8bd68", old=0.6, rough=0.36):
-        self.dark, self.bright, self.old, self.rough = np.array(rgb(dark), float), np.array(rgb(bright), float), old, rough
+    def __init__(self, dark="#4e3315", bright="#e8bd68", green="#4d5a3a", old=0.6, rough=0.36):
+        self.dark, self.bright, self.green, self.old, self.rough = *(np.array(rgb(k), float) for k in (dark, bright, green)), old, rough
 
     def __call__(self, q, n, c, guide):
         bulge, open_, *_ = guide(q)
         spot = ramped(cloudy(q / 0.0016) * 0.6 + cloudy(q / 0.0045, 1) * 0.7, 0.20, 0.70)
         dirt = np.clip(self.old * (ramped(-bulge, 0.004, 0.05) + ramped(0.85 - open_, 0, 0.5) + 0.45 * spot), 0, 0.85)
         c = c + (self.dark - c) * dirt[:, None]
+        c = c + (self.green - c) * (0.45 * self.old * ramped(0.80 - open_, 0, 0.45))[:, None]
         c = c + (self.bright - c) * (0.45 * ramped(bulge, 0.01, 0.06) * (1 - spot))[:, None]
         return c, -0.00008 * spot, np.clip(self.rough + 0.35 * dirt, 0, 1)
 
 
-class Iron:
-    """Iron and steel that lived at sea: brown spots where water stood, bright where it is held or struck. rust: 0 to 1, how much."""
+class Calm(Painted):
+    """One calm tone that follows the form, and a few large soft patches along it: iron, steel, brass, cord, and the wood of small things.
+    Metal laid on in strokes looks like wood, and wood on a handle like a jigsaw: a stroke is as long as the handle.
 
-    def __init__(self, rust=0.5, rough=0.45, brown="#4a2a18", bright="#c4c6c0", seed=1):
-        self.rust, self.rough, self.seed = rust, rough, seed
+    ramp, form, middle, tint, value: as for Painted. size: of a patch in metres, stretch: how much longer it is along `way`.
+    worn: how much patches differ."""
+
+    def __init__(self, ramp, form=1.6, middle=0.5, tint=("#2c1a12", 0.35), value=None, size=0.030, stretch=4, worn=0.14, way=(0.0, 0.0, 1.0), seed=1):
+        super().__init__(ramp, long=3 * size, form=form, middle=middle, tint=tint, value=value, seed=seed)
+        self.size, self.stretch, self.worn, self.axis = size, stretch, worn, unit(np.asarray(way, float))
+
+    def __call__(self, p, n, guide):
+        p = np.asarray(p, float)
+        t, _, open_, *_ = self.seen(p, n, guide)
+        q = (p - (1 - 1 / self.stretch) * np.outer(p @ self.axis, self.axis)) @ TURNED / self.size
+        t = t + self.worn * (ramped(cloudy(q, self.seed) + 0.3 * cloudy(q / 0.3, self.seed + 1), -0.10, 0.40) - 0.5)
+        c, low = self.ramp(t), np.clip((0.80 - open_) / 0.6, 0, 1)[:, None] * self.lean
+        return np.clip(c * (1 - low) + self.tint * low, 0, 255), np.zeros(len(p), np.float32), LIGHT["front"], np.c_[np.zeros(len(p)), np.full(len(p), 0.5)]
+
+
+class Iron:
+    """Iron and steel that lived at sea: a few large dark patches where water stood, bright where it is held or struck.
+    rust: 0 to 1, how much. clean(points): 0 to 1, where it is sharpened or polished again and again."""
+
+    def __init__(self, rust=0.5, rough=0.45, brown="#3a2a20", bright="#c4c6c0", clean=None, seed=1):
+        self.rust, self.rough, self.clean, self.seed = rust, rough, clean, seed
         self.brown, self.bright = np.array(rgb(brown), float), np.array(rgb(bright), float)
 
     def __call__(self, q, n, c, guide):
         bulge, open_, *_ = guide(q)
-        field = large(q, self.seed, 0.045)
-        pits = ramped(cloudy(q / 0.0030, self.seed) + 0.6 * cloudy(q / 0.0012, self.seed + 1), 0.35, 0.85)
-        low = ramped(0.80 - open_, 0.0, 0.5) + ramped(-bulge, 0.004, 0.05)
-        eaten = np.clip(self.rust * (0.35 * field + 0.70 * low + 0.55 * pits * (0.08 + field)), 0, 0.8)
+        e = q @ TURNED
+        stain = ramped(cloudy(e / 0.030, self.seed) + 0.35 * cloudy(e / 0.010, self.seed + 1) + 0.15 * cloudy(e / 0.004, self.seed + 2), 0.30, 0.65)
+        low = ramped(0.80 - open_, 0.0, 0.6) + 0.5 * ramped(-bulge, 0.004, 0.09)
+        eaten = np.clip(self.rust * (0.60 * stain + 0.50 * low), 0, 0.75)
+        if self.clean is not None:
+            eaten = eaten * (1 - np.clip(self.clean(q), 0, 1))
         c = c + (self.brown - c) * eaten[:, None]
         rub = ramped(bulge, 0.012, 0.07) * (1 - eaten)
         c = c + (self.bright - c) * (0.40 * rub)[:, None]
-        return c, -0.00010 * pits * self.rust, np.clip(self.rough + 0.40 * eaten - 0.06 * rub, 0.2, 1)
+        return c, 0 * bulge, np.clip(self.rough + 0.30 * eaten - 0.06 * rub, 0.2, 1)
 
 
 class Timber:
-    """Worked wood: long grain, dark pores, grease where the hand lies. way: how the grain runs. oil: how dark the greasy patches are."""
+    """Worked wood: long quiet grain, a few dark pores, grease where the hand lies, and rings where it is cut across.
+    way: how the grain runs. oil: how dark the greasy patches are. held(points): 0 to 1, where the hand holds it."""
 
-    def __init__(self, way=(0.0, 0.0, 1.0), oil=0.4, pores=1.0, rough=0.58, pore="#1c0e07", light=1.0, seed=1):
+    def __init__(self, way=(0.0, 0.0, 1.0), oil=0.4, pores=0.6, rough=0.58, pore="#1c0e07", light=1.0, held=None, seed=1):
         way = unit(np.asarray(way, float))
         side = unit(np.cross(way, (0.31, 0.95, 0.05) if abs(way[1]) < 0.9 else (1, 0, 0)))
         self.axes = np.stack([side, np.cross(way, side), way])
-        self.oil, self.pores, self.rough, self.pore, self.light, self.seed = oil, pores, rough, np.array(rgb(pore), float), light, seed
+        self.oil, self.pores, self.rough, self.pore, self.light, self.held, self.seed = oil, pores, rough, np.array(rgb(pore), float), light, held, seed
 
     def __call__(self, q, n, c, guide):
         bulge, open_, *_ = guide(q)
+        across = ramped(np.abs(n @ self.axes[2]), 0.75, 0.92)  # an end, cut across
         e = q @ self.axes.T
         e = e + 0.0016 * _noise(q / 0.05)  # the grain wanders
-        band = cloudy(e / [0.0042, 0.0042, 0.085], self.seed)
-        line = ramped(cloudy(e / [0.0011, 0.0011, 0.014], self.seed + 1), 0.30, 0.75) * self.pores
-        c = c * (1 + 0.16 * self.light * band)[:, None]
-        c = c + (self.pore - c) * (0.42 * line)[:, None]
-        grease = self.oil * (0.55 * large(q, self.seed + 3, 0.06) + 0.5 * ramped(0.75 - open_, 0, 0.5))
+        band = cloudy(e / [0.0042, 0.0042, 0.16], self.seed)
+        line = ramped(cloudy(e / [0.0012, 0.0012, 0.045], self.seed + 1), 0.35, 0.80) * self.pores * (1 - across)
+        rings = np.sin(np.hypot(e[:, 0] - 0.006, e[:, 1] + 0.004) / 0.00055 + 1.5 * cloudy(e / 0.006, self.seed + 5))
+        c = c * (1 + self.light * (0.16 * band * (1 - across) + (0.10 * rings - 0.18) * across))[:, None]
+        c = c + (self.pore - c) * (0.36 * line)[:, None]
+        grease = self.oil * (0.55 * large(q, self.seed + 3, 0.06) + 0.5 * ramped(0.75 - open_, 0, 0.5) + (0 if self.held is None else 0.9 * self.held(q)))
         c = c * (1 - 0.45 * np.clip(grease, 0, 1))[:, None]
         rub = ramped(bulge, 0.012, 0.06)
         c = c * (1 + 0.16 * rub)[:, None]
-        return c, -0.00009 * line, np.clip(self.rough - 0.14 * grease - 0.08 * rub + 0.15 * line, 0.25, 1)
+        return c, -0.00005 * line, np.clip(self.rough - 0.14 * grease - 0.08 * rub + 0.15 * line, 0.25, 1)
+
+
+class Twisted:
+    """Cord laid from three strands: a slanting groove runs round it, again and again.
+    way(points): (metres along the cord, angle round it). lay: metres along the cord from one strand to the next."""
+
+    def __init__(self, way, lay=0.0036, dark="#1d1510", deep=0.00045):
+        self.way, self.lay, self.dark, self.deep = way, lay, np.array(rgb(dark), float), deep
+
+    def __call__(self, q, n, c, guide):
+        s, a = self.way(q)
+        groove = np.abs(np.sin(np.pi * (s / self.lay + a / (2 * np.pi)))) ** 0.6  # 0 in the groove
+        return c + (self.dark - c) * (0.60 * (1 - groove))[:, None], self.deep * (groove - 1), np.full(len(q), 0.92)
 
 
 class Braid:

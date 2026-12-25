@@ -60,6 +60,14 @@ from aigm.session.campaign import (
     load_ruleset,
     rules_choices,
 )
+from aigm.session.looks import (
+    LOOK,
+    Look,
+    add_look,
+    list_looks,
+    read_look_picture,
+    remove_look,
+)
 from aigm.session.past import KINDS as PAST_KINDS
 from aigm.session.past import MOST as PAST_MOST
 from aigm.session.past import PAST
@@ -118,6 +126,12 @@ __all__ = [
     "PORTRAIT_LIMIT",
     "PAST",
     "PAST_KINDS",
+    "LOOK",
+    "Look",
+    "add_look",
+    "list_looks",
+    "read_look_picture",
+    "remove_look",
     "PAST_MOST",
     "PLOT_PACES",
     "PortraitError",

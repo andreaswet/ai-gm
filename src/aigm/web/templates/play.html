@@ -97,7 +97,7 @@
     {% if entity.id in profiles %}{{ profile_opener(entity.id, entity.title, false) }}
     {% else %}
     {% if acts %}<button class="acts-pick" type="button" data-acts="{{ entity.id }}" aria-pressed="false" aria-label="{{ entity.title }} acts">{% endif %}
-    {% if entity.id in portraits %}<img class="plate-portrait" src="{{ url_for('portrait', name=name, character=entity.id).path }}" alt="">
+    {% if entity.id in portraits %}<img class="plate-portrait{% if not portraits[entity.id].own %} look-face{% endif %}" src="{{ portraits[entity.id].url }}" alt="">
     {% else %}<span class="face" aria-hidden="true">{{ entity.title|initial }}</span>{% endif %}
     {% if acts %}</button>{% endif %}
     {% endif %}
@@ -135,7 +135,7 @@
   {% set view = card.view %}
   <section class="sheet" id="sheet-{{ card.id }}" aria-labelledby="sheet-name-{{ card.id }}">
     <header class="sheet-band">
-      {% if card.id in portraits %}<img class="sheet-portrait" src="{{ url_for('portrait', name=name, character=card.id).path }}" alt="">
+      {% if card.id in portraits %}<img class="sheet-portrait{% if not portraits[card.id].own %} look-face{% endif %}" src="{{ portraits[card.id].url }}" alt="">
       {% else %}<span class="face sheet-portrait" aria-hidden="true">{{ card.name|initial }}</span>{% endif %}
       <div class="sheet-who">
         <h2 id="sheet-name-{{ card.id }}">{{ card.name }}</h2>
@@ -275,13 +275,13 @@
   {% if summary %}<li><button class="button secondary dice-open" type="button" data-dice-turn aria-controls="dice-panel" aria-haspopup="dialog">Dice</button></li>{% endif %}
   {% if summary and testing %}<li><button class="button secondary" id="open-data" type="button" aria-controls="diagnostics" aria-haspopup="dialog">Data</button></li>{% endif %}
   {% endif %}
-  {% if screens %}
+  {% if screens|length > 1 %}
   <li>
     <form class="screen-pick" method="post" action="{{ url_for('play_screen').path }}" role="group" aria-label="Screen">
       Screen
       <input type="hidden" name="csrf" value="{{ session.csrf }}">
       <input type="hidden" name="name" value="{{ name }}">
-      {% for id, title in [("", "Book")] + screens.items()|list %}<button class="chip" name="screen" value="{{ id }}" aria-pressed="{{ 'true' if id == screen else 'false' }}">{{ title }}</button>{% endfor %}
+      {% for id, title in screens.items() %}<button class="chip" name="screen" value="{{ id }}" aria-pressed="{{ 'true' if id == screen else 'false' }}">{{ title }}</button>{% endfor %}
     </form>
   </li>
   {% endif %}

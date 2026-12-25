@@ -30,22 +30,10 @@ when they take it. A row may give ``abilities`` (modifier changes), and ``class`
 such as a ``hidden`` class (never offered or rolled on its own). The character's sheet
 keeps that class; the optional class is its ``calling``. With no such row, the optional
 class's own numbers are used. Rows may roll a further ``table`` as usual.
-
-Ready-made heroes: ``[creation.ready."<title>"]`` is a character the player can take as it
-is. ``name`` may be left out for the player to choose, and a name already typed is kept. So
-may any row of ``traits``: the player may still pick one, but needn't. ``variant_of`` is a
-shared title for one hero in several versions, such as a woman and a man, and starts the
-title of each. The other keys are ``text`` (who they are, for the player
-choosing), ``class`` (not an optional one), ``abilities`` (all five modifiers), ``hp``,
-``luck``, ``silver``, ``items``, ``weapon``, ``armor``, ``hat``, ``features``, ``prayers``,
-``rituals`` and ``spells`` (each at rank 1), ``traits`` (a row's number for each traits
-table), and ``facts``: plain sentences that are true of them, which the GM knows and the
-sheet shows.
 """
 
 from __future__ import annotations
 
-import copy
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -58,9 +46,6 @@ ROLL = "roll"
 CALLING = "_calling"
 """An optional class on the sheet: its id (``class``) and the kinds rolled (``kinds``)."""
 ABILITY_IDS = ("strength", "agility", "presence", "toughness", "spirit")
-READY = "ready"
-FACTS = "player_facts"
-"""The sheet's key for details that are true of the hero, which the GM is told (D-201)."""
 
 
 @dataclass(frozen=True)
@@ -122,15 +107,6 @@ class Klass:
 
 
 @dataclass(frozen=True)
-class Ready:
-    """A ready-made hero: the draft they fill in, and what the player reads about them."""
-
-    text: str
-    draft: JSON
-    variant_of: str = ""
-
-
-@dataclass(frozen=True)
 class Creation:
     tables: dict[str, Table]
     classes: dict[str, Klass]
@@ -144,7 +120,6 @@ class Creation:
     after_death: str = ""
     pets: frozenset[str] = frozenset()
     """The things that are living pets, so companions and never carried (D-243)."""
-    ready: dict[str, Ready] = field(default_factory=dict)
 
     def offered(self) -> list[str]:
         """The classes a player may pick or roll."""
@@ -286,11 +261,6 @@ def read(
         if unknown:
             raise ValueError(f"creation.{key}: unknown tables {unknown}")
     pets = table("pets", required=False)
-    known = {"weapon": weapons, "armor": armor, "hat": hats, "features": features}
-    ready = {
-        str(name): _ready(str(name), row, tables, classes, tuple(spec.get("traits", ())), known)
-        for name, row in spec.get(READY, {}).items()
-    }
     return Creation(
         tables,
         classes,
@@ -303,66 +273,7 @@ def read(
         int(spec.get("shot", 0)),
         after_death,
         frozenset(k for r in tables[pets].rows for k in r.items) if pets else frozenset(),
-        ready,
     )
-
-
-def _ready(
-    name: str,
-    row: dict[str, Any],
-    tables: dict[str, Table],
-    classes: dict[str, Klass],
-    traits: tuple[str, ...],
-    known: dict[str, set[str]],
-) -> Ready:
-    """Check a ready-made hero, so that taking one can never give half a sheet."""
-    where = f"creation.ready.{name}"
-    klass = classes.get(row.get("class", ""))
-    if klass is None or klass.kinds:
-        raise ValueError(f"{where}.class must name a main class")
-    abilities, picked = row.get("abilities", {}), row.get("traits", {})
-    if set(abilities) != set(ABILITY_IDS) or any(type(v) is not int for v in abilities.values()):
-        raise ValueError(f"{where}.abilities must give a whole number for each ability")
-    if not set(picked) <= set(traits) or any(
-        n not in {r.low for r in tables[t].rows} for t, n in picked.items()
-    ):
-        raise ValueError(f"{where}.traits must name rows of the traits tables")
-    hp, luck, silver = row.get("hp"), row.get("luck"), row.get("silver", 0)
-    if type(hp) is not int or hp < 1 or type(silver) is not int or silver < 0:
-        raise ValueError(f"{where} needs hp of 1 or more, and silver of 0 or more")
-    if type(luck) is not int or not 1 <= luck <= klass.luck_die:
-        raise ValueError(f"{where}.luck must fit the class's luck die")
-    items = row.get("items", {})
-    if any(type(n) is not int or n < 1 for n in items.values()):
-        raise ValueError(f"{where}.items must give a count of 1 or more")
-    kit: JSON = {"items": dict(items), "silver": silver, "hp": hp, "luck": luck}
-    for key in ("features", "prayers", "rituals"):
-        kit[key] = [str(x) for x in row.get(key, ())]
-    kit["spells"] = {str(s): 1 for s in row.get("spells", ())}
-    for key in ("weapon", "armor", "hat"):
-        if row.get(key):
-            kit[key] = str(row[key])
-    for key, names in known.items():
-        wanted = kit.get(key, [])
-        unknown = [x for x in ([wanted] if isinstance(wanted, str) else wanted) if x not in names]
-        if unknown:
-            raise ValueError(f"{where}.{key}: unknown {unknown}")
-    carried = [f"{n} {i}" if n > 1 else i for i, n in items.items()]
-    kit["lines"] = [
-        *(kit[key] for key in ("weapon", "armor", "hat") if key in kit),
-        *carried,
-        *([f"{silver} silver"] if silver else []),
-        f"HP {hp}, luck {luck}",
-    ]
-    draft: JSON = {
-        **({"name": str(row["name"])} if row.get("name") else {}),
-        "class": klass.id,
-        "abilities": dict(abilities),
-        "kit": kit,
-        "traits": dict(picked),
-        "facts": [str(f) for f in row.get("facts", ())],
-    }
-    return Ready(str(row.get("text", "")), draft, str(row.get("variant_of", "")))
 
 
 # --- the steps --------------------------------------------------------------------------
@@ -373,28 +284,7 @@ def steps(c: Creation, pack: Any, draft: JSON) -> list[CreationStep]:
     klass = c.classes.get(draft.get("class", ""))
     base = _base(c, draft)
     picks = [c.classes[k] for k in c.offered()]
-    out = []
-    if c.ready:
-        taken = draft.get(READY)
-        out.append(
-            CreationStep(
-                READY,
-                "Ready-made",
-                tuple(
-                    CreationOption(
-                        n,
-                        n,
-                        description=h.text,
-                        facts=_ready_facts(c, pack, h),
-                        variant_of=h.variant_of,
-                    )
-                    for n, h in c.ready.items()
-                ),
-                0,
-                (taken,) if taken else (),
-            )
-        )
-    out.append(
+    out = [
         CreationStep(
             "class",
             "Class",
@@ -402,8 +292,8 @@ def steps(c: Creation, pack: Any, draft: JSON) -> list[CreationStep]:
             0 if klass else 1,
             (klass.id,) if klass else (),
             facts=(*_calling_lines(c, draft), *_class_facts(base, pack)) if base else (),
-        )
-    )
+        ),
+    ]
     rolled = draft.get("abilities")
     out.append(
         CreationStep(
@@ -439,7 +329,7 @@ def steps(c: Creation, pack: Any, draft: JSON) -> list[CreationStep]:
                     for r in table.rows
                 )
                 + roll,
-                0 if picked is not None or draft.get(READY) else 1,
+                0 if picked is not None else 1,
                 (str(picked),) if picked is not None else (),
             )
         )
@@ -499,18 +389,6 @@ def calling(c: Creation, klass: Klass, dice: Dice) -> JSON:
     return {"rows": rows, "base": base}
 
 
-def _ready_facts(c: Creation, pack: Any, hero: Ready) -> tuple[str, ...]:
-    draft = hero.draft
-    kit = draft["kit"]
-    return (
-        f"Class: {c.classes[draft['class']].name}",
-        *(f"{pack.abilities[a].name}: {draft['abilities'][a]:+d}" for a in ABILITY_IDS),
-        f"HP: {kit['hp']}",
-        *(f"{f}: {pack.features[f].text}" for f in kit["features"]),
-        f"Carries: {', '.join(kit['lines'][:-1])}",
-    )
-
-
 def _class_facts(klass: Klass, pack: Any) -> tuple[str, ...]:
     mods = ", ".join(f"{pack.abilities[a].name} {v:+d}" for a, v in klass.abilities.items())
     return tuple(
@@ -526,11 +404,6 @@ def _class_facts(klass: Klass, pack: Any) -> tuple[str, ...]:
 
 def apply(c: Creation, pack: Any, draft: JSON, step: str, choice: str, dice: Dice) -> JSON:
     draft = dict(draft)
-    if step == READY:
-        if choice not in c.ready:
-            raise CreationError("Pick a hero from the list.")
-        kept = {k: draft[k] for k in ("party_size", "name") if draft.get(k)}
-        return {**copy.deepcopy(c.ready[choice].draft), READY: choice, **kept}
     if step == "class":
         ids = c.offered()
         if choice == ROLL:
@@ -539,8 +412,7 @@ def apply(c: Creation, pack: Any, draft: JSON, step: str, choice: str, dice: Dic
         if choice not in ids:
             raise CreationError("Pick a class from the list.")
         if draft.get("class") != choice:  # a new class rolls abilities and gear afresh
-            stale = ("abilities", "kit", "calling", READY, "facts")
-            draft = {k: v for k, v in draft.items() if k not in stale}
+            draft = {k: v for k, v in draft.items() if k not in ("abilities", "kit", "calling")}
         draft["class"] = choice
         if c.classes[choice].kinds and "calling" not in draft:
             draft["calling"] = calling(c, c.classes[choice], dice)
@@ -758,7 +630,7 @@ def roll_rest(c: Creation, pack: Any, draft: JSON, dice: Dice) -> JSON:
     if not draft.get("kit"):
         draft = apply(c, pack, draft, "kit", ROLL, dice)
     for tid in c.traits:
-        if tid not in (draft.get("traits") or {}) and not draft.get(READY):
+        if tid not in (draft.get("traits") or {}):
             draft = apply(c, pack, draft, f"trait:{tid}", ROLL, dice)
     if not draft.get("name") and c.names:
         draft = apply(c, pack, draft, "name", ROLL, dice)
@@ -770,8 +642,7 @@ def finish(c: Creation, pack: Any, draft: JSON) -> JSON:
     kit, abilities = draft.get("kit"), draft.get("abilities")
     if klass is None or not kit or not abilities:
         raise CreationError("Choose a class and roll the abilities and gear first.")
-    picked = [t for t in c.traits if t in (draft.get("traits") or {})]
-    if len(picked) < len(c.traits) and not draft.get(READY):
+    if any(t not in (draft.get("traits") or {}) for t in c.traits):
         raise CreationError("Pick or roll every table first.")
     if not draft.get("name"):
         raise CreationError("Give your character a name.")
@@ -806,9 +677,8 @@ def finish(c: Creation, pack: Any, draft: JSON) -> JSON:
             f: pack.features[f].text for f in kit["features"] if pack.features[f].text
         },
         "traits": [
-            {"table": t, "text": c.tables[t].row(int(draft["traits"][t])).text} for t in picked
+            {"table": t, "text": c.tables[t].row(int(draft["traits"][t])).text} for t in c.traits
         ],
-        **({FACTS: list(draft["facts"])} if draft.get("facts") else {}),
     }
     weapon = pack.gear.weapons.get(kit.get("weapon", ""))
     if weapon is not None:

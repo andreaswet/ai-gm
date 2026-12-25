@@ -273,8 +273,6 @@ def parse(data: dict[str, Any]) -> RulesPack:
     creation = read_creation(
         data, set(gear.weapons), set(gear.armor), set(gear.hats), set(features)
     )
-    magic = _powers_known(features, read_magic(data, gear.conditions, gear.foes))
-    _heroes_fit(creation, magic, (low, high))
     return RulesPack(
         name=_text(data["name"], "name"),
         abilities=abilities,
@@ -319,7 +317,7 @@ def parse(data: dict[str, Any]) -> RulesPack:
         creation=creation,
         ships=read_ships(data),
         sea=read_sea(data),
-        magic=magic,
+        magic=_powers_known(features, read_magic(data, gear.conditions, gear.foes)),
         levels=read_levels(data, creation.tables),
         movement=read_movement(data),
     )
@@ -332,19 +330,6 @@ def _powers_known(features: dict[str, Feature], magic: Magic | None) -> Magic | 
         if unknown:
             raise ValueError(f"features.{feature.name}.powers: unknown {unknown}")
     return magic
-
-
-def _heroes_fit(creation: Creation, magic: Magic | None, scores: tuple[int, int]) -> None:
-    """A ready-made hero's abilities are in range, and the magic they know is in the pack."""
-    for name, hero in creation.ready.items():
-        where = f"creation.ready.{name}"
-        if any(not scores[0] <= v <= scores[1] for v in hero.draft["abilities"].values()):
-            raise ValueError(f"{where}.abilities must be from {scores[0]} to {scores[1]}")
-        for kind in ("prayers", "rituals", "spells"):
-            known = getattr(magic, kind) if magic is not None else {}
-            unknown = [x for x in hero.draft["kit"][kind] if x not in known]
-            if unknown:
-                raise ValueError(f"{where}.{kind}: unknown {unknown}")
 
 
 def _armor(value: object, where: str) -> int:

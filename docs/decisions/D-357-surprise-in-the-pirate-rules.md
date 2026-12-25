@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-25
 
-**Builds on:** D-047 (the AI as GM says who attacks by surprise, and code checks it), D-122 (Pirate Borg's features), D-220 (a place on guard is not surprised). For issue #1149.
+**Builds on:** D-047 (the AI as GM says who attacks by surprise, and code checks it), D-122 (Pirate Borg's features), D-220 (a place on guard is not surprised). For issue #1164.
 
 **Decision:**
 - **Whoever attacks by surprise acts first.** `d20_dr` ignored the surprise until now and rolled for initiative, so foes the hero had crept up on could strike first. With a surprise there is no roll: the side that strikes unseen begins.
@@ -12,6 +12,6 @@
 
 **How we read it** (easy to change): the book also names a distracted enemy. The game only counts foes who haven't noticed the hero as a fight begins, because code can't tell who is distracted later on.
 
-**Why:** the ready-made hero's one skill was words only, and golden rule 1 says that rules are resolved in code. This rules out leaving the extra damage to the narrator.
+**Why:** backstabbing was words only, and golden rule 1 says that rules are resolved in code. This rules out leaving the extra damage to the narrator.
 
 **Status:** accepted

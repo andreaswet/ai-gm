@@ -1,4 +1,4 @@
-"""Attacks on foes who haven't noticed the hero in the d20_dr ruleset (D-357, issue #1149)."""
+"""Attacks on foes who haven't noticed the hero in the d20_dr ruleset (D-357, issue #1164)."""
 
 from __future__ import annotations
 

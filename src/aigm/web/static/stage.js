@@ -1,5 +1,5 @@
 // The story pane of the pirate game's play screens (D-354). It folds away and stays folded in
-// this browser; the text field, the latest sentence and a mark for unread text stay.
+// this browser; the text field, the latest result and sentence and a mark for unread text stay.
 const pane = document.querySelector(".pane");
 const foldButton = document.querySelector("#pane-fold");
 const scroller = document.querySelector(".play-scroll");
@@ -39,13 +39,24 @@ function lastWords() {
   return (last.length < 40 ? sentences.slice(-2).join("") || last : last).trim();
 }
 
+// The newest turn's die and whether it succeeded.
+function lastResult() {
+  const die = newest?.querySelector(".slip-box .die-face");
+  const result = newest?.querySelector(".slip-box :is(.hit, .miss)");
+  if (!die || !result) return null;
+  const line = document.createElement("span");
+  line.className = "last-result";
+  line.append(die.cloneNode(true), result.cloneNode(true));
+  return line;
+}
+
 function setFold(folded) {
   document.body.toggleAttribute("data-folded", folded);
   foldButton.setAttribute("aria-expanded", String(!folded));
   foldButton.setAttribute("aria-label", folded ? "Open the story" : "Fold the story");
-  const words = document.querySelector("#pane-last");
-  words.textContent = folded ? lastWords() : "";
-  words.hidden = !words.textContent;
+  const last = document.querySelector("#pane-last");
+  last.replaceChildren(...(folded ? [lastResult(), lastWords()].filter(Boolean) : []));
+  last.hidden = !last.textContent;
   if (!folded) keep(readKey, newestTurn);
   pane.toggleAttribute("data-unread", folded && kept(readKey) !== newestTurn);
 }

@@ -661,3 +661,63 @@ def test_the_inventory_page(server: str, browser: object, size: str) -> None:
     expect(page.locator("#acts-note")).to_have_text("Bo acts")
     assert watch.problems == []
     page.close()
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_the_binnacle_while_exploring(server: str, browser: object, size: str) -> None:
+    """Pick the screen in the menu, play a turn, fold the story and open a drawer (D-354)."""
+    data = Path(os.environ["AIGM_DATA_DIR"])
+    CampaignSession.create(
+        data / f"binnacle-{size}.sqlite3",
+        "d20_dr",
+        "Ann",
+        SEED,
+        providers_factory=fake_providers,
+        setting_id="saltreach",
+        rules_pack="sea",
+        data_dir=data,
+        start="own_ship",
+        more_names=["Bo"],
+    )
+    width, height = SIZES[size]
+    page = browser.new_page(viewport={"width": width, "height": height})
+    watch = Watch(page)
+    expect = sync_api.expect
+    page.goto(f"{server}/login")
+    page.fill("input[name=password]", PASSWORD)
+    page.locator("form button[type=submit]").click()
+    page.goto(f"{server}/campaigns/binnacle-{size}")
+    page.locator(".settings > summary").click()
+    page.locator(".screen-pick button", has_text="The Binnacle").click()
+    expect(page.locator("html")).to_have_attribute("data-look", "binnacle")
+    expect(page.locator(".party-hero")).to_have_count(2)
+    page.fill("textarea[name=action]", "I look for a boat.")
+    page.keyboard.press("Enter")
+    newest = page.locator("#latest-turn")
+    expect(newest).to_contain_text("I look for a boat.", timeout=20_000)
+    _read_on(page)
+    expect(newest).to_be_in_viewport()
+    # A hero's portrait picks who acts, and the note names them.
+    page.locator(".party-hero button").last.click()
+    expect(page.locator("#acts-note")).to_have_text("Bo acts")
+    _shot(page, size, "binnacle")
+    if size == "desktop":
+        page.locator("#pane-fold").click()
+        expect(newest).not_to_be_visible()
+        expect(page.locator("#pane-last")).to_be_visible()
+        expect(page.locator("textarea[name=action]")).to_be_visible()
+        page.reload()  # it stays folded in this browser
+        expect(page.locator("#pane-last")).to_be_visible()
+        page.locator("#pane-fold").click()
+        expect(newest).to_be_in_viewport()
+    page.locator(".tool-plate[data-open-sheet]").first.click()
+    expect(page.locator("#character-sheet")).to_be_visible()
+    page.keyboard.press("Escape")
+    page.locator(".settings > summary").click()
+    page.locator(".settings #open-help").click()  # a drawer from the menu shuts the menu
+    expect(page.locator("#help")).to_be_visible()
+    expect(page.locator(".settings")).not_to_have_attribute("open", "")
+    page.keyboard.press("Escape")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert not watch.problems
+    page.close()

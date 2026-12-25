@@ -70,6 +70,9 @@
 
 .stage { color: var(--ink); background: var(--canvas); font: 500 1.05rem/1.5 var(--serif); }
 .stage :is(h1, h2, h3) { font-weight: 400; }
+.stage .play-on h2 { font-size: 1.5rem; }
+.stage .find-line { font: 500 1.1rem/1.4 var(--serif); }
+.stage .map-room { font-size: 1.1rem; }
 .stage .button { border-radius: 0; }
 .stage .button:not(.secondary) { border-color: var(--red); background: var(--red); color: var(--on-red); }
 .stage .kicker { color: var(--muted); font: 500 .9rem/1.3 var(--serif); letter-spacing: 0; text-transform: none; }
@@ -104,6 +107,7 @@
 .tool-plate:active { color: var(--on-red); }
 .tool-plate .badge { min-inline-size: 1.35rem; padding: 0 .3rem; border-radius: 1rem; background: var(--red); color: var(--on-red); font-size: .85rem; line-height: 1.35rem; text-align: center; }
 .edge-name, .tool-name { padding: .1rem .9rem .15rem; background: linear-gradient(90deg, transparent, var(--glass-edge) 14% 86%, transparent); font: 500 1.05rem/1.5 var(--serif); }
+@media (hover: none) { .edge-name, .tool-name { padding-inline: 0; font-size: .9rem; } }
 .edge-role { color: var(--muted); font-style: italic; }
 .here summary { padding-inline: .8rem; background: var(--glass-edge); }
 
@@ -172,4 +176,5 @@
 .stage .composer-tools .button:hover { text-decoration: underline; }
 .stage .acts-note { color: var(--red); font-size: 1rem; }
 .pane-last { padding: .3rem .9rem .4rem; background: var(--glass-edge); font-size: 1.12rem; line-height: 1.45; }
-[data-folded] .stage .thinking, [data-folded] .thinking { text-shadow: var(--halo); }
+[data-folded] .thinking { text-shadow: var(--halo); }
+[data-folded] :is(.waiting-panel, .play-on, .composer-tools .button) { background: var(--glass-edge); }

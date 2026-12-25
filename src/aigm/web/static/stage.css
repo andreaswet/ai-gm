@@ -25,7 +25,7 @@
 .stage .masthead { position: absolute; z-index: 3; inset: .9rem .9rem auto auto; border: 0; background: none; }
 .stage .masthead-inner { display: block; min-block-size: 0; margin: 0; padding: 0; }
 .stage .settings ul { max-block-size: calc(100dvh - 5.5rem); margin-block-start: var(--space-2); overflow: auto; }
-.stage .settings-undo .undo-turn { max-inline-size: 16rem; }
+.stage .settings-undo { display: list-item; }
 
 /* --- the world and its edges */
 .world { position: absolute; inset: 0 var(--pane) 0 0; overflow: hidden; transition: inset var(--slide); }
@@ -110,7 +110,9 @@
 .bystander .edge-name { inset-block: calc(100% + .4rem) auto; }
 :is(.party-hero, .bystander, .tool-plate):is(:hover, :focus-visible, :focus-within) > :is(.edge-name, .tool-name) { opacity: 1; }
 @media (hover: none) {
-  .edge-name, .tool-name { position: static; display: block; transform: none; opacity: 1; overflow: hidden; text-align: center; text-overflow: ellipsis; }
+  .edge-name, .tool-name { position: static; display: block; transform: none; opacity: 1; overflow: hidden; text-align: center; }
+  /* As much of a name as one line holds in whole words, so the first name stays readable. */
+  .edge-name { block-size: 1lh; white-space: normal; }
   .tool-plate { block-size: 4.4rem; align-content: center; }
 }
 
@@ -124,14 +126,16 @@
 .pane-head .notice { margin-block-start: var(--space-2); }
 .stage .play-scroll { position: relative; display: flex; flex-direction: column; padding: .5rem 2rem 1rem; overscroll-behavior: contain; scrollbar-width: thin; }
 /* A short story stands at the foot of the pane, by the text field. */
-.stage .play-scroll > .story { margin-block-start: auto; }
-/* Text that runs on under the head fades out instead of being cut. */
-.stage .play-scroll { mask-image: linear-gradient(transparent, #000 1.5rem); }
+.stage .play-scroll > :first-child { margin-block-start: auto; }
+/* Text that runs on under the head or the foot fades out instead of being cut. */
+.stage .play-scroll { mask-image: linear-gradient(transparent, #000 1.5rem calc(100% - 1rem), transparent); }
 .stage .play-scroll:focus-visible { outline-offset: -3px; }
 .stage .pane-sheet > :is(.composer, .waiting-panel, .play-on) { margin: 0; padding: .75rem 1.75rem 1.25rem; border: 0; }
 .stage .waiting-panel { max-block-size: 50dvh; }
+.stage .composer.tour-here { outline-offset: -3px; }
+.drawer .sheet-heading + p { margin-block-start: var(--space-2); }
 .stage .composer > .notice { margin-block-end: var(--space-2); }
-.stage .composer-tools { min-block-size: 0; margin: 0; justify-content: space-between; }
+.stage .composer-tools { flex-wrap: nowrap; min-block-size: 0; margin: 0; align-items: center; justify-content: space-between; }
 .stage .composer-tools .button { order: 2; margin-inline-start: auto; }
 .stage .acts-note { text-align: start; }
 .stage .say-box { align-items: center; }
@@ -147,7 +151,9 @@
 [data-folded] .pane-fold { inset-inline-end: 0; }
 [data-folded] .pane-fold .line-icon { transform: scaleX(-1); }
 [data-unread] .pane-fold::before { box-shadow: none; }
-.pane-last { align-self: end; margin: 0 1.75rem; }
+.pane-last { align-self: stretch; margin: 0 1.75rem; }
+.pane-last:has(+ .waiting-panel) { margin: 0; padding-inline: 1.75rem; }
+.last-result { display: flex; align-items: center; gap: .6rem; margin-block: .1rem .3rem; }
 
 [data-folded] .world { inset-inline-end: 0; }
 [data-folded] .pane-sheet::before, [data-folded] :is(.pane-head, .play-scroll) { transform: translateX(105%); visibility: hidden; transition: transform var(--slide), visibility 0s .45s; }
@@ -179,7 +185,7 @@
   .world-foot { position: static; display: flex; gap: 1rem; padding: .6rem 4rem .5rem .9rem; overflow-x: auto; }
   .party-hero, .party-hero :is(.face, .plate-portrait) { inline-size: 3.4rem; }
   .party-hero :is(.face, .plate-portrait) { block-size: 4rem; }
-  .party-hero .cast-health { font-size: .8125rem; }
+  .party-hero .cast-health { font-size: .75rem; }
   .pane { flex: 1; min-block-size: 0; }
   .pane-head { padding: .5rem 1rem .25rem; }
   .stage .play-scroll { padding-inline: 1rem; }

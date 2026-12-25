@@ -2531,21 +2531,20 @@ details[open] > summary.group-head::after { content: "–"; }
 .undo-turn { margin-block-start: var(--space-2); color: var(--muted); font-size: .85rem; }
 .undo-turn summary { cursor: pointer; }
 .undo-turn form { margin-block-start: var(--space-2); }
-/* On a phone Undo moves into the settings menu (#451); elsewhere it stays under the text box. */
-.settings-undo { display: none; }
+/* On a phone Undo moves into the settings menu (#451), as it does on the pirate game's play
+   screens (D-354); elsewhere it stays under the text box. */
+.settings-undo { display: none; max-inline-size: 16rem; }
+.settings-undo .undo-turn { margin: 0; color: var(--ink); font-size: .9rem; }
+.settings-undo .undo-turn > summary {
+  inline-size: auto;
+  justify-content: center;
+  border: var(--stroke) solid var(--rule);
+  border-radius: var(--radius);
+  color: var(--red);
+  font-weight: 650;
+}
 @media (max-width: 43rem) {
   .settings-undo { display: list-item; }
-  .settings-undo .undo-turn { margin: 0; }
-  .settings-undo { max-inline-size: 16rem; }
-  .settings-undo .undo-turn { color: var(--ink); font-size: .9rem; }
-  .settings-undo .undo-turn > summary {
-    inline-size: auto;
-    justify-content: center;
-    border: var(--stroke) solid var(--rule);
-    border-radius: var(--radius);
-    color: var(--red);
-    font-weight: 650;
-  }
   .single-play > .undo-turn { display: none; }
   /* A cut-off pick fades at the panel's bottom edge, as the fight order does (#449). */
   .waiting-panel { max-block-size: 35dvh; }

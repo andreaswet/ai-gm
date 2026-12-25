@@ -13,6 +13,7 @@
 - **The screen stays quiet.** Reach, chance to hit and lines of fire show only for the chosen action. There are no suggested actions and no instructions. Things that can be touched light up when pointed at, or all at once with the lantern button. A tap can do all that a mouse can. In a close view of a blow only the die, the damage and the target's health show.
 - **One page underneath.** Both are the same page with the same parts from the server; only the arrangement and the style differ. A new button or panel is made once.
 - **The world is the best picture the game has.** That is the 3D board in a land fight, the hexes in a sea fight and the map elsewhere, until the 3D view can show finished places (#1097). Then the place takes the same spot, and the page around it stays as it is.
+- **The ruleset names its screens** (`PlayScreens` in `ruleset.py`), and the pick is one choice per browser, like testing mode (D-020). A game that names none has the book alone.
 - **Today's screen keeps working.** The leather book (D-190) stays the default until The Binnacle can do all it does, and stays the screen of the other settings.
 
 **Mockups:** project files, `prototypes/pirate-ui-alternates-2026-12-23/proposals-3/`, the pictures named `binnacle-*` and `black-ink-*`. They are a direction, not a spec: the build gets its own plan from the `ui-ux` agent (D-132). Their action icons are stand-ins for the chosen set (D-322).

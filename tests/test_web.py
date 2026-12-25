@@ -3525,3 +3525,52 @@ def test_how_hard_the_plot_pushes_is_chosen_and_changed(client: TestClient) -> N
     assert bad.status_code == 400
     bad = client.post("/campaigns", data={**data, "name": "loud", "plot": "loud"})
     assert bad.status_code == 400
+
+
+def test_the_pirate_game_has_a_play_screen_to_pick(client: TestClient, tmp_path: Path) -> None:
+    path = _sea_campaign(tmp_path)
+    token = login(client)
+    create_campaign(client, token)
+
+    def pick(screen: str, name: str = "sea") -> Response:
+        data = {"csrf": token, "name": name, "screen": screen}
+        return client.post("/screen", data=data, follow_redirects=False)
+
+    # The book until the player picks another; the menu offers it only where the rules have one.
+    book = client.get("/campaigns/sea").text
+    assert "data-look" not in book and "binnacle.css" not in book
+    assert 'value="" aria-pressed="true">Book' in book
+    assert 'value="binnacle" aria-pressed="false">The Binnacle' in book
+    assert "The Binnacle" not in client.get("/campaigns/first").text
+
+    # The pick needs the form token and changes nothing but a browser cookie.
+    assert client.post("/screen", data={"screen": "binnacle"}).status_code == 403
+    picked = pick("binnacle")
+    assert picked.status_code == 303 and picked.headers["location"] == "/campaigns/sea"
+    cookie = picked.headers["set-cookie"].lower()
+    assert all(flag in cookie for flag in ("httponly", "secure", "samesite=lax", "max-age"))
+    page = client.get("/campaigns/sea").text
+    assert 'data-look="binnacle"' in page and "binnacle.css" in page
+    assert 'value="binnacle" aria-pressed="true">The Binnacle' in page
+    assert 'class="pane-fold"' in page and "scene-overview" not in page
+    # Everything the book's tabs and tool row open is still on the page.
+    for part in ("data-open-sheet", "/people", "/story", 'id="open-help"', "/inventory"):
+        assert part in page, part
+    # Another game stays the book, and so does a fight until its own screen is made (#1152).
+    assert "data-look" not in client.get("/campaigns/first").text
+    with sqlite3.connect(path) as db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        state["entities"]["rat"] = {"kind": "character", "name": "Rat", "hp": 2, "max_hp": 2}
+        state["scene"]["present"].append("rat")
+        state["fight"] = {"round": 1, "foes": ["rat"], "acted": []}
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    fight = client.get("/campaigns/sea").text
+    assert "data-look" not in fight
+    assert 'value="binnacle" aria-pressed="true">The Binnacle' in fight
+
+    # Back to the book; a screen the game does not have is no pick.
+    assert "max-age=0" in pick("").headers["set-cookie"].lower()
+    assert "max-age=0" in pick("no-such-screen").headers["set-cookie"].lower()
+    assert "data-look" not in client.get("/campaigns/sea").text
+    assert pick("binnacle", "../x").headers["location"] == "/"

@@ -2536,13 +2536,13 @@ class TurnPipeline:
             )  # fmt: skip
             unpaid = new_state
             new_state = _apply_scene(self.ruleset, new_state, laid_in, turn, laid, dropped)
+            works_coins = coins_moved(unpaid, new_state, new_state.pcs(self.player_id), coins)
             settled, crown_text = crown_deltas(  # with the officials of a port (D-376)
                 intent_out, new_state, acting, new_state.pcs(self.player_id), coins,
                 plan_day(new_state, units), *self._bargains(new_state), self.prompts.crowns,
             )  # fmt: skip
             new_state = _apply_scene(self.ruleset, new_state, settled, turn, laid, dropped)
             works_text += crown_text
-            works_coins = coins_moved(unpaid, new_state, new_state.pcs(self.player_id), coins)
         # A place's threat grows with time spent there, a task's time too (D-160), and
         # with a failed roll (D-187).
         brief += cost_text

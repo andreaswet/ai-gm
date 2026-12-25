@@ -62,6 +62,14 @@ def test_a_letter_of_marque_pays_for_the_enemys_ships_and_the_enemy_wants_you(rs
     assert _price(after) == 200  # a hero to one is a pirate to the other
 
 
+def test_a_ship_without_a_flag_leaves_the_letter_alone(rs):
+    state = _letter(_world(_at_sea(rs, theirs={"hp": 1})), "north", owed=300)
+    del state["entities"]["raven"]["nation_flag"]
+    after, notes = _wreck(rs, state)
+    assert after["entities"]["south"]["letters_of_marque"]["player"]["owed"] == 300
+    assert "letter" not in notes
+
+
 def test_robbing_anybody_else_voids_the_letter(rs):
     state = _letter(_world(_at_sea(rs, theirs={"hp": 1})), "west", owed=300)
     state["entities"]["west"] = {**state["entities"]["south"], "name": "The West"}

@@ -125,6 +125,8 @@ def test_a_captain_goes_after_a_price_and_collects_it() -> None:
     after, bad = _told(state, row)
     assert not bad and captains(after)["ann"]["silver"] == 800
     assert "cat" not in light(after) and [*_nation(after)[WANTED]] == [HEROES]
+    gone, bad = _told(state, {**row, "changes": [{"id": "cat", "fate": "left"}]})
+    assert "one it wants who dies" in bad[0] and captains(gone)["ann"]["silver"] == 500
     # The heroes' price is a reason too, and nobody goes after their own.
     comes = {"id": "ann", "place": "beach", "why": "The silver."}
     _, bad = _told(state, _far(others=[], because=["price:north:heroes"], comes=comes))
@@ -317,11 +319,15 @@ def test_a_whole_turn_collects_and_replays() -> None:
     state.entities["bob"].attrs["dead"] = True
     state.entities["pc"].attrs.update(hp=5, max_hp=5, coins={"silver": 10})
     state.campaign = {}
+    # The extractor sees the same silver change hands; it isn't paid twice.
+    gain = {"id": "pc", "item": "silver", "change": "gained", "count": 300, "from": "ann"}
+    told = json.dumps({"deltas": [], "items": [gain]})
+    state.scene.present.append("ann")
     intent = json.dumps({"kind": "freeform", "crown": {"does": "collect"}})
     before = GameState.from_json(json.loads(json.dumps(state.to_json())))
     narrator = FakeProvider([Completion("Coins clink.", USAGE)])
     asked = FakeProvider([Completion(intent, USAGE)])
-    providers = Providers(asked, narrator, FakeProvider([Completion('{"deltas":[]}', USAGE)]))
+    providers = Providers(asked, narrator, FakeProvider([Completion(told, USAGE)]))
     with MemoryStore(":memory:") as memory:
         pipeline = TurnPipeline(RS, providers, memory, TurnPrompts.load(), "pc")
         result = pipeline.run("I ask the clerk for my silver.", state, 1)

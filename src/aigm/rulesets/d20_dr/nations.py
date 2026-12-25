@@ -99,7 +99,7 @@ def _wars(nation: JSON) -> dict[str, JSON]:
 
 def _letter(numbers: Nations, changes: Changes, beaten: str) -> None:
     """What the party's letter of marque makes of a beaten ship: silver for the enemy's, and an
-    end to the letter for anybody else's."""
+    end to the letter for another nation's. Pirates and beasts fly no flag and never get here."""
     for nid, nation in _all(changes).items():
         letters = {**standing.kept(nation, standing.LETTERS)}
         letter = letters.get(standing.HEROES)

@@ -4,7 +4,7 @@ owes: The officials of $nation here owe the player $silver silver, and pay it wh
 would_pay: The officials of $nation here pay $silver silver if the player hands over $who, who can't resist now. Never decide it for the player.
 notice: A notice of $nation hangs here, if the player looks around or somebody has a reason to speak of it: $silver silver for $who ($id), a captain, usually found in $home, for this: $why. The player may go after them, warn them or leave it. Never state where they are today.
 ended: The player's letter of marque from $nation against $enemy has run out, with its days or with the war. Let somebody tell them when it fits.
-take_letter: The player now holds a letter of marque from $nation against $enemy, for $days days (code settled it; tell how it is signed). Ships of $enemy are fair prey, and the silver for each waits in this nation's ports. Robbing anybody else's ship voids it. Captains who sail for nobody won't like it.
+take_letter: The player now holds a letter of marque from $nation against $enemy, for $days days (code settled it; tell how it is signed). Ships of $enemy are fair prey, and the silver for each waits in this nation's ports. Robbing another nation's ship voids it; pirates belong to no nation. Captains who sail for nobody won't like it.
 give_up_letter: The player has given the letter of marque back to $nation. It owes them nothing any more.
 collect: The officials of $nation have paid the player $silver silver (code moved it; describe only this).
 hand_over: The player has handed $who over to $nation, whose soldiers take them away, and the officials have paid $silver silver (code moved it; describe only this). $who does not come back into this scene.

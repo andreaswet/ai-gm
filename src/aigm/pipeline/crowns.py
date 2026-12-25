@@ -131,7 +131,7 @@ def price_refs(held: Mapping[str, JSON]) -> dict[str, str]:
 
 def answer(
     held: dict[str, JSON], row: object, deed: JSON, all_: Mapping[str, JSON],
-    fallen: Collection[str], day: int,
+    fates: Mapping[str, tuple[str, str]], day: int,
 ) -> str | None:  # fmt: skip
     """What a nation does about ``deed``, laid on ``held``; or why it can't."""
     info = row if isinstance(row, dict) else {}
@@ -140,13 +140,13 @@ def answer(
         return f"{nid!r} is no nation"
     nation = held[nid]
     if does == EARNED:
-        heads = [o for o in deed["others"] if o in fallen and price(nation, o)]
+        heads = [o for o in deed["others"] if fates.get(o, ("",))[0] == "dead" and price(nation, o)]
         if len(heads) != 1:
             return f"{nid} pays only for one it wants who dies in this deed"
         all_[who]["silver"] += price(nation, heads[0])
         nation[WANTED] = _without(nation, WANTED, heads[0])
         return None
-    if who in fallen:
+    if who in fates:
         return f"{who} is dead or gone by then"
     if deed.get("secret"):
         return "a nation can't answer a deed nobody knows of"

@@ -237,13 +237,14 @@ def test_in_port_the_takings_are_shared(rules: D20DR, aboard: GameState) -> None
     aboard.entities["ann"].attrs["coins"] = {"silver": before["ann"] + 1000}
     block |= {"unshared": 1000, "hp": 3, "food": 1}
     after, text = _do(rules, aboard, {})
-    share = 1000 // (crew + 3)
+    share = 1000 // (crew + 2 + 2)  # everyone aboard, and two for the captain
     assert _silver(after, "ann") == before["ann"] + share
     assert _silver(after, "moss") == before["moss"] + share
     kept = after.entities["vex"].attrs[CAPTAIN]["silver"]
     assert kept == 100 + 1000 - share * (crew + 2)
     assert f"each hero got {share}" in text
     now = after.entities[ship].attrs["ship"]
+    assert now["shared_at"] == now["prize_at"] == after.clock and now["spirits"] == 0
     assert now["unshared"] == 0 and now["food"] == STORE_DAYS and now["hp"] > 3
     again, text = _do(rules, after, {})
     assert text == "" and again.to_json() == after.to_json()
@@ -273,9 +274,10 @@ def test_leaving_with_nothing_open_is_a_parting(rules: D20DR, aboard: GameState)
     left = after.entities[ship].attrs
     assert UNDER not in left and "inside" not in left
     assert rules.helm(after.to_json()) is None
-    # They can sign on again, and it is the same ship.
-    again, text = _do(rules, after, JOIN)
+    # They can sign on again, and it is the same ship. What is settled is not counted again.
+    again, text = _do(rules, _order(after, "done"), JOIN)
     assert "takes the party on" in text and serving(again)["ship"] == ship
+    assert _kept_up(rules, again)[0].to_json() == again.to_json()
 
 
 def test_walking_out_on_an_order_is_desertion(rules: D20DR, aboard: GameState) -> None:  # noqa: F811

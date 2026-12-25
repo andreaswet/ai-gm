@@ -129,11 +129,13 @@ def pay_off(pack: RulesPack, changes: Changes, ship: str, pcs: Sequence[str]) ->
         trade.sell(sea, block, None, None, money)
     held = dict(changes[ship]["ship"])
     earned = min(held.get(UNSHARED, 0), money.silver())
-    share = trade.split(earned, block, len(pcs), False, 2).hand
+    # The captain is none of the heroes: two shares more, not one more for one of them.
+    share = trade.split(earned, block, len(pcs), False, 3).hand
     if earned:
         money.pay(earned, "the plunder")
         for pc in pcs:
             add_silver(changes, pc, share)
+        yard.shared(pack.sea.spirits, changes, ship, block, len(pcs), earned, share)
     now = dict(changes[ship]["ship"])
     kept = {**now, "hp": block["max_hp"], "armor": block["armor_max"], "broken": False, UNSHARED: 0}
     kept |= {s: max(STORE_DAYS, now.get(s) or 0) for s in STORES}

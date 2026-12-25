@@ -228,7 +228,9 @@ def service_deltas(
         return laid.out
     laid.lay(*new)
     laid.lay(StateDelta("set", who, CAPTAIN, {**captain, VESSEL: {"id": ship, "size": size}}))
-    kept = {"captain": who, "ship": ship, "since": day, "done": 0, "refused": 0, "counted": []}
+    # Orders of an earlier time with this captain are settled already.
+    old = [j for j, r in jobs(state, ("done", *REFUSED)).items() if r["giver"] == who]
+    kept = {"captain": who, "ship": ship, "since": day, "done": 0, "refused": 0, "counted": old}
     record = record_of(laid.state)
     # Whoever was on the way to meet the party as strangers has found them.
     rest = [n for n in record.get(ENTRANCES, []) if n["id"] != who]

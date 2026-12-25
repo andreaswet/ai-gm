@@ -169,6 +169,28 @@ close_range = 10
 gun = true
 range = 30
 price = 60
+[weapons.Boathook]
+damage = "d6"
+throw = { ability = "agility", dr = 10, range = 30 }
+[weapons."Rusty saw"]
+damage = "d4"
+on_low = { condition = "festering", rounds = 2 }
+[weapons."Capstan bar"]
+damage = "d8"
+pierce = 1
+crit_damage = "d6"
+[weapons."Weighted net"]
+damage = 0
+ranged = true
+ability = "agility"
+on_hit = { condition = "netted", rounds = "d2" }
+[weapons."Bell gun"]
+damage = "d4"
+close = "d10"
+close_range = 10
+close_dr = 8
+gun = true
+range = 30
 [weapons."Throwing stars"]
 damage = "d4"
 ranged = true
@@ -241,6 +263,17 @@ text = "Caught fast."
 dr = 2
 no_move = true
 escape = { ability = "strength", dr = 12 }
+[conditions.festering]
+text = "The wound goes bad."
+hurts = "d6"
+[conditions.netted]
+text = "Tangled in rope and lead."
+no_move = true
+hurts = "d2"
+[conditions.ablaze]
+text = "On fire."
+hurts = "d4"
+armor = -1
 [conditions.panicked]
 text = "Running scared."
 skip_turn = true

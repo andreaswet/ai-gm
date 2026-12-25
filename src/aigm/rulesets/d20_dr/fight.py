@@ -65,6 +65,12 @@ class Strike:
     """It hit without a roll."""
     crit_from: int = 20
     fumbles: bool = True
+    ability: str = "strength"
+    thrown: bool = False
+    harmless: bool = False
+    """What hit deals no damage at all, such as a net."""
+    befell: list[str] = field(default_factory=list)
+    """What the hit did besides damage, for the roll card."""
 
 
 def weapon_in_hand(pack: RulesPack, char: JSON) -> Weapon | None:
@@ -111,8 +117,12 @@ def drop_tier(changes: Changes, eid: str) -> None:
         changes.notes.append(f"{changes.name(eid)}'s armor drops a tier.")
 
 
-def soak(pack: RulesPack, changes: Changes, eid: str, dice: Dice) -> int:
-    sides = ARMOR_DIE[max(tier(changes[eid]), features.armor(pack.features, changes[eid]))]
+def soak(pack: RulesPack, changes: Changes, eid: str, dice: Dice, pierce: int = 0) -> int:
+    """What armor takes off a hit. ``pierce``: how many tiers lower it counts."""
+    char = changes[eid]
+    worn = max(tier(char), features.armor(pack.features, char))
+    worn += boost(pack, char, changes.clock, "armor") - pierce
+    sides = ARMOR_DIE[min(max(worn, 0), max(ARMOR_DIE))]
     if not sides:
         return 0
     (rolled,) = dice.roll(1, sides, label=f"{changes.name(eid)} armor")
@@ -253,6 +263,28 @@ def skipping(pack: RulesPack, char: JSON, clock: int) -> str | None:
     return None
 
 
+def suffer(pack: RulesPack, changes: Changes, eid: str, dice: Dice, *, pc: bool) -> None:
+    """The start of a turn: conditions that hurt take their HP (D-363)."""
+    for condition in _now(pack, changes[eid], changes.clock):
+        if condition.hurts is None or sheet.is_dead(changes[eid]):
+            continue
+        name = changes.name(eid)
+        lost = max(0, sheet.roll(dice, condition.hurts, f"{name} {condition.name}"))
+        changes.notes.append(f"{name} is {condition.name} and loses {lost} HP.")
+        said = len(changes.notes)
+        sheet.take_damage(changes, eid, lost, dice, pack, pc=pc, spec=condition.hurts)
+        changes.cards.append(
+            {
+                "title": f"{name} · {condition.name}",
+                "outcome": f"−{lost} HP",
+                "good": not pc,
+                "lost": [str(condition.hurts), str(lost)],
+                "notes": changes.notes[said:],
+                "slip": True,
+            }
+        )
+
+
 def held(pack: RulesPack, char: JSON, clock: int) -> str | None:
     """The active condition that keeps the character from walking, if any."""
     return next((c.name for c in _now(pack, char, clock) if c.no_move), None)
@@ -364,11 +396,13 @@ def player_attack(
     unseen: bool = False,
     bout: Bout | None = None,
     sure: bool = False,
+    thrown: bool = False,
 ) -> Strike:
     """A player character attacks with the weapon in hand, or bare-handed. A creature with
     no weapon, such as a summoned one or an ally of the moment, uses its sheet's first attack.
     ``unseen``: the target hasn't noticed them, which some features make more of (D-357);
-    ``bout`` is how the fight has gone so far; a ``sure`` attack hits without a roll."""
+    ``bout`` is how the fight has gone so far; a ``sure`` attack hits without a roll; one
+    ``thrown`` flies and leaves the hand."""
     over, bout = over or Overrides(), bout or Bout()
     char = changes[actor]
     weapon = weapon_in_hand(pack, char)
@@ -378,11 +412,19 @@ def player_attack(
         else []
     )
     gun = weapon.gun if weapon is not None else bool(own) and own[0].gun
-    ranged = weapon.ranged if weapon is not None else gun
-    ability = "presence" if ranged else "strength"
+    throw = weapon.throw if weapon is not None and thrown else None
+    ranged = weapon.ranged or throw is not None if weapon is not None else gun
+    ability = weapon.ability if weapon is not None else "presence" if ranged else "strength"
     rows = [["Weapon", weapon.name if weapon else own[0].name if own else "bare hands"]]
     dr = changes[target].get("dr_to_hit")
     dr = dr if type(dr) is int else pack.normal_dr
+    if throw is not None:
+        ability = throw.ability
+        dr += throw.dr - pack.normal_dr
+        rows.append(["Thrown", f"DR {throw.dr - pack.normal_dr:+d}"])
+    elif weapon is not None and weapon.close_dr and close:
+        dr += weapon.close_dr - pack.normal_dr
+        rows.append(["Up close", f"DR {weapon.close_dr - pack.normal_dr:+d}"])
     kind = "ranged" if ranged else "melee"
     armed = weapon.name if weapon else None
     tricks = features.by_surprise(pack.features, char, armed) if unseen else []
@@ -396,7 +438,8 @@ def player_attack(
         strike = Strike(0, 0, dr, True, rows=rows, sure=True)
     else:
         strike = test(pack, changes, actor, ability, dr, dice, rows, over, kind, target, bout)
-    strike.ranged, strike.fumbles = ranged, fists is None
+    strike.ranged, strike.fumbles, strike.ability = ranged, fists is None, ability
+    strike.thrown = throw is not None
     bonus = boost(pack, char, changes.clock, "damage")  # before a fragile one ends
     break_fragile(pack, changes, actor)
     if weapon is not None and weapon.gun:
@@ -404,43 +447,80 @@ def player_attack(
     if strike.fumble:
         _fumble(pack, changes, actor, weapon, dice)
         return strike
+    if weapon is not None and throw is not None:
+        _let_go(changes, actor, weapon)
     if not strike.hit:
         return strike
     spec = weapon.damage if weapon else own[0].damage if own else fists or pack.unarmed
     if weapon is not None and weapon.close is not None and close:
         spec = weapon.close
-    name = changes.name(actor)
-    damage = damage_roll(dice, spec, f"{name} damage", over.max_damage)
+    low = False
+    if spec.count or spec.bonus:  # a net deals none of its own, so nothing adds to it
+        extra = [(t.name, t.surprise_damage) for t in tricks if t.surprise_damage is not None]
+        named = weapon.name if weapon else None
+        extra += features.bout_damage(pack.features, char, named, bout)
+        bonus += features.damage_bonus(pack.features, char, named)
+        low = _wound(
+            pack, changes, actor, target, strike, spec, weapon, extra, bonus, gun, dice, over
+        )
+        sheet.take_damage(changes, target, strike.damage, dice, pack, pc=target_is_pc, spec=spec)
+    else:
+        strike.harmless = True
+    on_hit = weapon.on_hit if weapon is not None else own[0].on_hit if own else None
+    on_low = weapon.on_low if weapon is not None and low else None
+    for more in (on_hit, on_low):
+        if more is None:
+            continue
+        said = len(changes.notes)
+        befall(pack, changes, target, more, dice, pc=target_is_pc)
+        rule = f"{changes.name(target)}: {more.text}" if more.condition else ""
+        strike.befell += [n for n in changes.notes[said:] if n != rule]
+    return strike
+
+
+def _wound(
+    pack: RulesPack,
+    changes: Changes,
+    actor: str,
+    target: str,
+    strike: Strike,
+    spec: Roll,
+    weapon: Weapon | None,
+    extra: list[tuple[str, Roll]],
+    bonus: int,
+    gun: bool,
+    dice: Dice,
+    over: Overrides,
+) -> bool:
+    """Roll what a hit deals, with ``extra`` dice by name, and what the target's armor takes
+    off it, into ``strike``. Returns whether the damage die showed its lowest number."""
+    name, rows = changes.name(actor), strike.rows
+    rolled = damage = damage_roll(dice, spec, f"{name} damage", over.max_damage)
     rows.append([str(spec), f"{damage}{DAMAGE}"])
-    named = weapon.name if weapon else None
-    if bonus := bonus + features.damage_bonus(pack.features, char, named):
+    if bonus:
         rows.append(["Bonus", f"{bonus:+d}{DAMAGE}"])
-    for trick in tricks:
-        if trick.surprise_damage is not None:
-            label = f"{name} {trick.name}"
-            more = damage_roll(dice, trick.surprise_damage, label, over.max_damage)
-            damage += more
-            rows.append([trick.name, f"+{more}{DAMAGE}"])
-    for feature, extra in features.bout_damage(pack.features, char, named, bout):
-        more = damage_roll(dice, extra, f"{name} {feature}", over.max_damage)
-        damage += more
-        rows.append([feature, f"+{more}{DAMAGE}"])
+
+    def add(what: str, more: Roll, label: str) -> int:
+        got = damage_roll(dice, more, f"{name} {label}", over.max_damage)
+        rows.append([what, f"+{got}{DAMAGE}"])
+        return got
+
+    damage += sum(add(what, more, what) for what, more in extra)
     damage = max(0, damage + bonus)
     if strike.crit:
         damage *= 2
         rows.append(["Critical", f"×2{DAMAGE}"])
-    strike.soak = 0 if gun else soak(pack, changes, target, dice)
+        if weapon is not None and weapon.crit_damage is not None:
+            damage += add(weapon.name, weapon.crit_damage, "critical")
+    pierce = weapon.pierce if weapon is not None else 0
+    strike.soak = 0 if gun else soak(pack, changes, target, dice, pierce)
     strike.soak += magic_soak(pack, changes, target, dice)
     if strike.soak:
-        rows.append(["Armor", f"-{strike.soak}{DAMAGE}"])
+        rows.append(["Armor, a tier lower" if pierce else "Armor", f"-{strike.soak}{DAMAGE}"])
     strike.damage = max(0, damage - strike.soak)
     if strike.crit:
         drop_tier(changes, target)
-    sheet.take_damage(changes, target, strike.damage, dice, pack, pc=target_is_pc, spec=spec)
-    on_hit = weapon.on_hit if weapon is not None else own[0].on_hit if own else None
-    if on_hit is not None:
-        befall(pack, changes, target, on_hit, dice, pc=target_is_pc)
-    return strike
+    return spec.count > 0 and rolled == spec.count + spec.bonus
 
 
 def befall(
@@ -518,7 +598,7 @@ def give_condition(
     late = 1 if eid in changes.acted else 0
     timed[condition] = max(changes.clock + count + late, timed.get(condition, 0))
     changes.set(eid, "effects", timed)
-    changes.notes.append(f"{name} is {condition} for {count} rounds.")
+    changes.notes.append(f"{name} is {condition} for {count} round{'s' * (count > 1)}.")
 
 
 def _fire(changes: Changes, eid: str, weapon: Weapon, pack: RulesPack) -> None:
@@ -544,15 +624,20 @@ def _fumble(pack: RulesPack, changes: Changes, eid: str, weapon: Weapon | None, 
             break_weapon(changes, eid, weapon.name)
         return
     if features.keeps_weapon(pack.features, changes[eid], weapon.name):
-        if changes[eid].get("weapon") == weapon.name:
-            changes.set(eid, "weapon", None)
-            items = dict(changes[eid].get("items") or {})
-            items[weapon.name] = items.get(weapon.name, 0) + 1
-            changes.set(eid, "items", items)
+        _let_go(changes, eid, weapon)
         changes.notes.append(f"{name} drops the {weapon.name}; it can be picked up again.")
         return
     break_weapon(changes, eid, weapon.name)
     changes.notes.append(f"{name}'s {weapon.name} breaks or is lost.")
+
+
+def _let_go(changes: Changes, eid: str, weapon: Weapon) -> None:
+    """The weapon leaves the hand, and can be taken up again like any other they carry."""
+    if changes[eid].get("weapon") == weapon.name:
+        changes.set(eid, "weapon", None)
+        items = dict(changes[eid].get("items") or {})
+        items[weapon.name] = items.get(weapon.name, 0) + 1
+        changes.set(eid, "items", items)
 
 
 def break_weapon(changes: Changes, eid: str, name: str) -> None:

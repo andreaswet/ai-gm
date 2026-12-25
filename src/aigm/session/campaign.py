@@ -133,6 +133,7 @@ from aigm.ruleset import (
     StateDelta,
     Terms,
     TreasureDeck,
+    WornItems,
 )
 from aigm.session.fight_data import fight_data
 from aigm.session.inventory import HeroGear, InventoryView, sentence_with
@@ -1713,8 +1714,8 @@ class CampaignSession:
             return self._waiting_view(result)
         _waiting.pop(key, None)
         party = self._state.party or [self._player_id]
-        before = {pc: carried(self._state.entities[pc].attrs) for pc in party}
-        self._item_changes[result.event.turn] = _item_changes(result.state, before)
+        before = {pc: self._things(self._state, pc) for pc in party}
+        self._item_changes[result.event.turn] = self._changed(result.state, before)
         self._round_start = round_starts(result.event, self._state, self._round_start)
         self._state, self._latest = result.state, result.event
         self._record_location(result.state)
@@ -2646,6 +2647,28 @@ class CampaignSession:
             if change.who == name and change.count > 0
         }
 
+    def _things(self, state: GameState, pc: str) -> dict[str, int]:
+        """What a party member has: carried, worn and in hand."""
+        attrs = state.entities[pc].attrs if pc in state.entities else {}
+        held = carried(attrs)
+        if isinstance(self.ruleset, WornItems):
+            for name in self.ruleset.worn_items(attrs):
+                held[name] = held.get(name, 0) + 1
+        return held
+
+    def _changed(
+        self, state: GameState, before: dict[str, dict[str, int]]
+    ) -> tuple[ItemChange, ...]:
+        """What each party member's items changed by in a turn, gains first (issue #283)."""
+        changes = []
+        for pc, had in before.items():
+            entity, now = state.entities.get(pc), self._things(state, pc)
+            name = (entity_title(entity.attrs) if entity else None) or pc
+            for item in dict.fromkeys([*had, *now]):
+                if (diff := now.get(item, 0) - had.get(item, 0)) != 0:
+                    changes.append(ItemChange(name, item, diff))
+        return tuple(sorted(changes, key=lambda c: c.count < 0))
+
     def _catch_up(self, store: MemoryStore) -> None:
         """Apply turns committed since this session last looked, in order."""
         state = None  # one copy for all the new turns, so a bad record leaves ours as it was
@@ -2654,10 +2677,10 @@ class CampaignSession:
             if state is None:
                 state = self._state.copy()
             party = state.party or [self._player_id]
-            before = {pc: carried(state.entities[pc].attrs) for pc in party}
+            before = {pc: self._things(state, pc) for pc in party}
             self._round_start = round_starts(event, state, self._round_start, copy=True)
             _replay_turn(state, event)
-            self._item_changes[event.turn] = _item_changes(state, before)
+            self._item_changes[event.turn] = self._changed(state, before)
             self._latest = event
             self._record_location(state)  # where it was played, not where the ship then went
             _replay_legs(state, event)
@@ -2839,19 +2862,6 @@ def _replay_legs(state: GameState, event: Event) -> None:
 def _dump(state: GameState, eid: str) -> str | None:
     entity = state.entities.get(eid)
     return None if entity is None else json.dumps(entity.to_json(), sort_keys=True)
-
-
-def _item_changes(state: GameState, before: dict[str, dict[str, int]]) -> tuple[ItemChange, ...]:
-    """What each party member's items changed by in a turn, gains first (issue #283)."""
-    changes = []
-    for pc, had in before.items():
-        entity = state.entities.get(pc)
-        now = carried(entity.attrs) if entity else {}
-        name = (entity_title(entity.attrs) if entity else None) or pc
-        for item in dict.fromkeys([*had, *now]):
-            if (diff := now.get(item, 0) - had.get(item, 0)) != 0:
-                changes.append(ItemChange(name, item, diff))
-    return tuple(sorted(changes, key=lambda c: c.count < 0))
 
 
 def _slip(rows: object) -> tuple[tuple[str, str], ...]:

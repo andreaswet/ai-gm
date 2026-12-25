@@ -99,6 +99,8 @@ def _weapon(rules: D20DR, char: JSON, gear: Weapon, held: bool) -> GearItem:
         facts.append(GearFact("Up close", str(gear.close)))
     if gear.range:
         facts.append(GearFact("Range", f"{gear.range} feet"))
+    if gear.throw is not None and gear.throw.range:
+        facts.append(GearFact("Thrown", f"{gear.throw.range} feet"))
     if gear.reach:
         facts.append(GearFact("Reach", "Long"))
     if gear.gun:

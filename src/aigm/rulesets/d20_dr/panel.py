@@ -176,6 +176,12 @@ def buttons(
                     else "No foe is within reach this turn: move closer first."
                 )
         out.append(Button("attack", label, not reason, reason, targets or up, group="attack"))
+        if weapon is not None and weapon.throw is not None:
+            far = weapon.throw.range or None
+            at = tuple(f for f in up if ground is None or ground.in_range(actor, f[0], far))
+            why = "" if at else f"No foe within {far} {UNIT} and in sight."
+            label = f"Throw the {weapon.name}"
+            out.append(Button("attack_thrown", label, not why, why, at or up, group="attack"))
         if ground is not None:  # code knows who is close, so one attack button is enough
             out.extend(_move_buttons(rules, ground, actor, state, up))
         elif weapon is not None and weapon.close is not None and not unloaded:
@@ -307,8 +313,10 @@ def press(rules: D20DR, actor: str, button: str, option: str | None, state: JSON
         button, _, target = str(option).partition(":")
         option = target or None
     foes = tuple(Foe(eid) for eid in foes_up(rules, state)) if state.get("fight") else ()
-    if button in ("attack", "attack_close"):
+    if button in ("attack", "attack_close", "attack_thrown"):
         params: JSON = {"target": option, "close": button == "attack_close"}
+        if button == "attack_thrown":
+            params["thrown"] = True
         return Action("attack", actor, params, foes)
     if button == WALK_TO:
         return Action("move", actor, {"to": option or ""}, foes)

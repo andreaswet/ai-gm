@@ -32,7 +32,8 @@
     {% if turn.player_input and not turn.pressed %}<blockquote class="prose">{% for words, skipped in turn.said %}{% if skipped %}<span class="skipped" role="button" tabindex="0" aria-expanded="false" aria-controls="skipped-{{ turn.turn }}" aria-describedby="skipped-{{ turn.turn }}">{{ words }}</span>{% else %}{{ words }}{% endif %}{% endfor %}</blockquote>{% endif %}
     {# Words nobody acted on are faded where they stand; a tap says why (D-270). #}
     {% if turn.unread %}<p class="section-note" id="skipped-{{ turn.turn }}" hidden>Not played this turn. Send it on its own if you still want it.</p>{% endif %}
-    {% if turn.combat_test or turn.attacks or found %}
+    {% set losses = turn.cards|selectattr("slip")|list %}
+    {% if turn.combat_test or turn.attacks or found or losses %}
     <div class="slip-box">
     <dl class="roll-slip" aria-label="Roll result">
       {% if found %}
@@ -49,6 +50,11 @@
       <div class="attack-row">
         <dt>{{ attack.attacker }} → {{ attack.target }}</dt>
         <dd><strong class="{{ 'hit' if attack.hit else 'miss' }}">{{ "Hit" if attack.hit else "Miss" }}</strong> · <span class="{{ 'dmg' if attack.damage else 'no-dmg' }}">{{ attack.damage }} damage</span></dd>
+      </div>
+      {% endfor %}
+      {% for card in losses %}
+      <div class="attack-row">
+        <dt>{{ card.title }}</dt><dd><strong class="hit">{{ card.outcome }}</strong></dd>
       </div>
       {% endfor %}
     </dl>

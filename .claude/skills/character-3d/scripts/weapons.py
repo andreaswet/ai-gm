@@ -1,7 +1,9 @@
-"""Weapons as separate models: python weapons.py <output folder> [style.json] [name ...]
+"""Weapons as separate models: python weapons.py <output folder> [style.json] [--light] [name ...]
 
 Each one has its origin where the hand closes round it, points along +Z and has its edge towards -Y,
 so it drops into the LeftGrip or RightGrip socket of any character without adjustment.
+Without names it makes the flat coloured ones. Those of c3d/arms.py are painted: cutlass, pistol, boarding_axe, knife.
+--light: small ones for web browsers.
 """
 
 import json
@@ -12,7 +14,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy  # noqa: E402
 import numpy as np  # noqa: E402
-from c3d import figure  # noqa: E402
+from c3d import arms, figure  # noqa: E402
 from c3d.paint import Flat, Over, edge, signed  # noqa: E402
 from c3d.shapes import ellipsoid, facing, grid_faces, surface, tube, vec  # noqa: E402
 
@@ -143,15 +145,29 @@ def arrow(fig, c, length=0.74):
 
 
 KINDS = {"axe": axe, "sword": sword, "short_sword": short_sword, "spear": spear, "bow": bow, "arrow": arrow}
+PAINTED = arms.KINDS  # for settings with painted surfaces and real light
+SMALL = {"knife": 1024}  # pages of the short ones: a point then covers as much as on the others
+
+
+def painted(name):
+    fig = figure.Figure(fine=1.5)
+    if figure.LIGHT:
+        fig.fine = 0.55  # held in a hand a browser shows it a few dozen points long
+    fig.lit, fig.dirt, fig.reach = "real", 0.35, 0.005  # small things: ridges and hollows are looked for closer by
+    PAINTED[name](fig)
+    return fig
 
 
 def make(name, out, colours=None):
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    fig = figure.Figure()
-    KINDS[name](fig, {**COLOURS, **(colours or {})})
+    if name in PAINTED:
+        fig = painted(name)
+    else:
+        fig = figure.Figure()
+        KINDS[name](fig, {**COLOURS, **(colours or {})})
     os.makedirs(out, exist_ok=True)
     top = max(p.v[:, 2].max() for p in fig.parts)
-    o, scale = figure.assemble(fig, name, top, size=512, occlude=False, folder=out)
+    o, scale = figure.assemble(fig, name, top, size=512 if figure.LIGHT or name not in PAINTED else SMALL.get(name, 2048), occlude=name in PAINTED, folder=out)
     names = sorted({m for p in fig.parts for m in p.morphs})
     if names:
         base = np.concatenate([p.v for p in fig.parts])
@@ -163,7 +179,8 @@ def make(name, out, colours=None):
 
 
 if __name__ == "__main__":
-    a = sys.argv[1:]
+    a = [x for x in sys.argv[1:] if x != "--light"]
+    figure.LIGHT = "--light" in sys.argv
     style = json.load(open(a.pop(1))).get("weapons", {}) if len(a) > 1 and a[1].endswith(".json") else {}
     for n in a[1:] or KINDS:
         print(n, make(n, a[0], style), "triangles")

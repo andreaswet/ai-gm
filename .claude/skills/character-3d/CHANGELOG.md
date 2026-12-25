@@ -2,6 +2,15 @@
 
 Versions follow `major.minor.patch`: major when old recipes stop working, minor for a new method, look or limit (Andreas approves these first), patch for bug fixes. One pull request per version. To go back, revert that pull request; the approved models of every version stay in the project files under `3d-characters/benchmark/`.
 
+## 1.2.1 · 2026-12-25
+
+The first weapons for the real game, in the look and the way of building that Andreas approved. No new method, look or limit.
+
+- `weapons.py OUT cutlass pistol boarding_axe knife`: weapons of pirates and sailors around 1716, after museum pieces in the reference library (D-324). They are made in `c3d/arms.py`, and `--light` makes the copies for browsers. Without names the tool still makes the older plain weapons, exactly as before.
+- `wear.Iron` and `wear.Timber`: dark, slightly rusty iron, and wood with its grain.
+- `Figure.reach`: how far around a point ridges and hollows are looked for. Small things need less than a person.
+- `references/painted.md` has what the weapons taught, and the critic's list that the first character of the real game starts from.
+
 ## 1.2.0 · 2026-12-25
 
 The first round with an independent critic (D-326), on the pirate captain. He is a test piece, so this holds what every later character inherits from him. The guide is `references/painted.md`.

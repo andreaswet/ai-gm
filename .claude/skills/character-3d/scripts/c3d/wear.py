@@ -317,6 +317,49 @@ class Brass:
         return c, -0.00008 * spot, np.clip(self.rough + 0.35 * dirt, 0, 1)
 
 
+class Iron:
+    """Iron and steel that lived at sea: brown spots where water stood, bright where it is held or struck. rust: 0 to 1, how much."""
+
+    def __init__(self, rust=0.5, rough=0.45, brown="#4a2a18", bright="#c4c6c0", seed=1):
+        self.rust, self.rough, self.seed = rust, rough, seed
+        self.brown, self.bright = np.array(rgb(brown), float), np.array(rgb(bright), float)
+
+    def __call__(self, q, n, c, guide):
+        bulge, open_, *_ = guide(q)
+        field = large(q, self.seed, 0.045)
+        pits = ramped(cloudy(q / 0.0030, self.seed) + 0.6 * cloudy(q / 0.0012, self.seed + 1), 0.35, 0.85)
+        low = ramped(0.80 - open_, 0.0, 0.5) + ramped(-bulge, 0.004, 0.05)
+        eaten = np.clip(self.rust * (0.35 * field + 0.70 * low + 0.55 * pits * (0.08 + field)), 0, 0.8)
+        c = c + (self.brown - c) * eaten[:, None]
+        rub = ramped(bulge, 0.012, 0.07) * (1 - eaten)
+        c = c + (self.bright - c) * (0.40 * rub)[:, None]
+        return c, -0.00010 * pits * self.rust, np.clip(self.rough + 0.40 * eaten - 0.06 * rub, 0.2, 1)
+
+
+class Timber:
+    """Worked wood: long grain, dark pores, grease where the hand lies. way: how the grain runs. oil: how dark the greasy patches are."""
+
+    def __init__(self, way=(0.0, 0.0, 1.0), oil=0.4, pores=1.0, rough=0.58, pore="#1c0e07", light=1.0, seed=1):
+        way = unit(np.asarray(way, float))
+        side = unit(np.cross(way, (0.31, 0.95, 0.05) if abs(way[1]) < 0.9 else (1, 0, 0)))
+        self.axes = np.stack([side, np.cross(way, side), way])
+        self.oil, self.pores, self.rough, self.pore, self.light, self.seed = oil, pores, rough, np.array(rgb(pore), float), light, seed
+
+    def __call__(self, q, n, c, guide):
+        bulge, open_, *_ = guide(q)
+        e = q @ self.axes.T
+        e = e + 0.0016 * _noise(q / 0.05)  # the grain wanders
+        band = cloudy(e / [0.0042, 0.0042, 0.085], self.seed)
+        line = ramped(cloudy(e / [0.0011, 0.0011, 0.014], self.seed + 1), 0.30, 0.75) * self.pores
+        c = c * (1 + 0.16 * self.light * band)[:, None]
+        c = c + (self.pore - c) * (0.42 * line)[:, None]
+        grease = self.oil * (0.55 * large(q, self.seed + 3, 0.06) + 0.5 * ramped(0.75 - open_, 0, 0.5))
+        c = c * (1 - 0.45 * np.clip(grease, 0, 1))[:, None]
+        rub = ramped(bulge, 0.012, 0.06)
+        c = c * (1 + 0.16 * rub)[:, None]
+        return c, -0.00009 * line, np.clip(self.rough - 0.14 * grease - 0.08 * rub + 0.15 * line, 0.25, 1)
+
+
 class Braid:
     """Gold braid as a painter sees it: a flat band in dabs of close tones, rubbed down to the thread in a few places.
     No pattern of threads: it would turn into a zigzag that breaks at every corner."""

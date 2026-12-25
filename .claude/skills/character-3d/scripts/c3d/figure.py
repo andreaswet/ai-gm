@@ -168,6 +168,7 @@ class Figure:
             fine, pages = min(fine, 1.3), {}
         self.pics, self.parts, self.rig, self.fine, self.pages = pictures, [], None, fine, pages or {}
         self.lit = "drawn"  # "real": light comes from the shapes alone, not from drawn folds
+        self.reach = 0.012  # how far around a point its ridges and hollows are looked for, in metres
         self.dirt = 0.0  # how much darker corners are, where dust and grease gather
         self.cut = ()  # sheets with loose ends: the fourth channel of their colours says where the surface is
         self.broad = ()  # sheets whose strokes are laid at half the resolution: the grain over them keeps every point, and it takes a quarter of the time
@@ -696,7 +697,7 @@ def bake(fig, flat, part, size, folds, open_, file, mine, occlude):
             fine, deep[m] = p.tilt(q)
         if p.shade is not None:
             throat[m] = p.shade(q)
-        seen = fig.pics if fig.lit == "drawn" else Guide(q, fine, None if open_ is None else open_[m, 0])
+        seen = fig.pics if fig.lit == "drawn" else Guide(q, fine, None if open_ is None else open_[m, 0], fig.reach)
         few = broad(texel[m], size) if p.sheet in fig.broad and p.marks is None and size > 2048 else None
         if few is not None:
             c, dark, light, *thick = p.paint(q[few], fine[few], seen)

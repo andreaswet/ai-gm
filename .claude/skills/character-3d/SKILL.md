@@ -27,7 +27,7 @@ Ask before using any paid service. Nothing here needs one.
 | 4. Recipe | Copy the nearest one in `characters/` and change it part by part | `references/modelling.md`, `references/painting.md` |
 | 5. Build small | `$PY scripts/build.py characters/NAME PICS OUT/NAME --quick`, look, fix, repeat | `references/troubleshooting.md` |
 | 6. Moves | The twelve shared moves come by themselves. Look at them on this body. | `references/moves.md` |
-| 7. Build and check | Full build, then `$PY scripts/weapons.py OUT/weapons` and `$PY scripts/review.py OUT/NAME --place courtyard.glb --films` | `references/quality.md` |
+| 7. Build and check | Full build, then `$PY scripts/weapons.py OUT/weapons` (painted ones by name: `cutlass pistol boarding_axe knife`) and `$PY scripts/review.py OUT/NAME --place courtyard.glb --films` | `references/quality.md` |
 | 8. Godot | `python3 scripts/godot_check.py OUT/NAME/NAME.glb` | `references/technical.md` |
 | 9. Show | Picture and model side by side, the line-up with earlier models, the moves, the numbers, what you guessed, time used | `references/quality.md` |
 

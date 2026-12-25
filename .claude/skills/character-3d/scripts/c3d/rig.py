@@ -123,6 +123,51 @@ class Follow:
         return Follow(self.points, self.body, self.out, arms, self.sewn)
 
 
+class Given:
+    """Bone weights that a part brings along: for these points, facing these ways, {bone: weight}. The light version of the
+    part reads them off where it lies on them."""
+
+    def __init__(self, points, out, shares):
+        self.points, self.out, self.shares = points, out, shares
+
+    def weights(self, v, n):
+        from scipy.spatial import cKDTree
+
+        d, i = cKDTree(np.c_[self.points, self.out * 0.01]).query(np.c_[v, n * 0.01], k=4, workers=-1)
+        k = 1 / (d + 1e-5)
+        k /= k.sum(1, keepdims=True)
+        return {b: (x[i] * k).sum(1) for b, x in self.shares.items()}
+
+
+class Sewn:
+    """What is sewn or pinned to cloth: a braid along an edge, a button, a collar or a lapel. It goes with the cloth along
+    its seam and stays in one piece across it, so it keeps its width and its shape in every pose.
+
+    to: names of the parts it is sewn to. line: where it runs, as points; one point for a button.
+    at: where on the cloth each of these points is held, if not there."""
+
+    def __init__(self, to, line, at=None):
+        self.to, self.line = to, np.atleast_2d(np.asarray(line, float))
+        self.at = self.line if at is None else np.atleast_2d(np.asarray(at, float))
+
+    def weights(self, v, cloth, held):
+        """cloth, held: the points of that cloth and their bone weights."""
+        from scipy.ndimage import gaussian_filter1d
+        from scipy.spatial import cKDTree
+
+        d, i = cKDTree(cloth).query(self.at, k=6)
+        k = 1 / (d + 0.002)
+        w = (held[i] * (k / k.sum(1, keepdims=True))[..., None]).sum(1)
+        if len(w) == 1:
+            return np.repeat(w, len(v), 0)
+        w = gaussian_filter1d(w, 1.0, axis=0, mode="nearest")
+        a, e = self.line[:-1], np.diff(self.line, axis=0)
+        t = np.clip(np.einsum("ijk,jk->ij", v[:, None] - a, e) / np.maximum((e * e).sum(1), 1e-12), 0, 1)
+        j = np.linalg.norm(v[:, None] - a - t[..., None] * e, axis=2).argmin(1)
+        t = t[np.arange(len(v)), j][:, None]
+        return w[j] * (1 - t) + w[j + 1] * t
+
+
 class Loose:
     """Hair or cloth that is fixed to one bone and swings with the nearest of a few tails where it hangs free:
     below the height `high`, and fully so once it is `soft` lower."""
@@ -290,13 +335,18 @@ class Rig:
     # --- skin weights ---------------------------------------------------------------------
     def weights(self, parts):
         """Bone weights for all points, part after part: (points x bones)."""
-        rows = []
-        for p in parts:
-            w = np.zeros((len(p.v), len(self.order)))
-            for b, x in self._part(p).items():
-                w[:, self.order.index(b)] += x
-            rows.append(w)
-        w = np.concatenate(rows)
+        rows = {}
+        for i, p in enumerate(parts):
+            if not isinstance(p.bones, Sewn):
+                rows[i] = np.zeros((len(p.v), len(self.order)))
+                for b, x in self._part(p).items():
+                    rows[i][:, self.order.index(b)] += x
+        firm = list(rows)
+        for i, p in enumerate(parts):
+            if i not in rows:
+                on = [k for k in firm if parts[k].name in p.bones.to]
+                rows[i] = p.bones.weights(p.v, np.concatenate([parts[k].v for k in on]), np.concatenate([rows[k] for k in on]))
+        w = np.concatenate([rows[i] for i in range(len(parts))])
         low = np.sort(w, 1)[:, -4][:, None]  # at most four bones per point
         w = np.where(w >= low, w, 0)
         w[w < 0.01] = 0
@@ -327,7 +377,9 @@ class Rig:
                     out[b] = out.get(b, 0) + x * k
             return out
         even = lambda out: dict(zip(out, spread(np.stack(list(out.values()), 1), p.f, self.even).T))  # share a stretch among the neighbours
-        if spec == "body":
+        if isinstance(spec, Given):
+            return spec.weights(v, normals(v, p.f))
+        if isinstance(spec, str) and spec == "body":
             return even(self._body(v)) if self.even > 4 else self._body(v)
         if isinstance(spec, Follow):
             out = self._body(v, 8, spec, None if spec.out is None else normals(p.v, p.f))

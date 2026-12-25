@@ -11,12 +11,13 @@ from scipy.spatial import cKDTree
 from .clumps import lay, on_surface
 from .dress import boot, part_of, relax, reshape, rest_hands
 from .figure import rounded
+from .lids import painted_lids
 from .paint import LIGHT, Flat, Over, edge, inside
 from .pictures import rgb
 from .portrait import POINTS, Beside, Face, Traced, mouth_inside, on_skin, spread_over
-from .rig import Curtain, Follow, Rig, joints_of
-from .sculpt import Clay, finer, raised
-from .shapes import curve, ellipsoid, facing, grid_faces, largest_piece, normals, smax, smin, surface, vec
+from .rig import Curtain, Follow, Given, Rig, joints_of
+from .sculpt import Clay, ease, finer, raised
+from .shapes import curve, ellipsoid, facing, grid_faces, largest_piece, normals, smax, smin, surface, tube, vec
 from .strokes import Ramp
 
 SKIN_POINTS = 13380  # points of the base body that are skin; the eyes come after them
@@ -61,6 +62,7 @@ class Human:
         self.beside = Beside(self.face) if hasattr(self.face, "beside_at") else None
         self.j = joints_of(self.p)
         self.pivot = self.j["Head"] + vec(0, 0.02, -0.02)
+        self.lids = None  # see lids.Lids
         self.neck = self.j["Neck"][2]
         self.waist = self.j["Spine"][2] + 0.015
         self.skin = self.p.v[:SKIN_POINTS]
@@ -189,10 +191,12 @@ def head(
     grain=None,
     sheet="",
     sockets=None,
+    lash="#1f1410",
+    wet="#b0705a",
 ):
     """The head, the eyes and the eyelids.
 
-    skin: a colour or a paint. strokes: [(outline in picture points, colour or paint)], laid on in this order. An outline may also be a
+    skin: a colour or a paint. strokes: [(outline in picture points, colour or paint)], laid on in this order. A third number makes its edge that many points soft. An outline may also be a
     function of (millimetres from the point between the eyes, normals) that gives 0..1. clay: strokes
     from me.clay(), worked into a finer copy of the head. calm: how much of the light on the face comes
     from a plain egg instead of its real shape; 0 for a sculpted head. lip: colour of the line where the lips meet. hidden: skin points that hair covers from every side. shape(v): a last
@@ -203,7 +207,8 @@ def head(
     in metres for (points of the fitted head, normals), such as the wrinkles that likeness.Likeness reads from a picture.
     grain: the finest layer, see figure.Part. sockets: colour of the inside of the eyelids. Without it that part is left
     out, and from the side one can look past the eyeball through the head. dense: how often the faces of the model itself are
-    divided by four, so that lids, lips and nostrils are round in outline too. Needs clay.
+    divided by four, so that lids, lips and nostrils are round in outline too. Needs clay. lash, wet: the line of the upper
+    lashes and the moist edge of the lower lid, for lids laid out with `lids.Lids`.
     """
     p, face, neck = me.p, me.face, me.neck
     if shape:
@@ -216,19 +221,25 @@ def head(
         d = p.v - ball.mean(0)
         far = np.linalg.norm(d, axis=1)
         lined |= (far < 1.5 * np.linalg.norm(ball - ball.mean(0), axis=1).max()) & ((n * d).sum(1) < -0.35 * far)
+    if me.lids:
+        lined = me.lids.ring > 9.5
     if clay:
         v, f, used = p.piece((p.v[:, 2] > neck - low - 0.02) & (np.abs(p.v[:, 0]) < wide + 0.03) & (np.arange(len(p.v)) < SKIN_POINTS))
         many = len(v)
-        v, f = finer(v, f, rounds)
-        v = _clear_of_eyes(p, clay(v, f), soft=0.004 if rounds < 3 else 0.007)
+        light = f
+        laid, f = finer(v, f, rounds)
+        v = _clear_of_eyes(p, clay(laid, f), soft=0.004 if rounds < 3 else 0.007)
         if relief:
             n = normals(v, f)
             v = v + n * relief(v, n)[:, None]
+        if me.lids:  # they were laid out exactly before the sculpting
+            hold = finer(np.c_[me.lids.hold, 0 * p.v[:, :2]][used], light, rounds, plain=True)[0][:, :1]
+            v = v + (laid - v) * hold
         me.fine = v, f
         p.v[used] = me.fine[0][:many]  # the light head lies on the fine one: Blender keeps the old points in front
         me.skin = p.v[:SKIN_POINTS]
         face.person.v[used] = p.v[used] - me.shift
-    if sockets:  # the inside of the lids runs into the eyeball instead of round it
+    if sockets and not me.lids:  # the inside of the lids runs into the eyeball instead of round it
         for s in (1, -1):
             ball = p.v[SKIN_POINTS:][p.v[SKIN_POINTS:, 0] * s > 0]
             c = ball.mean(0)
@@ -259,10 +270,18 @@ def head(
         v, f, own = _denser(me, keep, neck, low, wide, dense)
     back = lambda q: np.where(q[:, 2:] > neck + 0.05, me.bare(q), q)
 
-    def drawn(poly):
+    def drawn(poly, soft=0.5):
         if callable(poly):
             return lambda q, n: poly(me.clay().local(me.bare(q))[0], n)
-        return lambda q, n: inside(poly, *me.seen(q).T, 0.5) * edge(face.facing(n) - 0.15, 0.05)
+        low, high = np.min(poly, 0) - 3, np.max(poly, 0) + 3
+
+        def part(q, n):  # most of the head is far from any one outline, and testing it takes long
+            at, out = me.seen(q), np.zeros(len(q))
+            i = np.flatnonzero(((at > low) & (at < high)).all(1))
+            out[i] = inside(poly, *at[i].T, soft) * edge(face.facing(n[i]) - 0.15, 0.05)
+            return out
+
+        return part
 
     line = lambda q, n: _lip_line(back(q), n, lips, curl)
     # what lies inside the closed mouth is dark, so that the mouth can open
@@ -274,6 +293,10 @@ def head(
         out, near = np.zeros(len(q)), (np.abs(q - me.grown(middle)) < [0.05, 0.12, 0.07]).all(1)
         out[near] = inner(q[near])
         return edge(out - 0.5, 0.08) * (n[:, 1] > -0.75)  # never on the lips and the skin round them
+
+    def dull(q, n, c, seen):  # smooth cheeks would mirror the sky inside the mouth
+        c, high, rough = grain(q, n, c, seen) if grain else (c, 0.0, np.full(len(q), 0.85))
+        return c, high, np.maximum(rough, within(q, n))
 
     behind = own(lined if sockets else np.zeros(len(p.v)))
     eyes_ = behind > 0.5
@@ -287,7 +310,9 @@ def head(
 
     flat = lambda c: c if callable(c) else Flat(c)
     lids = [(behind_lids, Flat(sockets))] if eyes_.any() else []
-    paint = Over(flat(skin), *((drawn(o), flat(c)) for o, c in strokes), *lids, (within, Flat(mouth)), (line, Flat(lip)), *((drawn(o), flat(c)) for o, c in cover))
+    if me.lids:
+        lids = [(mask, flat(c)) for mask, c in painted_lids(me.lids.marks(v, f, own), lash, (sockets, wet))]
+    paint = Over(flat(skin), *((drawn(o, *soft), flat(c)) for o, c, *soft in strokes), *lids, (within, Flat(mouth)), (line, Flat(lip)), *((drawn(o), flat(c)) for o, c in cover))
     front = lambda q: np.where((q[:, 1] < -0.07) & (q[:, 2] > neck + 0.09), 3.2, 0.7)
     at = me.grown(p.v[[POINTS["tip"]]])[0]
     egg = rounded(at + vec(0, 0.115, 0.02), (0.075, 0.105, 0.125), calm, spare=[(at, 0.030), (me.grown(lips.mean(0)), 0.016), (at + vec(0, 0.10, -0.16), 0.075)])
@@ -311,7 +336,7 @@ def head(
         proxy=egg if calm else None,
         detail=detail,
         sheet=sheet,
-        grain=grain,
+        grain=dull,
         shade=throat and (lambda q: throat(me.clay().local(me.bare(q))[0])),
     )
 
@@ -495,7 +520,10 @@ def ear_hollows(me, reach=0.009):
 def _lips(me):
     """The lip line on the finished body: found on the face as it was fitted, then moved along."""
     left, right = (me.p.v[POINTS[n]] - me.shift for n in ("mouth.L", "mouth.R"))
-    return me.face.mouth(left, right) + me.shift
+    line = me.face.mouth(left, right) + me.shift
+    ok = line[:, 1] < np.median(line[:, 1]) + 0.012  # where the lips do not quite touch, the line of sight falls into the throat
+    line[:, 1] = np.interp(np.arange(len(line)), np.flatnonzero(ok), line[ok, 1])
+    return line
 
 
 def _lip_line(a, n, lips, curl=0.0):
@@ -512,6 +540,98 @@ def _lip_line(a, n, lips, curl=0.0):
             t = np.clip(q @ way / (way @ way), 0, 1)
             line = np.maximum(line, 0.0011 + 0.0007 * t - np.linalg.norm(q - t[:, None] * way, axis=1))
     return edge(line, 0.0004) * near
+
+
+def teeth(fig, me, colour="#b9a27c", gum="#96473c", tongue="#a54a3e", behind=0.0085, wide=0.0195, sheet=None, missing=()):
+    """What an open mouth shows: two rows of teeth in their gums, and a tongue. The lower row and the tongue go down with the jaw.
+
+    behind: how far the front teeth stand behind the line where the lips meet. wide: half the width of the rows. missing: numbers of upper
+    teeth that he has lost, 0 beside the middle on his left, -1 on his right. Only the teeth shine: seen at a slant, a smooth tongue or
+    cheek would mirror the sky and turn grey."""
+    sheet = me.head.sheet if sheet is None else sheet
+    y, z = me.lips[:, 1].min() + behind, me.lips[len(me.lips) // 2, 2]
+    chin = np.flatnonzero((np.abs(me.skin[:, 0]) < 0.028) & (me.skin[:, 2] < z - 0.014) & (me.skin[:, 2] > z - 0.045) & (me.skin[:, 1] < y + 0.012))
+    chin = np.setdiff1d(chin, mouth_inside())
+
+    def jaw(v):  # the bone under the chin turns as one piece
+        a = me.p.v[chin]
+        b = a + me.p.morph(chin, EXPRESSIONS["jaw_open"])
+        u, _, w = np.linalg.svd((a - a.mean(0)).T @ (b - b.mean(0)))
+        turn = w.T @ np.diag([1, 1, np.sign(np.linalg.det(w.T @ u.T))]) @ u.T
+        return {"jaw_open": ((v - a.mean(0)) @ turn.T + b.mean(0) - v) * me.big}
+
+    arch = lambda x, back: np.stack([x, y + back + 0.030 * (np.abs(x) / wide) ** 2.4, np.zeros_like(x)], -1)
+    for name, sizes, high, low, back in (("up", (8.6, 6.6, 7.6, 7.0, 6.8, 9.5), 0.0085, -0.0042, 0.0), ("low", (5.4, 5.9, 6.8, 7.0, 7.0, 10.5), -0.0105, -0.0020, 0.0018)):
+        x = np.linspace(0, wide * 1.12, 400)
+        long = np.r_[0, np.cumsum(np.linalg.norm(np.diff(arch(x, back), axis=0), axis=1))]
+        size = np.array(sizes) / 1000 * 0.92
+        middle = np.cumsum(size) - size / 2
+        vs, fs, k = [], [], 0
+        for s in (1, -1):
+            for i, (m, w) in enumerate(zip(middle, size)):
+                if name == "up" and (i if s > 0 else -1 - i) in missing:
+                    continue
+                at, on = np.interp(m, long, x), np.interp(m + 1e-4, long, x)
+                a, b = arch(np.array([at, on]), back)
+                along = unit(b - a)
+                v, f = _tooth(w * 0.52, 0.0030 + 0.0012 * (i > 2), high * (1 - 0.10 * (i == 1)), low)
+                out = np.cross(along, [0, 0, 1])
+                v = a + v[:, :1] * along + v[:, 1:2] * out + v[:, 2:] * [0, 0, 1]
+                v = (v + [0, 0, z]) * [s, 1, 1]
+                vs.append(v)
+                fs.append((f if s > 0 else f[:, ::-1]) + k)
+                k += len(v)
+        v, f = np.concatenate(vs), np.concatenate(fs)
+        base = z + high * 0.52
+        ivory = lambda q, n, base=base: edge((me.bare(q)[:, 2] - base) * np.sign(base - z), 0.0012)
+        fig.add(
+            f"teeth.{name}",
+            me.grown(v),
+            facing_out(v, f),
+            Over(Flat(colour), (ivory, Flat("#7d6644"))),
+            bones="Head",
+            density=1.6,
+            rough=0.3,
+            sheet=sheet,
+            occlude=0.7,
+            morphs=jaw(v) if name == "low" else {},
+        )
+        x = np.linspace(-wide * 1.05, wide * 1.05, 25)
+        line = arch(x, back + 0.0004) + [0, 0, z + high * 0.98]
+        v, f = tube(line, 0.0046, 8)
+        fig.add(f"gum.{name}", me.grown(v), f, Flat(gum), bones="Head", density=1.2, rough=0.9, sheet=sheet, occlude=0.7, morphs=jaw(v) if name == "low" else {})
+    a, b = np.meshgrid(np.linspace(0, 2 * np.pi, 16, endpoint=False), np.linspace(0.04, np.pi - 0.04, 10))
+    q = np.c_[(np.sin(b) * np.cos(a)).ravel(), -np.cos(b).ravel(), (np.sin(b) * np.sin(a)).ravel()]
+    v = q * [0.0135, 0.021, 0.0055]
+    v[:, 2] += -0.0016 * np.exp(-((v[:, 0] / 0.003) ** 2)) * (q[:, 2] > 0) + 0.003 * q[:, 1]
+    v = v + [0, y + 0.0255, z - 0.0085]
+    fig.add("tongue", me.grown(v), facing_out(v, grid_faces(10, 16, closed=True)), Flat(tongue), bones="Head", density=1.2, rough=0.9, sheet=sheet, occlude=0.7, morphs=jaw(v))
+
+
+def _tooth(half, thick, high, low):
+    """A block with round corners, narrower at the root. high, low: where root and edge lie."""
+    a = np.linspace(0, 2 * np.pi, 10, endpoint=False)
+    rows = ((0.0, 0.72, 0.9), (0.5, 0.95, 1.0), (0.86, 1.0, 0.75), (0.97, 0.88, 0.42), (1.0, 0.55, 0.18))
+    ring = lambda w, d: np.c_[half * w * np.sign(np.cos(a)) * np.abs(np.cos(a)) ** 0.6, thick * d * np.sign(np.sin(a)) * np.abs(np.sin(a)) ** 0.7]
+    v = np.concatenate([np.c_[ring(w, d), np.full(10, high + (low - high) * t)] for t, w, d in rows] + [[[0, 0, low]]])
+    i = np.arange(10)
+    return v, np.concatenate([grid_faces(5, 10, closed=True), np.c_[40 + i, 40 + (i + 1) % 10, 0 * i + 50, 0 * i + 50]])
+
+
+def facing_out(v, f):
+    """Closed pieces side by side: every one with its faces outwards."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    e = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 3]]])
+    piece = connected_components(coo_matrix((np.ones(len(e)), e.T), (len(v), len(v))), False)[1]
+    f = f.copy()
+    for k in np.unique(piece[f[:, 0]]):
+        mine = piece[f[:, 0]] == k
+        c, q = v[piece == k].mean(0), v[f[mine]]
+        if (np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]) * (q.mean(1) - c)).sum() < 0:
+            f[mine] = f[mine][:, ::-1]
+    return f
 
 
 def painted_eye(c, look, nose, iris, white, ink, size):
@@ -538,7 +658,7 @@ def painted_eye(c, look, nose, iris, white, ink, size):
         out = ball * (1 - k) + ramp(t) * k
         k = edge(size[1] - off, 1.0)[:, None]
         out = out * (1 - k) + np.array(rgb(ink), float) * k
-        for px, pz, wide, share in ((-0.42, 0.36, 0.20, 0.95), (0.16, 0.40, 0.12, 0.7)):
+        for px, pz, wide, share in ((-0.16, 0.20, 0.13, 0.9), (0.24, 0.20, 0.10, 0.75)):
             k = edge(wide * size[0] - np.hypot(x - px * size[0], (z - pz * size[0]) * 1.2), 1.0)[:, None] * share
             out = out * (1 - k) + np.array([214, 222, 226.0]) * k
         return out, np.zeros(len(q), np.float32), LIGHT["front"]
@@ -546,7 +666,7 @@ def painted_eye(c, look, nose, iris, white, ink, size):
     return paint
 
 
-def eyes(fig, me, iris, lid, ink="#1f1210", white="#f7e7d2", gaze=(0.03, -0.04), size=(30, 16), gloss=True, turning=False):
+def eyes(fig, me, iris, lid, ink="#1f1210", white="#f7e7d2", gaze=(0.03, -0.04), size=(30, 16), gloss=True, turning=False, corner="#a2503f"):
     """Two eyeballs and the lids that close over them. size: iris and pupil, degrees from the middle. gloss: they mirror the light.
     iris: a colour, or a list of colours from dark to light for an eye painted like a portrait.
     turning: each eyeball gets a bone of its own, LeftEye and RightEye (see `skeleton`)."""
@@ -557,7 +677,7 @@ def eyes(fig, me, iris, lid, ink="#1f1210", white="#f7e7d2", gaze=(0.03, -0.04),
         c = old.mean(0)
         r = np.linalg.norm(old - c, axis=1).max()
         look = unit(vec(gaze[0] * -s, -1, gaze[1]))
-        v, f = _ball(c, np.median(np.linalg.norm(old - c, axis=1)), look)
+        v, f = _ball(c, np.median(np.linalg.norm(old - c, axis=1)), look, *((14, 32, 115, size[0]) if fig.fine >= 2 and me.lids else ()))
         bone = {"L": "LeftEye", "R": "RightEye"}[name] if turning else "Head"
         if turning:
             me.balls[bone] = c
@@ -572,15 +692,21 @@ def eyes(fig, me, iris, lid, ink="#1f1210", white="#f7e7d2", gaze=(0.03, -0.04),
         )
         fig.add(f"eye.{name}", v, f, paint, bones=bone, density=3.0, rough=(0.35 if fig.lit == "drawn" else 0.16) if gloss else 0.95, sheet=me.head.sheet, occlude=1.0 if fig.lit == "drawn" else 0.55)
         _eyelid(fig, name, c, r, look, lid, ink, me.head.sheet)
+        if me.lids:  # the small red flesh in the corner at the nose
+            v, f = _ball(vec(0, 0, 0), 1.0, vec(0, -1, 0), 6, 12, 100)
+            v = me.grown(me.lids.corner[s]((-0.0036, -0.0001), -0.0008) + v * [0.0026, 0.0020, 0.0013])
+            fig.add(f"corner.{name}", v, f, Flat(corner), bones="Head", density=2.0, rough=0.25, sheet=me.head.sheet)
 
 
-def _ball(c, r, look, rows=8, around=16, far=115):
-    """The front of an eyeball, one clean surface: the base body has a second one inside, and both would show."""
+def _ball(c, r, look, rows=8, around=16, far=115, iris=0):
+    """The front of an eyeball, one clean surface: the base body has a second one inside, and both would show.
+    iris: over this many degrees round the middle it bulges, as the clear front of an eye does."""
     side = unit(np.cross(look, vec(0, 0, 1)))
     up = np.cross(side, look)
     a, b = np.radians(np.linspace(0, far, rows + 1)[1:]), np.linspace(0, 2 * math.pi, around, endpoint=False)
     ring = np.cos(b)[:, None] * side + np.sin(b)[:, None] * up
-    v = np.concatenate([[c + r * look], *(c + r * (math.cos(t) * look + math.sin(t) * ring) for t in a)])
+    high = lambda t: r * (1 + (0.07 * max(0, 1 - (math.degrees(t) / iris) ** 2) if iris else 0))
+    v = np.concatenate([[c + high(0) * look], *(c + high(t) * (math.cos(t) * look + math.sin(t) * ring) for t in a)])
     i = np.arange(around)
     f = np.concatenate([np.c_[0 * i, (i + 1) % around + 1, i + 1, i + 1], grid_faces(rows, around, closed=True) + 1])
     n = normals(v, f)
@@ -707,9 +833,11 @@ def _back_of_hand(me, side, palm):
     joints = []
     for name in ARM_END[2:]:
         a, b, c = (grown(j[side + name + q]) for q in ("Proximal", "Intermediate", "Distal"))
-        joints += [(b, unit(c - a), 0.0095 * me.big), (c, unit(c - b), 0.0075 * me.big)]
+        shaft = unit(j[side + "IndexProximal"] - j[side + "LittleProximal"])
+        out = -palm if name != "Thumb" else -unit(palm * 0.55 - shaft * 0.85)
+        joints += [(b, unit(c - a), 0.0095 * me.big, out), (c, unit(c - b), 0.0075 * me.big, out)]
         if name != "Thumb":
-            joints.append((a, unit(b - a), 0.0100 * me.big))
+            joints.append((a, unit(b - a), 0.0100 * me.big, out))
     return sinews, veins, joints
 
 
@@ -720,7 +848,17 @@ def weathered(me, side):
     palm = nails(me, side)[1]
     sinews, veins, joints = _back_of_hand(me, side, palm)
     lift = -palm * 0.010  # they lie under the skin of the back
-    return Weathered([np.array(q) + lift for q in veins], [np.array(q) + lift for q in sinews], joints, -palm)
+    grown = lambda n: (me.j[side + n] - me.j[side + "Hand"]) * me.big + me.j[side + "Hand"]
+    wrist, first, second, last, thumb = (grown(n) for n in ("Hand", "IndexProximal", "MiddleProximal", "LittleProximal", "ThumbIntermediate"))
+    to = lambda a, b, t: a + (b - a) * t
+    start = to(to(first, wrist, 0.22), thumb, 0.18)  # the three lines of the palm: round the ball of the thumb, across, and under the fingers
+    folds = [
+        [start, to(to(first, last, 0.38), wrist, 0.45), to(to(first, last, 0.40), wrist, 0.75), to(to(first, last, 0.28), wrist, 1.0)],
+        [start, to(to(first, last, 0.40), wrist, 0.30), to(last, wrist, 0.48)],
+        [to(first, second, 0.75), to(to(first, last, 0.55), wrist, 0.18), to(last, wrist, 0.24)],
+    ]
+    folds = [curve(np.linspace(0, 1, len(q)), np.array(q))(np.linspace(0, 1, 40)) for q in folds]
+    return Weathered([np.array(q) + lift for q in veins], [np.array(q) + lift for q in sinews], joints, -palm, folds=folds, nails=nails(me, side)[0])
 
 
 def _worn_hand(me, side, v, f, worn):
@@ -748,11 +886,11 @@ def _worn_hand(me, side, v, f, worn):
             high += tall * np.exp(-((np.linalg.norm(e, axis=1) / size) ** 2)) * back * (np.linalg.norm(v - at, axis=1) < 0.03)
     for a, b in sinews:
         near = np.linalg.norm(v - (a + b) / 2, axis=1) < 0.05
-        high += 0.0016 * line(a, b, 0.0034) * back * near
+        high += 0.0011 * line(a, b, 0.0050) * back * near
     for path in veins:
         for a, b in zip(path, path[1:]):
             near = np.linalg.norm(v - (a + b) / 2, axis=1) < 0.035
-            high += 0.0010 * line(a - (b - a) * 0.12, b + (b - a) * 0.12, 0.0019) * back * near
+            high += 0.0009 * line(a - (b - a) * 0.12, b + (b - a) * 0.12, 0.0024) * back * near
     high *= worn
     for c, out, way, wide in list_:  # the nail lies in the finger tip, with a small step around it
         e = v - c
@@ -761,6 +899,42 @@ def _worn_hand(me, side, v, f, worn):
         on = np.clip((n @ out) * 2, 0, 1) * (np.abs(h) < 0.010)
         high += on * (0.0006 * np.exp(-(((r - 1.12) / 0.16) ** 2)) - 0.0003 * np.clip((1.0 - r) / 0.1, 0, 1))
     return high, n
+
+
+def _hand_bones(me, side, v, f, coarse, used, fine):
+    """How the skin of a hand follows its bones. Each finger only knows its own: by nearness alone the skin of one finger
+    goes along with the next one, and webs stretch between them. At the wrist and at the middle joints the bend is spread
+    over a stretch of skin that is as long as the joint is thick, shorter over the knuckle than inside the bend."""
+    p, j = me.p, me.j
+    names = [b for b in p.bones if b.startswith(side)]
+    w = p.weights[used][:, [p.bones.index(b) for b in names]]
+    w = np.c_[w, 1 - w.sum(1)]
+    w = np.concatenate([finer(np.c_[w, w * 0][:, i : i + 3], coarse, fine, plain=True)[0] for i in range(0, w.shape[1], 3)], 1)[:, : len(names)]
+    w = dict(zip(names, w.T))
+    for b in [b for b in names if b.endswith("Distal")]:
+        w[b.replace("Distal", "Intermediate")] = w[b.replace("Distal", "Intermediate")] + w.pop(b)
+    grown = lambda q: (q - j[side + "Hand"]) * me.big + j[side + "Hand"]
+    palm = nails(me, side)[1]
+    a, b = j[side + "LowerArm"], j[side + "Hand"]
+    along = unit(b - a)
+    arm, hand_ = side + "LowerArm", side + "Hand"
+    fingers = sum(x for n, x in w.items() if any(q in n for q in ("Thumb", "Index", "Middle", "Ring", "Little")))
+    both = w[arm] + w[hand_]
+    k = ease(((v - b) @ along + 0.034) / 0.056)
+    k = np.maximum(k, np.clip(fingers * 4, 0, 1))
+    w[arm], w[hand_] = both * (1 - k), both * k
+    for n in ARM_END[2:]:
+        first, then = side + n + "Proximal", side + n + "Intermediate"
+        at, on, end = grown(j[first]), grown(j[then]), grown(j[side + n + "Distal"])
+        way = unit(unit(on - at) + unit(end - on))
+        both = w[first] + w[then]
+        e = v - on
+        thick = np.quantile(np.linalg.norm(e - np.outer(e @ way, way), axis=1)[(both > 0.6) & (np.abs(e @ way) < 0.004)], 0.5)
+        inside = np.clip(e @ palm / thick, -1, 1)
+        k = ease(e @ way / (thick * (1.25 + 0.45 * inside)) + 0.5)
+        w[first], w[then] = both * (1 - k), both * k
+    w = {b: x for b, x in w.items() if x.max() > 0.01}
+    return Given(v, normals(v, f), w)
 
 
 def hand(fig, me, side, paint, start=0.90, tris=1300, sheet="", worn=0.0, grain=None):
@@ -774,11 +948,13 @@ def hand(fig, me, side, paint, start=0.90, tris=1300, sheet="", worn=0.0, grain=
     v, f, used = p.piece(keep)
     k = np.clip(lower[used] * 1.6 - 0.5, 0, 1)[:, None]
     v = v * (1 - k) + ((v - w) * me.big + w) * k
-    v, f = finer(v, f, 1 if fig.lit == "drawn" else 3 if worn else 2)
+    fine, coarse = 1 if fig.lit == "drawn" else 3 if worn else 2, f
+    v, f = finer(v, f, fine)
+    bones = "body" if fig.lit == "drawn" else _hand_bones(me, side, v, f, coarse, used, fine)
     if worn:
         high, n = _worn_hand(me, side, v, f, worn)
         v = v + n * high[:, None]
-    fig.add(f"arm.{side[0]}", v, f, paint, bones="body", tris=tris, density=0.9, sheet=sheet, grain=grain)
+    fig.add(f"arm.{side[0]}", v, f, paint, bones=bones, tris=tris, density=0.9, sheet=sheet, grain=grain)
 
 
 def leg_path(me, side, down=0.62, rows=17):

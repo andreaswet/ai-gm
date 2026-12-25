@@ -54,25 +54,38 @@ def round_trunk(q, middle=(0.0, -0.03), radius=0.19):
     return np.arctan2(q[:, 0] - middle[0], -(q[:, 1] - middle[1])) * radius, q[:, 2]
 
 
+def beside(tree, at, way, step, q):
+    """The nearest place on lines that are stored as points `step` apart: (which point, place). Measured to the points
+    themselves, every line would turn into a row of beads."""
+    i = tree.query(q, workers=-1)[1]
+    t = np.clip(((q - at[i]) * way[i]).sum(1), -0.55 * step, 0.55 * step)
+    return i, at[i] + way[i] * t[:, None]
+
+
 class Along:
     """A chart for braids and bands: across is the distance from a line, along is the way along it."""
 
     def __init__(self, *lines):
-        at, how, start = [], [], 0.0
+        at, way, how, start = [], [], [], 0.0
         for line in lines:
             line = np.asarray(line, float)
             s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
             many = max(int(s[-1] / 0.001), 2)
             t = np.linspace(0, s[-1], many)
             at.append(np.stack([np.interp(t, s, line[:, k]) for k in range(3)], 1))
+            way.append(unit(np.gradient(at[-1], axis=0)))
             how.append(t + start)
             start += s[-1] + 1.0
-        self.at, self.how = np.concatenate(at), np.concatenate(how)
+        self.at, self.way, self.how = np.concatenate(at), np.concatenate(way), np.concatenate(how)
         self.tree = cKDTree(self.at)
 
+    def on(self, q):
+        """The nearest places on the lines, and which of their points these belong to."""
+        return beside(self.tree, self.at, self.way, 0.001, q)
+
     def __call__(self, q):
-        d, i = self.tree.query(q, workers=-1)
-        return d, self.how[i]
+        i, foot = self.on(q)
+        return np.linalg.norm(q - foot, axis=1), self.how[i] + ((foot - self.at[i]) * self.way[i]).sum(1)
 
     def field(self, q, n):
         """The same for a Seam."""
@@ -199,6 +212,7 @@ class Scratches:
             path[:, k] += line[rng.integers(0, len(line))] - path[0, k]
         t = np.arange(steps)[:, None] * step / length
         on = t < 1
+        self.way, self.step = unit(np.gradient(path, axis=0))[on], step
         self.at, self.wide = path[on], (thick * (0.35 + 0.65 * np.sin(np.pi * np.clip(t, 0, 1)) ** 0.6))[on]
         self.how = np.broadcast_to(rng.uniform(0.45, 1.0, len(at)), t.shape)[on]
         self.tree = cKDTree(self.at)
@@ -207,28 +221,33 @@ class Scratches:
         """0 to 1, how much of a line lies at these places."""
         if self.tree is None:
             return np.zeros(len(q))
-        d, i = self.tree.query(q, workers=-1)
-        return self.how[i] * np.exp(-((d / self.wide[i]) ** 2))
+        i, foot = beside(self.tree, self.at, self.way, self.step, q)
+        return self.how[i] * np.exp(-(((q - foot) ** 2).sum(1) / self.wide[i] ** 2))
+
+
+def large(q, seed=0.0, wide=0.13):
+    """0 to 1: a few large patches with a ragged edge, where years of use rubbed a thing."""
+    return ramped(cloudy(q / wide, seed) + 0.35 * cloudy(q / (0.3 * wide), seed + 1) + 0.12 * cloudy(q / (0.08 * wide), seed + 2), 0.18, 0.50)
 
 
 class Woven:
     """Cloth. size: width of a thread in metres. show: how much the threads stand out in colour. deep: and in height.
 
-    slub: how uneven the threads are. faded: the colour of worn places, worn: how much of it shows, on ridges, in rubbed
-    streaks and on single threads. seams: Seams on it, thread: the colour of their stitches. warp: how much the threads
-    along it stand out over those across. cross: how much crumpled lines show, as in thin crinkled cloth."""
+    Keep the threads faint: a painter leaves them out, and a regular grid over the strokes looks like a printed pattern.
+    slub: how uneven the threads are. faded: the colour of worn places, worn: how much of it shows, on ridges and in a few
+    large patches. seams: Seams on it, thread: the colour of their stitches. warp: how much the threads along it stand out
+    over those across."""
 
-    def __init__(self, chart, size=0.0019, show=0.20, deep=0.00012, slub=0.5, faded="#7a705a", worn=0.3, rough=0.92, seams=(), thread="#8a7a56", warp=0.6, streaks=90, seed=1):
+    def __init__(self, chart, size=0.0019, show=0.03, deep=0.00004, slub=0.5, faded="#7a705a", worn=0.3, rough=0.92, seams=(), thread="#8a7a56", warp=0.6, seed=1):
         self.chart, self.size, self.show, self.deep, self.slub, self.warp, self.seed = chart, size, show, deep, slub, warp, seed
-        self.faded, self.worn, self.rough, self.streaks = np.array(rgb(faded), float), worn, rough, streaks
+        self.faded, self.worn, self.rough = np.array(rgb(faded), float), worn, rough
         self.seams, self.thread = seams, np.array(rgb(thread), float)
 
     def __call__(self, q, n, c, guide):
-        rub = Scratches(q, n, np.random.default_rng(self.seed), self.streaks, (0.02, 0.09), (0.0015, 0.007), fork=0.0, step=0.002, sharp=0.0)
-        parts = [self._some(q[i : i + STEP], n[i : i + STEP], c[i : i + STEP], guide, rub) for i in range(0, len(q), STEP)]
+        parts = [self._some(q[i : i + STEP], n[i : i + STEP], c[i : i + STEP], guide) for i in range(0, len(q), STEP)]
         return tuple(np.concatenate(k) for k in zip(*parts))
 
-    def _some(self, q, n, c, guide, rub):
+    def _some(self, q, n, c, guide):
         u, v = self.chart(q)
         s, a = self.size, self.seed
         # no thread runs quite straight or is equally thick everywhere
@@ -243,11 +262,8 @@ class Woven:
         long = 0.5 * (patches(i, v / s / 40, a + 7) + patches(j, u / s / 40, a + 8)) - 0.5
         c = c * (1 + clear * self.show * (0.75 * (h - 1) + 0.9 * long))[:, None]
         bulge, open_, *_ = guide(q)
-        top = np.clip(h * 0.8, 0, 1)  # what rubs a cloth only reaches its raised threads
-        zone = patches(u / 0.045, v / 0.07, a + 9)
-        fleck = ramped(np.maximum(ends, 0.93 * runs), 0.74, 0.97) * ramped(zone, 0.45, 0.85)
-        worn = 1.2 * ramped(bulge, 0.006, 0.05) * (0.3 + 0.7 * zone) + 1.1 * rub(q) * (0.4 + 0.6 * ends) + 0.7 * fleck
-        c = c + (self.faded - c) * np.clip(self.worn * worn * (0.25 + 0.75 * top), 0, 0.75)[:, None]
+        area = large(q, a)
+        c = c + (self.faded - c) * np.clip(self.worn * (area + ramped(bulge, 0.006, 0.05) * (0.3 + 0.7 * area)), 0, 0.75)[:, None]
         high = self.deep * h * clear
         for seam in self.seams:
             cut, thread = seam(q, n)
@@ -268,26 +284,22 @@ class Leather:
         rng, s = np.random.default_rng(self.seed), self.size
         zone = lambda p: 0.12 + 0.88 * ramped(_noise(p / (0.031 * s) + self.seed)[:, 0] + 0.5 * _noise(p / (0.013 * s))[:, 1], -0.1, 0.75)
         lines = [
-            Scratches(q, n, rng, 5200 * self.much / s**2, (0.008 * s, 0.040 * s), (0.00026, 0.00065), fork=0.6, where=zone),
-            Scratches(q, n, rng, 22000 * self.much / s**2, (0.002 * s, 0.009 * s), (0.00020, 0.00048), fork=0.6, where=zone, step=0.0005),
+            Scratches(q, n, rng, 1600 * self.much / s**2, (0.012 * s, 0.055 * s), (0.00040, 0.00095), fork=0.6, where=zone),
+            Scratches(q, n, rng, 4000 * self.much / s**2, (0.004 * s, 0.014 * s), (0.00030, 0.00060), fork=0.6, where=zone, step=0.0005),
         ]
-        rub = Scratches(q, n, rng, 420 * self.worn / s**2, (0.010, 0.045), (0.0012, 0.0050), fork=0.0, step=0.0015, sharp=0.0)
-        parts = [self._some(q[i : i + STEP], c[i : i + STEP], guide, lines, rub, zone) for i in range(0, len(q), STEP)]
+        parts = [self._some(q[i : i + STEP], c[i : i + STEP], guide, lines) for i in range(0, len(q), STEP)]
         return tuple(np.concatenate(k) for k in zip(*parts))
 
-    def _some(self, q, c, guide, lines, rub, zone):
+    def _some(self, q, c, guide, lines):
         bulge, open_, *_ = guide(q)
-        fine, close = np.stack([cloudy(q / 0.0021, k) for k in (1, 2, 3)], 1), cloudy(q / 0.0009, 4)
-        bent = q + 0.010 * _noise(q / 0.019 + 5) + 0.0035 * _noise(q / 0.0061)  # so that no pattern shows
-        cloud = _noise(bent / 0.016 + 3)[:, 0] + 0.5 * _noise(bent / 0.0057)[:, 1] + 0.3 * fine[:, 0]
-        c = c + (self.dark - c) * (0.42 * ramped(cloud, -0.2, 0.9))[:, None]  # grease and dirt
-        raw = zone(q) * ramped(0.6 * fine[:, 1] + 0.5 * close - 0.5 * cloud, 0.15, 0.8)
-        raw = 0.45 * raw + 0.9 * rub(q) * ramped(fine[:, 2] + 0.7 * close, -0.35, 0.5) + 0.9 * ramped(bulge, 0.010, 0.06) * ramped(cloud, 0.9, -0.6)
+        close, wide = cloudy(q / 0.0009, 4), 0.09 * self.size
+        c = c + (self.dark - c) * (0.35 * large(q, self.seed + 5, wide))[:, None]  # grease and dirt
+        raw = 0.55 * large(q, self.seed + 9, wide) + 0.9 * ramped(bulge, 0.010, 0.06)
         c = c + (self.scuff - c) * np.clip(self.worn * raw, 0, 0.7)[:, None]
         long, short = (k(q) for k in lines)
         cut = np.maximum(long, 0.75 * short)
-        c = c + (self.crack - c) * (0.80 * cut)[:, None]
-        return c, -0.00016 * cut + 0.00004 * close + 0.00005 * fine[:, 0], np.clip(self.rough - 0.14 * ramped(bulge, 0.0, 0.05) + 0.18 * cut + 0.10 * raw + 0.05 * cloud, 0.25, 1)
+        c = c + (self.crack - c) * (0.45 * cut)[:, None]
+        return c, -0.00016 * cut + 0.00003 * close, np.clip(self.rough - 0.14 * ramped(bulge, 0.0, 0.05) + 0.18 * cut + 0.10 * raw, 0.25, 1)
 
 
 class Brass:
@@ -306,47 +318,59 @@ class Brass:
 
 
 class Braid:
-    """Gold braid: two rows of slanted threads that meet in the middle, worn thin in places. chart: see Along."""
+    """Gold braid as a painter sees it: a flat band in dabs of close tones, rubbed down to the thread in a few places.
+    No pattern of threads: it would turn into a zigzag that breaks at every corner."""
 
-    def __init__(self, chart, middle=0.0095, step=0.0042, bare="#7c4c22", worn=0.5, rough=0.62):
-        self.chart, self.middle, self.step, self.bare, self.worn, self.rough = chart, middle, step, np.array(rgb(bare), float), worn, rough
+    def __init__(self, bare="#7c4c22", worn=0.5, rough=0.62):
+        self.bare, self.worn, self.rough = np.array(rgb(bare), float), worn, rough
 
     def __call__(self, q, n, c, guide):
-        x, s = self.chart(q)
-        k = (s + 0.9 * np.abs(x - self.middle)) / self.step + 0.35 * patches(s / 0.02, x / 0.02)
-        h = np.abs(np.sin(np.pi * k)) ** 0.7
-        tone = patches(np.floor(k), x / 0.02, 3) * 2 - 1
-        gone = self.worn * ramped(patches(s / 0.016, x / 0.006, 5) * 0.6 + patches(s / 0.004, x / 0.0025, 6) * 0.5, 0.58, 0.85)
-        c = c * (0.80 + 0.28 * h + 0.07 * tone)[:, None]
-        c = c + (self.bare - c) * np.clip(gone + 0.35 * (1 - h) ** 2, 0, 0.8)[:, None]
-        return c, 0.00035 * h - 0.0002 * gone, np.full(len(q), self.rough) + 0.2 * gone
+        gone = self.worn * large(q, 5, 0.07)
+        c = c * (1 + 0.07 * cloudy(q / 0.016, 3))[:, None]
+        c = c + (self.bare - c) * (0.8 * gone)[:, None]
+        return c, -0.0002 * gone, self.rough + 0.2 * gone
 
 
 class Weathered:
-    """Skin of hands that hauled ropes. veins, tendons: lines of points; joints: (place, way of the finger, radius) of its knuckles.
+    """Skin of hands that hauled ropes. veins, tendons, folds: lines of points; joints: (place, way of the finger, radius, way its back
+    faces) of its knuckles; nails: from human.nails().
 
-    back: which way the back of the hand faces. Lines and creases only show there."""
+    back: which way the back of the hand faces. Veins and tendons only show there, the folds only in the palm."""
 
-    def __init__(self, veins, tendons, joints, back, vein="#7d6a58", crease="#7c3f28"):
+    def __init__(self, veins, tendons, joints, back, folds=(), nails=(), vein="#7d6a58", crease="#7c3f28"):
+        self.folds, self.nails = Along(*folds) if len(folds) else None, nails
         self.veins, self.tendons = Along(*veins), Along(*tendons)
         self.joints, self.back, self.vein, self.crease = joints, unit(np.asarray(back, float)), np.array(rgb(vein), float), np.array(rgb(crease), float)
 
     def __call__(self, q, n, c, guide):
         on = ramped(n @ self.back, 0.0, 0.5)
-        flat = lambda lines, p: np.linalg.norm((lambda e: e - np.outer(e @ self.back, self.back))(p - lines.at[lines.tree.query(p, workers=-1)[1]]), axis=1)
+        flat = lambda lines, p: np.linalg.norm((lambda e: e - np.outer(e @ self.back, self.back))(p - lines.on(p)[1]), axis=1)
         blue = np.exp(-((flat(self.veins, q + 0.0012 * _noise(q / 0.006)) / 0.0017) ** 2)) * on
-        cord = np.exp(-((flat(self.tendons, q) / 0.0030) ** 2)) * on
-        lines = np.zeros(len(q))
-        for at, way, r in self.joints:  # rings of fine folds over each joint, closest in its middle
+        cord = np.exp(-((flat(self.tendons, q) / 0.0044) ** 2)) * on
+        lines, rng = np.zeros(len(q)), np.random.default_rng(int(abs(self.back[0]) * 1e6) + (self.back[0] > 0))
+        for at, way, r, out in self.joints:  # rings of fine folds over each joint, closest in its middle, no two joints alike
+            much, wide, step, shift = rng.uniform(0.45, 1.0), rng.uniform(0.55, 0.90), rng.uniform(0.26, 0.44), rng.uniform(-0.2, 0.2)
             e = q - at
             t, off = e @ way, np.linalg.norm(e - np.outer(e @ way, way), axis=1)
-            near = np.exp(-((t / (0.75 * r)) ** 2)) * (off < 1.8 * r)
-            wave = t + 0.0009 * _noise(q / 0.004)[:, 0]
-            lines = np.maximum(lines, near * ramped(np.abs(np.sin(np.pi * wave / (0.30 * r))), 0.45, 0.05))
-        lines = lines * on
+            near = np.exp(-((t / (wide * r)) ** 2)) * (off < 1.8 * r) * ramped(n @ out, 0.05, 0.6) * much
+            wave = t + (0.0014 * _noise(q / 0.004 + 9 * shift)[:, 0] + shift * r)
+            lines = np.maximum(lines, near * ramped(np.abs(np.sin(np.pi * wave / (step * r))), 0.45, 0.05))
+        fold = np.zeros(len(q))
+        if self.folds is not None:
+            fold = np.exp(-((flat(self.folds, q + 0.0010 * _noise(q / 0.007)) / 0.0011) ** 2)) * ramped(-(n @ self.back), 0.2, 0.6)
         web = ramped(np.abs(cloudy(q / 0.0024) + 0.5 * cloudy(q / 0.0012, 1)), 0.14, 0.0)  # the fine net of old skin
         spot = ramped(cloudy(q / 0.0052, 2) + 0.5 * cloudy(q / 0.0021, 3), 0.62, 0.95) * on  # and the spots of the sun
         c = c + (self.vein - c) * (0.30 * blue)[:, None]
         c = c * (1 + 0.10 * cord)[:, None]
-        c = c + (self.crease - c) * np.clip(0.42 * lines + 0.09 * web + 0.24 * spot, 0, 0.7)[:, None]
-        return c, 0.0011 * blue + 0.0016 * cord - 0.0006 * lines - 0.00007 * web, np.full(len(q), 0.62) - 0.06 * cord
+        c = c + (self.crease - c) * np.clip(0.36 * lines + 0.09 * web + 0.24 * spot + 0.45 * fold, 0, 0.7)[:, None]
+        high, rough = 0.0010 * blue + 0.0009 * cord - 0.0004 * lines - 0.00007 * web - 0.0007 * fold, 0.62 - 0.06 * cord
+        for at, out, way, wide in self.nails:  # rounded across, set into the skin, paler at its free edge
+            e = q - at
+            a, b = e @ way / 0.0082, e @ np.cross(way, out) / wide
+            near = (n @ out > 0.1) & (np.abs(e @ out) < 0.010) & (np.abs(a) < 1.6) & (np.abs(b) < 1.6)
+            r = (np.abs(a[near]) ** 3 + np.abs(b[near]) ** 3) ** (1 / 3)
+            plate = ramped(-r, -1.02, -0.92)
+            high[near] += plate * 0.0011 * (1 - 0.8 * np.minimum(np.abs(b[near]), 1) ** 2) - 0.0008 * np.exp(-(((r - 1.05) / 0.09) ** 2))
+            c[near] = c[near] * (1 + plate * (0.10 * ramped(a[near], 0.55, 0.9) - 0.10 * np.abs(b[near])))[:, None]
+            rough[near] -= 0.18 * plate
+        return c, high, rough

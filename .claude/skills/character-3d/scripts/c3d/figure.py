@@ -18,7 +18,8 @@ from PIL import Image
 from scipy import ndimage as nd
 from scipy.spatial import cKDTree
 
-from .shapes import normals, vec
+from .rig import Sewn
+from .shapes import evenly, normals, shorter, vec
 from .strokes import Guide
 
 FOLD = 0.42  # how much less open the side of a fold is than the cloth around it
@@ -111,7 +112,7 @@ def soft_normals(v, f, rounds):
 class Part:
     def __init__(self, name, v, f, paint, **k):
         self.name, self.v, self.f, self.paint = name, np.asarray(v, float), np.asarray(f), paint
-        self.detail = k.pop("detail", None)  # (vertices, normals) of the sculpted version
+        self.detail = k.pop("detail", None)  # (vertices, normals, faces) of the sculpted version
         self.density = k.pop("density", 1.0)  # share of the texture, 1 = normal, or a function of the points
         self.sharp = k.pop("sharp", None)  # edges steeper than this many degrees stay hard
         self.metal = k.pop("metal", 0.0)
@@ -168,7 +169,19 @@ class Figure:
         self.pics, self.parts, self.rig, self.fine, self.pages = pictures, [], None, fine, pages or {}
         self.lit = "drawn"  # "real": light comes from the shapes alone, not from drawn folds
         self.dirt = 0.0  # how much darker corners are, where dust and grease gather
+        self.cut = ()  # sheets with loose ends: the fourth channel of their colours says where the surface is
         self.broad = ()  # sheets whose strokes are laid at half the resolution: the grain over them keeps every point, and it takes a quarter of the time
+
+    def bend_together(self, most=0.03, near=0.026):
+        """A braid and the cloth it is sewn to must bend at the same places, or in a swinging coat the cloth shows through it.
+        So neither may have long faces along the seam. Thinned parts have them, above all in the light copy."""
+        for p in [p for p in self.parts if isinstance(p.bones, Sewn) and len(p.bones.line) > 1]:
+            tree, cloth = cKDTree(p.bones.line), {n + k for n in p.bones.to for k in ("", "_lining", "_inside", "_hem")}
+            for q in self.parts:
+                if (q is p or q.name in cloth) and not q.morphs and q.marks is None and q.normal is None and q.uv is None:
+                    v, f = shorter(q.v, q.f, most, lambda x, tree=tree: tree.query(x)[0] < near)
+                    if len(v) > len(q.v):
+                        q.v, q.f = v, np.c_[f, f[:, 2:]]  # as read() gives triangles
 
     def add(self, name, v, f, paint, quads=None, tris=None, mirror=False, soften=0, light=None, spare=None, rounds=0, **k):
         """quads or tris: size of the light version. mirror: also make the other side.
@@ -187,7 +200,7 @@ class Figure:
         if quads or tris:
             whole = np.asarray(v, float)
             if k.get("detail") is None:
-                k["detail"] = (whole, soft_normals(v, f, soften) if light is None else light.at(whole))
+                k["detail"] = (whole, soft_normals(v, f, soften) if light is None else light.at(whole), f)
             v, f = to_quads(v, f, quads * self.fine) if quads else to_tris(v, f, tris * self.fine, spare)
             if k.get("morphs"):
                 d, j = cKDTree(whole).query(v, k=3)
@@ -205,7 +218,7 @@ class Figure:
             if p.v[:, 0].mean() < 0:
                 q.name, p.name = p.name, q.name
             if q.detail is not None:
-                q.detail = (q.detail[0] * m, q.detail[1] * m)
+                q.detail = (q.detail[0] * m, q.detail[1] * m, *q.detail[2:])
             q.morphs = {a: d * m for a, d in p.morphs.items()}
             if isinstance(p.bones, dict):
                 q.bones = {flip(b): w for b, w in p.bones.items()}
@@ -461,6 +474,7 @@ def fill(image, mask, reach=12):
 def assemble(fig, name, height, top=None, size=2048, folds=1.0, occlude=True, folder="."):
     """Join the parts, unwrap, paint, and return the Blender object. top: figure height in units."""
     t0 = time.time()
+    fig.bend_together()
     scale = height / (top or max(p.v[:, 2].max() for p in fig.parts))
     vs, fs, part, nrm, k = [], [], [], [], 0
     for i, p in enumerate(fig.parts):
@@ -526,7 +540,7 @@ def assemble(fig, name, height, top=None, size=2048, folds=1.0, occlude=True, fo
         jobs.append(lambda i=i, big=big: bake(fig, flat, part, big, folds, open_[i], files[i], kind == i, occlude))
     fills = side_by_side(jobs, [big * big for big in sizes])
     for i, file in enumerate(files):
-        me.materials[i] = material(file)
+        me.materials[i] = material(file, sheets[i] in fig.cut)
     o["texture_fill"] = float(np.mean(fills))
     print(f"  painted, {time.time() - t0:.0f}s")
     return o, scale
@@ -657,14 +671,17 @@ def bake(fig, flat, part, size, folds, open_, file, mine, occlude):
     throat = np.zeros(len(texel), np.float32)
     drawn = np.zeros(len(texel), np.float32)  # folds the artist drew: they also fall into shadow a little earlier
     high = np.zeros(len(texel), np.float32)  # fine height in metres: strokes, pores, seams
-    paint_ = np.full(len(texel), 0.5, np.float32)  # 0 to 1, another number for every stroke: the edge of a shadow breaks up along them
+    paint_ = np.full(
+        len(texel), 1.0 if any(p.sheet in fig.cut for p, k in zip(fig.parts, np.bincount(pid, minlength=len(fig.parts))) if k) else 0.5, np.float32
+    )  # 0 to 1, another number for every stroke: the edge of a shadow breaks up along them
     for i, p in enumerate(fig.parts):
         m = np.flatnonzero(pid == i)
         if not len(m):
             continue
         q, fine = pos[m], n[m]
         if p.detail is not None:
-            tree, facing_ = cKDTree(p.detail[0]), np.asarray(p.detail[1], np.float32)
+            spread, facing_ = evenly(*p.detail) if len(p.detail) > 2 else p.detail
+            tree, facing_ = cKDTree(spread), np.asarray(facing_, np.float32)
             f2 = np.empty_like(fine)
             for k in range(0, len(q), 500_000):  # all at once would take 400 bytes for every point of the page
                 some = slice(k, k + 500_000)
@@ -737,7 +754,7 @@ def bake(fig, flat, part, size, folds, open_, file, mine, occlude):
     if fig.lit == "drawn":
         orm[:, 0] = np.minimum(orm[:, 0], np.maximum(orm[:, 0] * (1 - FOLD * deep), 0.575))
         orm[:, 0] *= 1 - 0.6 * drawn
-    orm[:, 0] *= 1 - 0.5 * throat
+    orm[:, 0] = np.maximum(orm[:, 0] * (1 - 0.5 * throat), 0.2)  # some light finds its way everywhere: nothing is a black hole
     mask = mask.reshape(size, size)
     for key, a in (("colour", np.c_[col, paint_ * 255]), ("normal", unit(tang) * 127.5 + 127.5), ("surface", orm * 255)):
         im = np.zeros((size * size, a.shape[1]), np.float32)
@@ -748,7 +765,8 @@ def bake(fig, flat, part, size, folds, open_, file, mine, occlude):
     return float(mask.mean())
 
 
-def material(file):
+def material(file, cut=False):
+    """cut: the fourth channel of the colours says where the surface is, for the loose ends of hair and cloth."""
     m = bpy.data.materials.new(os.path.basename(file))
     m.use_nodes = True
     nodes, links = m.node_tree.nodes, m.node_tree.links
@@ -760,7 +778,15 @@ def material(file):
         t.image.colorspace_settings.name = space
         return t.outputs[0]
 
-    links.new(tex("colour", "sRGB"), b.inputs["Base Color"])
+    colour = nodes.new("ShaderNodeTexImage")
+    colour.image = bpy.data.images.load(f"{file}_colour.png")
+    colour.image.colorspace_settings.name = "sRGB"
+    links.new(colour.outputs[0], b.inputs["Base Color"])
+    if cut:
+        whole = nodes.new("ShaderNodeMath")
+        whole.operation = "ROUND"
+        links.new(colour.outputs[1], whole.inputs[0])
+        links.new(whole.outputs[0], b.inputs["Alpha"])
     nm = nodes.new("ShaderNodeNormalMap")
     links.new(tex("normal", "Non-Color"), nm.inputs["Color"])
     links.new(nm.outputs[0], b.inputs["Normal"])

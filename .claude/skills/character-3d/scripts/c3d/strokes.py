@@ -88,6 +88,7 @@ class Painted:
     colour: a function of (points, normals) -> colours, instead of the ramp, for skin.
     drift: (colour, share): single strokes lean towards this other colour, up to that share.
     ridge: how much lighter the paint is where it gathers along the side of a stroke.
+    torn: how much the edge of a shadow breaks up along the strokes; little on skin, or a nose gets dark dabs.
     bristles: how much the single hairs of the brush show. thick: height of the paint in metres.
     """
 
@@ -116,11 +117,13 @@ class Painted:
         loose=0.07,
         bend=0.03,
         ridge=0.0,
+        torn=1.0,
     ):
         self.ramp, self.long, self.wide, self.way, self.follow, self.form, self.vary = Ramp(ramp), long, wide, way, follow, form, vary
         self.accents, self.bristles, self.thick, self.value, self.colour, self.middle, self.soft, self.crisp, self.seed = accents, bristles, thick, value, colour, middle, soft, crisp, seed
         self.tint, self.lean = np.array(rgb(tint[0]), float), tint[1]
         self.patch, self.planes, self.loose, self.bend, self.ridge = patch or long * 1.6, planes, loose, bend, ridge
+        self.torn = torn
         self.drift = drift and (np.array(rgb(drift[0]), float), drift[1])
 
     def seen(self, q, n, guide):
@@ -134,6 +137,7 @@ class Painted:
     def __call__(self, p, n, guide):
         rng = np.random.default_rng(self.seed)
         p = np.asarray(p, float)
+        self.pitch = float(np.median(np.linalg.norm(np.diff(p[:200_000], axis=0), axis=1))) if len(p) > 1 else 0.0  # from one point of the page to the next: a finer line would break into dots
         c = np.zeros((len(p), 3))
         mark, high = np.zeros(len(p)), np.zeros(len(p))
         layers = [  # spacing, length, width (shares of the middle stroke), opacity, share of the places used, kind
@@ -141,7 +145,7 @@ class Painted:
             (0.95, 1.15, 1.6, 0.90, 1.0, "body"),
             (0.90, 0.95, 1.0, 0.85, 0.55, "body"),
             (0.85, 0.70, 0.70, 0.90, self.accents, "accent"),
-            (0.85, 0.55, 0.11, 0.70, self.accents * 0.5, "line"),
+            (0.85, 0.60, 0.18, 0.60, self.accents * 0.3, "line"),
         ]
         some = p[:: max(len(p) // 1_500_000, 1)]  # places for strokes snap to points of the page: some of them are enough
         whole, near = np.arange(len(p))[:: max(len(p) // 1_500_000, 1)], cKDTree(some)
@@ -186,7 +190,7 @@ class Painted:
             tone = tone * (1 - low) + self.tint * low
             size = np.exp(rng.normal(0, 0.28, (len(at), 2))) * [long * self.long, wide * self.wide]
             self._lay(p, n, at, up, way, tone, size, cover, kind == "ground", c, mark, high, rng)
-        return np.clip(c, 0, 255), np.zeros(len(p), np.float32), LIGHT["front"], np.c_[high, np.clip(0.5 + mark, 0, 1)]
+        return np.clip(c, 0, 255), np.zeros(len(p), np.float32), LIGHT["front"], np.c_[high, np.clip(0.5 + self.torn * mark, 0, 1)]
 
     def _lay(self, p, n, at, up, way, tone, size, cover, solid, c, mark, high, rng):
         """Lay strokes over what is there. Later numbers lie on top."""
@@ -196,7 +200,9 @@ class Painted:
         tree = cKDTree(at)
         k = min(26, len(at))
         reach = np.quantile(size[:, 0], 0.98) * 0.62
-        hair = max(self.wide * 0.085, 0.00055)  # width of one bristle
+        hair = max(self.wide * 0.085, 0.00055, self.pitch)  # width of one bristle
+        soft, band = max(self.soft, 0.5 * self.pitch), max(0.0011, 0.8 * self.pitch)
+        size = np.maximum(size, 1.5 * self.pitch)
         for s in range(0, len(p), 150_000):
             q, m = p[s : s + 150_000], n[s : s + 150_000]
             d, j = tree.query(q, k=k, distance_upper_bound=reach, workers=-1)
@@ -220,7 +226,7 @@ class Painted:
                 # every bristle starts and stops a little elsewhere
                 a = u / half + (r - 0.5) * 0.12 + skew[i] * x / np.maximum(size[i, 1], 1e-6)
                 wide = size[i, 1] / 2 * np.interp(a, [-1, -0.85, -0.3, 0.5, 1], [0.70, 0.95, 1.0, 0.90, 0.45])
-                cut = np.clip(0.5 + (wide - np.abs(x)) / (2 * self.soft), 0, 1) * np.clip((1 - np.abs(a)) / 0.10, 0, 1)
+                cut = np.clip(0.5 + (wide - np.abs(x)) / (2 * soft), 0, 1) * np.clip((1 - np.abs(a)) / 0.10, 0, 1)
                 cut *= ((m[on] * up[i]).sum(1) > 0.25) * (np.abs(off) < half * 0.7)
                 dry = np.clip((a - 0.25) / 0.75, 0, 1)  # it runs dry towards its end
                 cut = cut * np.where(r < dry * 0.75, 0.30, 1.0) * cover
@@ -229,7 +235,7 @@ class Painted:
                     continue
                 g, i, r, cut, x, wide = on[hit] + s, i[hit], r[hit], cut[hit], x[hit], wide[hit]
                 left = np.clip(1 - (wide - x) / (hair * 1.6), 0, 1)  # paint gathers along one side
-                gathered = 0.0 if solid else self.ridge * np.clip(own[i] / 48.5 - 1, 0, 1) * np.clip(1 - np.abs(wide - x - 0.0009) / 0.0011, 0, 1) * (r > 0.12)  # on half of the strokes
+                gathered = 0.0 if solid else self.ridge * np.clip(own[i] / 48.5 - 1, 0, 1) * np.clip(1 - np.abs(wide - x - 0.8 * band) / band, 0, 1) * (r > 0.12)  # on half of the strokes
                 rim = np.clip(1 - (wide - np.abs(x)) / (hair * 2.2), 0, 1)
                 col_ = tone[i] * (1 + self.bristles * (r - 0.5 + 0.9 * left))[:, None] * (1 + np.multiply.outer(gathered * np.ones(len(r)), DRY))
                 c[g] += (col_ - c[g]) * cut[:, None]

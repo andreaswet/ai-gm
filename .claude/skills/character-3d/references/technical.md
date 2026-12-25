@@ -41,7 +41,7 @@ Godot makes the farther levels itself and picks one by size on screen.
 
 Moves can be shared between figures in Godot by its retargeting, as the bones have the standard names. We store them in each file instead, because cloth and tails swing differently on each body. That costs about 1 MB per figure.
 
-**Weapons and gear** are own files: `weapons.py` makes sword, short sword, axe, spear, bow and arrow. A bow has a face-shape-like slider `drawn`. For hats, bags and shields use the hanging places. Armour that bends with the body has to be a part of the recipe.
+**Weapons and gear** are own files. `weapons.py OUT` makes the plain sword, short sword, axe, spear, bow and arrow. `weapons.py OUT cutlass pistol boarding_axe knife` makes the painted ones of pirates and sailors (`c3d/arms.py`), with `--light` for browsers: 3,000 to 10,000 triangles and pages of 512 in place of 7,000 to 22,000 and 2048. A bow has a slider `drawn`, the pistol a slider `fired`: 0 is cocked, 1 is after the shot. For hats, bags and shields use the hanging places. Armour that bends with the body has to be a part of the recipe.
 
 ## Known traps in Godot
 

@@ -108,13 +108,32 @@ D-236 allows a whole fight 3 million triangles in a browser. So the light copy f
 
 Thin things need the size of a point on the page: a line narrower than that breaks into dots. `strokes` and `wear` take care of their own.
 
+## Weapons and other small things
+
+`c3d/arms.py` is the example. What it taught:
+
+- **Trace the real one.** Give the outline of a good museum picture in its own pixels, with one number for the size of a pixel. The traced pistol had the right outline at once. The cutlass guard, made up from several, was rebuilt again and again.
+- **A picture of the other side is worth as much.** The brass plate and the belt hook were wrong until they were traced too.
+- Outlines go through `rounded()`, or every corner of the tracing shows.
+- Small things need `fig.reach = 0.005`: ridges and hollows are looked for closer by.
+- **Bright blades.** Real old iron vanishes against a dark coat from the fight camera. Steel is painted lighter than it is, with `metal` under 0.5 and a wide pale edge.
+- **A grip is measured in the fist, not in the museum.** The captain needs a grip of 14 cm. Look at it from four sides in the hand, for a guard that cuts into fingers.
+- Screws are turned, with a slot laid on. Cut out of a solid and thinned, a slot tears.
+- Thin wire is made in lengths of less than 300 faces, or the light copy thins it away.
+- Look at every joint from above, below, behind and along the blade. That showed a guard cut flat by the edge of its box, and a ramrod that ended in the air.
+
 ## Not solved yet
 
-The critic found these on the captain, and they stayed because he is a test piece. Solve them on the next character that has one:
+The critic's list from the captain, most harmful first. He is a test piece, so it was not worked off on him. **The first character of the real game starts from it.**
 
-- **A tied cloth.** His sash ends in a ribbed lump with thin sheets under it. On the sheet every band runs into the knot and out of it again.
-- **Turned-back cuffs** are open behind, with a corner on both edges. His are closed tubes.
-- **Boots:** measure how far apart their tops stand in the picture, and set the trouser legs in the middle of them.
-- **Hair over ears:** the rim of the ear must stay readable.
-- **A collar seen from behind** needs cloth under it all round. Beside his neck a sliver of sky shows between collar and shoulder.
-- **Skin in the shade** came out darker and redder than painted. Measure it with `compare.py` before the full build.
+1. **Nothing comes through cloth, and no cloth has holes, in any move.** Good when no scrap, shard or hole shows in coat, shirt or trim, in every picture of every move, from all sides, in both copies. The holes in the gold band came with the cure for the leg that came through the coat, so look there first.
+2. **The collar stays on the neck.** Good when no sky shows between collar, shirt and neck while he is hit or falls. It needs cloth under it all round.
+3. **A hand that touches the body lies on it.** Good when all fingers of a hand on the hip are whole and visible from behind. A long sword handle must not cut into the little finger, and the thumb closes round it.
+4. **Hair and beard keep their light far away.** Good when at 100 pixels tall they are a calm shape, about as light as close up, by day and at dusk. The same for skin in the shade: measure it with `compare.py` before the full build.
+5. **The beard in the light copy.** Good when no bare patch or edge shows under it at face distance.
+6. **Hair in soft clumps, not in ribbed bands.** Good when no lock has parallel grooves from end to end, no end is cut off and no bend is a corner. The rim of the ear stays readable.
+7. **No beads on cloth in low sun.** Good when at dusk every fold of a hanging cloth is one smooth ridge.
+8. **Folds in the shape and not only in the paint.** Good when the plain grey shape shows pull folds at chest, armpit and buttons.
+9. **Small things at the face.** Good when a row of teeth shows in an open mouth, no hair floats beside it and no line traces the nose.
+
+Older ones, for characters that have such a thing: a **tied cloth** where every band runs into the knot and out again; **turned-back cuffs** that are open behind; **boots** whose tops stand as far apart as in the picture, with the trouser legs in the middle of them.

@@ -327,6 +327,7 @@ func _walk(who: Figure, squares: Array) -> void:
 		if not (squares[int(gone)] + squares[int(gone) + 1]).contains("/"):
 			spot.y = ground.height_at(spot.x, spot.z)
 		who.position = spot
+		ground.tread(who.id, spot)
 		who.face(to)
 		await get_tree().process_frame
 	who.position = spots[-1]

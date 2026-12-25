@@ -81,6 +81,8 @@ def test_the_wounded_can_still_be_treated(rs):
     state = _state(rs)
     state["entities"]["ann"]["hp"] = 1
     state["entities"]["ann"]["max_hp"] = 5
+    assert rs.panel("ann", state).buttons[-1].id == "prize:scuttle"  # with nothing to do it with
+    state["entities"]["ann"]["items"] = {"bandages": 1}
     assert rs.panel("ann", state).buttons[-1].id == "treat"
 
 

@@ -3600,7 +3600,7 @@ class TurnPipeline:
             slots = captain_slots(state, story_and_turn(self.memory, turn - 1)[0])
             text = self._prep_text(self.prompts.captain, slots, CAPTAIN_SCHEMA, turn, calls)
             deltas, bad = risen_deltas(text, state, day, dice)
-        elif days := days_due(state, day):
+        elif (days := days_due(state, day)) is not None:
             party = party_weight(state, self.ruleset, pcs)
             size = self.ruleset.clock_units()[-1].size
             story = story_and_turn(self.memory, turn - 1)[0]

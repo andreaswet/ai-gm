@@ -1,8 +1,9 @@
 """What the captains do offstage, decided by the game master model (D-372, issue #1202).
 
-Every few of the plans' days one call gets every captain as code keeps them: means, temper,
-wish, aim, feelings, what they remember and what they know. It answers with a handful of
-developments: who did what, why, how it turned out and what it changed. No dice are rolled.
+Every few of the plans' days, or every so many turns (D-381), one call gets every captain as
+code keeps them: means, temper, wish, aim, feelings, what they remember and what they know. It
+answers with a handful of developments: who did what, why, how it turned out and what it
+changed. No dice are rolled.
 
 Code keeps the facts. It refuses a whole development, with the reason logged, when it names
 somebody who is dead, busy with the party or unknown, when a captain acts on a deed they can't
@@ -75,7 +76,7 @@ from aigm.pipeline.errands import ERRAND
 from aigm.pipeline.extraction import HOME, LAST_PLACE
 from aigm.pipeline.jobs import jobs
 from aigm.pipeline.minds import KNOWS_PLAYER
-from aigm.pipeline.pace import GENTLE, pace
+from aigm.pipeline.pace import FULL, GENTLE, pace
 from aigm.pipeline.relations import relationship, start
 from aigm.pipeline.works import PLAYER, paid, paid_in, unfinished
 from aigm.ruleset import JSON, StateDelta
@@ -83,6 +84,10 @@ from aigm.ruleset import JSON, StateDelta
 ROLE = "developments"
 CYCLE = 3
 """Days between two calls. Time that passes at once is one call, however long."""
+TURNS = {FULL: 25, GENTLE: 50}
+"""Turns between two calls, when fewer days pass, by the plot's pace; never while it is off."""
+RETRY_TURNS = 5
+"""Turns before a failed call is tried again on the same day."""
 REALMS = "nations"
 """The answer's field for a war begun or a peace made: one a call (D-376)."""
 MOST = 10
@@ -95,6 +100,8 @@ ENTRANCES_KEPT = 6
 SIGNS_KEPT = 12
 LOST = "lost"
 """On the captains' record: how many dead the model has been told of."""
+CALLS = "calls"
+"""On the captains' record: how many calls code could read, so that old faces take turns."""
 FACES = 12
 """How many who remember a hero, and are no captains, one call is told of."""
 WORD_DAYS = 6
@@ -236,14 +243,19 @@ DEVELOPMENTS_SCHEMA: JSON = {
 }
 
 
-def days_due(state: GameState, day: int) -> int:
-    """The days the captains have still to live, once a cycle is full; 0 when it isn't, when
-    there is nobody, or when today's call has already failed."""
-    record = record_of(state)
+def days_due(state: GameState, day: int) -> int | None:
+    """The days the captains have still to live, once a cycle of days or of turns is full;
+    ``None`` when neither is, when there is nobody, or just after a call that failed. An evening
+    of play may pass within one day, so 0 is a fair answer (D-381)."""
+    record, turns = record_of(state), TURNS.get(pace(state))
     since = record.get("day")
-    if since is None or not (captains(state) or light(state)) or record.get("tried") == day:
-        return 0
-    return day - since if day - since >= CYCLE else 0
+    if since is None or not (captains(state) or light(state)):
+        return None
+    failed = record.get("failed")
+    if record.get("tried") == day and (failed is None or state.turn - failed < RETRY_TURNS):
+        return None
+    full = turns is not None and state.turn - record.get("turn", 0) >= turns
+    return max(0, day - since) if full or day - since >= CYCLE else None
 
 
 def most(days: int) -> int:
@@ -273,7 +285,7 @@ def _with(state: GameState, pcs: Collection[str]) -> set[str]:
     return {*state.scene.present, *pcs}
 
 
-def faces(state: GameState, pcs: Collection[str], day: int) -> list[str]:
+def faces(state: GameState, pcs: Collection[str]) -> list[str]:
     """Those who are no captains and remember a hero for something, away from the party. They
     take turns, so that nobody is forgotten, however long ago it was."""
     found = [
@@ -287,13 +299,13 @@ def faces(state: GameState, pcs: Collection[str], day: int) -> list[str]:
         and stays_at(state, eid) is None
         and _open(state, eid)
     ]
-    turn = day // CYCLE * FACES % len(found) if len(found) > FACES else 0
+    turn = record_of(state).get(CALLS, 0) * FACES % len(found) if len(found) > FACES else 0
     return [*found[turn:], *found[:turn]][:FACES]
 
 
-def _of_player(state: GameState, pcs: Collection[str], day: int) -> dict[str, tuple[str, JSON]]:
+def _of_player(state: GameState, pcs: Collection[str]) -> dict[str, tuple[str, JSON]]:
     """What captains and old faces remember of the player, by an ID for the call."""
-    who = [*captains(state), *faces(state, pcs, day)]
+    who = [*captains(state), *faces(state, pcs)]
     rows = [(c, m) for c in who for m in deeds.fitting(state, _open(state, c))]
     return {f"p{n}": row for n, row in enumerate(rows, 1)}
 
@@ -414,7 +426,7 @@ def development_slots(
             who = f"known so far to {', '.join(d['knows'])}"
         told.append(f"- {d['id']} ({day - d['day']} days ago, {who}): {d['what']}")
     player = []
-    thinks = {c: relationship(state, c) for c in (*known, *faces(state, pcs, day))}
+    thinks = {c: relationship(state, c) for c in (*known, *faces(state, pcs))}
     thinks |= {c: r.get(RELATIONSHIP) for c, r in unknown.items()}
     for c, rel in thinks.items():
         if rel is not None:
@@ -425,7 +437,7 @@ def development_slots(
         f"- {p}: {c} remembers {deeds.hero_name(state, m)} for "
         f"{'a good turn' if m.get('good') else 'a wrong'}, "
         f'{(state.clock - m["at"]) // day_size} days ago: "{m["what"]}"'
-        for p, (c, m) in _of_player(state, pcs, day).items()
+        for p, (c, m) in _of_player(state, pcs).items()
     ]
     world = []
     held = nations({e.id: e.attrs for e in state.entities.values()})
@@ -441,7 +453,7 @@ def development_slots(
         if w.get("gave")
     ]
     return {
-        "days": str(days),
+        "days": str(days) if days else "0, only some hours",
         "most": str(most(days)),
         "captains": "\n".join(lines),
         "deeds": "\n".join(told) or "(nothing yet: these are the first)",
@@ -457,7 +469,7 @@ def development_slots(
         "mood": _mood(state, pcs, day, mix),
         "faces": "\n".join(
             f"- {f}: {captains_name(state, f)}, {state.entities[f].attrs.get('label') or 'known'}"
-            for f in faces(state, pcs, day)
+            for f in faces(state, pcs)
         )
         or "(nobody)",
         "coming": "\n".join(
@@ -773,7 +785,8 @@ def development_deltas(
         data = None
     rows = data.get(ROLE) if isinstance(data, dict) else None
     if not isinstance(rows, list):
-        return [keep_delta(state, {**record, "tried": day})], [(text, f"{ROLE} must be a list")]
+        failed = {**record, "tried": day, "failed": state.turn}
+        return [keep_delta(state, failed)], [(text, f"{ROLE} must be a list")]
     known, unknown = captains(state), light(state)
     everyone = {
         c: {
@@ -784,7 +797,7 @@ def development_deltas(
         for c, r in known.items()
     }
     everyone |= {c: copy.deepcopy(r) for c, r in unknown.items()}
-    remembering = [*known, *faces(state, pcs, day)]
+    remembering = [*known, *faces(state, pcs)]
     thinks = {c: rel for c in remembering if (rel := relationship(state, c)) is not None}
     thinks |= {c: r[RELATIONSHIP] for c, r in unknown.items() if RELATIONSHIP in r}
     world = _World(
@@ -793,7 +806,7 @@ def development_deltas(
         copy.deepcopy(record.get(DEEDS, [])),
         record.get("count", 0),
         1 + days // 30,
-        _of_player(state, pcs, day),
+        _of_player(state, pcs),
         set(near(state, pcs)),
         places(state, pcs),
         {(p, w["id"]): w["price"] - paid(w) for p, w in unfinished(state) if w.get("gave")},
@@ -802,8 +815,7 @@ def development_deltas(
         far=MOST if not record.get("count") else _far(days),
         thinks=dict(thinks),
         faces={
-            f: {"name": captains_name(state, f), HOME: _home(state, f)}
-            for f in faces(state, pcs, day)
+            f: {"name": captains_name(state, f), HOME: _home(state, f)} for f in faces(state, pcs)
         },
         entrances=copy.deepcopy(record.get(ENTRANCES, [])),
         sea=sea,
@@ -908,7 +920,10 @@ def _laid(
     after[LOST] = len(_lost(state, pcs))
     signs = [*record.get(SIGNS, []), *sorted(world.signs, key=lambda n: n["day"])]
     after[SIGNS] = [n for n in signs if day - n["day"] <= NEWS_DAYS][-SIGNS_KEPT:]
-    after.pop("tried", None)
+    after["turn"] = state.turn
+    after[CALLS] = record.get(CALLS, 0) + 1
+    for key in ("tried", "failed"):
+        after.pop(key, None)
     lay([keep_delta(state, after)])
     for who, place, wid, silver in world.pays:
         lay(paid_in(state, place, wid, who, silver, day)[0])

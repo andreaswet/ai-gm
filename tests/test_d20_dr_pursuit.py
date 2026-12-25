@@ -56,7 +56,7 @@ def test_a_hunter_alongside_shows_the_chance_to_break_away(rs):
 
 def test_no_one_rests_while_a_ship_hunts_them(rs):
     state = _hunted(rs)
-    state["entities"]["ann"]["hp"] = 1
+    state["entities"]["ann"] |= {"hp": 1, "items": {"bandages": 1}}
     labels = list(_buttons(_panel(rs, state)))
     assert labels == ["Attack", "Break away", "Treat wounds"]
     rest = Action("rest", "ann", {"length": "short"})

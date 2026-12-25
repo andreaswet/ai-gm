@@ -31,6 +31,8 @@ from aigm.pipeline.developments import (
     CYCLE,
     FACES,
     MOST,
+    RETRY_TURNS,
+    TURNS,
     days_due,
     development_deltas,
     development_slots,
@@ -40,6 +42,7 @@ from aigm.pipeline.developments import (
 )
 from aigm.pipeline.errands import ERRAND
 from aigm.pipeline.extraction import _apply_scene, usual_here
+from aigm.pipeline.pace import FULL, GENTLE, OFF, PLOT
 from aigm.pipeline.relations import step
 from aigm.pipeline.works import WORKS, works_lines
 
@@ -114,11 +117,41 @@ def _record(state: GameState) -> dict:
 
 def test_a_call_is_due_every_few_days_and_a_long_time_is_one_call() -> None:
     state = _state()
-    assert days_due(state, NOW - 1) == 0 and days_due(state, NOW) == CYCLE
+    assert days_due(state, NOW - 1) is None and days_due(state, NOW) == CYCLE
     assert days_due(state, NOW + 200) == 200 + CYCLE
     assert most(CYCLE) == 3 and most(900) == MOST
     state.campaign = {}
+    assert days_due(state, NOW) is None
+
+
+def test_an_evening_within_one_day_has_calls_too() -> None:
+    state, _ = _told(_state())
+    assert _record(state)["day"] == NOW
+    state.turn = TURNS[FULL]
+    assert days_due(state, NOW) == 0  # the same day, and only hours went by
+    state.campaign[PLOT] = {"pace": GENTLE}
+    assert days_due(state, NOW) is None
+    state.turn = TURNS[GENTLE]
     assert days_due(state, NOW) == 0
+    state.campaign[PLOT] = {"pace": OFF}
+    state.turn = 900
+    assert days_due(state, NOW) is None
+    state.campaign[PLOT] = {"pace": FULL}
+    slots = development_slots(state, NOW, 0, state.party, 0, DAY, "", "")
+    assert slots["days"] == "0, only some hours" and slots["most"] == "2"
+    after, bad = _told(state, _row(days_ago=0))
+    assert not bad and _record(after)["turn"] == 900 and days_due(after, NOW) is None
+    assert "days_ago is 0 to 0" in _told(state, _row(days_ago=1))[1][0]
+
+
+def test_a_failed_call_is_tried_again_the_same_day_after_some_turns() -> None:
+    state = _state()
+    deltas, _ = development_deltas("", state, NOW, 3, state.party)
+    state = _apply(state, deltas)
+    state.turn += RETRY_TURNS - 1
+    assert days_due(state, NOW) is None
+    state.turn += 1
+    assert days_due(state, NOW) == CYCLE
 
 
 def test_an_answer_nobody_can_read_changes_nothing_and_is_asked_again_tomorrow() -> None:
@@ -127,12 +160,12 @@ def test_an_answer_nobody_can_read_changes_nothing_and_is_asked_again_tomorrow()
         deltas, bad = development_deltas(text, state, NOW, 3, state.party)
         after = _apply(state, deltas)
         assert bad and after.entities == state.entities
-        assert days_due(after, NOW) == 0 and days_due(after, NOW + 1) == CYCLE + 1
+        assert days_due(after, NOW) is None and days_due(after, NOW + 1) == CYCLE + 1
 
 
 def test_a_quiet_answer_is_fine_and_the_days_are_lived() -> None:
     state, bad = _told(_state())
-    assert not bad and days_due(state, NOW + 1) == 0
+    assert not bad and days_due(state, NOW + 1) is None
     assert state.entities == _state().entities
 
 
@@ -306,13 +339,13 @@ def test_a_captain_nobody_has_met_comes_in_person_once_the_heroes_are_there() ->
 
 def test_someone_minor_can_rise_and_come_back_for_what_a_hero_did_long_ago() -> None:
     state = _state()
-    assert faces(state, state.party, NOW) == ["cook"]
+    assert faces(state, state.party) == ["cook"]
     row = _row(who="cook", others=[], what="Hob won a sloop at dice.", because=["p1"], touches="p1")
     row |= {"rises": {"temper": "sly", "ambition": "free", "ship": 1}}
     row |= {"comes": {"id": "cook", "place": "beach", "why": "He wants the price of a boat."}}
     state, bad = _told(state, row)
     assert not bad and captains(state)["cook"]["temper"] == "sly"
-    assert not faces(state, state.party, NOW)
+    assert not faces(state, state.party)
     after, text = _enters(state)
     assert "Moss once did them a wrong, 100 days ago" in text and BURNED["what"] in text
     assert after.entities["cook"].attrs[REMEMBERS][0]["repaid"] is True
@@ -335,8 +368,14 @@ def test_everybody_who_remembers_a_hero_gets_a_turn() -> None:
     for n in range(30):
         row = {"name": f"Face {n}", REMEMBERS: [BURNED]}
         state.add(Entity(f"face{n}", "character", row))
-    seen = {f for day in range(0, 90, CYCLE) for f in faces(state, state.party, day)}
-    assert len(seen) == 31 and len(faces(state, state.party, 0)) == FACES
+    seen = set()
+    for _ in range(3):  # each call, however much or little time lies between them
+        found = faces(state, state.party)
+        assert len(found) == FACES
+        seen |= {*found}
+        state, _bad = _told(state)
+        state.turn += TURNS[GENTLE]
+    assert len(seen) == 31
 
 
 def test_a_captain_pays_by_themselves_for_what_is_begun_at_home() -> None:

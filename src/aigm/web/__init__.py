@@ -720,12 +720,11 @@ def create_app(
         # Nothing to rest from before turn 1; a start in a fight keeps its panel (#452).
         fight = session.in_fight() and sea is None
         panel = session.panel(panel_actor) if history or session.in_fight() else None
-        # Other docked panels keep the old page until the screens can show them (#1152).
-        busy = panel is not None and panel.docked and not session.in_fight()
         shown = {}
-        if look and sea is not None and panel is not None:
+        if look and panel is not None and panel.docked:
             shown = {"actor": panel_actor, "plates": fight3d.plates(panel.buttons), "chances": {}}
-        elif look and not busy and (fight or since is not None):
+            speaker = speaker or actor or ""
+        elif look and (fight or since is not None):
             shown = fight3d.on_stage(session, panel, since, panel_actor)
             panel = shown.pop("panel")
             place_link(request, shown["data"])
@@ -738,7 +737,7 @@ def create_app(
             "play.html",
             screens={key: SCREENS[key] for key in session.play_screens if key in SCREENS},
             screen=look,
-            look=None if busy else look,
+            look=look,
             fight=fight,
             # A page that fight3d.js swaps in place, or the last one it swaps in.
             swapped="data" in shown and (since is not None or (view3d and shown["data"]["map"])),
@@ -751,7 +750,7 @@ def create_app(
             sea_svg=hex_svg(
                 sea,
                 request.url_for("static", path="/").path.rstrip("/"),
-                [r.id for r in panel.rows if r.state],
+                {r.id: r.look for r in panel.rows},
             )
             if sea is not None and panel is not None
             else None,

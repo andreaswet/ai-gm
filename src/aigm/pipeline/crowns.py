@@ -37,6 +37,7 @@ from aigm.core.standing import (
 from aigm.llm import load_fragment
 from aigm.pipeline.captains import (
     CAPTAIN,
+    at_hand,
     captains,
     captains_name,
     light,
@@ -445,7 +446,7 @@ def crown_brief(
         tell("notice", nation=name, who=called, id=who, silver=row["silver"], why=row["why"],
              home=captains_name(state, str(home)))  # fmt: skip
         if "shown" not in row:
-            rows = {**kept(nation, WANTED), who: {**row, "shown": day}}
+            rows = {**kept(nation, WANTED), who: {**row, "shown": day, "shown_turn": state.turn}}
             out.append(StateDelta("set", port, WANTED, rows))
         if who not in state.entities:
             out += person_deltas(state, who)
@@ -462,7 +463,7 @@ def _notice(
         if who not in here and _about(state, who)
     ]
     for who, row in rows:
-        if "shown" in row and day - row["shown"] < NOTICE_DAYS:
+        if at_hand(state, row, day, NOTICE_DAYS):
             return who, row
     fresh = [found for found in rows if "shown" not in found[1]]
     return max(fresh, key=lambda found: found[1]["silver"], default=None)

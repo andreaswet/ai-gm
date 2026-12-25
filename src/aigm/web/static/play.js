@@ -470,7 +470,7 @@ function reopenPick(drawer) {
   if (same) same.closest("details").open = true;
 }
 // Business settled in the Port drawer comes back to it, with what it did read out first; the
-// story behind stands at that turn (D-294). A docked panel is still there, so there the focus
+// story behind stands at that turn (D-294). A captured ship's card is still there, so there the focus
 // is on the turn, whose strip lands at the foot of the story (D-305).
 const settled = window.location.hash === "#rest";
 if (settled) {

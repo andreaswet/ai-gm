@@ -96,9 +96,10 @@ def duel(
     return path
 
 
-def sea_fight(data: Path, name: str, foes: int = 1, **ship: object) -> Path:
+def sea_fight(data: Path, name: str, foes: int = 1, peace: bool = False, **ship: object) -> Path:
     """A campaign in the middle of a sea fight: Wren's Gull, off a shore with a reef and rocks,
-    against the Raven and more. The rest goes on the Raven's ship."""
+    against the Raven and more. In ``peace`` they only lie alongside. The rest goes on the
+    Raven's ship."""
     shutil.copytree(RULES / "d20_dr-sample", data / "rules" / "d20_dr-sample", dirs_exist_ok=True)
     path = data / f"{name}.sqlite3"
     CampaignSession.create(
@@ -120,7 +121,10 @@ def sea_fight(data: Path, name: str, foes: int = 1, **ship: object) -> Path:
         for sid in ships:
             block = {"type": "cog", **(ship if sid == "raven" else {})}
             place = {"kind": "place", "name": f"The {sid.title()}", "scale": "area"}
-            state["entities"][sid] = {**place, "ship": block}
+            near = {"in_sight_of": "gull"} if peace and sid != "gull" else {}
+            state["entities"][sid] = {**place, **near, "ship": block}
+        if ship.get("boarded"):
+            state["entities"]["gull"]["ship"]["boarded"] = "raven"
         state["entities"]["player"]["own_ship"] = state["scene"]["location"] = "gull"
         state["fight"] = {
             "sea": True,
@@ -132,6 +136,8 @@ def sea_fight(data: Path, name: str, foes: int = 1, **ship: object) -> Path:
             "wind": 3,
             "weather": {"effect": "fair"},
         }
+        if peace:
+            del state["fight"]
         db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
     return path
 

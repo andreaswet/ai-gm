@@ -48,6 +48,8 @@ SIGNS = "signs"
 ``{"day", "place", "text", "truth", "secret", "about"}``, and the day it was ``shown``."""
 SIGN_DAYS = 3
 """How long the narrator has one sign at hand before the next."""
+HAND_TURNS = 15
+"""The turns after which a sign or a notice makes room for the next on the same day (D-381)."""
 ENTRANCES = "entrances"
 """On the campaign's record: who is on the way to meet the heroes in person,
 ``{"id", "place", "day", "how", "why", "deeds"}``."""
@@ -395,6 +397,12 @@ def seen_as(party: int, captain: JSON) -> str:
     return "an equal" if party * 4 <= mine * 5 else "stronger than they are"
 
 
+def at_hand(state: GameState, row: JSON, day: int, days: int) -> bool:
+    """Whether a sign or a notice, once ``shown``, is still the one the player can run into."""
+    turns = state.turn - row.get("shown_turn", state.turn)
+    return "shown" in row and day - row["shown"] < days and turns < HAND_TURNS
+
+
 def _sign(state: GameState, day: int) -> JSON | None:
     """What captains' doings left where the player is: the one at hand, else the next."""
     if state.fight:
@@ -405,9 +413,9 @@ def _sign(state: GameState, day: int) -> JSON | None:
         for n in record_of(state).get(SIGNS, [])
         if n["place"] in around and day - n["day"] <= NEWS_DAYS
     ]
-    at_hand = [n for n in signs if "shown" in n and day - n["shown"] < SIGN_DAYS]
+    current = [n for n in signs if at_hand(state, n, day, SIGN_DAYS)]
     fresh = [n for n in signs if "shown" not in n]
-    return next(iter(at_hand or fresh), None)
+    return next(iter(current or fresh), None)
 
 
 def captains_brief(
@@ -435,7 +443,8 @@ def captains_brief(
         )
         if "shown" not in found:
             record = deltas[-1].value[CAPTAINS] if deltas else record
-            signs = [{**n, "shown": day} if n == found else n for n in record[SIGNS]]
+            now = {**found, "shown": day, "shown_turn": state.turn}
+            signs = [now if n == found else n for n in record[SIGNS]]
             deltas.append(keep_delta(state, {**record, SIGNS: signs}))
     living = captains(state)
     afloat = [c for c in aboard(state) if c not in here]

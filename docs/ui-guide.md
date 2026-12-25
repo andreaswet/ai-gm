@@ -57,7 +57,8 @@ sections, Bonds and Portrait sit behind tabs, one at a time (D-168).
 
 - **Show** what the player needs to decide this turn.
 - **Fold** reference and rarely used actions behind a labelled fold that says
-  how much is inside: "More actions (7)", "Not possible now (12)".
+  how much is inside: "More actions (7)", "Not possible now (12)". On the pirate play screens what
+  can't be used stays in its row, dimmed, and says why when pointed at.
 - Actions that are not possible now are plain text with a short reason, inside
   their own fold. They are not disabled buttons. On the pirate play screens, a picture in a fight's
   bar that cannot be used now stays in its place, hatched, and says why in the line above the bar.
@@ -235,10 +236,10 @@ characters.
   when it is so, the worst reason first and without numbers (D-295). Then come the stores,
   each in days; water and food that are gone say "none, deaths in 3 days" or "none, the crew is
   dying" (D-299).
-- With ships alongside and no fight a docked panel has a row per ship, ours first, with her hull,
-  and "Attack", or "Board" for one that has given up (D-295). A ship that hunts the party says
-  "hunts you" in her row; then "Break away" follows with the chance as its one number ("65% to
-  escape"), the rests are gone, and the Map tab says in one sentence why it won't sail (D-298).
+- With ships alongside and no fight they stand where a sea fight has them: along the top, and the
+  party's own before her crew. The card in the story pane has "Attack", or "Board" for one that has
+  given up (D-295). A ship that hunts the party says "Hunts you" under her picture; then "Break
+  away" follows with the chance as its one number ("65% to escape"), the rests are gone, and the Map tab says in one sentence why it won't sail (D-298).
 - The strip of a round at sea has a row per volley, in order: "Broadside: hit · 7 damage",
   "Fluyt 1's small arms: miss", "Fluyt 1: surrenders". Rows of a strip without a test stand
   under each other.
@@ -286,9 +287,13 @@ characters.
 - The tool row under the story starts at the left. Out of a fight the ruleset's
   panel (such as Rest) is a button there that opens a drawer; with testing mode
   on, a "Data" button opens the turn diagnostics. A panel the ruleset marks as a
-  decision that is waiting (`docked`, such as a captured ship) lies beside the story
-  as in a fight. A choice there that is hard to take back opens below its button, with
-  one line on what it does and a "Yes, ..." button (D-255).
+  decision that is waiting (`docked`, such as a captured ship) is a card in the story pane, right
+  above the text field and as wide, also when the story is folded (D-354). It has one heading, with
+  Orders beside it, and at most six buttons, two to a row, then "More actions (N)". A button with
+  several options, or one that is hard to take back, opens in the place of the others with "Back";
+  the latter says in a sentence or two what it does and asks with a "Yes, ..." button (D-255). What can't be
+  done now stands after the rest, dimmed, and its reason shows at the card's foot when it
+  is pointed at, focused or tapped. The portraits pick whose buttons they are.
 - A captured ship's panel is as short as it can be (D-290). Its buttons are "Take cargo",
   "Capture crew", "Let prisoners join", "Search cabin", "Take command", "Cast off" and "Scuttle".
   Only the first three have a second line, a number that helps the choice ("Room for 2 of 3 slots"). A button goes once its
@@ -296,9 +301,9 @@ characters.
   worth, the dearest first (D-264, D-268). Above them is "Take everything", or "Take the most
   valuable" when not all fits; it opens a pop-up that lists what the player gets and the total,
   with "Cancel" and "Take". The questions before taking
-  command and scuttling say only what is lost. There is no "At a glance". "Cast off" asks whether to
+  command and scuttling say only what is lost. "Cast off" asks whether to
   bring her in, with her state, what she sells for and how many of the crew it takes; when it can't be done it
-  is one press, and the reason stands under "Not possible now" (D-293).
+  is one press, and the reason stands with a dimmed "Bring her in" (D-293).
 - Taking cargo, capturing the crew and searching the cabin are settled with no words from the GM
   (D-305). The result is the turn's strip in the story, never a line in the panel beside it, and the
   focus is on that turn. A document found is "unread" in the strip: the next told turn, usually
@@ -367,8 +372,8 @@ characters.
   one folder, `static/items/`, so either can be replaced without touching the page.
 - The play screen is The Binnacle (D-354, D-361), and Black Ink will be the other one to pick.
   Their shared arrangement is in `stage.css`; each look keeps its colours and lettering at the
-  top of a file of its own. Play still falls back to the book for panels that dock
-  and for the games other than the pirate game, until The Binnacle shows those too (#1152).
+  top of a file of its own. Play still falls back to the book for the games other than the
+  pirate game, until The Binnacle shows those too (#1152).
 - The pirate game's other pages get a look of their own as they are rebuilt (D-322). Each one uses
   one flat panel material, tarred canvas, with no leather, gilt or scrolls. Brass marks only the
   chosen thing, the focus and the main button; red only harm and foes. IM Fell English is for

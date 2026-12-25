@@ -228,9 +228,12 @@ def _title(sail: Sail, sid: str) -> str:
     return sail.changes.name(sid)
 
 
-def _hull(sid: str, name: str, block: JSON, state: str = "", detail: str = "") -> PanelRow:
+def _hull(
+    pack: RulesPack, sid: str, name: str, block: JSON, state: str, sails: bool, detail: str = ""
+) -> PanelRow:
+    look = ships.look(pack.ships[block["type"]]) + ("" if sails else "-down")
     bar = Bar("hull", block["hp"], block["max_hp"])
-    return PanelRow(sid, name, detail, bar=bar, state=state)
+    return PanelRow(sid, name, detail, bar=bar, state=state, look=look)
 
 
 def _state(sail: Sail, sid: str) -> str:
@@ -353,10 +356,11 @@ def panel(pack: RulesPack, state: JSON, actor: str, aboard: Sequence[str]) -> Pa
     party = fight_now["party_ship"]
     block = sail.block(party)
     there = _nearest(sail, [f for f in fight_now["foes"] if sail.afloat(f)])
-    rows = [_hull(party, _title(sail, party), block, _state(sail, party))]
-    rows += [
-        _hull(f, _title(sail, f), sail.block(f), _state(sail, f), _how_far(sail, f)) for f in there
-    ]
+    rows = []
+    for sid in (party, *there):
+        state_now, far = _state(sail, sid), _how_far(sail, sid) if sid != party else ""
+        name = _title(sail, sid)
+        rows.append(_hull(pack, sid, name, sail.block(sid), state_now, not state_now, far))
     if sail.derelict(party) or not aboard:
         buttons: tuple[Button, ...] = (Button(BUTTON + "wait", "Wait", icon="rest"),)
     else:
@@ -395,8 +399,9 @@ def alongside(pack: RulesPack, state: JSON, actor: str) -> Panel | None:
     state_of = {e: "surrendered" if beside[e].get("broken") else "derelict" for e in beaten}
     hunting = pursuit.hunters(pack, changes, mine)
     state_of |= dict.fromkeys(hunting, "hunts you")
-    rows = [_hull(mine, changes.name(mine), ours)]
-    rows += [_hull(eid, names[eid], block, state_of.get(eid, "")) for eid, block in beside.items()]
+    rows = [_hull(pack, mine, changes.name(mine), ours, "", ours["hp"] > 0)]
+    for e, block in beside.items():
+        rows.append(_hull(pack, e, names[e], block, state_of.get(e, ""), e not in beaten))
     fresh = [eid for eid in beside if eid not in beaten]
     out = []
     for way, label, eids in (("attack", "Attack", fresh), ("board", "Board", beaten)):

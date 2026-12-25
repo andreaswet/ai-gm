@@ -1387,7 +1387,8 @@ def _rumors(rows: object, state: GameState, errors: list[str]) -> tuple[Rumor, .
         if getattr(state.entities.get(str(site)), "kind", None) != "place":
             errors.append(f"{label}: site must name a place in the pack")
         told_in = row.get("told_in")
-        if told_in and getattr(state.entities.get(str(told_in)), "kind", None) != "place":
+        known = state.entities.get(told_in) if isinstance(told_in, str) else None
+        if "told_in" in row and (known is None or known.kind != "place"):
             errors.append(f"{label}: told_in must name a place in the pack")
         if rumor_id is not None and any(r.id == rumor_id for r in rumors):
             errors.append(f"{label}: rumor IDs must be unique")

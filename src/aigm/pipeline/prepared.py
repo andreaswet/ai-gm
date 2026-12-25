@@ -94,7 +94,7 @@ def _available(record: JSON, sites: Mapping[str, str]) -> list[str]:
     return [
         rid
         for rid in record["order"][: record["open"]]
-        if rid not in heard and sites.get(rid) not in reached
+        if rid in sites and rid not in heard and sites[rid] not in reached
     ]
 
 
@@ -103,7 +103,7 @@ def _open(state: GameState, where: str | None, record: JSON, rumors: Sequence[Ru
     here = {place.id for place in state.place_chain(where)}
     heard, reached = set(record["heard"]), set(record["reached"])
     own = [r for r in rumors if r.told_in in here and r.site not in reached]
-    return [*(r.id for r in own if r.id not in heard), *_available(record, _sites(rumors))]
+    return [*(r.id for r in own if r.id not in heard), *_available(record, _shared(rumors))]
 
 
 def _released(record: JSON, sites: Mapping[str, str]) -> JSON:
@@ -217,7 +217,7 @@ def rumor_deltas(
                 finished[rid] = state.turn
         if finished:
             new["finished"] = finished
-    new = _released(new, sites)
+    new = _released(new, _shared(rumors))
     if new == record:
         return [], bad
     campaign = {**(state.campaign or {}), "rumors": new}
@@ -273,6 +273,12 @@ def heard_rumors(state: GameState, rumors: Sequence[Rumor]) -> list[tuple[str, s
 
 def _sites(rumors: Sequence[Rumor]) -> dict[str, str]:
     return {r.id: r.site for r in rumors}
+
+
+def _shared(rumors: Sequence[Rumor]) -> dict[str, str]:
+    """The sites of the rumors told anywhere. One that a newer pack keeps to a place, or
+    dropped, may still stand in an older campaign's order, and must not hold it up."""
+    return {r.id: r.site for r in rumors if r.told_in is None}
 
 
 @dataclass(frozen=True)

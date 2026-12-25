@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -244,6 +245,13 @@ def test_a_place_tells_its_own_rumors_first_and_nowhere_else() -> None:
     assert not bad and after.campaign["rumors"]["heard"] == ["t1"]
     assert after.campaign["rumors"]["open"] == 3
     assert offered_rumor(after, rumors, ["pc"]).id == "r3"  # then what anyone may tell
+    # r3 stood open in the shuffled order before a newer pack kept it to the town.
+    kept = tuple(replace(r, told_in="alderbank") if r.id == "r3" else r for r in RUMORS)
+    assert offered_rumor(away, kept, ["pc"]).id == "r1"
+    waiting = _talk("mereward", {**record, "open": 1})
+    assert offered_rumor(waiting, kept, ["pc"]) is None
+    (delta,), _ = rumor_deltas({}, waiting, kept, ["pc"])
+    assert delta.value["rumors"]["open"] > 1  # the next ones open in its place
     there.campaign["rumors"]["reached"] = ["reedcross"]
     assert offered_rumor(there, rumors, ["pc"]).id == "r1"  # its site was found already
 
@@ -278,8 +286,10 @@ def test_bad_rumors_are_refused(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("place", "head", "why"),
     [
-        ("nowhere", "", "told_in must name a place"),
-        ("reedcross", "rumors_in_order = true\n", "r1: "),
+        ('"nowhere"', "", "told_in must name a place"),
+        ('""', "", "told_in must name a place"),
+        ("[]", "", "told_in must name a place"),
+        ('"reedcross"', "rumors_in_order = true\n", "r1: "),
     ],
 )
 def test_a_rumor_told_in_one_place_must_name_it_and_have_no_order(
@@ -288,7 +298,7 @@ def test_a_rumor_told_in_one_place_must_name_it_and_have_no_order(
     pack = _pack(tmp_path, head=head, notes={})
     with (pack / "setting.toml").open("a") as file:
         file.write('\n[[rumors]]\nid = "r1"\ntext = "Odd lights."\nsite = "reedcross"\n')
-        file.write(f'told_in = "{place}"\n')
+        file.write(f"told_in = {place}\n")
     with pytest.raises(SettingPackError, match=why):
         load_setting_pack(pack)
 

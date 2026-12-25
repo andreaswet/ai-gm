@@ -26,6 +26,7 @@ sync_api = pytest.importorskip("playwright.sync_api")
 uvicorn = pytest.importorskip("uvicorn")
 
 from charted import sail_in_sight, sailing_saltreach  # noqa: E402
+from fights3d import sea_fight  # noqa: E402
 
 from aigm.session import CampaignSession, campaign, fake_providers  # noqa: E402
 from aigm.web import create_app  # noqa: E402
@@ -74,6 +75,8 @@ def _data(folder: Path) -> Path:
         manifest.read_text().replace(port, port + "market = { prices = { Barley = 75 } }\n", 1)
     )
     shutil.copytree(ROOT / "playtests" / "rules" / "d20_dr-sample", folder / "rules" / "sea")
+    for size in SIZES:
+        sea_fight(folder, f"broadsides-{size}", foes=2)
     return folder
 
 
@@ -777,5 +780,56 @@ def test_the_binnacle_while_exploring(server: str, browser: object, size: str) -
     expect(page.locator(".settings")).not_to_have_attribute("open", "")
     page.keyboard.press("Escape")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert not watch.problems
+    page.close()
+
+
+@pytest.mark.parametrize("size", list(SIZES))
+def test_a_sea_fight_on_the_binnacle(server: str, browser: object, size: str) -> None:
+    """The picture frames the ships clear of what lies over it, a line shows what a press aims
+    at, and the ships sail to where a round took them (D-295, D-354)."""
+    from playwright.sync_api import expect
+
+    width, height = SIZES[size]
+    page = browser.new_page(viewport={"width": width, "height": height})
+    watch = Watch(page)
+    page.goto(f"{server}/login")
+    page.fill("input[name=password]", PASSWORD)
+    page.locator("button[type=submit]").first.click()
+    page.goto(f"{server}/campaigns/broadsides-{size}")
+    world = page.locator(".world-sea").bounding_box()
+    for ship in page.locator(".ship .s-ring").all():
+        box = ship.bounding_box()
+        assert world["x"] < box["x"] and box["x"] + box["width"] < world["x"] + world["width"]
+        assert (
+            world["y"] + 60 < box["y"] and box["y"] + box["height"] < world["y"] + world["height"]
+        )
+    note, foot = page.locator(".sea-note"), page.locator(".world-foot").bounding_box()
+    expect(note).to_be_visible()  # the wind decides how far a ship can sail
+    assert note.bounding_box()["y"] + note.bounding_box()["height"] < foot["y"]
+    aim = page.locator(".s-aim")
+    assert not aim.is_visible()
+    page.locator(".act-plate", has_text="Broadside").click()
+    page.locator(".f3-pick[open] button", has_text="The Heron").focus()
+    assert aim.is_visible() and page.locator(".aimed").get_attribute("data-ship") == "heron"
+    _shot(page, size, "sea-fight")
+
+    page.locator(".turn-order li", has_text="The Raven").hover()  # a finger's tap does the same
+    label = ".edge-told" if size == "phone" else ".turn-order li:hover .edge-name"
+    expect(page.locator(label)).to_contain_text("hull, ")
+    expect(page.locator(label)).to_be_visible()
+
+    lies = page.locator(".ours").get_attribute("data-at")
+    page.locator(".f3-pick[open] button", has_text="The Heron").click()
+    page.wait_for_url("**#latest-turn")
+    _settle(page)
+    went = page.locator(".ours").get_attribute("data-at")
+    assert went != lies
+    x, y, _ = went.split()
+    page.wait_for_function(
+        "(there) => document.querySelector('.ours').getAttribute('transform') === there",
+        arg=f"translate({float(x):g} {float(y):g})",
+    )
+    _shot(page, size, "sea-fight-after")
     assert not watch.problems
     page.close()

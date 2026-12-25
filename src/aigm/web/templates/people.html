@@ -39,7 +39,7 @@
         <li class="person">
           <h3>{{ nation.name }}</h3>
           <p class="relationship-step">{{ nation.step }}</p>
-          {% if nation.means %}<p>{{ nation.means }}</p>{% endif %}
+          {% for line in nation.means %}<p>{{ line }}</p>{% endfor %}
         </li>
       {% endfor %}
     </ul>

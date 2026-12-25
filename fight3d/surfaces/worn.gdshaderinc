@@ -77,7 +77,7 @@ void vertex() {
 	marks = vec4(_three(CUSTOM0.x), max(UV2.x - 2.0 * joint, 0.0));
 	vec3 day = _three(CUSTOM0.y);
 	vec3 night = _three(CUSTOM0.z);
-	around = mix(day * day * 2.0, night * night, light_known);
+	around = mix(day * day * 2.0, night * night, light_known.x) * light_known.y;
 	lamps = _three(CUSTOM0.w);
 	lamps *= lamps * 16.0 * light_lamps;
 	lamps_from = lamp_way(place);
@@ -205,7 +205,7 @@ void fragment() {
 
 void light() {
 	if (LIGHT_IS_DIRECTIONAL) {
-		vec3 shines_in = from_paint(through) * (light_known > 0.5 && light_lamps > 1.2 ? 0.35 : 1.0) * (1.0 - 0.7 * old);
+		vec3 shines_in = from_paint(through) * (light_known.x > 0.5 && light_lamps > 1.2 ? 0.35 : 1.0) * (1.0 - 0.7 * old);
 		Surface s = Surface(paint, normalize(facing), place, surface.r, surface.g, surface.b, 0.0, 0.0, 0.0, shines_in);
 		Extra e = Extra(vec4(from_around, 1.0), from_lamps, normalize(lamps_from), lets_in);
 		DIFFUSE_LIGHT += dithered(lit(s, e, to_eye, LIGHT_COLOR / PI, ATTENUATION), FRAGCOORD.xy);

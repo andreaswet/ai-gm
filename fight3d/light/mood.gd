@@ -20,9 +20,16 @@ extends Resource
 @export var glow := Color(0.4, 0.3, 0.18)  ## Added to the air towards the sun.
 @export_range(0.0, 1.0) var warm_edge := 0.4  ## How much of it colours the edge of a shadow.
 @export var below := Color(0.1, 0.09, 0.08)  ## Around the board, seen from above.
+@export_group("In a fight")
+@export_range(0.0, 1.0) var calm := 0.05  ## How far strong colours step back where people fight.
+@export_range(0.0, 1.0) var calm_away := 0.14  ## And away from there.
+@export_range(0.0, 1.0) var light_away := 0.97  ## How much of its light a place keeps away from the fight.
+@export_range(0.5, 2.0) var people_rich := 1.35  ## How much richer the colours of people are.
+@export_range(0.5, 3.0) var people_light := 1.0  ## How much more light falls on people than on the rest.
 @export_group("Finished places")
 @export_range(0.0, 2.0) var lamps := 0.0  ## How bright lamps are.
 @export_range(0.0, 1.0) var known := 0.0  ## The light worked out beforehand: 0 the day's, 1 the night's.
+@export_range(0.0, 2.0) var known_light := 1.0  ## How much of it there is.
 @export_group("Grading")
 @export_range(0.2, 3.0) var exposure := 1.0
 @export_range(0.5, 2.0) var contrast := 1.08

@@ -60,8 +60,16 @@ light_grade={
 "value": Vector4(1, 1.1, 1.08, 1.25)
 }
 light_known={
-"type": "float",
-"value": 0.0
+"type": "vec2",
+"value": Vector2(0, 1)
+}
+light_calm={
+"type": "vec4",
+"value": Vector4(0, 0, 1, 1)
+}
+light_fight={
+"type": "vec4",
+"value": Vector4(0, 0, 999, 1)
 }
 light_lamps={
 "type": "float",

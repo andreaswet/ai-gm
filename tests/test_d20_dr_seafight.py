@@ -684,7 +684,7 @@ def test_the_hex_board_for_the_ai_and_the_play_page(windy):
     state["fight"] = _alongside(windy, state)
     state["fight"]["wind"], state["fight"]["weather"] = 0, {"effect": "fair"}
     view = windy.hex_board(state)
-    assert view["markers"]["gull"] == {"at": "E6", "facing": 0, "party": True}
+    assert view["markers"]["gull"] == {"at": "E6", "facing": 0, "party": True, "look": "large"}
     assert view["markers"]["raven"]["party"] is False
     assert view["note"] == "Wind from the north (fair)."
     text = _hex_text(view, GameState.from_json(state))
@@ -940,7 +940,8 @@ def test_what_others_reckon_the_party_for_is_its_ship_crew_and_name(rs):
     state = _state(rs)
     size, manned, name = rs.reckoned(state)
     assert size in (1, 2, 3) and 0 < manned <= 1 and name == 0
-    state["entities"]["bo"]["notoriety"] = 40
+    wanted = {"player": {"silver": 800}}
+    state["entities"]["north"] = {"kind": "faction", "ports": [], "prices_on_heads": wanted}
     assert rs.reckoned(state)[2] == 40
     for pc in ("ann", "bo"):
         del state["entities"][pc]["own_ship"]

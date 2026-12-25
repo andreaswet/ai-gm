@@ -17,7 +17,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from itertools import accumulate, pairwise
 
-from aigm.core.standing import FLAG, friendly
+from aigm.core.standing import FLAG
 from aigm.core.state import HUNTING, IN_SIGHT_OF, SIGHTED
 from aigm.core.terrain import Point, Terrain, along, bearing, distance
 from aigm.dice import Dice, Roll
@@ -592,7 +592,7 @@ class Voyage:
                 beast = any("monster" in types[kind].traits for kind, _ in row.ships)
                 minds = [mind] if mind else ["hunts"] if beast else ["hunts", "runs", "holds"]
                 mind = minds[dice.roll(1, len(minds), label="what they want")[0] - 1]
-                if mind == "hunts" and flag is not None and friendly(changes[flag]):
+                if mind == "hunts" and flag is not None and nations.lets_be(changes[flag]):
                     mind = "holds"
                 spot, heading = self._some_way_off(dice)
             made = []

@@ -1,5 +1,5 @@
-"""Fights for the 3D page's tests (D-259): a saved duel in either ruleset, and a stand-in for the
-built Godot view that answers the page at once."""
+"""Fights for the play screens' tests (D-259, D-354): a saved duel in either ruleset, a fight at
+sea, and a stand-in for the built Godot view that answers the page at once."""
 
 from __future__ import annotations
 
@@ -92,6 +92,46 @@ def duel(
             fight["board"]["at"]["tam"] = [0, 2]
             fight["board"]["party"] = ["player", "tam"]
         state["fight"] = fight
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    return path
+
+
+def sea_fight(data: Path, name: str, foes: int = 1, **ship: object) -> Path:
+    """A campaign in the middle of a sea fight: Wren's Gull, off a shore with a reef and rocks,
+    against the Raven and more. The rest goes on the Raven's ship."""
+    shutil.copytree(RULES / "d20_dr-sample", data / "rules" / "d20_dr-sample", dirs_exist_ok=True)
+    path = data / f"{name}.sqlite3"
+    CampaignSession.create(
+        path,
+        "d20_dr",
+        "Wren",
+        3,
+        providers_factory=fake_providers,
+        rules_pack="d20_dr-sample",
+        data_dir=data,
+    )
+    lie = {"gull": ("B4", 1), "raven": ("F4", 4), "heron": ("H2", 3)}
+    ships = {sid: {"at": at, "facing": to} for sid, (at, to) in list(lie.items())[: foes + 1]}
+    rows = ["." * 8, "." * 8, "..#.....", "." * 8, "...R....", "L" * 8]
+    tags = {"L": "land", "R": "reef"}
+    with closing(sqlite3.connect(path)) as db, db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        for sid in ships:
+            block = {"type": "cog", **(ship if sid == "raven" else {})}
+            place = {"kind": "place", "name": f"The {sid.title()}", "scale": "area"}
+            state["entities"][sid] = {**place, "ship": block}
+        state["entities"]["player"]["own_ship"] = state["scene"]["location"] = "gull"
+        state["fight"] = {
+            "sea": True,
+            "round": 1,
+            "board": {"rows": rows, "tags": tags, "closed": ["land", "reef"]},
+            "ships": ships,
+            "party_ship": "gull",
+            "foes": list(ships)[1:],
+            "wind": 3,
+            "weather": {"effect": "fair"},
+        }
         db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
     return path
 

@@ -109,3 +109,26 @@ def holder(entities: Mapping[str, JSON], place: object) -> str | None:
 
 def friendly(nation: JSON) -> bool:
     return group_score(nation) >= LIKES
+
+
+HEROES = "player"
+"""The player's party, where a nation keeps something on it by ID, as it does on a captain."""
+WANTED = "prices_on_heads"
+"""On a nation, code only: what it pays for whose head, by ID: ``silver``, and for a captain
+``why``, the ``day``, when it was ``shown`` to the party and whether they are ``taken`` (D-376)."""
+LETTERS = "letters_of_marque"
+"""On a nation, code only: who holds its letter of marque, by ID: ``against`` which nation,
+``until`` which day and, for the party, the silver ``owed`` and whether it is ``over``."""
+WARS = "at_war"
+"""On a nation, code only: the nations it is at war with, by ID: ``since`` which day, ``why``."""
+
+
+def kept(nation: JSON, key: str) -> dict[str, JSON]:
+    """A nation's prices, letters or wars, by ID."""
+    held = nation.get(key)
+    return held if isinstance(held, dict) else {}
+
+
+def price(nation: JSON, who: str = HEROES) -> int:
+    """The silver a nation pays for ``who``'s head; 0 when it wants nothing of them."""
+    return kept(nation, WANTED).get(who, {}).get("silver", 0)

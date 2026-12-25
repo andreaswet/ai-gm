@@ -1,12 +1,12 @@
-{# The action bar of a land fight on the pirate game's play screens (D-354): a picture for each
-   thing to do and the round button that ends the turn. A name and its numbers stand in one line
+{# The action bar of a fight on the pirate game's play screens (D-354): a picture for each thing
+   to do and the round button that ends the turn, if there are turns. A name and its numbers stand in one line
    above the bar while a picture is pointed at or open. fight3d.js drives it as it does the 3D
    fight page's bar (D-259); without that script each press is a plain form. #}
 {% from "_fight_press.html" import press_form, walk_form with context %}
 {% from "_fight_reasons.html" import pick_reasons %}
 {% from "_line_icon.html" import line_icon %}
 {% macro face(icon, title, key) %}
-<span class="tool-plate"><span class="plate-face">{% if icon in ("move", "shoot", "strike") %}<img src="{{ url_for('static', path='/icons/' ~ icon ~ '.webp').path }}?v={{ asset_version }}" alt="">{% else %}{{ line_icon(icon) }}{% endif %}</span>
+<span class="tool-plate"><span class="plate-face">{% if icon in ("broadside", "move", "shoot", "strike") %}<img src="{{ url_for('static', path='/icons/' ~ icon ~ '.webp').path }}?v={{ asset_version }}" alt="">{% else %}{{ line_icon(icon) }}{% endif %}</span>
 <kbd class="plate-key" aria-hidden="true">{{ key }}</kbd><span class="tool-name" aria-hidden="true">{{ title.split(" ")|first }}</span></span>
 {% endmacro %}
 {% macro line(title, detail="", why="") %}<span class="plate-line"><strong>{{ title }}</strong>{% if detail %} <span>{{ detail }}</span>{% endif %}{% if why %} <span class="plate-why">{{ why }}</span>{% endif %}</span>{% endmacro %}
@@ -62,7 +62,9 @@
 {% endcall %}
 {% endmacro %}
 {% macro action_bar() %}
-{% set room = 5 if summary.abilities else 6 %}
+{# No hero uses a power from a ship's deck. #}
+{% set powers = summary.abilities and not sea_svg %}
+{% set room = 5 if powers else 6 %}
 {% set few = plates|length <= room %}
 {% set shown = plates if few else plates[:room - 1] %}
 <div class="f3-foot action-bar" role="group" aria-label="What you can do">
@@ -78,7 +80,7 @@
       </div>
     </details>
     {% endif %}
-    {% if summary.abilities %}<button class="act-plate" type="button" data-opens="abilities" aria-haspopup="dialog">{{ face("abilities", "Abilities", shown|length + (1 if few else 2)) }}{{ line("Abilities") }}</button>{% endif %}
+    {% if powers %}<button class="act-plate" type="button" data-opens="abilities" aria-haspopup="dialog">{{ face("abilities", "Abilities", shown|length + (1 if few else 2)) }}{{ line("Abilities") }}</button>{% endif %}
   </div>
   {% if ending %}{{ end_turn(ending) }}{% endif %}
 </div>

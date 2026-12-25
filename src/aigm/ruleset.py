@@ -298,7 +298,7 @@ class Button:
     engine only sorts and styles by it."""
     icon: str = ""
     """What it does, in one word, for its picture on the play screens (D-354), such as
-    ``"shoot"``. The web app draws what it knows and a plain mark for the rest."""
+    ``"shoot"`` or ``"ram"``. The web app draws what it knows and a plain mark for the rest."""
     confirm: str = ""
     """What to know before pressing, for a choice hard to take back: its options then open
     below this line instead of one press doing it (D-255)."""
@@ -369,6 +369,8 @@ class PanelRow:
     """True once this fighter has acted this round: the order strip marks it (D-163)."""
     bar: Bar | None = None
     """A pool to show as a bar instead of ``hp``, such as a ship's hull (D-295)."""
+    state: str = ""
+    """A word that always shows, such as "surrendered"; ``detail`` may wait for a look."""
 
 
 @dataclass(frozen=True)
@@ -782,9 +784,10 @@ class AbilityLists(Protocol):
 class HexBoards(Protocol):
     """Optional: the hex board of the fight in progress, for the AI and the play page
     (D-123): ``board`` (``aigm.core.hexes.HexBoard.to_json``), ``markers`` (by entity id:
-    ``at``, a hex name, ``facing`` 0-5 and ``party``, whether it is the player's side) and
-    ``note``, the ruleset's own line about the board (such as the wind); ``None`` without a
-    hex-board fight."""
+    ``at``, a hex name, ``facing`` 0-5, ``party``, whether it is the player's side, and
+    ``look``, what to draw: "small", "large", "beast" or "fort"), ``note``, the ruleset's own
+    line about the board (such as the wind), and ``lost``, the ids of those already gone;
+    ``None`` without a hex-board fight."""
 
     def hex_board(self, state: JSON) -> JSON | None: ...
 
@@ -1238,8 +1241,9 @@ class Passage:
 class NationRules(Protocol):
     """Optional: a nation's standing with the party counts in the rules (D-256)."""
 
-    def nation_means(self, nation: JSON) -> str:
-        """What its standing means for the party now, for the player, or empty."""
+    def nation_means(self, nation: JSON, names: Mapping[str, str]) -> tuple[str, ...]:
+        """What its standing means for the party now, and what it has settled about the party
+        and other nations (D-376), for the player, a line each. ``names`` are the nations'."""
         ...
 
 

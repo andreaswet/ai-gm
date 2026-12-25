@@ -109,6 +109,9 @@ CODE_ONLY = (
     "player_facts",
     "nation_flag",
     "nation_knows",
+    "prices_on_heads",  # what nations settle about heads, letters and war (D-376)
+    "letters_of_marque",
+    "at_war",
 )
 """Fields only code writes: the last known place, a place's treasure cards (D-134),
 a faction's founder, a person's sheet, an errand they are away on (D-149),

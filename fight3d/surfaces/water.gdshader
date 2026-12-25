@@ -133,7 +133,7 @@ void fragment() {
 	vec2 net = (bottom.xz - light_sun.xz * down * 0.3) / 2.6;  // drawn out by more, it would streak where the bottom slopes
 	float gathered = min(texture(water_foam, net + NOW * 0.02).a, texture(water_foam, net * 0.83 + vec2(0.37, 0.61) - NOW * 0.017).a);
 	below *= 1.0 + (gathered * gathered * 13.0 - 2.5) * smoothstep(0.02, 0.35, down) * exp(-down * 0.35) * 0.55;
-	below = mix(below, air(-way), smoothstep(6.0, 13.0, down));  // far down nothing can be told apart
+	below = mix(below, air(-way) * kept_light(place), smoothstep(6.0, 13.0, down));  // far down nothing can be told apart
 	clear = exp(-murk * down / slant);
 	below *= exp(-absorb * (down / slant + down * 0.75)) * mix(0.85, 1.0, clear);
 
@@ -200,13 +200,15 @@ void light() {
 		float dist = length(to_eye);
 		vec3 way = to_eye / dist;
 		vec3 n = normalize(facing);
-		vec3 sun = LIGHT_COLOR / PI;
+		float kept = kept_light(place);
+		vec3 sun = LIGHT_COLOR / PI * kept;
+		vec3 sky = light_sky * kept;
 		float seen = mix(1.0, ATTENUATION, 0.62) * through_clouds(place);
 		vec3 lamps = lamp_light(place);
-		vec3 c = below + from_paint(body) * (sun * light_sun.y * mix(0.45, 1.0, seen) + light_sky * 0.9 + lamps * 0.10) * (1.0 - clear);
+		vec3 c = below + from_paint(body) * (sun * light_sun.y * mix(0.45, 1.0, seen) + sky * 0.9 + lamps * 0.10) * (1.0 - clear);
 
 		vec3 back = reflect(-way, n);
-		vec3 there = mix(air(vec3(back.x, abs(back.y), back.z)), mirrored.rgb, mirrored.a);
+		vec3 there = mix(air(vec3(back.x, abs(back.y), back.z)) * kept, mirrored.rgb, mirrored.a);
 		c = mix(c, there, min(0.02 + 0.98 * pow(1.0 - max(dot(n, way), 0.02), 5.0), 0.85));
 
 		// The sun and the lamps glitter on the waves.
@@ -220,13 +222,13 @@ void light() {
 			c += texelFetch(light_lamps_at, ivec2(i, 1), 0).rgb * lamp.w / (d + 0.3) * min(0.0009 / (q * q) * 0.25, 30.0) * 0.20 * light_lamps;
 		}
 
-		vec3 white = vec3(0.90, 0.93, 0.92) * (sun * seen * (light_sun.y * 0.9 + 0.1) + light_sky * 0.62 + light_ground * 0.22 + lamps * 0.35);
+		vec3 white = vec3(0.90, 0.93, 0.92) * (sun * seen * (light_sun.y * 0.9 + 0.1) + sky * 0.62 + light_ground * kept * 0.22 + lamps * 0.35);
 		c = mix(c, white, foam * 0.94);
 		if (side > 0.0) {
 			vec2 drawn = line * step(0.999, board);
 			c = mix(c * (1.0 - 0.45 * drawn.x), white, 0.16 * drawn.y);
 		}
-		c = mix(c, behind.rgb, behind.a);
+		c = mix(calmed(c, place), behind.rgb, behind.a);
 		c = graded(mix(air(-way), c, exp(-light_haze.a * dist)));
 		DIFFUSE_LIGHT += dithered(mix(graded(air(-way)), c, board), FRAGCOORD.xy);
 	}

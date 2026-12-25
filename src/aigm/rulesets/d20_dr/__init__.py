@@ -213,7 +213,6 @@ CODE_ONLY = (
     "coins",
     "own_ship",
     "captain",
-    notoriety.NOTORIETY,
     loot.CABINS,
     spoils.KEEPSAKE,
     fight.WEARS,
@@ -1067,9 +1066,9 @@ class D20DR:
         if fame is None:
             return []
         text = (
-            "Pay the officials of a nation's port to forget the ships the party beat: "
-            f"{fame.bribe} silver takes one point off its notoriety. Give the silver offered; "
-            "leave it out to pay off everything. Code takes the silver."
+            "Pay the officials of a nation's port to drop the price that nation has put on the "
+            "party's head: silver for silver. Give the silver offered; "
+            "leave it out to pay off all of it. Code takes the silver."
         )
         params = {"properties": {"silver": {"type": "integer"}}}
         kind = {"const": "pay_officials"}
@@ -1984,12 +1983,12 @@ class D20DR:
         self._own(changes, ship, crew, crew[0])
         return changes.deltas
 
-    def nation_means(self, nation: JSON) -> str:
-        return nations.means(nation)
+    def nation_means(self, nation: JSON, names: Mapping[str, str]) -> tuple[str, ...]:
+        return nations.means(nation, names)
 
     def reckoned(self, state: JSON) -> tuple[int, float, int]:
         changes, helm = Changes(state), self.helm(state)
-        name = notoriety.now(changes)
+        name = notoriety.now(self.pack.sea, changes) if self.pack.sea is not None else 0
         block = ships.block(changes[helm.ship], self.pack.ships) if helm is not None else None
         if block is None or not block["crew_max"]:
             return 0, 0.0, name
@@ -2158,10 +2157,10 @@ class D20DR:
             raise IntentError("no one takes a bribe mid-fight")
         if self.pack.sea is None:
             raise IntentError("this game has no ships at sea")
-        who, pcs = action.actor, self._pcs(state, action.actor)
+        who = action.actor
         place = (state.get("scene") or {}).get("location")
         paid = action.params.get("silver")
-        if why := notoriety.pay(self.pack.sea, changes, who, pcs, place, paid):
+        if why := notoriety.pay(self.pack.sea, changes, who, place, paid):
             return Resolution(False, why)
         summary = f"{changes.name(who)} pays the officials"
         return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
@@ -2363,17 +2362,17 @@ class D20DR:
             (pick,) = dice.roll(1, len(up), label=f"{prayer.name}: who")
             harm = max(0, sheet.roll(dice, prayer.crit, f"{prayer.name} strikes"))
             sail.hurt(up[pick - 1], harm, f"The forces of {prayer.name}")
-            self._beaten_ships(sail, state, action.actor)
+            self._beaten_ships(sail)
         ended = seafight.over(sail)
         changes.deltas.append(StateDelta("set", "@fight", "", None if ended else sail.fight))
         if ended:
             changes.notes.append("The sea fight is over.")
 
-    def _beaten_ships(self, sail: seafight.Sail, state: JSON, actor: str) -> None:
+    def _beaten_ships(self, sail: seafight.Sail) -> None:
         """Nations and hunters hear of each enemy ship the party has beaten, once."""
         for foe in sail.fight["foes"]:
             if foe in sail.changes and not sail.able(foe) and not sail.spot(foe).get("gone"):
-                notoriety.beaten(sail.sea, sail.changes, foe, self._pcs(state, actor))
+                notoriety.beaten(sail.sea, sail.changes, foe)
 
     def _newcomers(self, state: JSON, changes: Changes) -> None:
         """Whoever a failed prayer raised joins the fight going on, against the party. With no
@@ -2532,7 +2531,7 @@ class D20DR:
         pcs = [pc for pc in panel.party_here(state, action.actor) if pc in changes]
         ok = shanty.sing(sea, changes, here, block, pcs, action.params, dice, sail)
         if sail is not None:
-            self._beaten_ships(sail, state, action.actor)
+            self._beaten_ships(sail)
             ended = seafight.over(sail)  # a song can end it; no round passes
             changes.deltas.append(StateDelta("set", "@fight", "", None if ended else sail.fight))
             if ended:
@@ -2757,7 +2756,7 @@ class D20DR:
                 seafight.enemy_turn(sail, foe, here)
         going = seafight.end_round(sail)
         convoy.rescue(changes, state, here, self._pcs(state, action.actor), self.pack.ships)
-        self._beaten_ships(sail, state, action.actor)
+        self._beaten_ships(sail)
         changes.tick(1)
         changes.deltas.append(StateDelta("set", "@fight", "", sail.fight if going else None))
         if not going and not sail.fight.get("boarded"):
@@ -3895,18 +3894,23 @@ class D20DR:
         if not isinstance(fight_now, dict) or not fight_now.get("sea"):
             return None
         party = fight_now.get("party_ship")
-        markers = {
+        markers: dict[str, JSON] = {
             sid: {"at": spot["at"], "facing": int(spot.get("facing", 0)), "party": sid == party}
             for sid, spot in fight_now.get("ships", {}).items()
             if not spot.get("sunk") and not spot.get("gone")
         }
+        for sid, marker in markers.items():
+            block = ships.block(state["entities"].get(sid) or {}, self.pack.ships)
+            if block is not None:
+                marker["look"] = ships.look(self.pack.ships[block["type"]])
         note = ""
         if "wind" in fight_now:
             weather = (fight_now.get("weather") or {}).get("effect", "fair")
             note = f"Wind from the {hexes.FACINGS[int(fight_now['wind']) % 6]} ({weather})."
         land = waters.land_lies(hexes.HexBoard.from_json(fight_now["board"]))
         note = " ".join(filter(None, (note, land)))
-        return {"board": fight_now["board"], "markers": markers, "note": note}
+        lost = [sid for sid in fight_now.get("ships", {}) if sid not in markers]
+        return {"board": fight_now["board"], "markers": markers, "note": note, "lost": lost}
 
     def panel(self, actor: str, state: JSON) -> Panel | None:
         return panel.panel(self, actor, state)
@@ -4088,8 +4092,6 @@ class D20DR:
             return value is None or ships.ship_place(state, value) == value
         if delta.path == "captain":  # which player character the ship is under
             return type(value) is bool
-        if delta.path == notoriety.NOTORIETY:
-            return type(value) is int and 0 <= value <= notoriety.MOST
         if delta.path == loot.CABINS:
             return loot.log_ok(value)
         low, high = self.pack.ability_range

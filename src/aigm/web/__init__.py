@@ -101,9 +101,9 @@ from aigm.web.board import (
     board_legend,
     board_list,
     board_tags,
-    hex_grounds,
     hex_svg,
     plain_svg,
+    ship_picture,
 )
 
 from . import fight3d
@@ -217,9 +217,10 @@ def create_app(
     templates.env.filters["narration_blocks"] = narration_blocks
     templates.env.filters["initial"] = initial
     templates.env.globals["art_of"] = art_of
+    templates.env.globals["ship_picture"] = ship_picture
     # Browsers keep static files for a day; a changed file gets a new address.
     static = ASSETS / "static"
-    assets = sorted([*static.glob("*.*"), *static.glob("items/*")])
+    assets = sorted([*static.glob("*.*"), *static.glob("*/*")])
     templates.env.globals["asset_version"] = sha256(
         b"".join(asset.read_bytes() for asset in assets)
     ).hexdigest()[:8]
@@ -718,11 +719,13 @@ def create_app(
         look = screen_of(request, session)
         # Nothing to rest from before turn 1; a start in a fight keeps its panel (#452).
         fight = session.in_fight() and sea is None
-        panel = session.panel(panel_actor) if history or fight or session.turn_of() else None
+        panel = session.panel(panel_actor) if history or session.in_fight() else None
         # Other docked panels keep the old page until the screens can show them (#1152).
-        busy = sea is not None or (panel is not None and panel.docked and not fight)
+        busy = panel is not None and panel.docked and not session.in_fight()
         shown = {}
-        if look and not busy and (fight or since is not None):
+        if look and sea is not None and panel is not None:
+            shown = {"actor": panel_actor, "plates": fight3d.plates(panel.buttons), "chances": {}}
+        elif look and not busy and (fight or since is not None):
             shown = fight3d.on_stage(session, panel, since, panel_actor)
             panel = shown.pop("panel")
             place_link(request, shown["data"])
@@ -738,15 +741,20 @@ def create_app(
             look=None if busy else look,
             fight=fight,
             # A page that fight3d.js swaps in place, or the last one it swaps in.
-            swapped=shown and (since is not None or (view3d and shown["data"]["map"])),
+            swapped="data" in shown and (since is not None or (view3d and shown["data"]["map"])),
             **shown,
             world=world,
             ship=ship,
             board=board,
             board_floors=board_floors(board, art, portraits) if board is not None else [],
-            hex_svg=hex_svg(sea) if sea is not None else None,
-            hex_grounds=hex_grounds(sea) if sea is not None else (),
-            hex_note=sea.note if sea is not None else "",
+            sea=sea,
+            sea_svg=hex_svg(
+                sea,
+                request.url_for("static", path="/").path.rstrip("/"),
+                [r.id for r in panel.rows if r.state],
+            )
+            if sea is not None and panel is not None
+            else None,
             board_tags=board_tags(board.board) if board is not None else [],
             board_legend=board_legend(board.board) if board is not None else [],
             board_list=board_list(board.board) if board is not None else [],

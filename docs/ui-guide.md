@@ -147,7 +147,8 @@ characters.
   Abilities, Jobs and the ruleset's panel, as pictures whose names show when pointed at or
   focused, and always on a touch screen. There are no tabs: People, Story, Dice, Data and Undo
   are in the menu, and Orders stands above the text field. With more than one play screen, the
-  menu picks it, one choice per browser. Below 64rem the world is not drawn and the pane is the page.
+  menu picks it, one choice per browser. Below 64rem the world is drawn only in a fight, and else
+  the pane is the page.
 - A land fight there is the same page (D-354): the 3D board fills the world, the turn order stands
   in one row at its top, and the bar holds the fight's actions, at most six pictures with the last
   one for the rest. What a picture does, its chance and its cost stand in one line above the bar
@@ -181,9 +182,23 @@ characters.
   board, or stand left and right of it on a phone on its side, with the order and the telling
   shut. A tap points, with its words above the bar, and a second tap on the same thing acts
   (D-265).
-- On a sea fight's hexes land is one hatched mass, a reef a hollow dashed ring and a rock a solid
-  hex, so none looks like a ship. North is up, and the line under the board says where the land
-  lies (D-252).
+- A sea fight there is the same page too (D-295, D-354). Its hexes are drawn as water seen aslant
+  from above, north up, and framed on the ships, clear of the strip, the party, the bar and the
+  folded story's last lines; a coast runs on past the board, a reef is pale shallows and rocks
+  stand out of the foam. A ship is a picture in her own heading, on a ring with a point at her
+  bow: brass for the party's, broken red with a letter or a number for an enemy. One that sails
+  nowhere has her sails down. A beast is a dark shape under the water. After a round the ships
+  sail to where they lie now, unless motion is reduced. The wind and where the land lies stand in
+  the top left corner (D-252).
+- Each hull shows once: the party's ship stands before its crew with hers, and the enemies are the
+  strip at the top, nearest first, with the same letters. A word that always shows says who is
+  derelict, has surrendered or lies at anchor; how far off she is, on which side and whether
+  "guns bear" shows when pointed at, and so does "Fights worse: …" on the party's ship. On a
+  touchscreen a tap says it in a line below the strip, as in a land fight.
+- The bar has at most six actions, each a whole round, so there is no End turn: Broadside, Close
+  in, Board and Ram, then Repair and Break away. Only the first two carry a number, the chance to
+  hit. A line on the water runs to the ship that a press pointed at is aimed at. A click on the
+  water does nothing.
 - In a site with rooms the Map tab shows its plan instead of a picture (D-339): a box per room
   found, a line per way, and a dashed line ending in a ring for an unexplored way. The
   party's room has a red frame and the pin, and the room being read about is dark. Its panel
@@ -210,7 +225,9 @@ characters.
   coming the ship stops as the day begins with a line that says so and one that names both choices: shelter in a port, or sail on.
   The arrival on the course line follows the weather while the ship sails (D-251).
 - The People page starts with the setting's nations, if it has any: name, one word for how
-  it stands with the party, and one line on what a low or high standing does (D-256). They have no portrait and
+  it stands with the party, then up to five short lines, each only when true: what its standing does (D-256), the price on
+  your head, its letter of marque, the silver it owes you, and whom it is at war with (D-376).
+  They have no portrait and
   no profile. Groups the story names are not listed. A ship's flag is part of its name.
 - The ship's hull, crew and cannons stand first, each with its most ("Hull: 14 of 30", "Crew: 9 of
   10", "Cannons: 5 of 8 · weaker broadsides"), with a few words only when a broadside is weakened. A
@@ -218,12 +235,8 @@ characters.
   when it is so, the worst reason first and without numbers (D-295). Then come the stores,
   each in days; water and food that are gone say "none, deaths in 3 days" or "none, the crew is
   dying" (D-299).
-- A sea fight has a docked panel (D-295). "At a glance" stands above the buttons with two ships,
-  and under them with more, so the actions stay in view. It has a row per ship, ours first:
-  name, a hull bar, and for an enemy how far off she is, on which side and whether "guns bear". Under "Fights worse: …" come at most six buttons, each a whole round: Broadside, Close in,
-  Board and Ram, then Repair and Break away. Only the first two carry a number, the chance to hit.
-  The folded panel on a phone keeps both hulls in its line. With ships alongside and no fight the
-  same panel has "Attack", or "Board" for one that has given up. A ship that hunts the party says
+- With ships alongside and no fight a docked panel has a row per ship, ours first, with her hull,
+  and "Attack", or "Board" for one that has given up (D-295). A ship that hunts the party says
   "hunts you" in her row; then "Break away" follows with the chance as its one number ("65% to
   escape"), the rests are gone, and the Map tab says in one sentence why it won't sail (D-298).
 - The strip of a round at sea has a row per volley, in order: "Broadside: hit · 7 damage",
@@ -232,8 +245,9 @@ characters.
 - The opening text leaves the Play tab once the party has sailed; the Story tab keeps it (D-295).
 - The ship's hold stands after her stores ("Hold: 5 of 6 full · sugar 3, rum 2"), the most first.
   A ship that carries no cargo has no such line (D-264).
-- A notorious party sees its number among the ship's stores, after them and before the weather
-  ("Notoriety: 34 of 100 · draws hunters"). At 0 it is not shown (D-258).
+- A party with a price on its head sees what all nations pay together, after the ship's stores and
+  before the weather ("Price on your head: 1,150 silver · hunted"). At 0 it is not shown
+  (D-376).
 - Before the ship leaves, the course line says how far, how long and when it arrives. When people
   who don't travel with the party are in the scene, "Who sails with you?" lists them unticked, and
   the main button says "Leave them and set sail" until all are ticked.
@@ -353,7 +367,7 @@ characters.
   one folder, `static/items/`, so either can be replaced without touching the page.
 - The play screen is The Binnacle (D-354, D-361), and Black Ink will be the other one to pick.
   Their shared arrangement is in `stage.css`; each look keeps its colours and lettering at the
-  top of a file of its own. Play still falls back to the book for sea fights, for panels that dock
+  top of a file of its own. Play still falls back to the book for panels that dock
   and for the games other than the pirate game, until The Binnacle shows those too (#1152).
 - The pirate game's other pages get a look of their own as they are rebuilt (D-322). Each one uses
   one flat panel material, tarred canvas, with no leather, gilt or scrolls. Brass marks only the

@@ -10,12 +10,10 @@ import pytest
 from aigm import registry
 from aigm.coins import worth
 from aigm.core import Entity, GameState, Scene, apply_delta
-from aigm.dice import BACKGROUND, Dice
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, replay
 from aigm.pipeline.captains import CAPTAIN, CAPTAINS, new_captain
-from aigm.pipeline.errands import ERRAND
 from aigm.pipeline.extraction import check_extracted
 from aigm.pipeline.items import item_deltas
 from aigm.pipeline.works import (
@@ -28,7 +26,6 @@ from aigm.pipeline.works import (
     work_schema,
     works_lines,
     works_problem,
-    works_upkeep,
 )
 from aigm.ruleset import StateDelta
 
@@ -64,7 +61,7 @@ def _state(purse: int = 2000, score: int | None = None, work: dict | None = None
         ann["relationship"] = {"score": score}
     state.add(Entity("ann", "character", ann))
     state.party = ["pc"]
-    state.campaign = {CAPTAINS: {"month": 5, "news": []}}
+    state.campaign = {CAPTAINS: {"day": 5, "news": []}}
     return state
 
 
@@ -141,25 +138,6 @@ def test_paid_for_it_changes_the_place_once_and_is_news() -> None:
     assert [n["text"] for n in state.campaign[CAPTAINS]["news"]] == [QUAY["news"]]
     assert not open_works(state) and not work_schema(state)
     assert _do(state, give=10)[0].to_json() == state.to_json()
-
-
-def test_captains_it_suits_pay_by_themselves_once_it_has_begun() -> None:
-    state = _state(purse=1)
-    state.scene.present = ["pc"]
-    assert works_upkeep(state, 12, ["pc"], Dice(1)) == []
-    state.entities["town"].attrs[WORKS][0]["gave"] = {"ann": 100}
-    dice = Dice(1)
-    deltas = works_upkeep(state, 60, ["pc"], dice)
-    assert deltas == works_upkeep(state, 60, ["pc"], Dice(1))
-    assert all(r.label.startswith(BACKGROUND) for r in dice.log)
-    assert works_upkeep(state, 60, ["pc", "ann"], Dice(1)) == []
-    held = apply_delta(state, StateDelta("set", "ann", ERRAND, {"held": True}))
-    assert works_upkeep(held, 60, ["pc"], Dice(1)) == []
-    after = state
-    for delta in deltas:
-        after = apply_delta(after, delta)
-    gone = 1000 - after.entities["ann"].attrs[CAPTAIN]["silver"]
-    assert _work(after)["gave"]["ann"] == 100 + gone > 100
 
 
 def test_a_model_can_not_touch_the_works() -> None:

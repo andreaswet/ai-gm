@@ -8,42 +8,51 @@ from pathlib import Path
 import pytest
 
 from aigm import registry
+from aigm.coins import COINS
 from aigm.core import Entity, GameState, Scene, apply_delta
-from aigm.dice import BACKGROUND, Dice
-from aigm.llm import Completion, FakeProvider, Usage
-from aigm.memory import MemoryStore
-from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, replay
-from aigm.pipeline.arrivals import arrival_deltas
+from aigm.dice import Dice
+from aigm.llm import Usage
 from aigm.pipeline.captains import (
+    AMBITIONS,
     CAPTAIN,
     CAPTAINS,
-    MONTH,
-    MONTHS_A_TURN,
+    MANY,
+    ROSTER,
+    TEMPERS,
     captain_lines,
+    captain_slots,
     captains,
     captains_brief,
-    live,
+    in_port_deltas,
+    light,
     new_captain,
+    party_weight,
     risen_deltas,
+    start_deltas,
 )
-from aigm.pipeline.extraction import usual_here
-from aigm.pipeline.returns import LAST_DAY, candidates
+from aigm.pipeline.extraction import extractor_entities, usual_here
 
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
 RS = registry.load("d20", SAMPLE)
 DAY = RS.clock_units()[-1].size
 LINES = captain_lines()
 USAGE = Usage(0, 0, 0.0)
-NEWCOMER = {
-    "name": "Tamsin Oake",
-    "description": "A ship's girl grown up too soon.",
-    "vision": "A harbour where nobody drowns alone.",
-    "arrival": "Tamsin Oake has taken over a dead captain's sloop.",
-    "temper": "bold",
-    "ambition": "cause",
-    "ship": 1,
-    "tie": {"id": "ann", "kind": "friend", "why": "Ann pulled her out of the sea."},
-}
+TAMSIN = {"name": "Tamsin Oake", "home": "beach", "temper": "bold", "ambition": "cause", "ship": 1}
+
+
+def _names(count: int) -> str:
+    """What the game master answers: ``count`` captains with tempers and wishes well mixed."""
+    rows = [
+        {
+            "name": f"Cap {chr(65 + n // 26)}{chr(97 + n % 26)}",
+            "home": ("beach", "hills")[n % 2],
+            "temper": [*TEMPERS][n % 6],
+            "ambition": [*AMBITIONS][n * 5 % 7 % 6],
+            "ship": 1 + (n % 3 == 0),
+        }
+        for n in range(count)
+    ]
+    return json.dumps({CAPTAINS: rows})
 
 
 def _captain(**more: object) -> dict:
@@ -71,23 +80,13 @@ def _apply(state: GameState, deltas: list) -> GameState:
     return state
 
 
-def _years(state: GameState, years: int, seed: int, busy: tuple[str, ...] = ()) -> GameState:
-    dice = Dice(seed)
-    state = _apply(state, live(state, 0, busy, dice, LINES)[0])
-    for year in range(1, years + 1):
-        state = _apply(state, live(state, year * 12 * MONTH, busy, dice, LINES)[0])
-    return state
-
-
-def test_the_first_turn_starts_the_count_and_a_month_passes_once() -> None:
+def _sea(seed: int = 1, count: int = MANY) -> GameState:
+    """The two captains of the setting and many light ones, on day 0."""
     state = _state()
-    deltas, _ = live(state, 100, (), Dice(1), LINES)
-    state = _apply(state, deltas)
-    assert state.campaign[CAPTAINS] == {"month": 3, "news": [], "rose": 20}
-    assert live(state, 119, (), Dice(1), LINES) == ([], False)
-    state = _apply(state, live(state, 120, (), Dice(1), LINES)[0])
-    assert state.campaign[CAPTAINS]["month"] == 4
-    assert live(state, 120, (), Dice(1), LINES) == ([], False)
+    state.entities["hills"].attrs["market"] = {}
+    dice = Dice(seed)
+    state = _apply(state, start_deltas(state, 0)[0])
+    return _apply(state, risen_deltas(_names(count), state, 0, dice)[0])
 
 
 def test_a_setting_without_captains_is_left_alone() -> None:
@@ -95,75 +94,9 @@ def test_a_setting_without_captains_is_left_alone() -> None:
     for eid in ("ann", "bob"):
         del state.entities[eid].attrs[CAPTAIN]
     dice = Dice(1)
-    assert live(state, 900, (), dice, LINES) == ([], False)
+    assert start_deltas(state, 900) == ([], False)
     assert captains_brief(state, ["cook"], 900, LINES) == ("", [])
     assert not dice.log
-
-
-def test_the_same_seed_gives_the_same_years_in_the_background() -> None:
-    assert _years(_state(), 5, 7).to_json() == _years(_state(), 5, 7).to_json()
-    assert _years(_state(), 5, 7).to_json() != _years(_state(), 5, 8).to_json()
-    dice = Dice(1)
-    state = _apply(_state(), live(_state(), 0, (), dice, LINES)[0])
-    live(state, 360, (), dice, LINES)
-    assert dice.log and all(roll.label.startswith(BACKGROUND) for roll in dice.log)
-
-
-def test_a_long_time_away_is_lived_a_year_a_turn() -> None:
-    state = _apply(_state(), live(_state(), 0, (), Dice(1), LINES)[0])
-    state = _apply(state, live(state, 30 * MONTH, (), Dice(1), LINES)[0])
-    assert state.campaign[CAPTAINS]["month"] == MONTHS_A_TURN
-    state = _apply(state, live(state, 30 * MONTH, (), Dice(1), LINES)[0])
-    assert state.campaign[CAPTAINS]["month"] == 2 * MONTHS_A_TURN
-
-
-def test_a_captain_with_the_party_neither_acts_nor_is_acted_on() -> None:
-    foes = {"ann": _captain(feels={"bob": -90}), "bob": _captain(ship=2, silver=5000)}
-    for seed in range(10):
-        after = _years(_state(**foes), 3, seed, busy=("bob",))
-        assert after.entities["bob"].attrs == _state(**foes).entities["bob"].attrs
-
-
-def test_somebody_new_can_still_come_when_every_captain_is_gone() -> None:
-    state = _years(_state(ann=_captain()), 0, 1)
-    state.entities["ann"].attrs[CAPTAIN]["gone"] = "left"
-    wanted = False
-    for year in range(1, 11):
-        deltas, more = live(state, year * 12 * MONTH, (), Dice(year), LINES)
-        state, wanted = _apply(state, deltas), wanted or more
-    assert wanted and not captains(state)
-    assert state.campaign[CAPTAINS]["month"] == 120
-    risen, why = risen_deltas(json.dumps(NEWCOMER), state, 3600, Dice(1))
-    assert why is None and len(captains(_apply(state, risen))) == 1
-
-
-def test_the_dead_stay_dead_and_only_captains_change() -> None:
-    fell = False
-    for seed in range(30):
-        state = _years(_state(), 10, seed)
-        for eid in ("pc", "cook", "beach", "hills"):
-            assert state.entities[eid].attrs == _state().entities[eid].attrs
-        for eid in ("ann", "bob"):
-            attrs = state.entities[eid].attrs
-            record = attrs[CAPTAIN]
-            assert 0 <= record["ship"] <= 3 and record["crew"] >= 0 and record["silver"] >= 0
-            if attrs.get("dead"):
-                fell = True
-                later = _years(state, 1, seed + 1)
-                assert later.entities[eid].attrs[CAPTAIN] == record
-                assert eid not in captains(state)
-    assert fell
-
-
-def test_old_enemies_settle_it_and_it_becomes_news() -> None:
-    foes = {"ann": _captain(feels={"bob": -100}), "bob": _captain(feels={"ann": -100})}
-    texts = [
-        n["text"]
-        for seed in range(10)
-        for n in _years(_state(**foes), 1, seed).campaign[CAPTAINS]["news"]
-    ]
-    assert any("Ann and Bob" in t or "Bob and Ann" in t for t in texts)
-    assert not any("$" in t for t in texts)
 
 
 def _with_news(*about: str) -> GameState:
@@ -172,7 +105,7 @@ def _with_news(*about: str) -> GameState:
         {"day": 5, "text": "Ann fought a duel.", "about": list(about)},
         {"day": 6, "text": "Bob is rich.", "about": ["bob"]},
     ]
-    state.campaign = {CAPTAINS: {"month": 0, "news": news}}
+    state.campaign = {CAPTAINS: {"day": 0, "news": news}}
     return state
 
 
@@ -198,94 +131,104 @@ def test_a_captain_who_is_here_is_described_without_numbers() -> None:
     assert not any(ch.isdigit() for ch in text)
 
 
-def test_a_newcomer_becomes_a_person_with_bounds_set_by_code() -> None:
-    state = _with_news("ann")
-    row = {**NEWCOMER, "ship": 3, "silver": 99999, "crew": 900}
-    deltas, why = risen_deltas(json.dumps(row), state, 20, Dice(3))
-    assert why is None
-    after = _apply(state, deltas)
-    person = after.entities["tamsin_oake"]
-    assert person.kind == "character" and person.attrs["home"] == "beach"
-    record = person.attrs[CAPTAIN]
-    assert record["ship"] == 1 and record["crew"] <= 80 and record["silver"] <= 600
-    assert record["feels"] == {"ann": 50}
-    assert after.entities["ann"].attrs[CAPTAIN]["feels"]["tamsin_oake"] == 50
-    assert after.campaign[CAPTAINS]["news"][-1]["text"] == NEWCOMER["arrival"]
+def _roster(*rows: dict) -> tuple[GameState, list]:
+    state = _state()
+    deltas, bad = risen_deltas(json.dumps({CAPTAINS: [*rows]}), state, 0, Dice(3))
+    return _apply(state, deltas), bad
+
+
+def test_new_captains_stay_light_and_code_sets_the_bounds() -> None:
+    state, bad = _roster({**TAMSIN, "silver": 99999, "crew": 900})
+    assert not bad and "tamsin_oake" not in state.entities
+    row = light(state)["tamsin_oake"]
+    assert row["name"] == "Tamsin Oake" and row["home"] == "beach"
+    assert row["crew"] <= 200 and row["silver"] < 5000 and "vision" not in row
+    kept = extractor_entities(state, ())
+    assert ROSTER not in kept and "Tamsin" not in json.dumps(kept)
 
 
 @pytest.mark.parametrize(
     "change",
     [
         {"name": "ann"},
+        {"name": "one two three four five six"},
         {"temper": "nice"},
         {"temper": ["bold"]},
-        {"vision": ""},
-        {"description": "word " * 41},
+        {"home": "atlantis"},
+        {"home": ["beach"]},
+        {"ship": 9},
     ],
 )
 def test_a_newcomer_code_can_not_use_is_refused(change: dict) -> None:
-    state = _with_news("ann")
-    assert risen_deltas(json.dumps({**NEWCOMER, **change}), state, 20, Dice(3))[1]
-    assert risen_deltas("not json", state, 20, Dice(3))[1]
+    state, bad = _roster({**TAMSIN, **change})
+    assert bad and not light(state)
+
+
+def test_the_answer_is_checked_and_there_are_never_too_many() -> None:
+    assert risen_deltas("not json", _state(), 20, Dice(3))[1]
+    state = _state()
+    state.entities["hills"].attrs["market"] = {}
+    deltas, bad = risen_deltas(_names(MANY), state, 0, Dice(1))
+    assert len(deltas[0].value) - 1 == MANY - 2 and len(bad) == 2
+    slots = captain_slots(_sea(), "")
+    assert "- beach: Beach" in slots["ports"] and "Ann" in slots["living"]
+
+
+def test_one_captain_at_a_time_can_be_met_in_their_port() -> None:
+    state = _sea()
+    friend = next(c for c, r in light(state).items() if r["home"] == "beach")
+    light(state)[friend]["feels"]["ann"] = -100
+    after = _apply(state, in_port_deltas(state))
+    person = after.entities[friend]
+    assert person.kind == "character" and person.attrs["home"] == "beach"
+    assert friend in captains(after) and friend not in light(after)
+    assert friend in usual_here(after, ["pc"]) and in_port_deltas(after) == []
+    after.scene.location = "hills"
+    assert in_port_deltas(after)
+
+
+def test_the_party_counts_for_its_silver_and_its_ship() -> None:
+    state = _state()
+    assert party_weight(state, RS, ["pc"]) == 0
+    state.entities["pc"].attrs[COINS] = {[*RS.coin_units()][0]: 10**6}
+    assert party_weight(state, RS, ["pc"]) == 20
 
 
 def test_a_pack_captain_is_checked() -> None:
     good = {"temper": "sly", "ambition": "rich", "vision": "a market"}
     assert new_captain(good)[1] is None
-    for bad in ({"temper": "x"}, {"ship": 4}, {"crew": 999}, {"feels": {"a": 101}}, {"luck": 1}):
+    for bad in (
+        {"temper": "x"},
+        {"ship": 4},
+        {"crew": 999},
+        {"feels": {"a": 101}},
+        {"luck": 1},
+        {"vision": " "},
+    ):
         assert new_captain({**good, **bad})[1]
     assert new_captain("no")[1]
 
 
-def test_a_turn_lives_the_months_invents_a_newcomer_and_replays() -> None:
-    for seed in range(1, 60):
-        state = _state()
-        state.clock = 14 * MONTH * DAY
-        state.campaign = {CAPTAINS: {"month": 2, "news": []}}
-        before = GameState.from_json(json.loads(json.dumps(state.to_json())))
-        with MemoryStore(":memory:") as memory:
-            providers = Providers(
-                FakeProvider([Completion('{"kind":"freeform"}', USAGE)]),
-                FakeProvider([Completion("The fire crackles.", USAGE)]),
-                FakeProvider([Completion('{"deltas":[]}', USAGE)]),
-                prep=FakeProvider(
-                    [Completion("{}", USAGE), Completion(json.dumps(NEWCOMER), USAGE)]
-                ),
-            )
-            pipeline = TurnPipeline(RS, providers, memory, TurnPrompts.load(), "pc")
-            result = pipeline.run("I listen.", state, seed)
-        if "tamsin_oake" in result.state.entities:
-            break
-    else:
-        pytest.fail("no newcomer in sixty years")
-    assert result.state.campaign[CAPTAINS]["month"] == 14
-    with MemoryStore(":memory:") as scratch:
-        again = replay(
-            result.event, before, ruleset=RS, memory=scratch, prompts=TurnPrompts.load(),
-            player_id="pc",
-        )  # fmt: skip
-    assert again.state.to_json() == result.state.to_json()
+def test_the_count_starts_once_and_asks_for_captains_once_a_day() -> None:
+    state = _state()
+    state.campaign = {CAPTAINS: {"month": 3, "news": [], "rose": 20}}  # from before D-371
+    deltas, wanted = start_deltas(state, 100)
+    state = _apply(state, deltas)
+    assert wanted and state.campaign[CAPTAINS] == {"day": 100, "news": [], "asked": 100}
+    assert start_deltas(state, 100) == ([], False)
+    assert start_deltas(state, 101)[1]
 
 
-def test_a_captain_who_retires_is_met_no_more() -> None:
-    state = _years(_state(ann=_captain(ambition="rich", silver=20_000)), 0, 1)
-    ann = state.entities["ann"].attrs
-    ann |= {"knows_player": True, LAST_DAY: 0}
-    state.add(Entity("job", "job", {"title": "Oars", "giver": "ann", "status": "accepted"}))
-    state.clock = 400 * DAY
-    units = RS.clock_units()
-    row = {"arrivals": [{"label": "Ann", "id": "ann"}]}
-    assert usual_here(state, ["pc"]) == ["ann"] == candidates(state, ["pc"], units)
-    assert arrival_deltas(row, state, ["pc"])[0]
-    state = _apply(state, live(state, MONTH, (), Dice(1), LINES)[0])
-    assert state.entities["ann"].attrs[CAPTAIN]["gone"] == "retired"
-    assert usual_here(state, ["pc"]) == [] == candidates(state, ["pc"], units)
-    assert not arrival_deltas(row, state, ["pc"])[0]
-    assert state.entities["job"].attrs["status"] == "failed"
-
-
-def test_a_captain_the_story_kills_leaves_the_sea() -> None:
-    state = _apply(_state(), live(_state(), 0, (), Dice(1), LINES)[0])
-    state.entities["ann"].attrs["dead"] = True
-    kept = state.entities["ann"].attrs[CAPTAIN]
-    assert _years(state, 3, 2).entities["ann"].attrs[CAPTAIN] == kept
+def test_the_narrator_gets_the_reason_the_secret_and_how_they_see_the_player() -> None:
+    wrong = {"what": "Bob burned Ann's ship", "by": "bob", "good": False, "day": 1, "deed": "d1"}
+    record = {**_captain(feels={"bob": -80}), "remembers": [wrong], "aim": "find Bob's cook"}
+    record["life"] = [{"day": 1, "text": "Ann lost her sails"}]
+    state = _state(ann=record, bob=_captain())
+    secret = {"id": "d2", "what": "Ann robbed a friend", "knows": ["ann"], "secret": True}
+    state.campaign = {CAPTAINS: {"day": 0, "news": [], "deeds": [secret]}}
+    text, _ = captains_brief(state, ["ann"], 1, LINES, party=0)
+    assert "hates Bob (Bob burned Ann's ship)" in text and "Ann lost her sails" in text
+    assert "keeps this secret: Ann robbed a friend" in text and "find Bob's cook" in text
+    assert "takes the player for nobody much" in text and "$" not in text
+    assert not any(ch.isdigit() for ch in text)
+    assert "robbed a friend" not in captains_brief(state, ["bob"], 1, LINES, party=0)[0]

@@ -29,7 +29,7 @@ from aigm.core.names import entity_title
 from aigm.dice import Dice
 from aigm.pipeline.companions import stays_at
 from aigm.pipeline.deaths import dead
-from aigm.pipeline.deeds import REMEMBERS, memories
+from aigm.pipeline.deeds import REMEMBERS, hero_name, memories
 from aigm.pipeline.errands import ERRAND
 from aigm.pipeline.extraction import HOME, LAST_PLACE, SHEET, retired
 from aigm.pipeline.promises import promises
@@ -233,6 +233,7 @@ def return_deltas(
         kept = [{**m, "repaid": True} if m == memory else m for m in memories(state, whose)]
         deltas.append(StateDelta("set", whose, REMEMBERS, kept))
         why = " " + Template(deed_line).safe_substitute(
+            hero=hero_name(state, memory),
             how="a good turn" if memory.get("good") else "a wrong",
             whom="them"
             if whose == eid

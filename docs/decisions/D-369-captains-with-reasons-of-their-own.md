@@ -10,7 +10,7 @@
 - **Colonial authorities post bounties and hand out letters of marque** in answer to piracy, politics, wars and single acts, to the player and to other captains alike. A hero to one nation can be a pirate to another.
 - **A lasting record of events** lets the GM build on what happened while the player was elsewhere.
 
-**How we propose to do it** (waits for Andreas's yes, #1201):
+**How we do it** (Andreas said yes to the plan on 2026-12-25, #1201):
 - Code decides with seeded dice, and the GM tells it. A captain's month needs no model call.
 - Nobody holds a rank, and nobody rises for beating the player. A captain's weight follows from ship, crew, silver and name.
 - A captain acts only on what they could have heard. News is late and may be wrong.
@@ -20,4 +20,4 @@
 
 **Why:** a world that moves without the player needs people who want something from each other. This rules out captains who exist only as the player's enemies, a ladder of ranks to climb by killing, followers who are owned and can't refuse, and a betrayal nobody could have seen coming.
 
-**Status:** proposed
+**Status:** accepted

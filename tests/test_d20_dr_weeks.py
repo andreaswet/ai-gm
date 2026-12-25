@@ -126,12 +126,13 @@ def test_those_with_needs_of_their_own_see_to_them(feature: str) -> None:
     assert (hp == 3) is (feature == "thirst")  # rest does not mend them
 
 
-def test_a_whole_turn_lives_the_months_and_replays() -> None:
+def test_a_whole_turn_lives_the_days_and_replays(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("aigm.pipeline.captains.MANY", 1)  # nobody new is wanted
     state = _state()
     record, _ = new_captain({"temper": "bold", "ambition": "rich", "vision": "a market"})
     bo = {"name": "Bo", "home": "rot", "hp": 5, "max_hp": 5, CAPTAIN: record}
     state.add(Entity("bo", "character", bo))
-    state.campaign = {CAPTAINS: {"month": 0, "news": []}}
+    state.campaign = {CAPTAINS: {"day": 20, "news": []}}
     before = GameState.from_json(json.loads(json.dumps(state.to_json())))
     intent = {"kind": "stay", "actor": "ann", "params": {"weeks": 13}}
     narrator = FakeProvider([Completion("The winter goes by.", USAGE)])
@@ -140,11 +141,12 @@ def test_a_whole_turn_lives_the_months_and_replays() -> None:
             FakeProvider([Completion(json.dumps(intent), USAGE)]),
             narrator,
             FakeProvider([Completion('{"deltas":[]}', USAGE)]),
+            prep=FakeProvider([Completion(t, USAGE) for t in ("{}", '{"developments":[]}')]),
         )
         pipeline = TurnPipeline(RS, providers, memory, TurnPrompts.load(), "ann")
         result = pipeline.run("We stay here for the winter.", state, 1)
     assert result.state.clock >= 111 * DAY
-    assert result.state.campaign[CAPTAINS]["month"] == 3
+    assert result.state.campaign[CAPTAINS]["day"] >= 111
     assert "About 91 days went by" in str(narrator.calls)
     with MemoryStore(":memory:") as scratch:
         again = replay(

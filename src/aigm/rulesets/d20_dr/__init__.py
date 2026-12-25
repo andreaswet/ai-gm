@@ -1982,6 +1982,15 @@ class D20DR:
     def nation_means(self, nation: JSON) -> str:
         return nations.means(nation)
 
+    def reckoned(self, state: JSON) -> tuple[int, float, int]:
+        changes, helm = Changes(state), self.helm(state)
+        name = notoriety.now(changes)
+        block = ships.block(changes[helm.ship], self.pack.ships) if helm is not None else None
+        if block is None or not block["crew_max"]:
+            return 0, 0.0, name
+        size = sum(block["crew_max"] > most for most in ships.SIZES)
+        return size, block["crew"] / block["crew_max"], name
+
     def _under_sail(self, state: JSON) -> tuple[Sea, Changes, str, JSON]:
         helm = self.helm(state)
         if helm is None or helm.refusal:
@@ -4022,10 +4031,13 @@ class D20DR:
 
     def validate_delta(self, delta: StateDelta, state: JSON) -> bool:
         head = delta.path.split(".")[0]
+        if head == "captain" and (head != delta.path or isinstance(delta.value, dict)):
+            return True  # an NPC captain's life, which the engine keeps (D-364)
         if delta.op == "create" and head in CODE_ONLY:
             return False
         if delta.op == "create" and not delta.path and isinstance(delta.value, dict):
-            if any(key in CODE_ONLY for key in delta.value):
+            life = isinstance(delta.value.get("captain"), dict)
+            if any(key in CODE_ONLY for key in delta.value if key != "captain" or not life):
                 return False  # a new entity can't bring its own fight numbers
         ship = ships.valid(delta, state, self.pack.ships)
         if ship is not None:
@@ -4033,7 +4045,7 @@ class D20DR:
         value = delta.value
         if delta.path == "own_ship":
             return value is None or ships.ship_place(state, value) == value
-        if delta.path == "captain":
+        if delta.path == "captain":  # which player character the ship is under
             return type(value) is bool
         if delta.path == notoriety.NOTORIETY:
             return type(value) is int and 0 <= value <= notoriety.MOST

@@ -934,3 +934,14 @@ def test_some_crews_never_yield(rs, kind):
     sail = _sail(rs, state, fight_now, Script(1, 1))
     sail.falter("raven", "a crit")
     assert sail.able("raven") and not sail.dice.log
+
+
+def test_what_others_reckon_the_party_for_is_its_ship_crew_and_name(rs):
+    state = _state(rs)
+    size, manned, name = rs.reckoned(state)
+    assert size in (1, 2, 3) and 0 < manned <= 1 and name == 0
+    state["entities"]["bo"]["notoriety"] = 40
+    assert rs.reckoned(state)[2] == 40
+    for pc in ("ann", "bo"):
+        del state["entities"][pc]["own_ship"]
+    assert rs.reckoned(state) == (0, 0.0, 40)

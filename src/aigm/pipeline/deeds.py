@@ -17,7 +17,8 @@ from aigm.pipeline.relations import ACTS, BIG, WHAT_WORDS
 from aigm.ruleset import JSON, StateDelta
 
 REMEMBERS = "remembers"
-"""A person's memories of the player: ``{"what", "good", "place", "at", "turn", "repaid"}``."""
+"""A person's memories of the player: ``{"what", "good", "place", "at", "turn", "repaid"}``, and
+in a party of several heroes ``hero``, who did it."""
 KEPT = 6
 """The most memories a person keeps. A repaid one goes first, then the oldest."""
 RIPE = 5
@@ -41,11 +42,20 @@ def memories(state: GameState, eid: str) -> list[JSON]:
     return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
 
 
+def with_memory(old: Iterable[JSON], new: JSON) -> list[JSON]:
+    """``old`` and ``new``, at most :data:`KEPT`."""
+    rows = [*old]
+    if len(rows) >= KEPT:
+        rows.remove(next((m for m in rows if m.get("repaid")), rows[0]))
+    return [*rows, new]
+
+
 def memory_deltas(
-    counted: Iterable[JSON], state: GameState, turn: int
+    counted: Iterable[JSON], state: GameState, turn: int, hero: str | None = None
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
     """A memory for each big act among ``counted``, the acts ``priced_acts`` accepted (one a
-    person at most), and the big acts reported without words."""
+    person at most), and the big acts reported without words. ``hero`` is who acted, when
+    the party has more than one."""
     deltas: list[StateDelta] = []
     bad: list[tuple[object, str]] = []
     for row in counted:
@@ -60,10 +70,10 @@ def memory_deltas(
         new = {"what": what, "good": ACTS[kind] > 0, "at": state.clock, "turn": turn}
         if place in state.entities:
             new["place"] = place
-        old = memories(state, eid)
-        if len(old) >= KEPT:
-            old.remove(next((m for m in old if m.get("repaid")), old[0]))
-        deltas.append(StateDelta("set", eid, REMEMBERS, [*old, new]))
+        if hero in state.entities:
+            new["hero"] = hero
+        kept = with_memory(memories(state, eid), new)
+        deltas.append(StateDelta("set", eid, REMEMBERS, kept))
     return deltas, bad
 
 
@@ -109,11 +119,20 @@ def repaid_deltas(
     return [], bad
 
 
+def hero_name(state: GameState, memory: JSON) -> str:
+    """Which of several heroes the memory is of, or "the player"."""
+    hero = state.entities.get(memory.get("hero") or "")
+    return (entity_title(hero.attrs) if hero is not None else None) or "the player"
+
+
 def memory_lines(state: GameState, eid: str) -> list[str]:
     """What the person remembers, for the narrator's people brief."""
     lines = []
     for m in memories(state, eid):
         place = state.entities.get(m.get("place") or "")
         where = f" (at {entity_title(place.attrs)})" if place is not None else ""
-        lines.append(f'remembers: "{m["what"]}"{where}' + (", repaid" if m.get("repaid") else ""))
+        whom = f" of {hero_name(state, m)}" if m.get("hero") else ""
+        lines.append(
+            f'remembers{whom}: "{m["what"]}"{where}' + (", repaid" if m.get("repaid") else "")
+        )
     return lines

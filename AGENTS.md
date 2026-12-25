@@ -9,7 +9,7 @@ The engine is **rules-agnostic**: game systems plug in as *rulesets*.
 Read `docs/design/00-vision.md` and `docs/design/01-architecture.md` before your first task.
 
 ## Golden rules
-1. **Rules live in code, never in prompts.** Dice, tests, damage and stats are resolved by a ruleset in Python. The LLM narrates outcomes; it never decides them.
+1. **Rules live in code, never in prompts.** Dice, tests, damage and stats are resolved by a ruleset in Python. The LLM narrates outcomes; it never decides them. What captains do offstage is world-building, which is the GM's: the LLM decides it, and code checks it and keeps the facts (D-372).
 2. **The core never imports a ruleset or a setting.** `src/aigm/core`, `memory`, `llm` and `pipeline` know only the `Ruleset` protocol in `src/aigm/ruleset.py` and general formats for setting content. Anything system-specific goes in `src/aigm/rulesets/<id>/`; setting names and content go in packs, never in code.
 3. **All randomness is seeded and logged** through `aigm.dice.Dice`. A turn must be replayable from its seed.
 4. **The narrator cannot change state.** State changes come from ruleset resolutions or validated state deltas only.

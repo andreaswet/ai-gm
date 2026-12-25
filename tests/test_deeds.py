@@ -50,6 +50,14 @@ def _after(
     return apply_deltas(state, [*felt, *deeds]), bad
 
 
+def test_in_a_party_of_several_the_memory_names_the_hero() -> None:
+    _, _, counted = priced_acts({"acts": [SAVED]}, _state(), ["pc"])
+    (delta,), _ = memory_deltas(counted, _state(), 1, hero="pc")
+    state = apply_deltas(_state(), [delta])
+    assert memories(state, "tova")[0]["hero"] == "pc"
+    assert memory_lines(state, "tova")[0].startswith('remembers of Ash: "You pulled me out."')
+
+
 def test_a_big_deed_is_kept_with_its_place_and_time() -> None:
     state, bad = _after(_state(), SAVED)
     assert bad == []

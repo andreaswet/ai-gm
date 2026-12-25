@@ -104,9 +104,11 @@ from aigm.pipeline.captains import (
     captain_lines,
     captain_slots,
     captains_brief,
+    in_port_deltas,
     live,
-    months_due,
+    party_weight,
     risen_deltas,
+    rounds_due,
 )
 from aigm.pipeline.changes import change_deltas, ending_brief, return_brief
 from aigm.pipeline.charts import here_on_map, map_brief, spot_names
@@ -666,8 +668,8 @@ class TurnPrompts:
     summary: PromptTemplate = field(default_factory=lambda: load_prompt("summary", 1))
     prep: PromptTemplate = field(default_factory=lambda: load_prompt("prep", 8))
     """Writes the next adventure (D-195)."""
-    captain: PromptTemplate = field(default_factory=lambda: load_prompt("captain", 1))
-    """Invents a captain who steps up when few are left (D-364)."""
+    captain: PromptTemplate = field(default_factory=lambda: load_prompt("captain", 2))
+    """Thinks up the light captains at sea (D-371)."""
     captains: Mapping[str, str] = field(default_factory=captain_lines)
     works: Mapping[str, str] = field(default_factory=work_lines)
     """What is said of silver paid for something built together, a line each (D-364)."""
@@ -2384,7 +2386,7 @@ class TurnPipeline:
             new_state = self._prep(new_state, turn, dice, calls, laid, dropped)
             moved_on = self._plans_go_on(new_state, clock_units)
             new_state = _apply_scene(self.ruleset, new_state, moved_on, turn, laid, dropped)
-        if clock_units:  # the captains live the months that have passed (D-364)
+        if clock_units:  # the captains live the days that have passed (D-364)
             new_state = self._captains(new_state, turn, dice, calls, laid, dropped)
         # Companions told to stay are where they were told to be, whatever moved the party (D-282).
         kept = held_deltas(new_state)
@@ -2638,7 +2640,10 @@ class TurnPipeline:
         brief += changed_text
         if clock_units:  # what is said of the captains, and any who are here (D-364)
             now = plan_day(new_state, clock_units)
-            heard, told = captains_brief(new_state, tellers, now, self.prompts.captains)
+            heard, told = captains_brief(
+                *(new_state, tellers, now, self.prompts.captains),
+                party_weight(new_state, self.ruleset, new_state.pcs(self.player_id)),
+            )
             new_state = _apply_scene(self.ruleset, new_state, told, turn, laid, dropped)
             brief += heard
         if clock_units:  # the closing brief sees this turn's changes too (#767)
@@ -3104,7 +3109,8 @@ class TurnPipeline:
         felt, bad_acts, counted = priced_acts(acted, new_state, pcs)
         # Big acts stay with them as memories, and one may be repaid once (D-273).
         settled, bad_paid = repaid_deltas(output, new_state, owed, extractor_narration)
-        deeds, bad_deeds = memory_deltas(counted, apply_deltas(new_state, settled), turn)
+        hero = acting if len(pcs) > 1 else None
+        deeds, bad_deeds = memory_deltas(counted, apply_deltas(new_state, settled), turn, hero)
         bad_acts += [*bad_paid, *bad_deeds]
         # A group's standing moves with acts on it or its members (D-080).
         standing = group_deltas(acted, new_state, belonged, start)
@@ -3498,15 +3504,21 @@ class TurnPipeline:
         laid: list[StateDelta],
         dropped: list[DroppedDelta],
     ) -> GameState:
-        """The captains' months, and a newcomer the game master invents when few are left
-        (D-364). A failed call is logged with no text, and another month may bring one."""
+        """The captains' days, and new ones the game master thinks up when many are missing
+        (D-364, D-371). A failed call is logged with no text, and the next day tries again."""
         day = plan_day(state, self.ruleset.clock_units())
         with_party = {*state.scene.present, *state.pcs(self.player_id)}
-        months = months_due(state, day)
-        lived, wanted = live(state, day, with_party, dice, self.prompts.captains)
+        rounds = rounds_due(state, day)
+        lived, wanted = live(
+            *(state, day, with_party, dice, self.prompts.captains),
+            party=party_weight(state, self.ruleset, state.pcs(self.player_id)),
+            day_size=self.ruleset.clock_units()[-1].size,
+        )
         state = _apply_scene(self.ruleset, state, lived, turn, laid, dropped)
-        helped = works_upkeep(state, months, with_party, dice)
+        helped = works_upkeep(state, rounds, with_party, dice)
         state = _apply_scene(self.ruleset, state, helped, turn, laid, dropped)
+        in_port = in_port_deltas(state)  # somebody new to meet (D-371)
+        state = _apply_scene(self.ruleset, state, in_port, turn, laid, dropped)
         if not wanted or self.providers.prep is None:
             return state
         slots = captain_slots(state, story_and_turn(self.memory, turn - 1)[0])
@@ -3516,12 +3528,11 @@ class TurnPipeline:
             )
             text, u = completion.text, completion.usage
         except Exception as exc:
-            log.warning("turn %d: no new captain was written: %s", turn, exc)
+            log.warning("turn %d: no new captains were written: %s", turn, exc)
             text, u = "", Usage(0, 0, 0.0)
         calls.append(LLMCall(PREP, text, u.input_tokens, u.output_tokens, u.cost_usd))
-        risen, why = risen_deltas(text, state, day, dice)
-        if why:
-            dropped.append(DroppedDelta(text, why))
+        risen, bad = risen_deltas(text, state, day, dice, self.prompts.captains)
+        dropped += [DroppedDelta(row, why) for row, why in bad]
         return _apply_scene(self.ruleset, state, risen, turn, laid, dropped)
 
     def _story(

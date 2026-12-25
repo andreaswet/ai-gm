@@ -3,7 +3,7 @@
 A place in a setting pack may list ``works``: a harbour to clear, a wall to raise. Each has a
 price in silver, the ambitions it suits and what the place looks like once it is done. The
 player may pay all of it, a part or nothing, and may ask any captain here to pay. Once someone
-has paid, the captains it suits add some by themselves over the months.
+has paid, the captains it suits add some by themselves over the weeks.
 The intent model only names what the player does; code moves the silver, decides each answer
 from what the captain wants, has and thinks, and gives the narrator the reason. An answer is
 never rolled, so asking twice changes nothing.
@@ -24,7 +24,7 @@ from aigm.pipeline.captains import (
     AMBITIONS,
     CAPTAIN,
     CAPTAINS,
-    MONTH,
+    ROUND,
     TEMPERS,
     busy_captains,
     captains,
@@ -34,17 +34,19 @@ from aigm.pipeline.captains import (
 from aigm.ruleset import JSON, StateDelta
 
 WORKS = "works"
-"""A place's works; code adds ``gave``, who gave how much, ``asked``, the month each captain
+"""A place's works; code adds ``gave``, who gave how much, ``asked``, the round each captain
 last gave when asked, and the ``status``."""
 WORK = "work"
 """The intent's field."""
 PLAYER = "player"
 AGAIN = 6
-"""Months before a captain who gave can be asked again."""
+"""Rounds of days before a captain who gave can be asked again."""
 LEAST = 200
 """Silver below which a captain has nothing to spare."""
 WARM = 20
 """What a captain thinks of the player before they pay for something that does not suit them."""
+ANY_PORT = "a port like any other"
+"""How a captain without a vision for the place sees it."""
 KEYS = {"id", "name", "price", "suits", "done", "news"}
 
 
@@ -127,16 +129,19 @@ def _answer(state: GameState, work: JSON, who: str) -> tuple[str, dict[str, obje
     """The line that tells what captain ``who`` says to paying for ``work``, and its words."""
     captain, score = captains(state)[who], standing(state.entities[who].attrs) or 0
     gave, mine = work.get("gave", {}), work.get("gave", {}).get(PLAYER, 0)
-    month = _month(state)
+    now = _lived(state)
     if score < NEUTRAL:
         return "distrust", {}
-    if month - work.get("asked", {}).get(who, month - AGAIN) < AGAIN:
+    if now - work.get("asked", {}).get(who, now - AGAIN) < AGAIN:
         return "gave_already", {}
     hated = next((c for c in gave if captain["feels"].get(c, 0) <= -35), None)
     if hated is not None and score < WARM:
         return "rival", {"other": captains_name(state, hated)}
     if work["suits"] and captain["ambition"] not in work["suits"] and score < WARM:
-        return "not_for_me", {"wants": AMBITIONS[captain["ambition"]], "vision": captain["vision"]}
+        return "not_for_me", {
+            "wants": AMBITIONS[captain["ambition"]],
+            "vision": captain.get("vision", ANY_PORT),
+        }
     if captain["silver"] < LEAST:
         return "poor", {}
     # A tenth of what they have, more for a cause that suits them and for a friend.
@@ -147,8 +152,8 @@ def _answer(state: GameState, work: JSON, who: str) -> tuple[str, dict[str, obje
     return "yes", {"silver": silver}
 
 
-def _month(state: GameState) -> int:
-    return ((state.campaign or {}).get(CAPTAINS) or {}).get("month", 0)
+def _lived(state: GameState) -> int:
+    return ((state.campaign or {}).get(CAPTAINS) or {}).get("lived", 0)
 
 
 def _paid_in(
@@ -160,7 +165,7 @@ def _paid_in(
     gave = work.setdefault("gave", {})
     gave[who] = gave.get(who, 0) + silver
     if asked:
-        work.setdefault("asked", {})[who] = _month(state)
+        work.setdefault("asked", {})[who] = _lived(state)
     done = paid(work) >= work["price"]
     if done:
         work["status"] = "done"
@@ -249,13 +254,13 @@ def coins_moved(
 
 
 def works_upkeep(
-    state: GameState, months: int, with_party: Collection[str], dice: Dice
+    state: GameState, rounds: int, with_party: Collection[str], dice: Dice
 ) -> list[StateDelta]:
-    """The ``months`` the captains just lived: those a begun work suits may add silver to it.
-    As in those months, ``with_party`` and anyone on an errand do nothing."""
+    """The ``rounds`` the captains just lived: those a begun work suits may add silver to it.
+    As in those, ``with_party`` and anyone on an errand do nothing."""
     out: list[StateDelta] = []
-    last, busy = _month(state), busy_captains(state, with_party)
-    for month in range(last - months + 1, last + 1):
+    last, busy = _lived(state), busy_captains(state, with_party)
+    for count in range(last - rounds + 1, last + 1):
         for who, captain in captains(state).items():
             home = state.entities[who].attrs.get("home")
             place = state.entities.get(home) if isinstance(home, str) else None
@@ -275,7 +280,7 @@ def works_upkeep(
                 continue
             silver = min(captain["silver"] // 10, work["price"] - paid(work))
             after = {**captain, "silver": captain["silver"] - silver}
-            new, _ = _paid_in(state, str(home), work["id"], who, silver, month * MONTH)
+            new, _ = _paid_in(state, str(home), work["id"], who, silver, count * ROUND)
             for delta in [StateDelta("set", who, CAPTAIN, after), *new]:
                 state = apply_delta(state, delta)
                 out.append(delta)

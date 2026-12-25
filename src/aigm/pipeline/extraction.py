@@ -665,7 +665,8 @@ def extractor_entities(
     return {
         eid: _for_extractor(record) if eid in full else _short_line(record)
         for eid, record in sorted(known.items())
-        if (record.get("kind") != JOB or record.get("status") in ("offered", "accepted"))
+        if record.get("kind") != "captains"  # no model is shown those nobody has met (D-371)
+        and (record.get("kind") != JOB or record.get("status") in ("offered", "accepted"))
         and (record.get("kind") != APPOINTMENT or record.get("status") == "open")
         and (eid in full or eid not in far)
     }
@@ -689,7 +690,7 @@ EXTRACTOR_SHEET = ("wants", "secret", "step")
 
 
 def _for_extractor(record: JSON) -> JSON:
-    shown = {k: v for k, v in record.items() if k not in ("position", LOOK_ID, "works")}
+    shown = {k: v for k, v in record.items() if k not in ("position", LOOK_ID, "works", "captain")}
     sheet = shown.get("sheet")
     if isinstance(sheet, dict):
         shown["sheet"] = {k: sheet[k] for k in EXTRACTOR_SHEET if k in sheet}

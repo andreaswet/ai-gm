@@ -95,6 +95,8 @@ KEYS = frozenset(
         "met",
     )
 )
+SIZES = (4, 15, 45)
+"""The most hands a mere boat, a small ship and a middling ship take (D-369)."""
 MODIFIER_RANGE = (-6, 6)
 WIND_KINDS = ("normal", "close", "none")
 TRAITS = ("winds_of_hell", "undead_fortitude", "terrifying", "monster", "never_yields")

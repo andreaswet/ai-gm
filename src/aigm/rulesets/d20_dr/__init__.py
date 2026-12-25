@@ -1972,6 +1972,15 @@ class D20DR:
     def nation_means(self, nation: JSON) -> str:
         return nations.means(nation)
 
+    def reckoned(self, state: JSON) -> tuple[int, float, int]:
+        changes, helm = Changes(state), self.helm(state)
+        name = notoriety.now(changes)
+        block = ships.block(changes[helm.ship], self.pack.ships) if helm is not None else None
+        if block is None or not block["crew_max"]:
+            return 0, 0.0, name
+        size = sum(block["crew_max"] > most for most in ships.SIZES)
+        return size, block["crew"] / block["crew_max"], name
+
     def _under_sail(self, state: JSON) -> tuple[Sea, Changes, str, JSON]:
         helm = self.helm(state)
         if helm is None or helm.refusal:

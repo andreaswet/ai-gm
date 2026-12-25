@@ -1239,6 +1239,16 @@ class NationRules(Protocol):
 
 
 @runtime_checkable
+class Reckoned(Protocol):
+    """Optional: what others at sea see of the party, for how captains weigh it (D-369)."""
+
+    def reckoned(self, state: JSON) -> tuple[int, float, int]:
+        """The size of the party's ship (0 for none, to 3 for a great one), how well it is
+        manned from 0 to 1, and the party's name at sea from 0 to 100."""
+        ...
+
+
+@runtime_checkable
 class Pets(Protocol):
     """Optional: characters may start with a living pet (D-243)."""
 

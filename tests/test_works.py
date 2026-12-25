@@ -64,7 +64,7 @@ def _state(purse: int = 2000, score: int | None = None, work: dict | None = None
         ann["relationship"] = {"score": score}
     state.add(Entity("ann", "character", ann))
     state.party = ["pc"]
-    state.campaign = {CAPTAINS: {"month": 5, "news": []}}
+    state.campaign = {CAPTAINS: {"lived": 5, "news": []}}
     return state
 
 

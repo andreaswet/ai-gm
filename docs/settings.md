@@ -451,15 +451,17 @@ description = "A stooped ferryman with tar-black hands."
 home = "east_landing"
 ```
 
-- **Captains** are people with a `[people.captain]` table (D-364). About once a
-  month of game time each does something of their own: raids, makes friends,
+- **Captains** are people with a `[people.captain]` table (D-364, D-371). Every
+  three days of game time each does something of their own: raids, makes friends,
   cheats, settles scores or goes under. Code rolls it, and people in their home
-  waters or in a port with a `market` pass on the news. When three or fewer are
-  left, the AI game master may invent a new one. `temper` is bold, careful,
+  waters or in a port with a `market` pass on news of those the player has dealt
+  with. A setting with captains gets about 40 more: the AI game master names
+  them and gives each a home in one of the nations' ports, the places with a
+  `market` or the homes of the captains here. `temper` is bold, careful,
   greedy, honourable, sly or cruel; `ambition` is first, rich, rule, free, fame
   or cause; `vision` says what they want their home to become. `ship` (0 to 3,
-  none to great), `crew`, `silver` and `feels` (other captains' IDs with a
-  number from -100 to 100) are optional. The Plot setting slows or stops them.
+  none to great), `crew`, `silver`, `vision` and `feels` (other captains' IDs with
+  a number from -100 to 100) are optional. The Plot setting slows or stops them.
 
 ```toml
 [people.captain]
@@ -474,7 +476,7 @@ feels = { a_rival = -45 }
   the place they change (D-364). The player may pay all of the `price` in silver,
   a part or nothing, and may ask any captain who is there; code decides from
   what they want, have and think. `suits` lists the ambitions it serves, and
-  once someone has paid, those captains also pay by themselves over the months. When it is paid for, `done`
+  once someone has paid, those captains also pay by themselves over the weeks. When it is paid for, `done`
   becomes the place's description and `news` is what people pass on.
 
 ```toml

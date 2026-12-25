@@ -31,12 +31,14 @@ such as a ``hidden`` class (never offered or rolled on its own). The character's
 keeps that class; the optional class is its ``calling``. With no such row, the optional
 class's own numbers are used. Rows may roll a further ``table`` as usual.
 
-Ready-made heroes: ``[creation.ready."<name>"]`` is a whole character the player can take
-as it is. It has ``text`` (who they are, for the player choosing), ``class`` (not an
-optional one), ``abilities`` (all five modifiers), ``hp``, ``luck``, ``silver``, ``items``,
-``weapon``, ``armor``, ``hat``, ``features``, ``prayers``, ``rituals`` and ``spells`` (each
-at rank 1), ``traits`` (a row's number for each traits table), and ``facts``: plain
-sentences about their past, which the GM knows and the sheet shows.
+Ready-made heroes: ``[creation.ready."<title>"]`` is a character the player can take as it
+is. ``name`` and any row of ``traits`` may be left out: those stay the player's to choose,
+and a name already typed is kept. The other keys are ``text`` (who they are, for the player
+choosing), ``class`` (not an optional one), ``abilities`` (all five modifiers), ``hp``,
+``luck``, ``silver``, ``items``, ``weapon``, ``armor``, ``hat``, ``features``, ``prayers``,
+``rituals`` and ``spells`` (each at rank 1), ``traits`` (a row's number for each traits
+table), and ``facts``: plain sentences that are true of them, which the GM knows and the
+sheet shows.
 """
 
 from __future__ import annotations
@@ -318,10 +320,10 @@ def _ready(
     abilities, picked = row.get("abilities", {}), row.get("traits", {})
     if set(abilities) != set(ABILITY_IDS) or any(type(v) is not int for v in abilities.values()):
         raise ValueError(f"{where}.abilities must give a whole number for each ability")
-    if set(picked) != set(traits) or any(
+    if not set(picked) <= set(traits) or any(
         n not in {r.low for r in tables[t].rows} for t, n in picked.items()
     ):
-        raise ValueError(f"{where}.traits must name a row of each traits table")
+        raise ValueError(f"{where}.traits must name rows of the traits tables")
     hp, luck, silver = row.get("hp"), row.get("luck"), row.get("silver", 0)
     if type(hp) is not int or hp < 1 or type(silver) is not int or silver < 0:
         raise ValueError(f"{where} needs hp of 1 or more, and silver of 0 or more")
@@ -350,7 +352,7 @@ def _ready(
         f"HP {hp}, luck {luck}",
     ]
     draft: JSON = {
-        "name": name,
+        **({"name": str(row["name"])} if row.get("name") else {}),
         "class": klass.id,
         "abilities": dict(abilities),
         "kit": kit,
@@ -518,7 +520,7 @@ def apply(c: Creation, pack: Any, draft: JSON, step: str, choice: str, dice: Dic
     if step == READY:
         if choice not in c.ready:
             raise CreationError("Pick a hero from the list.")
-        kept = {"party_size": draft["party_size"]} if "party_size" in draft else {}
+        kept = {k: draft[k] for k in ("party_size", "name") if draft.get(k)}
         return {**copy.deepcopy(c.ready[choice].draft), READY: choice, **kept}
     if step == "class":
         ids = c.offered()

@@ -208,6 +208,7 @@ def test_the_sheet_keeps_each_feature_s_words(rs):
 
 READY = """
 [creation.ready."Wren Hollis"]
+name = "Wren Hollis"
 text = "A diver who came up alone."
 class = "diver"
 abilities = { strength = 0, agility = 2, presence = 1, toughness = 0, spirit = -1 }
@@ -240,6 +241,15 @@ def test_a_ready_made_hero_is_taken_whole(tmp_path):
     assert sheet["player_facts"] == ["Wren's sister never came up."]
     with pytest.raises(CreationError):
         rs.apply_creation_choice({}, "ready", "Nobody", Dice(1))
+
+
+def test_a_ready_made_hero_can_leave_name_and_past_to_the_player(tmp_path):
+    text = READY.replace('name = "Wren Hollis"\n', "").replace("habit = 1, ", "")
+    rs = _with_ready(tmp_path, text)
+    draft = rs.apply_creation_choice({}, "ready", "Wren Hollis", Dice(1))
+    assert [s.id for s in rs.creation_steps(draft) if s.open] == ["trait:habit", "name"]
+    typed = rs.apply_creation_choice({"name": "Bo"}, "ready", "Wren Hollis", Dice(1))
+    assert typed["name"] == "Bo"
 
 
 def test_another_class_leaves_the_ready_made_hero_behind(tmp_path):

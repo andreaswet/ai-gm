@@ -1,0 +1,1 @@
+$time went by in this turn, all at once. Tell it as time passing, in a few images of the place and the people who live there, and end on the day it is now. What code says above and below is all that changed: don't invent anything big that happened to the player's side meanwhile, and don't decide what they felt or did, beyond everyday things.

@@ -708,7 +708,8 @@ def development_deltas(
         for c, r in known.items()
     }
     everyone |= {c: copy.deepcopy(r) for c, r in unknown.items()}
-    thinks = {c: rel for c in known if (rel := relationship(state, c)) is not None}
+    remembering = [*known, *faces(state, pcs, day)]
+    thinks = {c: rel for c in remembering if (rel := relationship(state, c)) is not None}
     thinks |= {c: r[RELATIONSHIP] for c, r in unknown.items() if RELATIONSHIP in r}
     world = _World(
         everyone,

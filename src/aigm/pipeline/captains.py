@@ -157,7 +157,9 @@ def keep_delta(state: GameState, record: JSON) -> StateDelta:
 
 
 def captains_name(state: GameState, eid: str) -> str:
-    return entity_title(state.entities[eid].attrs) or eid
+    """What the player may hear them called: a captain still in the roster is a stranger."""
+    known = state.entities.get(eid)
+    return (entity_title(known.attrs) or eid) if known is not None else "another captain"
 
 
 def news_delta(state: GameState, day: int, text: str, about: Sequence[str]) -> StateDelta:

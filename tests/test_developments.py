@@ -38,7 +38,7 @@ from aigm.pipeline.developments import (
 )
 from aigm.pipeline.errands import ERRAND
 from aigm.pipeline.extraction import usual_here
-from aigm.pipeline.works import WORKS
+from aigm.pipeline.works import WORKS, works_lines
 
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
 RS = registry.load("d20", SAMPLE)
@@ -348,6 +348,31 @@ def test_what_they_think_of_the_player_moves_and_waits_for_the_day_they_meet() -
     state.scene.location = "hills"
     person = _apply(state, in_port_deltas(state)).entities["cat"].attrs
     assert person["relationship"] == held and "relationship" not in person[CAPTAIN]
+
+
+def test_a_stranger_who_paid_is_not_named_and_breaks_nothing() -> None:
+    state = _state()
+    state.scene.location = "hills"
+    quay = {"id": "quay", "name": "a quay", "price": 300, "gave": {"player": 100}, "news": "Built."}
+    state.entities["hills"].attrs[WORKS] = [{**quay, "done": "A stone quay.", "suits": []}]
+    leaves = {"place": "hills", "sign": "Masons sing on the new wall."}
+    pays = {"work": "quay", "silver": 50}
+    row = _row(who="cat", others=[], pays=pays, touches="quay", leaves=leaves)
+    state, bad = _told(state, row)
+    assert not bad and "cat" in light(state)
+    assert "another captain 50" in works_lines(state)
+    del light(state)["cat"]
+    assert "another captain 50" in works_lines(state)
+
+
+def test_an_old_face_who_rises_keeps_what_they_thought_of_the_player() -> None:
+    state = _state()
+    old = {"score": -55, "lost": 7, "last_help": None, "defining": True}
+    state.entities["cook"].attrs["relationship"] = old
+    row = _row(who="cook", others=[], because=["p1"])
+    row |= {"rises": {"temper": "sly", "ambition": "free", "ship": 1}}
+    state, bad = _told(state, {**row, "feels": [{"id": "cook", "toward": "player", "by": -10}]})
+    assert not bad and state.entities["cook"].attrs["relationship"] == {**old, "score": -65}
 
 
 def test_the_model_gets_what_each_knows_and_how_the_heroes_are_doing() -> None:

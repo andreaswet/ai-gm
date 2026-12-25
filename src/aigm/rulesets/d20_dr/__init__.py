@@ -2761,7 +2761,7 @@ class D20DR:
                 changes.notes.append(f"By surprise: {names}.")
             if ours and phase == "before":  # the party's first turn starts with the fight
                 here = panel.party_here(state, action.actor)
-                self._party_suffers(changes, state, here, dice)
+                self._party_suffers(changes, state, here, foes, dice)
         attacks: list[JSON] = []
         here = panel.party_here(state, action.actor)
         ground = self.ground(changes, fight_now, here)
@@ -2811,15 +2811,15 @@ class D20DR:
                 fight_now = bouts.set_on(fight_now, changes.blows)
                 fight_now = targets.tried(fight_now, changes.tries)
                 if phase == "before":  # now it is the party's turn
-                    self._party_suffers(changes, state, here, dice)
+                    self._party_suffers(changes, state, here, foes, dice)
                 if ground is not None:
                     fight_now = {**fight_now, "foes_done": True}
         if ground is not None:
             fight_now = ground.into(fight_now)
         if phase == "after" and fight_now:
             standing = [f for f in foes if self._standing(changes, f.id)]
-            if standing and not going and fight_now["first"] != "foes":  # their next turn
-                self._party_suffers(changes, state, here, dice, later=1)
+            if not going and fight_now["first"] != "foes":  # their next turn
+                self._party_suffers(changes, state, here, foes, dice, later=1)
             if not standing or not going:
                 fought = [f.id for f in _roster(fight_now, foes, changes)]
                 fight_now = prizes.losses(
@@ -2867,12 +2867,19 @@ class D20DR:
         return changes, attacks, []
 
     def _party_suffers(
-        self, changes: Changes, state: JSON, here: list[str], dice: Dice, later: int = 0
+        self,
+        changes: Changes,
+        state: JSON,
+        here: list[str],
+        foes: Sequence[Foe],
+        dice: Dice,
+        later: int = 0,
     ) -> None:
         """The party's turn starts for all of them at once, whoever acts in it. When that is
         the next round's (``later``), what follows, such as passing out, counts from there.
-        A beaten party has no turn to come."""
-        if defeat.lost(changes, state, here, self.pack):
+        No turn comes once either side is beaten."""
+        won = not any(self._standing(changes, f.id) for f in foes)
+        if won or defeat.lost(changes, state, here, self.pack):
             return
         changes.clock += later
         for eid in dict.fromkeys((*here, *_allies(changes))):

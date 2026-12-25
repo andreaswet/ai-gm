@@ -144,6 +144,17 @@ def test_a_beaten_party_has_no_turn_to_be_hurt_in(rs, first):
     assert not sheet.is_dead(state["entities"]["pc"]) and sheet.is_out(state["entities"]["pc"], 0)
 
 
+@pytest.mark.parametrize("first", ["pcs", "foes"])
+def test_a_won_fight_has_no_next_turn_to_be_hurt_in(rs, first):
+    """The last foe dies of its own wound, so the hero with the same wound is left alone."""
+    state = _state(rs, fight={"first": first}, effects={"festering": 9}, hp=1)
+    state["entities"]["foe"].update(hp=1, effects={"festering": 9})
+    phase = "after" if first == "pcs" else "before"
+    done = rs.resolve_attacks(WAIT, None, state, Script(3, 3), phase)
+    _do(state, done)
+    assert sheet.is_dead(state["entities"]["foe"]) and state["entities"]["pc"]["hp"] == 1
+
+
 def test_a_burning_foe_counts_its_armor_a_tier_lower(rs):
     state = _state(rs, weapon="Club")
     state["entities"]["foe"].update({"armor": 1, "effects": {"ablaze": 9}})

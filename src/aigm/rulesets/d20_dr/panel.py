@@ -345,7 +345,7 @@ def panel(rules: D20DR, actor: str, state: JSON) -> Panel | None:
     if fight_now:
         moves = None
         if ground is not None and actor in up and not fight.held(rules.pack, chars[actor], clock):
-            left, most = ground.left(actor), ground.move.steps
+            left, most = ground.left(actor), ground.pace(actor)
             moves = Bar(UNIT, left * ground.move.square, most * ground.move.square)
         shown = buttons(rules, actor, state, ground)
         return Panel(f"Round {fight_now.get('round', 1)}", rows, shown, moves=moves)

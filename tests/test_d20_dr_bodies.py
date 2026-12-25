@@ -157,6 +157,11 @@ def test_the_night_makes_some_faster(rs, clock, left):  # noqa: F811
     more = 40 // ground.move.square - plain
     assert more > 0
     assert ground.left("pc") == plain + more * left and ground.left("foe") == plain
+    ground.moved["pc"] = 1
+    state["fight"] = ground.into(state["fight"])
+    shown = rs.panel("pc", state).moves
+    assert shown.maximum == (plain + more * left) * ground.move.square
+    assert shown.current == shown.maximum - ground.move.square
 
 
 def test_the_sun_weighs_on_some(rs):  # noqa: F811

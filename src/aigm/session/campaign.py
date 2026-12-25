@@ -98,6 +98,7 @@ from aigm.ruleset import (
     JSON,
     ONWARD,
     START_JOINS,
+    UNDER,
     WALK_TO,
     AbilityLists,
     AbilityRow,
@@ -1314,7 +1315,8 @@ class CampaignSession:
                 apply_recorded_in_place(joined, delta)
             deltas += ruleset.give_ship(joined.to_json(), helm.ship)
             ship, name = joined.entities[helm.ship], joined.entities[pc]
-            line += f" {entity_title(name.attrs)} is now captain of {entity_title(ship.attrs)}."
+            what = "a hand on" if UNDER in ship.attrs else "captain of"
+            line += f" {entity_title(name.attrs)} is now {what} {entity_title(ship.attrs)}."
         turn = state.turn + 1
         event = Event(
             turn,

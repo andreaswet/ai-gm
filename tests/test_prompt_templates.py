@@ -176,6 +176,8 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "developments.v1.md",
         "crown.v1.md",
         "crowns.v1.md",
+        "serve.v1.md",
+        "service.v1.md",
         "work.v1.md",
         "works.v1.md",
         "changed.v1.md",

@@ -25,6 +25,7 @@ from aigm.pipeline.plan import plan_day
 from aigm.ruleset import (
     JSON,
     STAYS,
+    UNDER,
     CaptainShips,
     Helm,
     IntentError,
@@ -96,6 +97,8 @@ class SeaView:
     """The ships in sight, nearest first. Empty until the GM has told of what is just met."""
     warnings: tuple[str, ...] = ()
     """What the player must know before sailing on (:attr:`aigm.ruleset.Helm.warnings`)."""
+    under: bool = False
+    """Whether somebody else is captain and says where the ship may sail (D-382)."""
 
 
 @dataclass(frozen=True)
@@ -185,6 +188,7 @@ class Sea:
             refusal = refusal or "Something is met at sea, and the story goes on there"
         helm = replace(helm, refusal=refusal or helm.refusal)
         friends = {*pcs, *travelling_companions(ruleset, state, None)}
+        friends |= {under["captain"]} if (under := _under(state, helm.ship)) else set()
         others = tuple(
             eid
             for eid in state.scene.present
@@ -195,6 +199,11 @@ class Sea:
         # Whoever is still there after a first stretch has sailed along.
         others = () if last is not None else others
         return cls(ruleset, state, atlas, helm, *spot, state.to_json(), last, others, seed)
+
+    @property
+    def under(self) -> JSON | None:
+        """Who commands the ship and where they let it sail, when that is none of the party."""
+        return _under(self.state, self.helm.ship)
 
     def _name(self, place: str | None) -> str | None:
         entity = self.state.entities.get(place or "")
@@ -236,6 +245,7 @@ class Sea:
                 p
                 for p in places_on(self.state, self.atlas, self.world, known=True)
                 if p not in (self.helm.ship, self.helm.port)
+                and (self.under is None or p in self.under["to"])
                 and self.state.entities[p].scale == "location"
                 and not vague(self.state, p)
                 and not unheard(self.state, p)
@@ -255,6 +265,7 @@ class Sea:
                 for s in self.helm.sights
             ),
             self.helm.warnings,
+            self.under is not None,
         )
 
     def _lines(self) -> tuple[str, ...]:
@@ -277,6 +288,12 @@ class Sea:
         """The course an order means. Raises :class:`IntentError` when there is none."""
         if self.helm.refusal:
             raise IntentError(self.helm.refusal)
+        if self.under is not None and order.chase is None:  # her captain has a say (D-382)
+            held = self.helm.course or {} if order.to is None and not order.via else {}
+            to = held.get("to") or order.to
+            if "chase" not in held and to not in self.under["to"]:
+                name = self._name(self.under["captain"])
+                raise IntentError(f"{name} is captain and won't sail there")
         if order.chase is not None:
             if (hunt := chase(self.state, self.atlas, self.helm, order.chase)) is None:
                 raise IntentError("that ship is no longer in sight")
@@ -333,6 +350,9 @@ class Sea:
         leaving, notes = self._leaving(behind)
         scene = self.json["scene"]
         present = [eid for eid in scene["present"] if eid not in behind]
+        captain = self.under["captain"] if self.under is not None else None
+        if captain is not None and captain not in present and not dead(self.state, captain):
+            leaving.append(StateDelta("add", SCENE_TARGET, "present", captain))
         before = {**self.json, "scene": {**scene, "present": present}}
         units = self.ruleset.clock_units()
         size, today = units[-1].size, plan_day(self.state, units)
@@ -398,6 +418,12 @@ class Sea:
     def sailed(self, passage: Passage) -> tuple[GameState, Leg, list[str]]:
         """The state after a passage, the record to keep, and the entities it changed."""
         return as_leg(self.ruleset, self.state, passage.resolution, passage.rolls)
+
+
+def _under(state: GameState, ship: str) -> JSON | None:
+    entity = state.entities.get(ship)
+    under = entity.attrs.get(UNDER) if entity is not None else None
+    return under if isinstance(under, dict) else None
 
 
 def passage_text(resolution: Resolution) -> tuple[str, ...]:

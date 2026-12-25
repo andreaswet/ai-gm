@@ -350,7 +350,9 @@ function offer() {
     };
   if (course)
     return { ...plotting, news: sea.lines, button: leaving || (sea.stop ? "Sail on" : "Set sail"), act: "sail" };
-  const choose = `Choose a place or ${press.toLowerCase()} the water to plot a course.`;
+  const choose = sea.under
+    ? "Choose a port the captain allows."
+    : `Choose a place or ${press.toLowerCase()} the water to plot a course.`;
   return { news: sea.lines, hint: choose, open: true };
 }
 

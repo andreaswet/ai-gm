@@ -2,7 +2,11 @@
 
 - ``[weapons.<name>]``: ``damage``; optional ``ranged``, ``gun`` (ignores armor, reloads,
   uses shot, misfires), ``reload`` (actions, default 2), ``range`` (feet), ``close`` and
-  ``close_range`` (other damage up close), ``reach``, ``two_handed``, ``price``, ``text``.
+  ``close_range`` (other damage up close), ``close_dr`` (the DR up close), ``reach``,
+  ``two_handed``, ``ability`` (tested to attack, when not the usual one), ``pierce`` (tiers
+  their armor counts lower), ``crit_damage`` (added on a critical hit), ``throw``
+  (``ability``, ``dr``, ``range``: a melee weapon that can be thrown, which leaves the
+  hand), ``price``, ``text``. A DR here is what it is against someone of the normal DR.
 - ``[armor.<name>]``: ``tier``, ``agility_dr`` (added to Agility tests), ``defence_dr``
   (added to defence instead, when given), ``price``, ``text``.
 - ``[hats.<name>]``: ``soak`` (damage taken off each hit), ``breakable`` (may be broken to
@@ -15,7 +19,8 @@
   ``text``),
   ``creature``, ``leader``, ``rise``, ``terrify``, ``text``, ``unique`` (one person's own
   sheet, which the GM isn't offered for anyone else).
-- Weapons may have an ``on_hit`` row too. Conditions, ``on_hit``, ``rise`` and ``terrify``:
+- Weapons may have an ``on_hit`` row too, and one for ``on_low``: when the damage die
+  shows its lowest number. Conditions, ``on_hit``, ``rise`` and ``terrify``:
   see :mod:`aigm.rulesets.d20_dr.effects`.
 """
 
@@ -26,6 +31,7 @@ from typing import Any
 
 from aigm.ruleset import CREATURE_WORDS
 from aigm.rulesets.d20_dr.effects import (
+    ABILITY_IDS,
     Condition,
     OnHit,
     Rise,
@@ -34,6 +40,13 @@ from aigm.rulesets.d20_dr.effects import (
     read_rise,
 )
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
+
+
+@dataclass(frozen=True)
+class Throw:
+    ability: str
+    dr: int
+    range: int = 0
 
 
 @dataclass(frozen=True)
@@ -51,6 +64,12 @@ class Weapon:
     price: int = 0
     text: str = ""
     on_hit: OnHit | None = None
+    on_low: OnHit | None = None
+    ability: str = "strength"
+    close_dr: int = 0
+    pierce: int = 0
+    crit_damage: Roll | None = None
+    throw: Throw | None = None
 
 
 @dataclass(frozen=True)
@@ -158,16 +177,33 @@ def _tier(value: object, where: str) -> int:
     return value
 
 
+def _ability(value: object, where: str) -> str:
+    if value not in ABILITY_IDS:
+        raise ValueError(f"{where}: unknown ability {value!r}")
+    return str(value)
+
+
+def _throw(row: object, where: str) -> Throw | None:
+    if row is None:
+        return None
+    if not isinstance(row, dict) or type(row.get("dr")) is not int:
+        raise ValueError(f"{where} needs an ability and a dr")
+    return Throw(_ability(row.get("ability"), where), row["dr"], _int(row, "range", where))
+
+
 def read(data: dict[str, Any]) -> Gear:
     conditions = read_conditions(data)
     weapons = {}
     for name, row in data.get("weapons", {}).items():
         where = f"weapons.{name}"
         gun = _bool(row, "gun", where)
+        ranged = _bool(row, "ranged", where) or gun
+        if ranged and "throw" in row:
+            raise ValueError(f"{where}: only a melee weapon has a throw")
         weapons[name] = Weapon(
             name=name,
             damage=roll_of(row["damage"], f"{where}.damage"),
-            ranged=_bool(row, "ranged", where) or gun,
+            ranged=ranged,
             gun=gun,
             reload=_int(row, "reload", where, 2 if gun else 0),
             range=_int(row, "range", where),
@@ -178,6 +214,14 @@ def read(data: dict[str, Any]) -> Gear:
             price=_int(row, "price", where),
             text=str(row.get("text", "")),
             on_hit=read_on_hit(row.get("on_hit"), where, conditions),
+            on_low=read_on_hit(row.get("on_low"), where, conditions),
+            ability=_ability(row.get("ability", "presence" if ranged else "strength"), where),
+            close_dr=_int(row, "close_dr", where),
+            pierce=_int(row, "pierce", where),
+            crit_damage=roll_of(row["crit_damage"], f"{where}.crit_damage")
+            if "crit_damage" in row
+            else None,
+            throw=_throw(row.get("throw"), f"{where}.throw"),
         )
     armor = {}
     for name, row in data.get("armor", {}).items():

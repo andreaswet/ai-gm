@@ -479,6 +479,8 @@ class RollCard:
 
     ``dice`` are the dice to show spinning (D-155). The play page spins the dice of a turn's
     first card that has any, so a ruleset gives them to the player's own rolls only.
+    ``slip`` puts the title and the outcome on the roll slip under the turn as well, for what
+    no attack there tells, such as HP lost to a wound.
     """
 
     title: str
@@ -491,6 +493,7 @@ class RollCard:
     health: tuple[CardHealth, ...] = ()
     notes: tuple[str, ...] = ()
     dice: tuple[CardDie, ...] = ()
+    slip: bool = False
 
 
 @dataclass(frozen=True)
@@ -663,6 +666,14 @@ class GearSlots(Protocol):
     """Optional: the Items drawer as slots. Without it the drawer lists the items."""
 
     def gear_view(self, actor: str, state: JSON) -> GearView: ...
+
+
+@runtime_checkable
+class WornItems(Protocol):
+    """Optional: what a character wears or holds, when the sheet keeps it apart from the items
+    carried, so that a thing going from hand to pack isn't told as gained."""
+
+    def worn_items(self, character: JSON) -> tuple[str, ...]: ...
 
 
 @dataclass(frozen=True)

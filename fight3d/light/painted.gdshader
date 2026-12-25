@@ -67,7 +67,15 @@ void fragment() {
 
 void light() {
 	if (LIGHT_IS_DIRECTIONAL) {
+		vec3 lamps = lamp_light(place);
+		lamps /= 1.0 + max(lamps.r, max(lamps.g, lamps.b)) / 3.5;  // a face right beside a lamp keeps its colours
 		Surface s = Surface(paint, normalize(facing), place, surface.r, surface.g, surface.b, rim, skin, stroke, from_paint(through));
-		DIFFUSE_LIGHT += dithered(lit(s, to_eye, LIGHT_COLOR / PI, ATTENUATION), FRAGCOORD.xy);
+		// Someone must be found at a glance, so at night and in the shade the sky and the ground
+		// give a figure a little more than its share.
+		float facing_eye = clamp(dot(s.normal, normalize(to_eye)), 0.0, 1.0);
+		vec3 shared = mix(light_ground * 1.25, light_sky, s.normal.y * 0.5 + 0.5) * (1.4 + 0.95 * facing_eye);
+		float dark = max(clamp((light_lamps - 0.9) / 0.6, 0.0, 1.0), 0.4 * (1.0 - ATTENUATION));
+		Extra e = Extra(vec4(shared, step(0.001, rim) * dark), lamps, lamp_way(place), 0.0);
+		DIFFUSE_LIGHT += dithered(lit(s, e, to_eye, LIGHT_COLOR / PI, ATTENUATION), FRAGCOORD.xy);
 	}
 }

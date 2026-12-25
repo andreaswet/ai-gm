@@ -4,18 +4,26 @@ extends Node3D
 ## says what is in it. The page fetches it before the view starts.
 
 const Builder := preload("res://builder.gd")
-const PAINT := preload("res://light/painted.gdshader")
+const KINDS := {
+	"solid": preload("res://surfaces/solid.gdshader"),
+	"sheet": preload("res://surfaces/sheet.gdshader"),
+	"cut": preload("res://surfaces/cut.gdshader"),
+	"laid_on": preload("res://surfaces/laid_on.gdshader"),
+	"rock": preload("res://surfaces/rock.gdshader"),
+	"turf": preload("res://surfaces/turf.gdshader"),
+}
+const MOST_LAMPS := 24  ## The nearest ones light a board; each costs time at every corner of every shape.
 const FILE := "/place.zip"  ## Where the page puts it.
 const FOLDER := "res://place/"
 
-var _boards := {}
+var _about := {}
 var _pictures := {}
-var _at := Vector3.INF  # the corner of the board shown, or nothing is drawn yet
+var _lamps_at: ImageTexture
 
 
 func _init() -> void:
 	if FileAccess.file_exists(FILE) and ProjectSettings.load_resource_pack(FILE, false):
-		_boards = _read("place.json").get("boards", {})
+		_about = JSON.parse_string(FileAccess.get_file_as_string(FOLDER + "place.json"))
 
 
 ## Draws the place round this board and gives the heights of the ground under it, ``corners`` of
@@ -23,43 +31,61 @@ func _init() -> void:
 ## one of another size.
 func show_board(id: String, corners: int) -> PackedFloat32Array:
 	var heights := PackedFloat32Array()
-	if _boards.has(id):
+	var boards: Dictionary = _about.get("boards", {})
+	if boards.has(id):
 		heights = FileAccess.get_file_as_bytes(FOLDER + "boards/%s.heights" % id).to_float32_array()
 	visible = heights.size() == corners
 	if not visible:
 		return PackedFloat32Array()
-	if not _at.is_finite():
+	if get_child_count() == 0:
 		_draw()
-	_at = Vector3(_boards[id].at[0], 0, _boards[id].at[1])
-	position = -_at
+	position = -Vector3(boards[id].at[0], 0, boards[id].at[1])
+	_light_lamps()
 	return heights
 
 
+## Hands the lamps nearest to the board to every shader, where they are now.
+func _light_lamps() -> void:
+	var lamps: Array = _about.get("lamps", [])
+	var where := func(lamp: Dictionary) -> Vector3: return Vector3(lamp.at[0], lamp.at[1], lamp.at[2]) + position
+	lamps.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return where.call(a).length() < where.call(b).length())
+	var count := mini(lamps.size(), MOST_LAMPS)
+	var table := Image.create_empty(maxi(count, 1), 2, false, Image.FORMAT_RGBAF)
+	for lamp in count:
+		var at: Vector3 = where.call(lamps[lamp])
+		table.set_pixel(lamp, 0, Color(at.x, at.y, at.z, lamps[lamp].strength))
+		table.set_pixel(lamp, 1, Color(lamps[lamp].colour as String).srgb_to_linear())
+	_lamps_at = ImageTexture.create_from_image(table)
+	RenderingServer.global_shader_parameter_set("light_lamps_at", _lamps_at)
+	RenderingServer.global_shader_parameter_set("light_lamps_count", count)
+
+
 func _draw() -> void:
-	var looks: Dictionary = _read("place.json").looks
 	var paints := {}
 	for file in ResourceLoader.list_directory(FOLDER + "shapes"):
 		var called := file.get_slice(".", 0)
 		if not paints.has(called):
-			paints[called] = _paint(looks.get(called, {}))
+			paints[called] = _paint(_about.looks.get(called, {}))
 		var shape := MeshInstance3D.new()
 		shape.mesh = load(FOLDER + "shapes/" + file)
 		shape.material_override = paints[called]
 		add_child(shape)
 
 
-## A look is the names and values of the shader's own settings, with colours as "#rrggbb", and
-## ``picture``: what is painted on it. A picture's slopes lie beside it, as "<name>_slopes".
+## A look is its ``kind`` and the names and values of that shader's own settings. A text is a colour,
+## as "#rrggbb", or for ``picture`` and ``turf`` a picture's name. Its slopes lie beside the picture,
+## as "<name>_slopes".
 func _paint(look: Dictionary) -> ShaderMaterial:
 	var out := ShaderMaterial.new()
-	out.shader = PAINT
-	out.set_shader_parameter("corners", 0.0)
+	out.shader = KINDS[look.get("kind", "solid")]
 	for setting: String in look:
 		var value: Variant = look[setting]
-		if setting == "picture":
-			out.set_shader_parameter("colour_map", _picture(value))
-			out.set_shader_parameter("normal_map", _picture(value + "_slopes"))
-		else:
+		if setting in ["picture", "turf"]:
+			out.set_shader_parameter(setting, _picture(value))
+			out.set_shader_parameter("slopes" if setting == "picture" else "turf_slopes", _picture(value + "_slopes"))
+		elif value is Array:
+			out.set_shader_parameter(setting, Vector3(value[0], value[1], value[2]))
+		elif setting != "kind":
 			out.set_shader_parameter(setting, Color(value) if value is String else value)
 	return out
 
@@ -74,7 +100,3 @@ func _picture(called: String) -> Texture2D:
 			image.generate_mipmaps()
 			_pictures[called] = ImageTexture.create_from_image(image)
 	return _pictures[called]
-
-
-func _read(file: String) -> Dictionary:
-	return JSON.parse_string(FileAccess.get_file_as_string(FOLDER + file))

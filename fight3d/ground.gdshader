@@ -33,7 +33,7 @@ void fragment() {
 void light() {
 	if (LIGHT_IS_DIRECTIONAL) {
 		Surface s = Surface(paint, normalize(facing), place, 1.0, 0.95, 0.0, 0.0, 0.0, 0.0, vec3(0.0));
-		vec3 c = lit(s, to_eye, LIGHT_COLOR / PI, ATTENUATION);
+		vec3 c = lit(s, Extra(vec4(0.0), vec3(0.0), vec3(0.0, 1.0, 0.0), 0.0), to_eye, LIGHT_COLOR / PI, ATTENUATION);
 		vec3 around = graded(air(-normalize(to_eye)));
 		DIFFUSE_LIGHT += dithered(mix(around, c, board), FRAGCOORD.xy);
 	}

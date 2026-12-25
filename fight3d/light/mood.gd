@@ -20,6 +20,9 @@ extends Resource
 @export var glow := Color(0.4, 0.3, 0.18)  ## Added to the air towards the sun.
 @export_range(0.0, 1.0) var warm_edge := 0.4  ## How much of it colours the edge of a shadow.
 @export var below := Color(0.1, 0.09, 0.08)  ## Around the board, seen from above.
+@export_group("Finished places")
+@export_range(0.0, 2.0) var lamps := 0.0  ## How bright lamps are.
+@export_range(0.0, 1.0) var known := 0.0  ## The light worked out beforehand: 0 the day's, 1 the night's.
 @export_group("Grading")
 @export_range(0.2, 3.0) var exposure := 1.0
 @export_range(0.5, 2.0) var contrast := 1.08

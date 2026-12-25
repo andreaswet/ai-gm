@@ -144,9 +144,13 @@ class Sewn:
     its seam and stays in one piece across it, so it keeps its width and its shape in every pose.
 
     to: names of the parts it is sewn to. line: where it runs, as points; one point for a button.
-    at: where on the cloth each of these points is held, if not there."""
+    at: where on the cloth each of these points is held, if not there.
+    over: for a broad piece such as a collar the whole sheet, as rows of points that each run along the line, so that every
+    place goes with its own point of the line and not with the nearest, which may be another in a bend.
+    soft: over how many metres along the line neighbours share their way. A collar is stiffer than the shoulders under it."""
 
-    def __init__(self, to, line, at=None):
+    def __init__(self, to, line, at=None, over=None, soft=None):
+        self.over, self.soft = over, soft
         self.to, self.line = to, np.atleast_2d(np.asarray(line, float))
         self.at = self.line if at is None else np.atleast_2d(np.asarray(at, float))
 
@@ -160,7 +164,19 @@ class Sewn:
         w = (held[i] * (k / k.sum(1, keepdims=True))[..., None]).sum(1)
         if len(w) == 1:
             return np.repeat(w, len(v), 0)
-        w = gaussian_filter1d(w, 1.0, axis=0, mode="nearest")
+        wide = 1.0 if self.soft is None else self.soft * (len(w) - 1) / np.linalg.norm(np.diff(self.line, axis=0), axis=1).sum()
+        w = gaussian_filter1d(w, wide, axis=0, mode="nearest")
+        if self.over is not None:
+            # A point follows four bones at most. Let the fifth fade out along the line: cut off, it leaves a step in the piece.
+            fifth = np.sort(w, 1)[:, -5][:, None]
+            w = np.maximum(w - fifth**2 / np.maximum(w, 1e-9), 0)
+            w /= w.sum(1, keepdims=True)
+            many = self.over.shape[1]
+            d, i = cKDTree(self.over.reshape(-1, 3)).query(v, k=4)
+            k = 1 / (d + 1e-5)
+            c = np.clip((i % many * k).sum(1) / k.sum(1), 0, many - 1.001)
+            j = c.astype(int)
+            return w[j] * (1 - (c - j)[:, None]) + w[j + 1] * (c - j)[:, None]
         a, e = self.line[:-1], np.diff(self.line, axis=0)
         t = np.clip(np.einsum("ijk,jk->ij", v[:, None] - a, e) / np.maximum((e * e).sum(1), 1e-12), 0, 1)
         j = np.linalg.norm(v[:, None] - a - t[..., None] * e, axis=2).argmin(1)

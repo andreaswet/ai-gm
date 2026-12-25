@@ -42,18 +42,23 @@ def _held(ruleset: Ruleset, state: GameState, eid: str, plain: JSON) -> Counter[
     return held
 
 
-def _told_gains(report: object, refused: Sequence[object]) -> dict[tuple[str, str], str]:
-    """Who the extractor says gave what, for a thing that wasn't on the giver's sheet. Rows
-    that code ``refused`` tell nothing."""
+def _told(report: object, refused: Sequence[object]) -> dict[tuple[str, str], tuple[str, bool]]:
+    """Who each thing came from and whether it was taken, by who got it and its name, from the
+    extractor's item rows that code didn't refuse."""
     rows = report.get("items") if isinstance(report, dict) else None
-    return {
-        (row["id"], " ".join(row["item"].split()).lower()): row["from"]
-        for row in (rows if isinstance(rows, list) else [])
-        if isinstance(row, dict)
-        and not any(row is no for no in refused)
-        and row.get("change") == "gained"
-        and all(isinstance(row.get(k), str) for k in ("id", "item", "from"))
-    }
+    told = {}
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict) or any(row is no for no in refused):
+            continue
+        source, target = row.get("from"), row.get("id")
+        if row.get("change") in ("given", "lent", "returned"):
+            source, target = row.get("id"), row.get("to")
+        if all(isinstance(v, str) for v in (source, target, row.get("item"))):
+            told[target, " ".join(row["item"].split()).lower()] = (
+                source,
+                row["change"] == "taken",
+            )
+    return told
 
 
 def past_deltas(
@@ -71,14 +76,17 @@ def past_deltas(
     moved = [
         eid
         for eid, entity in state.entities.items()
-        if (old := before.entities.get(eid)) is not None and old.attrs != entity.attrs
+        if (old := before.entities.get(eid)) is None or old.attrs != entity.attrs
     ]
     if not moved:
         return []
     raw, now = before.to_json(), state.to_json()
-    had = {eid: _held(ruleset, before, eid, raw) for eid in moved}
+    had = {
+        eid: _held(ruleset, before, eid, raw) if eid in before.entities else Counter[str]()
+        for eid in moved
+    }
     has = {eid: _held(ruleset, state, eid, now) for eid in moved}
-    told = _told_gains(report, refused)
+    told = _told(report, refused)
 
     def person(eid: object) -> Entity | None:
         entity = state.entities.get(eid) if isinstance(eid, str) else None
@@ -97,20 +105,39 @@ def past_deltas(
             return ruleset.loot_refusal(eid, now) is None
         return dead(state, eid)
 
+    def old_pasts(eid: str | None) -> dict[str, list[JSON]]:
+        return pasts(before.entities[eid].attrs) if eid in before.entities else {}
+
+    def lost(eid: str, name: str) -> bool:
+        return eid in moved and had[eid][name] > has[eid][name]
+
+    def only_source(name: str) -> str | None:
+        """Who or what it came from when nobody told: the only one who has less of it now, if
+        that accounts for every gain."""
+        less = {eid: had[eid][name] - has[eid][name] for eid in moved}
+        losers = [eid for eid, n in less.items() if n > 0]
+        return losers[0] if len(losers) == 1 and sum(less.values()) >= 0 else None
+
     deltas = []
     for eid in moved:
-        old = pasts(before.entities[eid].attrs)
+        old = old_pasts(eid)
         kept = {name: rows for name, rows in old.items() if has[eid][name] > 0}
         for name in (has[eid] - had[eid]).keys():
-            source = next((s for s in moved if s != eid and had[s][name] > has[s][name]), None)
             if name in kept or has[eid][name] > 1:
                 continue  # one more of what they had
-            rows = pasts(before.entities[source].attrs).get(name, []) if source else []
-            giver = person(source) or person(told.get((eid, name)))
-            if giver and person(eid) and (giver.id in pcs) != (eid in pcs):
-                taken = beaten(giver.id)
-                if taken or not (paid(eid) or paid(giver.id)):
-                    row: JSON = {"from": giver.id, "to": eid, "at": state.clock}
+            # The hands it went through this turn, the first one first.
+            hands = [(told.get((eid, name)) or (only_source(name), None), eid)]
+            while (more := told.get((hands[0][0][0], name))) and len(hands) < len(told):
+                hands.insert(0, (more, hands[0][0][0]))
+            first = hands[0][0][0]
+            rows = old_pasts(first).get(name, []) if first and lost(first, name) else []
+            for (source, taken), to in hands:
+                giver = person(source)
+                if not giver or not person(to) or (giver.id in pcs) == (to in pcs):
+                    continue
+                taken = beaten(giver.id) if taken is None else taken
+                if taken or not (paid(to) or paid(giver.id)):
+                    row: JSON = {"from": giver.id, "to": to, "at": state.clock}
                     row |= {"turn": state.turn} | ({"taken": True} if taken else {})
                     row |= {"what": happened} if happened else {}
                     if state.scene.location in state.entities:

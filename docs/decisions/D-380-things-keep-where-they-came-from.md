@@ -11,6 +11,6 @@
 - **The narrator gets at most six,** first those of somebody who is there, then the newest, with the last two hands each went through. They are there to be used when they matter to somebody, not to be told each turn.
 - The Inventory page already shows the line of the story in which a thing was gained, so nothing changes there.
 
-**Why:** a knife taken from a dead man should mean something when his brother sees it, and a model can't be trusted to remember it (golden rule 7). Code compares who holds what before and after a turn, so a gift told in the story and a button press leave the same trace. This rules out asking a model which things are special.
+**Why:** a knife taken from a dead man should mean something when his brother sees it, and a model can't be trusted to remember it (golden rule 7). The item rows that code accepted say whose it was; without one, code compares who holds what before and after the turn, and doesn't guess between two people. So a gift told in the story and a button press leave the same trace. This rules out asking a model which things are special.
 
 **Status:** accepted

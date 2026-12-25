@@ -135,3 +135,46 @@ def test_a_gift_from_somebody_new_this_turn() -> None:
     after = _told(state, [gift], [made])
     (row,) = pasts(after.entities["pc"].attrs)[RING]
     assert row["from"] == "kit"
+
+
+def test_a_thing_given_to_somebody_new_takes_its_past_along() -> None:
+    kit = {"kind": "character", "name": "Kit"}
+    made = {"op": "create", "target": "kit", "path": "", "value": kit}
+    gift = {"id": "pc", "item": RING, "change": "given", "to": "kit"}
+    after = _told(_hand(_state(), "tess", "pc"), [gift], [made])
+    assert [r["from"] for r in pasts(after.entities["kit"].attrs)[RING]] == ["tess", "pc"]
+    assert pasts(after.entities["pc"].attrs) == {}
+
+
+def test_two_of_the_same_name_from_two_people_are_not_mixed_up() -> None:
+    state = _state()
+    state.entities["nell"].attrs["items"] = {RING: 1}
+    told = [("pc", "tess"), ("bo", "nell")]
+    gifts = [{"id": to, "item": RING, "change": "gained", "from": who} for to, who in told]
+    after = _told(state, gifts, [])
+    assert [pasts(after.entities[to].attrs)[RING][0]["from"] for to, _ in told] == ["tess", "nell"]
+    # When nobody says which is whose, code doesn't guess.
+    assert past_deltas(RULES, state, after, ["pc", "bo"]) == []
+
+
+def test_what_was_found_on_the_beaten_and_taken_in_one_turn() -> None:
+    state = _state()
+    state.entities["tess"].attrs.update(items={}, dead=True)
+    after = state.copy()
+    after.entities["pc"].attrs["items"] = {RING: 1}
+    loot = {"items": [{"id": "pc", "item": RING, "change": "taken", "from": "tess"}]}
+    (delta,) = past_deltas(RULES, state, after, ["pc", "bo"], loot)
+    assert delta.value[RING][0]["from"] == "tess" and delta.value[RING][0]["taken"] is True
+
+
+def test_a_gift_passed_on_in_one_turn_keeps_both_hands() -> None:
+    state = _state()
+    rows = [{"id": "pc", "item": RING, "change": "gained", "from": "tess"}]
+    rows += [{"id": "pc", "item": RING, "change": "given", "to": to} for to in ("bo", "nell")]
+    for row, froms in ((rows[1], ["tess"]), (rows[2], ["tess", "pc"])):
+        after = _told(state, [rows[0], row], [])
+        assert [r["from"] for r in pasts(after.entities[row["to"]].attrs)[RING]] == froms
+    # Someone who gave it and died the same turn was not robbed.
+    after.entities["tess"].attrs["dead"] = True
+    (delta,) = past_deltas(RULES, state, after, ["pc", "bo"], {"items": [rows[0], rows[2]]})
+    assert "taken" not in delta.value[RING][0]

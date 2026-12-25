@@ -166,9 +166,10 @@ def damage_bonus(known: dict[str, Feature], char: JSON, weapon: str | None) -> i
     return sum(f.damage * t for f, t in held(known, char) if _fits(f, weapon))
 
 
-def by_surprise(known: dict[str, Feature], char: JSON) -> list[Feature]:
+def by_surprise(known: dict[str, Feature], char: JSON, weapon: str | None) -> list[Feature]:
     """The features that help an attack on a foe who hasn't noticed the character."""
-    return [f for f, _ in held(known, char) if f.surprise_dr or f.surprise_damage]
+    found = [f for f, _ in held(known, char) if f.surprise_dr or f.surprise_damage]
+    return [f for f in found if _fits(f, weapon)]
 
 
 def reload_actions(known: dict[str, Feature], char: JSON) -> int:

@@ -51,6 +51,14 @@ def test_without_the_feature_a_surprise_attack_is_plain(tmp_path):
     assert _strike(rs, state, 4, "pc").details == _strike(rs, state, 4).details
 
 
+def test_a_feature_for_one_weapon_needs_it_in_hand(tmp_path):
+    rs = _pack(tmp_path, TRICK + 'weapons = ["Club"]\n')
+    state = _state(rs, "quiet knife")
+    assert ["quiet knife", "DR -2"] in _strike(rs, state, 4, "pc").details["slip"]
+    state["entities"]["pc"]["weapon"] = "Spear"
+    assert _strike(rs, state, 4, "pc").details == _strike(rs, state, 4).details
+
+
 @pytest.mark.parametrize(("who", "first"), [("pc", "pcs"), ("foe", "foes")])
 def test_whoever_strikes_unseen_goes_first(tmp_path, who, first):
     rs = _pack(tmp_path)

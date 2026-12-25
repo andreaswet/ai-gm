@@ -365,7 +365,8 @@ def player_attack(
     dr = changes[target].get("dr_to_hit")
     dr = dr if type(dr) is int else pack.normal_dr
     kind = "ranged" if ranged else "melee"
-    tricks = features.by_surprise(pack.features, char) if unseen else []
+    armed = weapon.name if weapon else None
+    tricks = features.by_surprise(pack.features, char, armed) if unseen else []
     for trick in tricks:
         dr += trick.surprise_dr
         rows.append([trick.name, f"DR {trick.surprise_dr:+d}"])

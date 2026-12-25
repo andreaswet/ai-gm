@@ -1213,6 +1213,8 @@ class D20DR:
             close = self._up_close(ground, weapon, action.actor, target)
         danger = next((f for f in action.foes if f.id == target), Foe(target))
         self._first_fight(changes, danger, dice)
+        fight_now = state.get("fight") or {}
+        lurking = fight_now.get("unseen", ()) if fight_now.get("round") == 1 else action.surprise
         strike = fight.player_attack(
             self.pack,
             changes,
@@ -1222,6 +1224,7 @@ class D20DR:
             target_is_pc=target in self._pcs(state, action.actor),
             close=close,
             over=over,
+            unseen=action.actor in lurking,
         )
         self._blow(changes, action.actor, target, strike)
         more = self._more_attacks(state, changes, action, target, dice, strike, close)
@@ -2589,8 +2592,14 @@ class D20DR:
             self._first_fight(changes, foe, dice)
         started = not fight_now and bool(foes)
         if started:
-            (side,) = dice.roll(1, 6, label="initiative")
-            fight_now = {"first": "foes" if side <= 3 else "pcs", "round": 1, "foes": []}
+            if action.surprise:  # nobody acts before whoever strikes unseen (D-357)
+                ours = any(e not in {f.id for f in foes} for e in action.surprise)
+            else:
+                (side,) = dice.roll(1, 6, label="initiative")
+                ours = side > 3
+            fight_now = {"first": "pcs" if ours else "foes", "round": 1, "foes": []}
+            if ours and action.surprise:
+                fight_now["unseen"] = list(action.surprise)
             if action.board is not None and self.pack.movement is not None:
                 fight_now = begin(fight_now, action.board, self.pack.movement, [f.id for f in foes])
             hands.join(changes, state, action.actor, self.pack, len(foes), dice)
@@ -2609,6 +2618,9 @@ class D20DR:
             changes.notes.append(
                 "The foes act first." if fight_now["first"] == "foes" else "The party acts first."
             )
+            if action.surprise:
+                names = ", ".join(changes.name(e) for e in action.surprise if e in changes)
+                changes.notes.append(f"By surprise: {names}.")
         attacks: list[JSON] = []
         here = panel.party_here(state, action.actor)
         ground = self.ground(changes, fight_now, here)

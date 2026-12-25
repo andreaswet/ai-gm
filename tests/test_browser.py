@@ -77,6 +77,7 @@ def _data(folder: Path) -> Path:
     shutil.copytree(ROOT / "playtests" / "rules" / "d20_dr-sample", folder / "rules" / "sea")
     for size in SIZES:
         sea_fight(folder, f"broadsides-{size}", foes=2)
+        sea_fight(folder, f"prize-{size}", peace=True, boarded="gull", broken=True, crew=4)
     return folder
 
 
@@ -831,5 +832,45 @@ def test_a_sea_fight_on_the_binnacle(server: str, browser: object, size: str) ->
         arg=f"translate({float(x):g} {float(y):g})",
     )
     _shot(page, size, "sea-fight-after")
+    assert not watch.problems
+    page.close()
+
+
+@pytest.mark.parametrize("size", list(SIZES))
+def test_a_prize_waits_on_a_card(server: str, browser: object, size: str) -> None:
+    """A choice opens in the place of the others, Escape takes it back, and what can't be done
+    says why (D-255, D-354)."""
+    from playwright.sync_api import expect
+
+    width, height = SIZES[size]
+    page = browser.new_page(viewport={"width": width, "height": height})
+    watch = Watch(page)
+    page.goto(f"{server}/login")
+    page.fill("input[name=password]", PASSWORD)
+    page.locator("button[type=submit]").first.click()
+    page.goto(f"{server}/campaigns/prize-{size}")
+    page.fill("#action", "I look her over.")
+    page.keyboard.press("Enter")
+    card = page.locator(".dock")
+    expect(card).to_contain_text("Prize")
+    _settle(page)
+    capture = card.get_by_role("button", name="Capture crew")
+    scuttle = card.locator("summary", has_text="Scuttle")
+    scuttle.click()
+    expect(card.get_by_role("button", name="Yes, sink The Raven")).to_be_visible()
+    expect(capture).to_be_hidden()
+    _shot(page, size, "prize-asks")
+    page.keyboard.press("Escape")
+    expect(capture).to_be_visible()
+    expect(scuttle).to_be_focused()
+    why = card.get_by_text("Nobody has seen her hold yet")
+    expect(why).to_be_hidden()
+    card.get_by_role("button", name="Take cargo").hover()
+    expect(why).to_be_visible()
+    _shot(page, size, "prize")
+    capture.click()
+    expect(capture).to_have_count(0)
+    expect(page.locator("#latest-turn")).to_contain_text("Capture")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert not watch.problems
     page.close()

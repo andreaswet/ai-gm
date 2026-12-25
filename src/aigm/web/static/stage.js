@@ -203,6 +203,7 @@ function fit() {
   const world = water.closest(".world");
   world.style.setProperty("--foot", `${foot}px`);
   world.style.setProperty("--side", `${side}px`);
+  world.style.setProperty("--note", `${document.querySelector(".sea-note")?.offsetHeight ?? 0}px`);
   water.style.setProperty("--pixel", 1 / water.getScreenCTM().a);
 }
 
@@ -269,7 +270,7 @@ document.addEventListener("keydown", (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
   if (document.querySelector("dialog[open], #fight3d.busy")) return;
   if (event.key === "Escape") {
-    const open = document.querySelector(".f3-pick[open]");
+    const open = [...document.querySelectorAll(".f3-pick[open]")].at(-1); // the innermost
     if (!open) return;
     open.open = false;
     open.querySelector("summary").focus();

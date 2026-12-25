@@ -1,0 +1,59 @@
+{# A decision that is waiting, such as a prize (D-255), on the pirate game's play screens (D-354):
+   a card above the text field with what can be done, two to a row. A choice opens in the place
+   of the others. The ships it is about stand on the world's edges, in _stage.html. #}
+{% from "_fight_press.html" import press_form with context %}
+{% from "_fight_reasons.html" import explained_by, pick_reasons %}
+{% macro choice(button, at) %}
+{% set lists = button.option_lists|select|list %}
+{% if not button.enabled %}
+<button class="button secondary" type="button" aria-disabled="true" aria-describedby="dock-why-{{ at }}">{{ button.label }}</button>
+<p class="dock-why" id="dock-why-{{ at }}">{{ button.reason }}</p>
+{% elif button.options|length > 1 or button.confirm or lists %}
+<details class="f3-pick">
+  <summary class="button secondary">{{ button.label }}{% if button.roll %}<span class="fight-roll">{{ button.roll }}</span>{% endif %}<span class="dock-back">Back</span></summary>
+  {% if button.confirm %}<p class="dock-asks">{{ button.confirm }}</p>{% endif %}
+  <div class="dock-options{% if button.option_rolls|select|list %} in-pairs{% endif %}">
+  {% for value, label in button.options %}
+  {% set brings = button.option_lists[loop.index0] if lists %}
+  {% if brings %}
+  {# What it brings is listed in a pop-up before anything happens (D-290). #}
+  {% set pop = "brings-" ~ at ~ "-" ~ loop.index %}
+  <button class="button secondary" type="button" data-opens="{{ pop }}" aria-haspopup="dialog"{{ explained_by(button, loop.index0) }}><span>{{ label }}</span>{% if button.option_rolls %}<span class="fight-roll">{{ button.option_rolls[loop.index0] }}</span>{% endif %}</button>
+  <dialog class="brings" id="{{ pop }}" aria-labelledby="{{ pop }}-name">
+    <h2 id="{{ pop }}-name">{{ label }}</h2>
+    <dl>{% for thing, amount in brings %}<div><dt>{{ thing }}</dt><dd>{{ amount }}</dd></div>{% endfor %}</dl>
+    <div class="brings-foot">
+      <form method="dialog"><button class="button secondary">Cancel</button></form>
+      {% call press_form(button, value, look="button") %}{{ button.go }}{% endcall %}
+    </div>
+  </dialog>
+  {% else %}{{ press_form(button, value, label) }}{% endif %}
+  {% endfor %}
+  </div>
+  {{ pick_reasons(button) }}
+</details>
+{% else %}{{ press_form(button, button.options[0][0] if button.options else none) }}
+{% set why = button.why or button.option_whys|first %}{% if why %}<p class="dock-why">{{ why }}</p>{% endif %}
+{% endif %}
+{% endmacro %}
+{# At most six in the grid; the reasons share its last row. #}
+{% macro choices(buttons, first=0) %}
+{% set shown = buttons if buttons|length <= 6 else buttons[:5] %}
+<div class="dock-grid" style="--last: {{ (shown|length + 1) // 2 + 1 }}">
+  {% for button in shown %}{{ choice(button, first + loop.index) }}{% endfor %}
+  {% if shown|length < buttons|length %}
+  <details class="f3-pick">
+    <summary class="button secondary">More actions ({{ buttons|length - 5 }})<span class="dock-back">Back</span></summary>
+    {{ choices(buttons[5:], first + 5) }}
+  </details>
+  {% endif %}
+</div>
+{% endmacro %}
+{% macro dock(orders) %}
+<section class="dock" aria-labelledby="dock-heading">
+  <h2 id="dock-heading">{{ panel.heading }}</h2>
+  {% if orders %}<button class="button secondary" id="open-orders" type="button" aria-controls="orders" aria-haspopup="dialog">Orders</button>{% endif %}
+  {% if panel.note %}<p class="dock-asks">{{ panel.note }}</p>{% endif %}
+  {{ choices(panel.buttons|selectattr("enabled")|list + panel.buttons|rejectattr("enabled")|list) }}
+</section>
+{% endmacro %}

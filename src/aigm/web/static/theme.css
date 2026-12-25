@@ -3072,7 +3072,7 @@ html:has(> body.web-play) { background: var(--leather-2); }
   .web-play .fight-order .fight-name { flex: 0 1 auto; min-inline-size: 0; max-inline-size: calc(100% - 1.25rem); }
   .web-play .fight-order .fight-detail { margin-inline-start: auto; color: var(--muted); text-align: end; }
   /* Three or more in the fight: the order goes under the buttons, so every action stays in view. */
-  .web-play .fight-body > .fight-status:is(:has(.fight-order > li:nth-child(3)), .docked *) { order: 0; margin: var(--space-3) 0 0; }
+  .web-play .fight-body > .fight-status:has(.fight-order > li:nth-child(3)) { order: 0; margin: var(--space-3) 0 0; }
 }
 /* The fight panel runs the full height of the book, so their bottom edges line up; its last
    box takes the spare room. */
@@ -3103,15 +3103,3 @@ html:has(> body.web-play) { background: var(--leather-2); }
 .told-steps[open] > summary::before { content: "▾"; }
 #tell { margin-block: var(--space-4); }
 #tell .thinking { font-style: italic; }
-
-/* A sea fight (D-295): each ship's name and hull on their own lines, above the buttons while
-   there are only two ships, so the actions stay in view. */
-.web-play .fight-order .fight-bar { grid-area: 3 / 2 / 4 / 4; flex: 1 0 100%; box-sizing: border-box; padding-inline-start: 1.25rem; font-size: .8125rem; }
-.web-play .fight-order .fight-bar meter { block-size: .5rem; }
-.web-play .fight-panel:has(.fight-bar) .fight-actions > :has(.fight-target) { grid-column: 1 / -1; }
-@media (min-width: 80rem) {
-  .web-play .fight-panel.docked .fight-body > .fight-status:has(.fight-order .fight-bar):not(:has(li:nth-child(3))) { order: -1; flex-grow: 0; margin: 0; }
-  .web-play .fight-panel.docked .fight-body:has(.fight-bar) > .fight-controls { flex-grow: 1; }
-  .web-play .fight-order:has(.fight-bar) li { padding-block: var(--space-1); }
-  .web-play .fight-panel:has(.fight-bar) .fight-group-other .fight-actions > :has(.fight-roll):not(:has(.fight-target)) { grid-column: auto; }
-}

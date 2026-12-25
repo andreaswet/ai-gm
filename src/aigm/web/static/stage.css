@@ -253,6 +253,24 @@
 .stage .play-scroll:focus-visible { outline-offset: -3px; }
 .stage .pane-sheet > :is(.composer, .waiting-panel, .play-on) { margin: 0; padding: .75rem 1.75rem 1.25rem; border: 0; }
 .stage .waiting-panel { max-block-size: 50dvh; }
+/* A decision that waits: a card above the text field, two choices to a row. An open choice takes
+   the place of the others, and what stands in the way of a dimmed one shares the last row. */
+.dock { position: relative; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; margin: .25rem 1.75rem 0; padding: .1rem .75rem .75rem; }
+.dock h2 { margin: 0; min-block-size: 2.75rem; align-content: center; }
+.dock-grid { flex: 0 0 100%; display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+.dock-grid > *, .dock .fight-button { min-inline-size: 0; }
+.dock-grid:has(> [open]) > :not([open]) { display: none; }
+.dock-grid > [open] { grid-column: 1 / -1; }
+.dock-grid .button.secondary { inline-size: 100%; block-size: 100%; min-block-size: 3.25rem; padding: .3rem .5rem; flex-direction: column; list-style: none; }
+.dock summary::-webkit-details-marker { display: none; }
+.dock-why { grid-column: 1 / -1; grid-row: var(--last); margin: 0; visibility: hidden; }
+:is(button, form):is(:hover, :focus-visible, :focus-within) + .dock-why { visibility: visible; }
+.dock details:not([open]) > summary > .dock-back { display: none; }
+.dock-grid [open] > summary.button.secondary { flex-direction: row; justify-content: start; gap: .75rem; block-size: auto; min-block-size: 2.75rem; padding-inline: 0; }
+.dock-back { margin-inline-start: auto; }
+.dock-asks { flex: 0 0 100%; margin: 0 0 .6rem; }
+.dock-options { display: grid; gap: .5rem; }
+.dock-options.in-pairs { grid-template-columns: 1fr 1fr; }
 .stage .composer.tour-here { outline-offset: -3px; }
 .drawer .sheet-heading + p { margin-block-start: var(--space-2); }
 .stage .composer > .notice { margin-block-end: var(--space-2); }
@@ -318,6 +336,10 @@
   .pane-head { padding: .5rem 1rem .25rem; }
   .stage .play-scroll { padding-inline: 1rem; }
   .stage .pane-sheet > :is(.composer, .waiting-panel, .play-on) { padding-inline: .75rem; }
+  .dock { margin-inline: .75rem; }
+  /* No world is drawn here, so ships alongside have a row of their own above the party. */
+  .stage:has(.dock) :is(.turn-order, .edge-told) { position: static; }
+  .stage:has(.dock) .turn-order { margin-inline-end: 3.5rem; }
   .stage :is(.drawer, .roll-show, .ask-first, .brings) { inset-inline-end: 0; }
   .pane-last { display: none; }
   /* A fight needs its board: the view keeps the upper half, or the left one on its side. */
@@ -328,12 +350,14 @@
   :is(#fight3d, .at-sea) .pane { flex: 1 1 48%; }
   .world .turn-order { inset-inline: 0 3.5rem; translate: none; justify-content: safe center; inline-size: auto; max-inline-size: none; padding-inline: 1rem; overflow-x: auto; }
   .turn-order .edge-name { display: none; }
+  .turn-order:has(.ship-state) li { flex: none; }
+  .turn-order li:has(.ship-state) { margin-inline: 1.7rem; }
   .turn-order:has(.ship-state) { padding-block-end: 2.6rem; }
   .world:has(.ship-state) .sea-svg { --above: 6.2rem; }
   .at-sea .turn-order { background: none; }
   .at-sea .turn-order:has(> :nth-child(4)) { inset-inline: 0 3.5rem; max-inline-size: none; }
-  .sea-svg { --above: 4.5rem; --below: calc(var(--foot, 9rem) + 2rem); inset-inline-start: .6rem; inline-size: calc(100% - 1.2rem); }
-  .sea-note { inset: auto .6rem calc(var(--foot, 9rem) + .65rem); max-inline-size: none; text-align: center; }
+  .sea-svg { --above: 4.5rem; --below: calc(var(--foot, 9rem) + var(--note, 0px) + .65rem); inset-inline-start: .6rem; inline-size: calc(100% - 1.2rem); }
+  .sea-note { inset: auto .6rem calc(var(--foot, 9rem) + .65rem); max-inline-size: none; text-align: center; text-wrap: balance; }
   :is(#fight3d, .at-sea) .tool-plate { inline-size: 3.4rem; block-size: 3.4rem; }
   .plates { gap: .3rem; }
   .action-bar { position: static; flex-wrap: wrap; justify-content: end; gap: .5rem; margin-inline-start: auto; }

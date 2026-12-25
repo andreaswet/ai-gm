@@ -8,6 +8,7 @@
 {% from "_waiting.html" import waiting_panel with context %}
 {% from "_abilities.html" import abilities_drawer with context %}
 {% from "_line_icon.html" import line_icon %}
+{% from "_stage_dock.html" import dock with context %}
 {% macro last_time() %}{% if recap %}
             {% set mine = summary.jobs|selectattr("status", "equalto", "accepted")|sort(attribute="pinned", reverse=true)|list %}
             <aside class="recap" id="recap" aria-labelledby="recap-heading" data-recap-turn="{{ summary.turn }}" hidden>
@@ -336,7 +337,8 @@
   <li><button class="button secondary" id="open-help" type="button" aria-controls="help" aria-haspopup="dialog">Help</button></li>
 {% endblock %}
 {% block page %}
-  {% set rest_panel = panel and not turn_of and not in_fight and not panel.docked %}
+  {% set docked = look and panel and panel.docked and not in_fight %}
+  {% set rest_panel = panel and not turn_of and not in_fight and not docked %}
   {% set orders_each = summary and summary.party|length > 1 and not in_fight and not turn_of and not waiting and not ended %}
   {% if swapped %}
   {# The 3D view draws on this canvas; fight3d.js puts the server's next #hud in place of this
@@ -618,7 +620,8 @@
         </form>
       </section>
       {% else %}
-      {% if panel and not (look and in_fight) %}
+      {% if docked %}{{ dock(orders_each) }}
+      {% elif panel and not (look and in_fight) %}
       {% set locked = panel.buttons|rejectattr("enabled")|list %}
       {% set me = panel_actor or turn_of %}
       {% set heading = ("Fight · " if turn_of else "") ~ panel.heading %}
@@ -631,8 +634,8 @@
           <form method="dialog"><button class="button secondary">Close</button></form>
         </header>
       {% else %}
-      <details class="fight-panel{% if panel.docked %} docked{% endif %}"{% if turn_of or panel.docked %} open{% endif %}>
-        <summary>{{ heading }}{% if turn_of %} · your move{% endif %}{% if my_hp %}<span class="fight-summary-hp">{{ my_hp.name }} {{ my_hp.hp[0] }} / {{ my_hp.hp[1] }} HP</span>{% endif %}{% set bars = panel.rows|map(attribute="bar")|select|list if in_fight else [] %}{% if bars %}<span class="fight-summary-hp">{{ bars[0].label|capitalize }} {% for bar in bars[:2] %}{{ bar.current }}/{{ bar.maximum }}{{ " · " if not loop.last }}{% endfor %}</span>{% endif %}</summary>
+      <details class="fight-panel"{% if turn_of %} open{% endif %}>
+        <summary>{{ heading }}{% if turn_of %} · your move{% endif %}{% if my_hp %}<span class="fight-summary-hp">{{ my_hp.name }} {{ my_hp.hp[0] }} / {{ my_hp.hp[1] }} HP</span>{% endif %}</summary>
       {% endif %}
         <div class="fight-body">
         <section class="fight-controls" aria-labelledby="fight-heading">
@@ -654,12 +657,12 @@
         {% endif %}
         {# Without a turn order, and with everyone in the same state, the list only repeats the
            people beside it: then it is one closed line under the buttons (D-287). #}
-        {% set same = not (turn_of or panel.docked or rest_panel) and panel.rows|map(attribute="detail")|unique|list|length < 2 %}
+        {% set same = not (turn_of or rest_panel) and panel.rows|map(attribute="detail")|unique|list|length < 2 %}
         {% macro fighters() %}
         {# One turn order section: who acts in which order, HP, and each one's position; whoever
            acts now is red with a pointer. On a wide screen it sits above the buttons (D-200). #}
         {% if panel.rows or panel.log %}
-        {% set rows_name = "Turn order" if turn_of else "At a glance" if panel.docked else "Who is here" %}
+        {% set rows_name = "Turn order" if turn_of else "Who is here" %}
         <details class="fight-status"{% if not same %} data-wide-open{% endif %}>
           <summary>{{ rows_name }}{% if same %} ({{ panel.rows|length }}){% endif %}</summary>
           {% if not same %}<h3 class="kicker">{{ rows_name }}</h3>{% endif %}
@@ -669,10 +672,8 @@
               <span class="fight-name">{% if turn_of and row.id == turn_of %}<span class="visually-hidden">Acting now: </span>{% endif %}{{ row.name }}</span>
               {% if row.detail == "dead" %}<span class="fight-hp down">Dead</span>
               {% else %}
-              {% if row.detail or row.state %}<span class="fight-detail">{{ [row.state, row.detail]|select|join(" · ") }}</span>{% endif %}
+              {% if row.detail %}<span class="fight-detail">{{ row.detail }}</span>{% endif %}
               {% if row.hp %}<span class="fight-hp{% if row.hp[0] == 0 %} down{% endif %}">{{ row.hp[0] }} / {{ row.hp[1] }} HP</span>{% endif %}
-              {# A pool nothing else on the page shows, such as a ship's hull (D-295). #}
-              {% if row.bar %}<span class="cast-health fight-bar{% if row.bar.current == 0 %} down{% endif %}"><meter min="0" max="{{ row.bar.maximum }}" value="{{ row.bar.current }}" aria-label="{{ row.name }} {{ row.bar.label }}"></meter><span>{{ row.bar.current }}/{{ row.bar.maximum }} {{ row.bar.label }}</span></span>{% endif %}
               {% endif %}
             </li>
             {% endfor %}
@@ -794,7 +795,7 @@
           <input type="hidden" id="actor" name="actor" value="{{ speaker }}">
           {% if summary.party|length > 1 %}<p class="acts-note" id="acts-note" aria-live="polite">{% if not look %}Tap a portrait to pick who acts{% endif %}</p>{% endif %}
           {% endif %}
-          {% if orders_each %}<button class="button secondary" id="open-orders" type="button" aria-controls="orders" aria-haspopup="dialog">Orders</button>{% endif %}
+          {% if orders_each and not docked %}<button class="button secondary" id="open-orders" type="button" aria-controls="orders" aria-haspopup="dialog">Orders</button>{% endif %}
           {# On the pirate game's play screens these stand in the bar and the menu (D-354). #}
           {% if not look %}
           {% if summary and summary.abilities %}<button class="button secondary" id="open-abilities" type="button" aria-controls="abilities" aria-haspopup="dialog">Abilities</button>{% endif %}

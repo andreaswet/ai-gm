@@ -9,6 +9,7 @@ import pytest
 
 from aigm import registry
 from aigm.core import Entity, GameState, Scene, apply_delta
+from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, replay
@@ -23,6 +24,7 @@ from aigm.pipeline.captains import (
     in_port_deltas,
     light,
     new_captain,
+    risen_deltas,
 )
 from aigm.pipeline.deeds import REMEMBERS
 from aigm.pipeline.developments import (
@@ -37,7 +39,7 @@ from aigm.pipeline.developments import (
     most,
 )
 from aigm.pipeline.errands import ERRAND
-from aigm.pipeline.extraction import usual_here
+from aigm.pipeline.extraction import _apply_scene, usual_here
 from aigm.pipeline.works import WORKS, works_lines
 
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
@@ -386,6 +388,41 @@ def test_the_model_gets_what_each_knows_and_how_the_heroes_are_doing() -> None:
     assert "cook: Hob, whom they know, usually in hills" in slots["near"]
     text = json.dumps(TurnPrompts.load().developments.render(**slots))
     assert "$" not in text and "buy a cannon" in text
+
+
+@pytest.mark.parametrize(
+    ("rules", "pack"), [("d20", "sample"), ("d20_dr", "d20_dr-sample"), ("simple_d6", None)]
+)
+def test_every_ruleset_lets_code_keep_the_captains(rules: str, pack: str | None) -> None:
+    ruleset = registry.load(rules, SAMPLE.parent / pack if pack else None)
+    dropped: list = []
+
+    def lay(state: GameState, deltas: list) -> GameState:
+        return _apply_scene(ruleset, state, deltas, 1, [], dropped)
+
+    state = _state()
+    row = {"name": "Tamsin", "home": "beach", "temper": "bold", "ambition": "cause", "ship": 1}
+    state = lay(state, risen_deltas(json.dumps({CAPTAINS: [row]}), state, NOW, Dice(1))[0])
+    leaves = {"place": "beach", "sign": "Smoke over the point."}
+    rise = {"temper": "sly", "ambition": "free", "ship": 1}
+    feels = [{"id": "ann", "toward": "player", "by": 5}, {"id": "ann", "toward": "cat", "by": 5}]
+    rows = [
+        _row(touches="cook", leaves=leaves, feels=feels, changes=[{"id": "ann", "silver": 5}]),
+        _row(who="cook", others=[], touches="cook", leaves=leaves, rises=rise),
+        _row(who="cat", others=[], comes={"id": "cat", "place": "beach", "why": "She is bored."}),
+    ]
+    deltas, bad = development_deltas(
+        json.dumps({"developments": rows}), state, NOW + 57, 60, state.party
+    )
+    assert not bad
+    state = lay(state, deltas)
+    state = lay(state, entrance_deltas(state, state.party, NOW, DAY, LINES["enters"])[0])
+    for eid in ("ann", "bob", "cat"):
+        state.entities[eid].attrs["knows_player"] = {"how": "met"}
+    state = lay(state, in_port_deltas(state))
+    assert not dropped
+    assert {"ann", "bob", "cat", "cook", "tamsin"} <= set(captains(state))
+    assert "cat" in state.scene.present and captains(state)["ann"]["silver"] == 505
 
 
 def _turn(state: GameState, prep: list[str], intent: str) -> tuple[GameState, list, str]:

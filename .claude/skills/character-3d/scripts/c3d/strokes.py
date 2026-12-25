@@ -201,7 +201,8 @@ class Painted:
         k = min(26, len(at))
         reach = np.quantile(size[:, 0], 0.98) * 0.62
         hair = max(self.wide * 0.085, 0.00055, self.pitch)  # width of one bristle
-        soft, band = max(self.soft, 0.5 * self.pitch), max(0.0011, 0.8 * self.pitch)
+        blurred = self.pitch > 0.7 * max(self.wide * 0.085, 0.00055)  # one bristle would be one point of the page: a row of teeth
+        soft, band = max(self.soft, (1.0 if blurred else 0.5) * self.pitch), max(0.0011, 0.8 * self.pitch)
         size = np.maximum(size, 1.5 * self.pitch)
         for s in range(0, len(p), 150_000):
             q, m = p[s : s + 150_000], n[s : s + 150_000]
@@ -222,7 +223,7 @@ class Painted:
                 x = x - bend[i] * u * u * 2
                 half = size[i, 0] / 2
                 lane = np.floor(x / hair)
-                r = np.modf(np.abs(np.sin(lane * 12.9898 + own[i] * 7.7) * 43758.5453))[0]
+                r = np.full(len(on), 0.5) if blurred else np.modf(np.abs(np.sin(lane * 12.9898 + own[i] * 7.7) * 43758.5453))[0]
                 # every bristle starts and stops a little elsewhere
                 a = u / half + (r - 0.5) * 0.12 + skew[i] * x / np.maximum(size[i, 1], 1e-6)
                 wide = size[i, 1] / 2 * np.interp(a, [-1, -0.85, -0.3, 0.5, 1], [0.70, 0.95, 1.0, 0.90, 0.45])

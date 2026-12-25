@@ -163,7 +163,7 @@ def test_what_was_found_on_the_beaten_and_taken_in_one_turn() -> None:
     state.entities["tess"].attrs.update(items={}, dead=True)
     after = state.copy()
     after.entities["pc"].attrs["items"] = {RING: 1}
-    loot = [Move(RING, "tess", "pc", True)]
+    loot = [Move(RING, "tess", "pc", taken=True)]
     (delta,) = past_deltas(RULES, state, after, ["pc", "bo"], loot)
     assert delta.value[RING][0]["from"] == "tess" and delta.value[RING][0]["taken"] is True
 
@@ -187,7 +187,7 @@ def test_a_gift_passed_on_in_one_turn_keeps_both_hands() -> None:
     assert len(pasts(_told(quay, [pick], []).entities["bo"].attrs)[RING]) == 1
     # Someone who gave it and died the same turn was not robbed.
     after.entities["tess"].attrs["dead"] = True
-    moves = [Move(RING, "tess", "pc", False), Move(RING, "pc", "nell", False)]
+    moves = [Move(RING, "tess", "pc"), Move(RING, "pc", "nell")]
     (delta,) = past_deltas(RULES, state, after, ["pc", "bo"], moves)
     assert "taken" not in delta.value[RING][0]
 
@@ -199,3 +199,14 @@ def test_a_thing_shown_and_handed_back_in_one_turn_keeps_its_past_as_it_was() ->
     after = _told(state, rows, [])
     assert pasts(after.entities["pc"].attrs) == pasts(state.entities["pc"].attrs)
     assert pasts(after.entities["nell"].attrs) == {}
+
+
+def test_a_gift_from_nobodys_sheet_begins_with_who_gave_it() -> None:
+    # Wren's own ring, with a past, is used up as Tess gives Bo another one.
+    state = _hand(_state(), "tess", "pc")
+    rows = [{"id": "pc", "item": RING, "change": "used"}]
+    rows += [{"id": "bo", "item": RING, "change": "gained", "from": "tess"}]
+    after = _told(state, rows, [])
+    (row,) = pasts(after.entities["bo"].attrs)[RING]
+    assert (row["from"], row["to"]) == ("tess", "bo")
+    assert pasts(after.entities["pc"].attrs) == {}

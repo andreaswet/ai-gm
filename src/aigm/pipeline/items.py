@@ -228,12 +228,14 @@ def earned_by_rules(
 
 class Move(NamedTuple):
     """One thing that changed hands: its name in lower case, who or what had it, who or what
-    got it, and whether it was taken from the beaten."""
+    got it, whether it was taken from the beaten, and whether it is new: not on the sheet of
+    who gave it."""
 
     name: str
     source: str
     target: str
-    taken: bool
+    taken: bool = False
+    new: bool = False
 
 
 def item_deltas(
@@ -324,9 +326,9 @@ def item_deltas(
         went(key, source, target)
         return key
 
-    def went(name: str, source: str, target: str | None) -> None:
+    def went(name: str, source: str, target: str | None, new: bool = False) -> None:
         if moves is not None and target is not None:
-            moves.append(Move(name.lower(), source, target, change == "taken"))
+            moves.append(Move(name.lower(), source, target, change == "taken", new))
 
     def loot(holder: object, eid: object) -> str | None:
         """Why nothing can be taken from ``holder``, or ``None``."""
@@ -508,7 +510,7 @@ def item_deltas(
             key = _key(mine, name)
             mine[key] = mine.get(key, 0) + count
             if source is not None:
-                went(key, source, eid)
+                went(key, source, eid, new=True)
         elif change == "picked up":
             if place is None or held(place).get(_key(held(place), name), 0) < count:
                 bad.append((row, Told(f"there is no {name} here to pick up")))

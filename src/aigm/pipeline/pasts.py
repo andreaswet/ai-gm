@@ -110,15 +110,17 @@ def past_deltas(
                 continue  # one more of what they had
             # The hands it went through this turn, followed back from who has it now.
             hands: list[tuple[str, str, bool | None]] = []
-            first = eid
+            first, new = eid, False
             for move in reversed(moves):
                 if move.name == name and move.target == first:
                     hands.insert(0, (move.source, first, move.taken))
-                    first = move.source
-            if not had_one(first, name) and (source := only_source(name)):
+                    first, new = move.source, move.new
+                    if new:
+                        break  # it begins with them
+            if not new and not had_one(first, name) and (source := only_source(name)):
                 hands.insert(0, (source, first, None))
                 first = source
-            rows = old_pasts(first).get(name, []) if lost(first, name) else []
+            rows = old_pasts(first).get(name, []) if lost(first, name) and not new else []
             for source, to, taken in hands:
                 giver = person(source)
                 if not giver or not person(to) or (giver.id in pcs) == (to in pcs):

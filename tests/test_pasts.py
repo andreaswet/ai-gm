@@ -1,0 +1,118 @@
+"""Where a thing came from: who gave it, or who it was taken from (D-380, issue #1210)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from aigm import registry
+from aigm.core import Entity, GameState, Scene, apply_delta
+from aigm.llm import Completion, FakeProvider, Usage
+from aigm.memory import MemoryStore
+from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
+from aigm.pipeline.pasts import PASTS, past_deltas, pasts, pasts_brief
+
+RULES = registry.load("d20_dr", Path(__file__).parents[1] / "playtests/rules/d20_dr-sample")
+DAY = RULES.clock_units()[-1].size
+RING = "a ring of black glass"
+
+
+def _state() -> GameState:
+    state = GameState(scene=Scene("quay", ["pc", "bo", "tess", "nell"]))
+    state.add(Entity("quay", "place", {"name": "The Quay", "scale": "area"}))
+    for eid, name in (("pc", "Wren"), ("bo", "Bo"), ("tess", "Tess"), ("nell", "Nell")):
+        sheet = {k: v for k, v in RULES.new_character({"name": name}).items() if k != "kind"}
+        state.add(Entity(eid, "character", {**sheet, "items": {}, "weapon": None}))
+    state.entities["tess"].attrs["items"] = {RING: 1}
+    state.party = ["pc", "bo"]
+    return state
+
+
+def _hand(state: GameState, source: str | None, target: str | None, **told) -> GameState:
+    """The ring goes from one to another, as any part of the game may move it."""
+    after = state.copy()
+    if source is not None:
+        after.entities[source].attrs["items"] = {}
+    if target is not None:
+        after.entities[target].attrs["items"] = {RING: 1}
+    for delta in past_deltas(RULES, state, after, ["pc", "bo"], **told):
+        after = apply_delta(after, delta)
+    return after
+
+
+def test_a_gift_keeps_who_gave_it_wherever_it_goes() -> None:
+    state = _hand(_state(), "tess", "pc", happened="Tess gave you her ring.")
+    (row,) = pasts(state.entities["pc"].attrs)[RING]
+    assert (row["from"], row["to"], row["place"]) == ("tess", "pc", "quay") and "taken" not in row
+    # Through a friend's pack and a chest and back; those hands add nothing.
+    for source, target in (("pc", "bo"), ("bo", "quay"), ("quay", "pc")):
+        state = _hand(state, source, target)
+        assert pasts(state.entities[source].attrs) == {}
+        assert pasts(state.entities[target].attrs) == {RING: [row]}
+    # Given away, it is known where the other has it from, and before that.
+    state = _hand(state, "pc", "nell")
+    assert [r["from"] for r in pasts(state.entities["nell"].attrs)[RING]] == ["tess", "pc"]
+    # Gone when the thing is.
+    assert pasts(_hand(state, "nell", None).entities["nell"].attrs) == {}
+
+
+def test_what_is_taken_from_the_beaten_says_so_and_a_nameless_one_leaves_no_past() -> None:
+    state = _state()
+    state.entities["tess"].attrs["dead"] = True
+    assert pasts(_hand(state, "tess", "pc").entities["pc"].attrs)[RING][0]["taken"] is True
+    del state.entities["tess"].attrs["name"]
+    assert pasts(_hand(state, "tess", "pc").entities["pc"].attrs) == {}
+
+
+def test_what_is_paid_for_has_no_story_and_neither_has_one_more_of_the_same() -> None:
+    state = _state()
+    coin = next(iter(RULES.coin_units()))
+    state.entities["pc"].attrs["coins"] = {coin: 9}
+    after = state.copy()
+    after.entities["pc"].attrs.update(coins={coin: 4}, items={RING: 1})
+    after.entities["tess"].attrs["items"] = {}
+    assert past_deltas(RULES, state, after, ["pc", "bo"]) == []
+    state.entities["pc"].attrs["items"] = {RING: 1}
+    after = state.copy()
+    after.entities["pc"].attrs["items"] = {RING: 2}
+    after.entities["tess"].attrs["items"] = {}
+    assert past_deltas(RULES, state, after, ["pc", "bo"]) == []
+
+
+def test_putting_a_thing_on_keeps_its_past() -> None:
+    state = _hand(_state(), "tess", "pc")
+    after = state.copy()
+    after.entities["pc"].attrs.update(items={}, weapon=RING)
+    assert past_deltas(RULES, state, after, ["pc", "bo"]) == []
+
+
+def test_the_narrator_gets_a_few_first_those_of_who_is_here() -> None:
+    state = _hand(_state(), "tess", "pc", happened="Tess gave you her ring.")
+    state.clock = 40 * DAY
+    rows = {f"knife {n}": [{"from": "nell", "to": "pc", "at": n, "turn": n}] for n in range(1, 9)}
+    state.entities["pc"].attrs[PASTS].update(rows)
+    state.scene.present.remove("nell")
+    lines = pasts_brief(state, ["pc", "bo"], RULES.clock_units()).splitlines()[2:]
+    assert lines[0] == (
+        f'- Wren has {RING}, got from Tess at The Quay, 40 days ago: "Tess gave you her ring."'
+    )
+    assert len(lines) == 6 and "knife 8" in lines[1]
+    assert pasts_brief(_state(), ["pc", "bo"], RULES.clock_units()) == ""
+
+
+def test_a_whole_turn_records_a_gift_that_was_on_nobodys_sheet() -> None:
+    state = _state()
+    state.entities["tess"].attrs["items"] = {}
+    report = {
+        "deltas": [],
+        "scene": {"came_along": [], "shown": []},
+        "items": [{"id": "pc", "item": RING, "change": "gained", "from": "tess"}],
+        "happened": "Tess pressed her ring into your hand.",
+    }
+    replies = ('{"kind":"freeform"}', "Tess gives you her ring.", json.dumps(report))
+    providers = Providers(*(FakeProvider([Completion(t, Usage(0, 0, 0.0))]) for t in replies))
+    with MemoryStore(":memory:") as memory:
+        pipeline = TurnPipeline(RULES, providers, memory, TurnPrompts.load(), "pc")
+        after = pipeline.run("I say goodbye to Tess.", state, 1).state
+    (row,) = pasts(after.entities["pc"].attrs)[RING]
+    assert row["from"] == "tess" and row["what"] == report["happened"] and row["turn"] == 1

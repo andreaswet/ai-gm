@@ -134,6 +134,14 @@ Thin things need the size of a point on the page: a line narrower than that brea
 - **A grip is measured in the fist, not in the museum.** The captain needs a grip of 14 cm. Look at it from four sides in the hand, for a guard that cuts into fingers.
 - Screws are turned, with a slot laid on. Cut out of a solid and thinned, a slot tears.
 - Thin wire is made in lengths of less than 300 faces, or the light copy thins it away.
+- **Metal and the wood of small things aren't laid on in strokes.** A stroke is as long as the handle: a blade looked like a board, a handle like a jigsaw. `wear.Calm` gives one calm tone and a few large patches; `Iron`, `Brass`, `Timber` and `Twisted` (cord) do the close-up part.
+- **A flat piece needs `flat=True`.** Otherwise the narrow rounded rim bends the light over the whole face, and it looks dented.
+- **A part that moves against its neighbours gets `apart=` a number**, or their painted shade stays behind when it moves. The pistol's cock and steel are the example, with the shape key "fired".
+- **Look at the moving part in both states**, and check that nothing passes through anything: the first pistol's steel ran through its own pan.
+- **A bent band, a wire or a wrap is built point by point** (`_bar`, `tube`), not cut out of a solid: at 1 mm thick that tears.
+- **A hollow is a real hollow**, 5 cm down the barrel and right through the axe's eye. A dark disc is seen at once.
+- A split stone is a body of flat faces (`HalfspaceIntersection`), not a rounded one.
+- Work an outline out once on a grid (`_within`): the stock went from 203 seconds to 9.
 - Look at every joint from above, below, behind and along the blade. That showed a guard cut flat by the edge of its box, and a ramrod that ended in the air.
 
 ## Not solved yet

@@ -2,6 +2,15 @@
 
 Versions follow `major.minor.patch`: major when old recipes stop working, minor for a new method, look or limit (Andreas approves these first), patch for bug fixes. One pull request per version. To go back, revert that pull request; the approved models of every version stay in the project files under `3d-characters/benchmark/`.
 
+## 1.3.2 · 2026-12-25
+
+The four painted weapons after their first independent review (D-326). No new look or limit.
+
+- `arms.py`: the pistol is built anew from photos of a real sea pistol: a cock that grips a wrapped stone, a steel that shuts over a hollow pan, a real bore, the barrel lying in the wood, and a cock drawn fully back when ready. The cutlass's guard is closed and holds the blade, its wire lies in grooves. The axe has an eye with a wedge, the knife two scales on a tang.
+- `wear.py`: metal, cord and the wood of small things are painted calmly (`Calm`), no longer in strokes like planks (`Metal` is gone).
+- `strokes.py`: on small pages single bristles are left out. They came out as stitches in the light copies. Characters get a little calmer by it.
+- `figure.py`: `flat` for pieces with flat faces, `apart` for parts that move against each other. Nothing changes for recipes that don't use them.
+
 ## 1.3.1 · 2026-12-25
 
 Two faults that Andreas saw on the captain ("The captain's shirt collar is floating, and the beard is missing spots."), repaired in the way beards and collars are built, so that no later character inherits them. No new look or limit.

@@ -120,6 +120,8 @@ class Part:
         self.bones = k.pop("bones", None)
         self.proxy = k.pop("proxy", None)  # smooth stand-in normals, for clean shading on faces
         self.occlude = k.pop("occlude", 1.0)
+        self.apart = k.pop("apart", 0)  # a number for parts that move against the others: painted shade would stay behind, so they neither throw nor take any
+        self.flat = k.pop("flat", False)  # a piece with flat faces and narrow rounded rims: large faces decide the shading, or a rim makes them look dented
         self.shade = k.pop("shade", None)  # points -> 0..1, places that light from above hardly reaches, like the throat under the chin
         self.morphs = k.pop("morphs", {})
         self.normal = k.pop("normal", None)  # ready-made normals, one per point
@@ -368,11 +370,16 @@ def occlusion(v, f, n, reach, rays=40):
     return out
 
 
-def openness(o, sizes, reaches, samples=48):
+def openness(o, sizes, reaches, samples=48, away=None):
     """How open every point of the pages is to the sky and the ground, 1 open to 0 closed, traced by Cycles for each
-    reach in metres: a square of (points, reaches) for every page. sizes: of the pages, in the order of the materials."""
+    reach in metres: a square of (points, reaches) for every page. sizes: of the pages, in the order of the materials.
+    away: metres that each vertex is set aside for it."""
     q = o.copy()
     q.data = me = o.data.copy()
+    if away is not None:
+        at = np.empty(len(me.vertices) * 3, np.float32)
+        me.vertices.foreach_get("co", at)
+        me.vertices.foreach_set("co", at + np.repeat(away, 3).astype(np.float32) * np.tile([1, 0, 0], len(away)))
     scene = bpy.context.scene
     scene.collection.objects.link(q)
     own = np.empty(len(me.polygons), np.int32)
@@ -480,7 +487,7 @@ def assemble(fig, name, height, top=None, size=2048, folds=1.0, occlude=True, fo
     vs, fs, part, nrm, k = [], [], [], [], 0
     for i, p in enumerate(fig.parts):
         n = normals(p.v, p.f)
-        if p.detail is not None:
+        if p.detail is not None and not p.flat:
             d, j = cKDTree(p.detail[0]).query(p.v, k=4, workers=-1)
             w = 1 / (d + 1e-5)
             n2 = unit((p.detail[1][j] * w[..., None]).sum(1))
@@ -534,7 +541,7 @@ def assemble(fig, name, height, top=None, size=2048, folds=1.0, occlude=True, fo
     print(f"  joined and unwrapped, {fig.triangles} triangles, {time.time() - t0:.0f}s")
     os.makedirs(folder, exist_ok=True)
     sizes = [int(size * fig.pages.get(s, 1)) for s in sheets]
-    open_ = openness(o, sizes, (0.030 * scale, 0.22 * scale), 24 if size > 1024 else 12) if occlude and fig.lit == "real" else [None] * len(sheets)
+    open_ = openness(o, sizes, (0.030 * scale, 0.22 * scale), 24 if size > 1024 else 12, 10.0 * np.array([p.apart for p in fig.parts])[part]) if occlude and fig.lit == "real" else [None] * len(sheets)
     print(f"  shade traced, {time.time() - t0:.0f}s")
     files, flat, jobs = [f"{folder}/{o.name}{s and '_' + s}" for s in sheets], laid(me, scale), []
     for i, big in enumerate(sizes):

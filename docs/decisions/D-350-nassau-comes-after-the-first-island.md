@@ -11,7 +11,8 @@
 - **It started before Andreas had played the finished first island** (D-352). What Andreas says after playing can still change this.
 - **The rest of steps 6 and 7 comes after it.** The full economy, ship traffic, rival pirates and wars, and the first island's temple, reef and pirates' beach stay on the list. Havana waits too.
 
-- **Nobody with a name is added yet** (Andreas, 2026-12-25: "Don't add the Nassau pirates until later on, actually."). The prices, the buy button and the town's places go first. The town's people (part of #1141) and the captains (#1142) wait until Andreas says so.
+- **Nobody with a name is added yet** (Andreas, 2026-12-25: "Don't add the Nassau pirates until later on, actually."). The prices and the buy button go first. The town's people (part of #1141) and the captains (#1142) wait until Andreas says so.
+- **No invented places either.** Eight places of our own were in the setting pack for an hour, with small jobs and rumours. Andreas, 2026-12-25: "Remove them." The town keeps its description, its prices and the buy button, and the Map tab no longer lists places. The texts are kept for later. What we invent for the setting is shown to Andreas before it goes in.
 
 **How we read it** (easy to change): the captains stay in, because they belong to the trade route and not to an adventure.
 

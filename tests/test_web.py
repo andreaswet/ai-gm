@@ -595,42 +595,6 @@ def test_map_marks_current_place_and_nearest_plotted_ancestor(
     assert "#map-place-mill" not in page
 
 
-def test_the_map_names_what_is_in_a_town_without_its_own_map(
-    client: TestClient, mapped_campaign: Path
-) -> None:
-    pack = mapped_campaign.parent / "settings" / SETTING_SAMPLE.name
-    manifest = pack / "setting.toml"
-
-    def inside(pid: str, name: str, extra: str = "") -> str:
-        head = f'\n[[places]]\nid = "{pid}"\nname = "{name}"\nscale = "area"\n'
-        return f'{head}inside = "reedcross"\ndescription = "Here."\n{extra}'
-
-    added = inside("tannery", "The Tannery") + inside("ferry", "The Ferry")
-    first = manifest.read_text().index("[[places]]")
-    text = manifest.read_text()
-    added += inside("tomb", "The Tomb", "hidden = true\n")
-    manifest.write_text(text[:first] + added.lstrip() + "\n" + text[first:])
-    page = client.get("/campaigns/mapped/map").text
-    assert page.count("<p>Places: ") == 1  # not Alderbank, whose landing has its own dot
-    assert "<p>Places: The Tannery, The Ferry</p>" in page
-
-    with MemoryStore(mapped_campaign) as store:
-        moved = StateDelta("set", SCENE_TARGET, "location", "ferry")
-        store.save_event(Event(1, 1, extracted=[moved]))
-    line = re.search(r"<p>Places: .*</p>", client.get("/campaigns/mapped/map").text)
-    assert line and re.sub(r"<[^>]*>", "", line[0]) == (
-        "Places: The Tannery, &nbsp;The Ferry, you are here"
-    )
-
-    (pack / "reedcross-map.png").write_bytes(b"\x89PNG\r\n\x1a\n site map")
-    manifest.write_text(
-        manifest.read_text().replace(
-            'id = "reedcross"', 'id = "reedcross"\nmap = "reedcross-map.png"', 1
-        )
-    )
-    assert "Places: " not in client.get("/campaigns/mapped/map?whole=true").text
-
-
 def test_map_hides_dots_when_the_pack_says_so(client: TestClient, mapped_campaign: Path) -> None:
     assert "data-hidden-dots" not in client.get("/campaigns/mapped/map").text
     manifest = mapped_campaign.parent / "settings" / SETTING_SAMPLE.name / "setting.toml"

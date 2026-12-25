@@ -71,8 +71,8 @@ def test_a_party_pays_together_and_the_dead_eat_nothing() -> None:
 @pytest.mark.parametrize(
     ("change", "why"),
     [
-        ({"silver": 30}, "lasts 4 weeks"),
-        ({"silver": 6}, "less than a week"),
+        ({"silver": 30}, "You have 30, enough for 4 weeks"),
+        ({"silver": 6}, "not enough for one week"),
         ({"bleeding": {"dies_at": 40 * DAY, "dr": 12, "last_dr": 14}}, "bleeding out"),
         ({"conditions": ["sick"]}, "is sick"),
         ({"captive": {"by": "x", "at": "rot"}}, "prisoner"),
@@ -82,6 +82,7 @@ def test_a_party_pays_together_and_the_dead_eat_nothing() -> None:
 def test_what_keeps_the_party_from_staying(change: dict, why: str) -> None:
     done = _stay(_state(**change))
     assert not done.success and why in done.summary and not done.deltas
+    assert done.details["slip"] == [["Not possible now", done.summary]]
 
 
 def test_nobody_stays_at_sea_or_in_a_fight() -> None:

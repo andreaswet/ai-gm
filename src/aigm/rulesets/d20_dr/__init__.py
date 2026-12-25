@@ -2707,23 +2707,23 @@ class D20DR:
         )
 
     def _stay(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
-        if state.get("fight"):
-            return Resolution(False, "Nobody can settle down in the middle of a fight")
         heroes = weeks.living(changes, self._pcs(state, action.actor))
         place = (state.get("scene") or {}).get("location")
         ship = changes[action.actor].get("own_ship")
         count = action.params.get("weeks")
-        if why := weeks.cant_stay(self.pack, changes, heroes, place, ship, count):
-            return Resolution(False, why)
+        why = weeks.cant_stay(self.pack, changes, heroes, place, ship, count)
+        if state.get("fight"):
+            why = "Nobody can settle down in the middle of a fight"
+        if why:  # its own strip, so the page says why and shows no test
+            told = {"test_label": "", "slip": [["Not possible now", why]]}
+            return Resolution(False, why, details=told)
         cost = weeks.stay(self.pack, changes, heroes, ship, count, dice)
         long = weeks.long(count)
-        changes.notes.append(
-            f"{long} have passed here. Board and lodging cost {cost} silver, paid."
-        )
+        changes.notes.append(f"{long} went by here. Board and lodging cost {cost} silver, paid.")
         slip = [["Time passed", long], ["Paid", f"{cost:,} silver"]]
         return Resolution(
             True,
-            f"{long} pass",
+            f"{long} went by",
             deltas=changes.deltas,
             details={"notes": changes.notes, "slip": slip, "test_label": ""},
         )

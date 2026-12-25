@@ -58,8 +58,9 @@ def cant_stay(
     week, silver = 7 * KEEP * len(heroes), sum(_silver(changes[eid]) for eid in heroes)
     if count * week <= silver:
         return ""
-    lasts = long(silver // week) if silver >= week else "less than a week"
-    return f"{long(count)} here cost {count * week} silver; the {silver} there is lasts {lasts}"
+    lasts = f"enough for {long(silver // week)}" if silver >= week else "not enough for one week"
+    cost = "costs" if count == 1 else "cost"
+    return f"{long(count)} here {cost} {count * week} silver. You have {silver}, {lasts}"
 
 
 def stay(

@@ -4,4 +4,4 @@
 
 **Decision:** Game mechanics live in `src/aigm/rulesets/<id>/` behind the `Ruleset` protocol. Core never imports a specific ruleset.
 **Why:** Swap game systems without touching the engine; keep copyrighted systems out of the shared code.
-**Status:** accepted
+**Status:** superseded by D-383

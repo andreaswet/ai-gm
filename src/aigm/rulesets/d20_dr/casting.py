@@ -137,9 +137,13 @@ def _unsuited(effect: Effect, changes: Changes, target: str) -> str:
     died = char.get("died_at")
     if effect.within and type(died) is int and changes.clock - died > effect.within:
         return f"{name} died too long ago for {effect.name}"
-    if any(changes[e].get(RISEN_FROM) == target for e in changes.ids()):
+    if any(_walks(changes[e]) for e in changes.ids() if changes[e].get(RISEN_FROM) == target):
         return f"{name}'s body got up and walks"
     return ""
+
+
+def _walks(risen: JSON) -> bool:
+    return not sheet.is_dead(risen) and (sheet.hp(risen) or 0) > 0
 
 
 RISEN_FROM = "risen_from"

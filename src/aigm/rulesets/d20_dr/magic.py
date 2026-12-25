@@ -189,6 +189,8 @@ def _effect(
         raise ValueError(f"{where}: rises_as is a foe kind and foe_condition a condition")
     if row["effect"] == "summon" and foe not in foes:
         raise ValueError(f"{where}: summon needs a foe kind from [foes], not {foe!r}")
+    if row["effect"] == "harm" and target == "random":  # it may pick someone with no HP yet
+        raise ValueError(f"{where}: harm needs a target the caster names")
     if row["effect"] == "boost" and (not abilities or "roll" not in row):
         raise ValueError(f"{where}: a boost needs abilities and a roll for how long")
     if row.get("per", "") not in PERIODS:

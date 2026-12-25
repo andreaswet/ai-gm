@@ -209,6 +209,9 @@ def test_the_dead_come_back_whole_or_as_a_foe(rs):
     assert "Bo gets up as a foe and attacks" in done.summary
     with pytest.raises(IntentError, match="walks"):
         _do(rs, state, "Get up", targets=["bo"])
+    risen["hp"] = 0  # struck down, so the dead can be called back again
+    _do(rs, state, "Get up", 12, targets=["bo"])
+    assert not bo["dead"]
 
 
 def test_the_risen_start_a_fight_when_there_is_none(rs):
@@ -289,6 +292,15 @@ def test_a_prayer_turns_the_wind_in_a_sea_fight(rs):
     del state["fight"]["wind"]
     with pytest.raises(IntentError, match="without the wind rules"):
         pray(12)
+
+
+def test_harm_never_strikes_at_random(tmp_path):
+    shutil.copytree(SAMPLE, tmp_path / "pack")
+    rules = tmp_path / "pack" / "rules.toml"
+    odd = '\n[prayers.Odd]\neffect = "harm"\nroll = "d4"\ntarget = "random"\n'
+    rules.write_text(rules.read_text() + odd)
+    with pytest.raises(RulesPackError, match="names"):
+        with_rules_pack(tmp_path / "pack")
 
 
 @pytest.mark.parametrize("row", ['rises_as = "nobody"', 'foe_condition = "nothing"', 'most = "x"'])

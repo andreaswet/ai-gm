@@ -1,4 +1,4 @@
-{# The world and what stands on its edges on the pirate game's play screens (D-354): who is
+{# The world and what stands on its edges on the play screens (D-354): who is
    here at the top left, the party at the bottom left and the tools beside it. In a land fight
    the turn order stands at the top and the action bar in the tools' place; the 3D view behind it
    is drawn on play.html's canvas. In a sea fight the enemy ships stand at the top and the party's
@@ -30,10 +30,13 @@
     {% for bar in entity.bars %}{{ pool(entity.title, bar.label, bar.current, bar.maximum) }}{% endfor %}
   </li>
 {% endmacro %}
+{# Their health shows only once they are hurt. #}
 {% macro bystander(entity) %}
-  <li class="bystander{% if entity.foe %} foe{% endif %}">
+  {% set hurt = entity.health if entity.health and entity.health[0] < entity.health[1] %}
+  <li class="bystander{% if entity.foe %} foe{% endif %}{% if entity.dead or (hurt and hurt[0] == 0) %} down{% endif %}">
     {% if entity.id in profiles %}{{ profile_opener(entity.id, entity.title, false) }}{% else %}{{ oval(entity) }}{% endif %}
-    <strong class="edge-name">{{ entity.title }}{% if entity.foe %} <span class="foe-tag">Foe</span>{% elif entity.role %} <span class="edge-role">{{ entity.role }}</span>{% endif %}</strong>
+    <strong class="edge-name">{{ entity.title }}{% if entity.foe %} <span class="foe-tag">Foe</span>{% elif entity.role %} <span class="edge-role">{{ entity.role }}</span>{% endif %}{% if hurt %} <span class="edge-role">{{ "Dead" if entity.dead else "Down" if hurt[0] == 0 else hurt[0] ~ " / " ~ hurt[1] ~ " HP" }}</span>{% endif %}</strong>
+    {% if hurt %}<meter min="0" max="{{ hurt[1] }}" value="{{ hurt[0] }}" aria-hidden="true"></meter>{% endif %}
   </li>
 {% endmacro %}
 {# Who acts in which order; whoever acts now is lit. #}
@@ -80,7 +83,7 @@
 {% endmacro %}
 {# The party's ship comes first. #}
 {% set ships = panel.rows if sea_svg or docked else [] %}
-<section class="world" aria-label="{{ 'The fight' if in_fight else 'Where you are' }}">
+<section class="world{% if in_fight and not (swapped or sea_svg) %} bare{% endif %}" aria-label="{{ 'The fight' if in_fight else 'Where you are' }}">
   {% if sea_svg %}
   <div class="world-sea" data-round="{{ summary.turn }}">{{ sea_svg }}</div>
   {% if sea.note %}<p class="sea-note">{{ sea.note }}</p>{% endif %}

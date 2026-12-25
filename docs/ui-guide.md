@@ -22,7 +22,7 @@ Then fix this guide in the same PR.
   once, as the answer to a sent line, never on a plain page load.
 - The 3D fight page has no story column: there the board takes its place, and the words
   stand on panels at its edges (section 6, D-259).
-- On the pirate game's play screens (D-354) the world fills the window and the story is a pane
+- On the play screens (D-354) the world fills the window and the story is a pane
   over its right side, about 29% wide and never under 26rem. Nothing covers the pane but a
   drawer or pop-up the player opened. The party and the bar stand on the world's edges, and
   drawers, pop-ups and the roll card open over the world, beside the pane. The player may fold
@@ -57,10 +57,10 @@ sections, Bonds and Portrait sit behind tabs, one at a time (D-168).
 
 - **Show** what the player needs to decide this turn.
 - **Fold** reference and rarely used actions behind a labelled fold that says
-  how much is inside: "More actions (7)", "Not possible now (12)". On the pirate play screens what
+  how much is inside: "More actions (7)", "Not possible now (12)". On the play screens what
   can't be used stays in its row, dimmed, and says why when pointed at.
 - Actions that are not possible now are plain text with a short reason, inside
-  their own fold. They are not disabled buttons. On the pirate play screens, a picture in a fight's
+  their own fold. They are not disabled buttons. On the play screens, a picture in a fight's
   bar that cannot be used now stays in its place, hatched, and says why in the line above the bar.
 - A fold remembers nothing between turns unless the player would be annoyed to
   reopen it every turn. Say which in the PR.
@@ -73,7 +73,7 @@ sections, Bonds and Portrait sit behind tabs, one at a time (D-168).
   travels with the party has a profile too.
 - A hero's portrait picks who acts this turn: a thicker red frame marks the pick (D-203), and a
   note above the tool row names them ("Tamsin acts"). Tapping again goes back
-  to whoever the words name. On the pirate play screens, where red means only harm and foes, the
+  to whoever the words name. On the play screens, where red means only harm and foes, the
   pick is a second ring in the look's own colour, and the note shows only for a pick. Modal drawers such as this one and the Sheet may cover the
   story while open.
 - With a party of two or more and no fight or waiting roll, an Orders button
@@ -118,7 +118,7 @@ characters.
 - Each choice says in one plain line what it does and what it costs. The safe
   or usual choice looks like the default button; the risky one does not.
 - Each condition or effect says what it harms: "Worn: Might rolls". By a hero's name on the
-  pirate play screens stands only what it is called; the Sheet says what it does.
+  play screens stands only what it is called; the Sheet says what it does.
 - Name each thing the same way on every screen.
 - A button press shows in the story as a small label ("Wren · Turn 3 ·
   Attack"), not in the big italic used for typed words.
@@ -144,7 +144,7 @@ characters.
   appear from 9 looks in two or more groups. Small pictures of a figure show its head, which stands near the top and in the middle.
 - Buttons that open drawers sit in one row. No floating edge tabs: Dice is in the tool row
   on every screen (D-190).
-- On the pirate play screens that row is the bar at the foot of the world: Sheet, Inventory, Map,
+- On the play screens that row is the bar at the foot of the world: Sheet, Inventory, Map,
   Abilities, Jobs and the ruleset's panel, as pictures whose names show when pointed at or
   focused, and always on a touch screen. There are no tabs: People, Story, Dice, Data and Undo
   are in the menu, and Orders stands above the text field. With more than one play screen, the
@@ -152,12 +152,17 @@ characters.
   the pane is the page.
 - A land fight there is the same page (D-354): the 3D board fills the world, the turn order stands
   in one row at its top, and the bar holds the fight's actions, at most six pictures with the last
-  one for the rest. What a picture does, its chance and its cost stand in one line above the bar
+  one for the rest. Where rules have more buttons than that, a picture stands for each kind
+  (Move, Special attacks, Gear) and opens them: what can be done first, then "Not possible now
+  (3)". Each kind keeps its place all fight. What a picture does, its chance and its cost stand in one line above the bar
   while it is pointed at, focused or open; a finger's first tap shows the line and the second does
   it. The ring round End turn is the movement left, and the part a way pointed at would use is
   marked on it. Keys 1 to 9 press the pictures. While the figures act the bar leaves; a close shot
   shows only the die, the damage and the target's health. Each press swaps the page in place. On a
-  phone the board keeps the upper half, or the left one when it lies on its side.
+  phone the board keeps the upper half, or the left one when it lies on its side. A fight with
+  no board has the map behind it instead; on a phone the turn order, the party and the bar then
+  stand in rows, and what a picture opens lies over the story.
+- Outside a fight, whoever is hurt shows an HP bar under their portrait; nobody else does.
 - In the story, a turn's rolls open from a die button inside its result box; its name for
   screen readers is "Show the dice". Result boxes share one width so the die buttons line up.
   From 80rem a fight shows one "Turn order" section (one line per fighter: name and position,
@@ -372,8 +377,8 @@ characters.
   one folder, `static/items/`, so either can be replaced without touching the page.
 - The play screen is The Binnacle (D-354, D-361), and Black Ink will be the other one to pick.
   Their shared arrangement is in `stage.css`; each look keeps its colours and lettering at the
-  top of a file of its own. Play still falls back to the book for the games other than the
-  pirate game, until The Binnacle shows those too (#1152).
+  top of a file of its own. Every game opens on it; the book is no longer shown and goes next
+  (#1152).
 - The pirate game's other pages get a look of their own as they are rebuilt (D-322). Each one uses
   one flat panel material, tarred canvas, with no leather, gilt or scrolls. Brass marks only the
   chosen thing, the focus and the main button; red only harm and foes. IM Fell English is for

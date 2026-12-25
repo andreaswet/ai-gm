@@ -169,16 +169,16 @@ def _shot(page: object, size: str, name: str) -> None:
 
 
 def _foe_hp(page: object) -> str:
-    plate = page.locator(".name-plate.foe").first
-    return plate.locator(".cast-health span").first.text_content()
+    return page.locator(".turn-order .foe .edge-role").first.text_content().split(",")[0]
 
 
 def _read_on(page: object) -> None:
-    """Close the roll card (D-155) when a sent turn opened it, and wait while the GM tells
-    a fight's round by itself (D-253)."""
+    """Close the roll card (D-155) when a sent turn opened it, and wait while the figures act
+    and the GM tells a fight's round by itself (D-253)."""
+    page.wait_for_load_state()
     if page.locator("#roll-show[open]").count():
         page.keyboard.press("Escape")
-    page.wait_for_function("!document.querySelector('#tell')")
+    page.wait_for_function("!document.querySelector('#tell, #fight3d.busy')")
     page.wait_for_load_state()
 
 
@@ -196,22 +196,11 @@ def _settle(page: object) -> None:
 
 def _attack(page: object) -> bool:
     """Attack the foe, or end Wren's turn when the action is spent; False outside a fight."""
-    folded = page.locator("details.fight-panel:not([open]) > summary")
-    if folded.count():  # a phone folds the panel after each result (#451)
-        folded.click()
-    pick = page.locator(".fight-actions details.fight-pick:has(summary:text-is('Attack'))")
-    attack = page.locator(".fight-actions form:has(input[name=button][value=attack]) button")
-    done = page.locator(".fight-actions button", has_text=re.compile("^End my turn$"))
-    if pick.count():
-        pick.locator("summary").click()
-        pick.locator("button").first.click()
-    elif attack.count():
-        attack.click()
-    elif done.count():
-        done.click()
-    else:
+    attack = page.locator(".action-bar form[data-button=attack] button")
+    done = page.locator(".action-bar .dial")
+    if not (attack.count() or done.count()):
         return False
-    page.wait_for_load_state()
+    (attack if attack.count() else done).first.click()
     _read_on(page)
     return True
 
@@ -219,7 +208,7 @@ def _attack(page: object) -> bool:
 def _beat_the_foe(page: object) -> None:
     """Type an attack to start the fight, then use the fight buttons until the foe is down."""
     for _ in range(30):
-        standing = page.locator(".name-plate.foe .cast-health:not(.down)")
+        standing = page.locator(":is(.turn-order .foe, .bystander.foe):not(.down)")
         if not standing.count():
             return
         if not _attack(page):
@@ -266,28 +255,24 @@ def test_the_main_play_path(server: str, browser: object, size: str) -> None:
     page.wait_for_load_state()
 
     # 2. The play page: the party, the foe and the story.
-    expect(page.locator(".name-plate.in-party")).to_have_count(1)
-    expect(page.locator(".name-plate.foe")).to_have_count(1)
+    expect(page.locator(".party-hero")).to_have_count(1)
+    expect(page.locator(".bystander.foe")).to_have_count(1)
+    bars = page.locator(".party-hero meter:visible")  # HP, then WP
+    assert bars.nth(1).bounding_box()["y"] > bars.nth(0).bounding_box()["y"]
     if size == "desktop":
-        expect(page.locator(".name-plate.foe .cast-health")).to_be_visible()
-    else:  # A phone's rail shows only the party; foes are in the fight panel and People.
-        expect(page.locator(".name-plate.foe")).to_be_hidden()
-        expect(page.locator(".name-plate.in-party strong")).to_be_visible()
-        expect(page.locator(".place-line")).to_be_visible()
-        # The time and place open the story, under the party cards and above the place's
-        # description; each card shows HP, then WP.
-        rail, line, about = (
+        expect(page.locator(".bystander.foe")).to_be_visible()
+    else:  # A phone shows only the party (the rest are in People), then the place and the time.
+        expect(page.locator(".bystander.foe")).to_be_hidden()
+        expect(page.locator(".party-hero .edge-name")).to_be_visible()
+        world, head, about = (
             page.locator(css).bounding_box()
-            for css in (".scene-rail", ".place-line", ".place-description")
+            for css in (".world", ".pane-head", ".place-description")
         )
-        assert rail["y"] + rail["height"] <= line["y"] < about["y"]
-        bars = page.locator(".name-plate.in-party .cast-health meter:visible")
-        expect(bars).to_have_count(2)  # Load and any later bar stay on the sheet.
-        assert bars.nth(1).bounding_box()["y"] > bars.nth(0).bounding_box()["y"]
-        assert page.locator(".masthead-inner").bounding_box()["height"] <= 60
-        page.locator(".settings summary").click()
-        expect(page.get_by_role("link", name="All campaigns")).to_be_visible()
-        page.locator(".settings summary").click()
+        assert world["y"] + world["height"] <= head["y"] + 1 and head["y"] < about["y"]
+    expect(page.locator(".pane-head .time-marks i")).to_have_count(4)
+    page.locator(".settings > summary").click()
+    expect(page.get_by_role("link", name="All campaigns")).to_be_visible()
+    page.locator(".settings > summary").click()
     # One hero, so nobody to pick between: the portrait is not a button.
     expect(page.locator("[data-acts]")).to_have_count(0)
     expect(page.locator(".play-scroll")).to_contain_text("cutpurse")
@@ -323,39 +308,37 @@ def test_the_main_play_path(server: str, browser: object, size: str) -> None:
     expect(fold.locator("summary")).to_have_text(re.compile(r"Step by step \(\d+\)"))
     expect(page).to_have_url(re.compile(r"\?told=\d+#latest-turn$"))
     _shot(page, size, "2-fight")
-    hp_after = _foe_hp(page) if page.locator(".name-plate.foe").count() else None
+    expect(page.locator(".turn-order")).to_have_count(0)
 
-    # 4. Undo the last turn: the foe's HP comes back. A phone has it in the settings menu.
-    if size == "phone":
-        expect(page.locator(".single-play > details.undo-turn")).to_be_hidden()
-        page.locator(".settings > summary").click()
+    # 4. Undo the last turn, from the menu: the foe is up again.
+    page.locator(".settings > summary").click()
     undo = page.locator("details.undo-turn:visible")
     undo.locator("summary").click()
     undo.locator("button[type=submit]").click()
     page.wait_for_load_state()
     _settle(page)
-    expect(page.locator(".name-plate.foe")).to_have_count(1)
-    assert _foe_hp(page) != hp_after
+    expect(page.locator(".turn-order .foe:not(.down)")).to_have_count(1)
+    assert not _foe_hp(page).startswith("0 ")
     _shot(page, size, "3-undone")
 
     # 5. The drawers and tabs.
-    # Dice sits in the tool row by the text box on every screen (D-190).
-    page.locator("#composer button.dice-open").click()
+    page.locator(".settings > summary").click()  # the tools are away in a fight
+    page.locator(".settings button.dice-open").click()
     expect(page.locator("#dice-panel")).to_be_visible()
     page.keyboard.press("Escape")
-    page.locator(".campaign-tabs a[data-open-sheet]").click()  # Sheet is a tab (D-175)
+    page.locator(".settings > summary").click()
+    page.locator(".settings [data-open-sheet]").click()
     expect(page.locator("#character-sheet")).to_be_visible()
     expect(page.locator("#character-sheet")).to_contain_text("Wren")
     page.keyboard.press("Escape")
-    for tab in ("Map",):  # People and Story are in the settings menu (D-175)
-        page.locator(".campaign-tabs a", has_text=tab).click()
-        page.wait_for_load_state()
-        expect(page.locator(".campaign-tabs a[aria-current=page]")).to_have_text(tab)
-        _shot(page, size, f"4-{tab.lower()}")
-    page.locator(".campaign-tabs a", has_text="Play").click()
 
     # 6. A journey once the fight is over.
     _beat_the_foe(page)
+    page.locator(".tool-bar a", has_text="Map").click()
+    page.wait_for_load_state()
+    expect(page.locator(".campaign-tabs a[aria-current=page]")).to_have_text("Map")
+    _shot(page, size, "4-map")
+    page.locator(".campaign-tabs a", has_text="Play").click()
     trip = (
         '{"kind":"travel","params":{"to":"beech_hollow","km":5,"reason":"near","terrain":"road"}}'
     )
@@ -363,7 +346,7 @@ def test_the_main_play_path(server: str, browser: object, size: str) -> None:
     page.locator("#action").press("Enter")
     page.wait_for_load_state()
     _settle(page)
-    expect(page.locator(".scene-overview h1")).to_contain_text("Beech Hollow")
+    expect(page.locator(".pane-head h1")).to_contain_text("Beech Hollow")
     _shot(page, size, "5-journey")
 
     assert watch.problems == []

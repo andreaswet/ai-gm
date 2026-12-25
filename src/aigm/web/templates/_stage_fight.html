@@ -1,4 +1,4 @@
-{# The action bar of a fight on the pirate game's play screens (D-354): a picture for each thing
+{# The action bar of a fight on the play screens (D-354): a picture for each thing
    to do and the round button that ends the turn, if there are turns. A name and its numbers stand in one line
    above the bar while a picture is pointed at or open. fight3d.js drives it as it does the 3D
    fight page's bar (D-259); without that script each press is a plain form. #}
@@ -20,8 +20,8 @@
   <input type="hidden" name="after" value="{{ summary.turn }}">
   <input type="hidden" name="button" value="{{ button.id }}">
   <input type="hidden" name="actor" value="{{ actor or '' }}">
-  <select name="option" aria-label="{{ button.label }}: to whom">{% for value, label in button.options %}{% set chance = chances.get((button.id, value)) %}<option value="{{ value }}">{{ label }}{% if chance is not none %} · {{ chance }}% to hit{% endif %}</option>{% endfor %}</select>
-  <button class="button secondary" type="submit"{% if word %} aria-label="{{ button.label }}"{% endif %}>{{ word or button.label }}</button>
+  <select name="option" aria-label="{{ button.label }}: to whom">{% for value, label in button.options %}{% set chance = chances.get((button.id, value)) %}<option value="{{ value }}">{{ label }}{% if chance is not none %} · {{ chance }}% to hit{% elif button.option_rolls and button.option_rolls[loop.index0] != button.roll %} · {{ button.option_rolls[loop.index0] }}{% endif %}</option>{% endfor %}</select>
+  <button class="button secondary" type="submit"{% if word %} aria-label="{{ button.label }}"{% endif %}>{{ word or button.label }}{% if button.roll and not word and chances.get((button.id, button.options[0][0])) is none %}<span class="fight-roll">{{ button.roll }}</span>{% endif %}</button>
 </form>
 {% endmacro %}
 {# What a picture for several buttons opens: what needs no target first, then what can't be done
@@ -29,6 +29,14 @@
 {% macro together(one) %}
 {% if one.walk %}{{ walk_form() }}{% endif %}
 {% for each in one.buttons|sort(attribute="options") %}{% if each.options|length > 1 %}{{ pick_form(each) }}{% else %}{{ press_form(each, each.options[0][0] if each.options else none) }}{% endif %}{% endfor %}
+{% set whys = namespace(rows={}) %}
+{% for each in one.buttons %}{% for why in ([each.why] + each.option_whys|list)|select|unique %}{% if whys.rows.setdefault(why, []).append(each.label) %}{% endif %}{% endfor %}{% endfor %}
+{% if whys.rows %}
+<details class="not-now">
+  <summary>Why these rolls ({{ whys.rows|length }})</summary>
+  {% for why, labels in whys.rows.items() %}<p class="fight-why"><strong>{{ labels|join(", ") }}</strong> {{ why }}</p>{% endfor %}
+</details>
+{% endif %}
 {% if one.locked %}
 <details class="not-now">
   <summary>Not possible now ({{ one.locked|length }})</summary>

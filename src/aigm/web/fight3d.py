@@ -127,7 +127,7 @@ def plates(buttons: tuple[Button, ...], walk: bool = False) -> list[Plate]:
     """The bar's pictures: the attack and moving first, so that they keep their keys, and the
     rest in the ruleset's order. What can't be pressed keeps its place."""
     out, seen = [], {"end"}
-    main = next((b for b in buttons if b.icon in ("strike", "shoot")), None)
+    main = next((b for b in buttons if b.icon in ("strike", "shoot", "bow")), None)
     for button in sorted(buttons, key=lambda b: b is not main and b.group != "move"):
         group, fold = button.group, button.group not in GROUPS
         if group in seen:
@@ -157,7 +157,7 @@ def _chances(data: JSON) -> dict[tuple[str, str], int]:
 def on_stage(
     session: CampaignSession, panel: Panel | None, since: int | None, actor: str | None
 ) -> dict[str, object]:
-    """What a fight adds to the pirate game's play screens (D-354). ``since`` is the turn a
+    """What a fight adds to the play screens (D-354). ``since`` is the turn a
     page that sent a press shows already. The first hero may be down: the buttons are then for
     the hero the fight itself names."""
     data = session.fight_data(session.summary().turn if since is None else since, actor)

@@ -38,7 +38,7 @@ PANEL_GROUPS = {
 """Where a fight's buttons stand; one with a ranged weapon in hand shoots instead of attacking."""
 ICONS = {
     "attack": "strike",
-    "shoot": "shoot",
+    "shoot": "bow",
     "special_attacks": "blades",
     "gear": "inventory",
     "escape": "away",
@@ -307,14 +307,10 @@ def panel(rules: D20, actor: str, state: JSON) -> Panel | None:
             kind,
             {"crouch": "Crouch", "stand": "Stand up"}[kind],
             up and not partner and kind not in used["free"],
-            tied
-            or (
-                f"{who} can do that only once a turn."
-                if kind in used["free"]
-                else f"{who} is {'already prone' if prone else 'on their feet'}."
-            ),
+            tied or f"{who} can do that only once a turn.",
         )
         for kind in FREE_ACTIONS
+        if prone == (kind == "stand")
     ]
     ability_buttons = []
     for ability in abilities.held(rules.pack.abilities, char):
@@ -468,7 +464,7 @@ def panel(rules: D20, actor: str, state: JSON) -> Panel | None:
     for button in buttons:
         special = button.id.startswith("attack_ability:")
         group = "special_attacks" if special else groups.get(button.id, "")
-        icon = ICONS.get(group) or ICONS.get(button.id, "")
+        icon = ICONS.get(button.id if group in ("", "attack") else group, "")
         shown.append(replace(button, group=group, icon=icon))
     most = left + used["moved"]
     moves = Bar("m", left, most) if up and most else None

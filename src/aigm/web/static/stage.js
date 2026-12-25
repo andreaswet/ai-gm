@@ -1,4 +1,4 @@
-// The story pane of the pirate game's play screens (D-354). It folds away and stays folded in
+// The story pane of the play screens (D-354). It folds away and stays folded in
 // this browser; the text field, the latest result and sentence and a mark for unread text stay.
 let pane, scroller, newest, newestTurn; // of the page as it stands now
 const readKey = `pane-read:${window.location.pathname}`;

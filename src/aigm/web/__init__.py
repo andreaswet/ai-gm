@@ -1069,7 +1069,7 @@ def create_app(
         speaker: str = "",
     ) -> Response:
         """The 3D fight page (D-259), with what happened after turn ``since`` to act out. On
-        the pirate game's play screens the Play page is that page (D-354)."""
+        the play screens the Play page is that page (D-354)."""
         since = session.summary().turn if since is None else since
         if screen_of(request, session):
             return play_page(

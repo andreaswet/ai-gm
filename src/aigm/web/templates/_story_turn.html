@@ -27,7 +27,7 @@
     {# An empty test name: something was found or taken, and nothing was tested (D-290). #}
     {% set found = turn.combat_test == "" and turn.slip %}
     {% set told = turn.result and not found %}
-    {# On the pirate game's play screens typed words need no label but another hero's name, and a
+    {# On the play screens typed words need no label but another hero's name, and a
        press none when its result says who did what, and neither does the GM's telling of a round.
        A press's sentence then stands beside the die instead of the attack it names, but not of
        the foes' attacks that followed it (D-354). #}
@@ -60,7 +60,7 @@
       {% elif turn.combat_test %}
       {% set outcome %}<dt>Result</dt><dd><strong class="{{ 'hit' if turn.roll_success else 'miss' }}">{{ "Success" if turn.roll_success else "Failure" }}</strong></dd>{% endset %}
       <div class="roll-test">
-        {% if faces %}{{ outcome }}{% endif %}{# on the pirate game's play screens how it went comes first #}
+        {% if faces %}{{ outcome }}{% endif %}{# on the play screens how it went comes first #}
         <dt>Test</dt><dd>{{ turn.combat_test[:1]|upper }}{{ turn.combat_test[1:] }}</dd>
         {% if turn.roll_odds %}<dt>Odds</dt><dd>{{ turn.roll_odds|capitalize }}</dd>{% endif %}
         {% for label, text in turn.slip %}

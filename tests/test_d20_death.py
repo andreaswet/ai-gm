@@ -267,7 +267,7 @@ def test_the_buttons_offer_rally_and_save_life_only_when_someone_is_down() -> No
         assert all(button.id not in ("rally", "save_life") for button in buttons)
     for fight in (True, False):
         panel = RS.panel("ash", _state(fight=fight, **DOWN))
-        rally, save = panel.buttons[-2:]
+        rally, save = (b for b in panel.buttons if b.id in ("rally", "save_life"))
         assert (rally.id, save.id) == ("rally", "save_life")
         assert rally.enabled and rally.options == (("pc", "Wren"),)
         assert save.options == (("pc", "Wren"),)

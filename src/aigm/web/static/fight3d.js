@@ -1,7 +1,7 @@
 // The 3D fight page (D-259). The Godot view draws the fight data and says what the mouse
 // points at. This file shows the words, sends a click as the button that does the same, lets
 // the view act out what the rules answered, and then puts the server's next page in place.
-// On the pirate game's play screens (D-354) it drives the Play page the same way: #hud is then
+// On the play screens (D-354) it drives the Play page the same way: #hud is then
 // the whole page but the canvas and the menu.
 const page = document.querySelector("#fight3d");
 const canvas = document.querySelector("#fight-canvas");

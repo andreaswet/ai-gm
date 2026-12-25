@@ -159,14 +159,14 @@ def test_the_play_page_shows_the_roll_on_the_buttons(
     session = CampaignSession.open(path, providers_factory=fake_providers, data_dir=data)
     attack = next(b for b in session.panel().buttons if b.id == "attack")
     page = _page(tmp_path, monkeypatch, data)
-    assert '<summary class="button secondary"><span>Attack</span></summary>' in page
+    page = re.sub(r"\s*(<span)", r"\1", page)
     for (_, label), shown in zip(attack.options, attack.option_rolls, strict=True):
-        assert f'{label}<span class="fight-roll">{shown}</span>' in page
+        assert f'<span>{label}</span><span class="fight-roll">{shown}</span>' in page
     # The reason sits in the pick and explains its target's button (D-287).
     line = re.search(
         r'<p class="fight-why" id="(why-attack-\d+)"><strong>Imp</strong> · Boon: prone</p>', page
     )
-    assert line and re.search(rf'aria-describedby="[^"]*{line[1]}">Imp', page)
+    assert line and re.search(rf'aria-describedby="[^"]*{line[1]}"><span>Imp', page)
 
 
 def test_each_button_with_targets_says_its_own_reason(
@@ -178,9 +178,10 @@ def test_each_button_with_targets_says_its_own_reason(
     assert len(rolled) > 1 and len({b.why for b in rolled}) == 1
     assert all(b.roll.endswith(" · bane") and "worn" not in b.roll for b in rolled)
     page = _page(tmp_path, monkeypatch, data)
-    assert "Why these rolls" not in page  # every one of them has targets (D-287)
-    for b in rolled:
-        assert f'<p class="fight-why" id="why-{b.id}">{b.why}</p>' in page
+    # They share a picture, and so one line that says it for all of them.
+    names = ", ".join(b.label for b in rolled)
+    assert f'<p class="fight-why"><strong>{names}</strong> {rolled[0].why}</p>' in page
+    assert f'<span class="fight-roll">{rolled[0].roll}</span>' in page
 
 
 def test_buttons_pressed_directly_share_one_fold_of_reasons() -> None:

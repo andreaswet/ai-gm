@@ -139,36 +139,27 @@ def test_the_play_page_shows_the_panel_and_a_press_plays_a_turn(
         client.post("/login", data={"password": "pw", "csrf": token})
         token = re.search(r'name="csrf" value="([^"]+)"', client.get("/").text)[1]
         page = client.get("/campaigns/fight")
-        assert "Fight · Round 1" in page.text and "End turn" in page.text
-        assert '<details class="fight-panel" open>' in page.text
-        # Folded on a phone, the panel is one line; the order is a strip above the actions,
-        # and HP shows there, not again in the order fold (#451).
-        assert '<summary>Fight · Round 1 · your move<span class="fight-summary-hp">' in page.text
-        strip = page.text.split('<ol class="fight-strip" aria-label="Order this round">')[1]
+        # The order stands at the top without a board too, and what can be done is in the bar:
+        # a picture for each kind of thing, so that moving is always in sight (D-354).
+        strip = page.text.split('<ol class="turn-order" aria-label="Turn order">')[1]
         strip = strip.split("</ol>")[0]
-        assert strip.count("<li ") == 2 and 'class="strip-hp"' in strip
-        assert '<span class="strip-initial" aria-hidden="true">Orc</span>' in strip  # 3 letters
-        assert page.text.index("fight-strip") < page.text.index('class="fight-actions"')
-        # The turn order carries HP too: on a wide screen it is the one order shown (D-200).
-        assert 'class="fight-hp' in page.text.split('class="fight-order"')[1].split("</ol>")[0]
-        # One target: no dropdown, the button carries it. Every attack aims at the orc, so the
-        # heading names it once instead of each button (D-200).
-        assert "<select" not in page.text.split('class="fight-actions"')[1].split("</div>")[0]
-        assert '<input type="hidden" name="option" value="orc">' in page.text
-        assert (
-            ">Attacks on Orc</h3>" in page.text
-            or '<span class="fight-target">Orc</span>' in page.text
-        )
-        assert (
-            "Attack" in page.text and "Requires an armed foe" in page.text
-        )  # no dropped weapon, not prone, and the orc is already close
+        assert re.findall(r'data-who="(\w+)"', strip) == ["orc", "player"] and " HP" in strip
+        bar = page.text.split('<div class="plates">')[1].split("</section>")[0]
+        names = re.findall(r'<span class="plate-line"><strong>([^<]+)', bar)
+        assert names[:4] == ["Attack", "Move", "Special attacks", "Gear"]
+        assert names[-1] == "End turn"
+        # One target: the picture presses it at once.
+        attack = bar.split('data-button="attack"')[1].split("</form>")[0]
+        assert '<input type="hidden" name="option" value="orc">' in attack
+        special = bar.split("<strong>Special attacks</strong>")[2].split("</div>")[0]
+        assert "Topple" in special and "Not possible now" in special
+        assert "<strong>Disarm</strong> Requires an armed foe" in special
         done = client.post(
             "/campaigns/fight/press", data={"button": "hold", "csrf": token}, follow_redirects=False
         )
         assert done.status_code == 303
         after = client.get("/campaigns/fight").text
-        # Undo is under the text box and, for a phone, in the settings menu (#451).
-        assert after.count("<summary>Undo last turn</summary>") == 2
+        assert after.count("<summary>Undo last turn</summary>") == 1  # in the menu
         assert after.index('<li class="settings-undo">') < after.index('class="play-scroll"')
         bad = client.post("/campaigns/fight/press", data={"button": "dance", "csrf": token})
         assert bad.status_code == 400 and "no button" in bad.text
@@ -225,7 +216,7 @@ def test_in_a_fight_the_panel_is_for_the_character_whose_turn_it_is(
         # In a fight the buttons are for the character whose card is next (D-044).
         # Wren is down with no death rolls to make, so Bram's card is the next turn.
         other = client.get("/campaigns/trio?actor=player").text
-        assert 'name="actor" value="pc2"' in other and "Your turn: <strong>Bram" in other
+        assert 'name="actor" value="pc2"' in other and 'data-who="pc2" aria-current' in other
 
 
 def test_status_rows_show_outside_a_fight(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -278,8 +269,7 @@ def test_a_button_with_several_targets_opens_one_button_per_target(
         token = re.search(r'name="csrf" value="([^"]+)"', client.get("/login").text)[1]
         client.post("/login", data={"password": "pw", "csrf": token})
         page = client.get("/campaigns/fight").text
-    attack = page.split('<details class="fight-pick" name="fight-pick">')[1].split("</details>")[0]
-    assert '<summary class="button secondary"><span>Attack<span class="fight-roll">' in attack
+    attack = page.split('<details class="f3-pick" data-button="attack">')[1].split("</details>")[0]
     assert attack.count('<input type="hidden" name="button" value="attack">') == 2
     assert '<input type="hidden" name="option" value="orc">' in attack
     assert '<input type="hidden" name="option" value="imp">' in attack

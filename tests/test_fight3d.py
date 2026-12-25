@@ -132,6 +132,39 @@ def test_the_play_screens_bar_keeps_the_rulesets_order_and_every_place() -> None
     assert not still.buttons and still.why == "Every foe is already close."
 
 
+DOWN = {"hp": 0, "death": {"saves": 0, "fails": 0}}
+
+
+@pytest.mark.parametrize(
+    ("hero", "fight", "bar"),
+    [
+        ({}, {}, "strike move blades inventory wait rest"),
+        ({}, {"grapples": {"orc": "pc"}}, "strike move away blades inventory wait rest"),
+        (DOWN, {}, "strike move rally treat blades inventory wait rest"),
+        # With a sling in hand the shot is the attack, and a blow is one of the rest.
+        ({"weapon": "Sling"}, {}, "bow move blades inventory wait rest"),
+    ],
+    ids=["free", "held", "down", "ranged"],
+)
+def test_the_bar_gathers_many_buttons_under_a_few_pictures(
+    hero: dict, fight: dict, bar: str
+) -> None:
+    """d20 has some 25 buttons: each kind is one picture, in the same order all fight."""
+    state = _state(DRAGONS, GRID, "A1", "B1")
+    state["entities"]["pc"] |= hero
+    state["fight"] |= fight
+    buttons = [b for b in DRAGONS.panel("pc", state).buttons if b.group != "end"]
+    plates = fight3d.plates(tuple(buttons), walk=True)
+    assert " ".join(p.icon for p in plates) == bar
+    # Each button that can be pressed is behind one picture. One that can't is named there with
+    # its reason, or the whole picture says why.
+    assert sorted(b.id for p in plates for b in p.buttons) == sorted(
+        b.id for b in buttons if b.enabled
+    )
+    locked = [b for p in plates for b in p.locked]
+    assert all(b.reason for b in locked) and all(p.why for p in plates if not p.buttons)
+
+
 # --- the built view's files ----------------------------------------------------------------
 
 
@@ -219,23 +252,13 @@ def test_the_owners_page_leads_to_the_speed_test(site: Site) -> None:
     assert 'href="/fight3d/test"' in site.client.get("/admin").text
 
 
-def test_without_a_build_the_flat_board_is_all(flat: Site) -> None:
-    duel(flat.data, "duel", "d20")
-    assert "Fight in 3D" not in flat.page("/campaigns/duel")
-    page = flat.page("/campaigns/duel/fight/3d")
-    assert 'data-build=""' in page and "on the flat board" in page
-
-
 # --- the page and what a press answers -----------------------------------------------------
 
 
 @RULESETS
 def test_the_page_offers_what_the_rules_offer(site: Site, ruleset: str) -> None:
     duel(site.data, "duel", ruleset)
-    page = site.page("/campaigns/duel/fight/3d")
-    if ruleset == "d20":
-        assert "Fight in 3D" in site.page("/campaigns/duel")
-        assert "Your turn: Wren · 40 / 40 HP" in _words(page)
+    page = site.page("/campaigns/duel")
     fight = fight_of(page)
     assert fight["events"] == [] and fight["actor"] == "player"
     # The chance on the button is the one beside the figure.
@@ -246,22 +269,24 @@ def test_the_page_offers_what_the_rules_offer(site: Site, ruleset: str) -> None:
         assert f'<option value="{row["at"]}">' in page
 
 
-def test_the_play_page_is_the_fight_in_the_pirate_game(site: Site) -> None:
+@RULESETS
+def test_the_play_page_is_the_fight(site: Site, ruleset: str) -> None:
     """One page: the story beside the board, with the bar, the turn order and what is left of
     the turn (D-354). Its number is the rules' own, and so is why something can't be done."""
-    duel(site.data, "duel", "d20_dr")
+    duel(site.data, "duel", ruleset)
     page = site.page("/campaigns/duel")
-    assert 'data-look="binnacle"' in page and "Fight in 3D" not in page
+    assert 'data-look="binnacle"' in page
     assert 'id="action"' in page and 'class="pane-fold"' in page
     order = re.search(r'<ol class="turn-order".*?</ol>', page, re.S).group(0)
     assert re.findall(r'data-who="(\w+)"', order) == ["player", "orc"]
     assert 'data-who="player" aria-current="true"' in order
     left = fight_of(page)["reach"][0]
     most = left["cost"] + left["left"]
-    dial = re.search(r'data-button="end_turn">.*?</form>', page, re.S).group(0)
-    assert f"{most} of {most} feet left" in _words(dial) and f'"{most} {most}"' in dial
+    end, unit = {"d20": ("hold", "m"), "d20_dr": ("end_turn", "feet")}[ruleset]
+    dial = re.search(rf'data-button="{end}">.*?</form>', page, re.S).group(0)
+    assert f"{most} of {most} {unit} left" in _words(dial) and f'"{most} {most}"' in dial
     walked = site.send("duel", "press", page, button=WALK_TO, option=left["at"]).text
-    assert f"{left['left']} of {most} feet left" in _words(walked)
+    assert f"{left['left']} of {most} {unit} left" in _words(walked)
 
 
 def test_many_targets_are_one_picker_and_the_turn_order_names_all(site: Site) -> None:
@@ -315,8 +340,9 @@ def test_every_foe_has_a_mark_of_its_own_and_keeps_it(site: Site, dead: bool) ->
     assert marks == ["W", "T", "2", "3", "S", "4", "M", "1"]
 
 
-def test_the_play_page_still_plays_a_fight_without_a_build(flat: Site) -> None:
-    duel(flat.data, "duel", "d20_dr")
+@RULESETS
+def test_the_play_page_still_plays_a_fight_without_a_build(flat: Site, ruleset: str) -> None:
+    duel(flat.data, "duel", ruleset)
     page = flat.page("/campaigns/duel")
     assert 'data-look="binnacle"' in page and 'id="fight3d"' not in page
     assert 'class="world-board"' in page and "action-bar" in page
@@ -329,7 +355,7 @@ def test_the_play_page_still_plays_a_fight_without_a_build(flat: Site) -> None:
 
 def test_the_chance_to_hit_stands_on_each_target_only(site: Site) -> None:
     duel(site.data, "duel", "d20_dr", foes=2)  # both the same, so they share one chance
-    page = site.page("/campaigns/duel/fight/3d")
+    page = site.page("/campaigns/duel")
     (pick,) = re.findall(r'<details class="f3-pick" data-button="attack">.*?</details>', page, re.S)
     opener, targets = pick.split("</summary>")
     assert "to hit" not in opener and targets.count("% to hit") == 2
@@ -338,10 +364,9 @@ def test_the_chance_to_hit_stands_on_each_target_only(site: Site) -> None:
 @RULESETS
 def test_a_press_answers_with_what_happened_since(site: Site, ruleset: str) -> None:
     duel(site.data, "duel", ruleset, hp=40)
-    page = site.page("/campaigns/duel/fight/3d")
+    page = site.page("/campaigns/duel")
     walked = site.send("duel", "press", page, button=WALK_TO, option="C1")
-    where = "/fight/3d" if ruleset == "d20" else "/duel"
-    assert walked.history and f"{where}?since=0" in str(walked.url)
+    assert walked.history and "/campaigns/duel?since=0" in str(walked.url)
     fight = fight_of(walked.text)
     assert [act["do"] for act in fight["events"]] == ["move"] and fight["turn"] == 1
     assert "Walk to C1" in _words(walked.text)
@@ -354,7 +379,7 @@ def test_a_press_answers_with_what_happened_since(site: Site, ruleset: str) -> N
 @RULESETS
 def test_a_refused_press_says_why_and_changes_nothing(site: Site, ruleset: str) -> None:
     duel(site.data, "duel", ruleset)
-    page = site.page("/campaigns/duel/fight/3d")
+    page = site.page("/campaigns/duel")
     answer = site.send("duel", "press", page, button=WALK_TO, option="G3")
     fight = fight_of(answer.text)
     assert fight["events"] == [] and fight["figures"] == fight_of(page)["figures"]
@@ -366,7 +391,7 @@ def test_a_refused_press_says_why_and_changes_nothing(site: Site, ruleset: str) 
 
 def test_a_press_sent_twice_plays_once(site: Site) -> None:
     duel(site.data, "duel", "d20")
-    page = site.page("/campaigns/duel/fight/3d")
+    page = site.page("/campaigns/duel")
     site.send("duel", "press", page, button=WALK_TO, option="B1")
     again = site.send("duel", "press", page, button=WALK_TO, option="B1")
     fight = fight_of(again.text)
@@ -376,7 +401,7 @@ def test_a_press_sent_twice_plays_once(site: Site) -> None:
 @RULESETS
 def test_a_fight_goes_on_to_its_end_on_the_page(site: Site, ruleset: str) -> None:
     duel(site.data, "duel", ruleset, hp=1)
-    page = site.page("/campaigns/duel/fight/3d")
+    page = site.page("/campaigns/duel")
     told = waited = 0
     for _ in range(80):
         fight = fight_of(page)
@@ -385,7 +410,7 @@ def test_a_fight_goes_on_to_its_end_on_the_page(site: Site, ruleset: str) -> Non
             assert 'id="tell"' not in page  # told
             told += 1
         elif 'id="waiting"' in page:
-            assert "f3-actions" not in page  # the roll first
+            assert "action-bar" not in page  # the roll first
             page = site.send("duel", "choose", page).text
             waited += 1
         elif fight["map"] is None:
@@ -397,16 +422,13 @@ def test_a_fight_goes_on_to_its_end_on_the_page(site: Site, ruleset: str) -> Non
             page = site.send("duel", "press", page, button=ends[ruleset]).text
         assert 'id="fight3d"' in page
     assert fight["map"] is None and told
-    if ruleset == "d20":
-        assert "The fight is over" in _words(page) and "Back to the story" in page
-    play = site.page("/campaigns/duel")
-    assert "Fight in 3D" not in play and 'id="fight3d"' not in play
+    assert 'id="fight3d"' not in site.page("/campaigns/duel")
 
 
 def test_a_blow_shows_while_the_foes_answer_waits(site: Site) -> None:
     """Nothing is saved yet, but the player sees their own blow before picking a defence."""
     duel(site.data, "duel", "d20", foes=3, hp=40)
-    page = site.page("/campaigns/duel/fight/3d")
+    page = site.page("/campaigns/duel")
     foe = next(iter(fight_of(page)["targets"]))
     page = site.send("duel", "press", page, button="attack", option=foe).text
     fight = fight_of(page)
@@ -423,7 +445,7 @@ def test_a_blow_shows_while_the_foes_answer_waits(site: Site) -> None:
 def test_no_fight_no_board(site: Site) -> None:
     duel(site.data, "duel", "d20", hp=1)
     # A press from the Play page goes back to the Play page.
-    page = site.page("/campaigns/duel/fight/3d")
+    page = site.page("/campaigns/duel")
     answer = site.send("duel", "press", page, button=WALK_TO, option="B1", shown="")
     assert str(answer.url).split("#")[0].endswith("/campaigns/duel")
     assert site.client.get("/campaigns/none/fight/3d").status_code == 404
@@ -434,14 +456,14 @@ def test_no_fight_no_board(site: Site) -> None:
 
 def test_a_fight_is_offered_the_smallest_place_that_has_a_model(site: Site) -> None:
     duel(site.data, "duel", "d20", setting="forest-road")
-    assert "model" not in fight_of(site.page("/campaigns/duel/fight/3d"))
+    assert "model" not in fight_of(site.page("/campaigns/duel"))
     finished_place(site.data, "forest-road", "beech_hollow")  # the party isn't there
-    assert "model" not in fight_of(site.page("/campaigns/duel/fight/3d"))
+    assert "model" not in fight_of(site.page("/campaigns/duel"))
     wood = finished_place(site.data, "forest-road", "greenwood")
-    model = fight_of(site.page("/campaigns/duel/fight/3d"))["model"]
+    model = fight_of(site.page("/campaigns/duel"))["model"]
     assert "/greenwood/" in model
     road = finished_place(site.data, "forest-road", "forest_road")
-    model = fight_of(site.page("/campaigns/duel/fight/3d"))["model"]
+    model = fight_of(site.page("/campaigns/duel"))["model"]
     assert "/forest_road/" in model
     answer = site.client.get(model)
     assert answer.content == road.read_bytes() and "max-age" in answer.headers["cache-control"]
@@ -449,7 +471,7 @@ def test_a_fight_is_offered_the_smallest_place_that_has_a_model(site: Site) -> N
     wood.write_bytes(road.read_bytes())
     road.write_bytes(b"newer")
     assert site.client.get(model).status_code == 404
-    assert fight_of(site.page("/campaigns/duel/fight/3d"))["model"] != model
+    assert fight_of(site.page("/campaigns/duel"))["model"] != model
     assert site.client.get("/fight3d/places/../forest_road/1.zip").status_code == 404
 
 

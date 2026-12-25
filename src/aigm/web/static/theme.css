@@ -2490,7 +2490,7 @@ img.look-face { object-fit: cover; object-position: 50% 0; object-view-box: inse
 .undo-turn { margin-block-start: var(--space-2); color: var(--muted); font-size: .85rem; }
 .undo-turn summary { cursor: pointer; }
 .undo-turn form { margin-block-start: var(--space-2); }
-/* On a phone Undo moves into the settings menu (#451), as it does on the pirate game's play
+/* On a phone Undo moves into the settings menu (#451), as it does on the play
    screens (D-354); elsewhere it stays under the text box. */
 .settings-undo { display: none; max-inline-size: 16rem; }
 .settings-undo .undo-turn { margin: 0; color: var(--ink); font-size: .9rem; }

@@ -49,12 +49,10 @@ STORAGE_WARNING = "Server storage is nearly full."
 SETTING_SAMPLE = Path(__file__).parents[1] / "playtests" / "settings" / "brackenreach"
 
 
-def _h1(here: str, up: str) -> str:
-    """The play page's heading: the place, then the wider places it lies in (D-200)."""
-    return (
-        f'<h1><span class="place-here">{here}</span>'
-        f'<span class="place-up"><span class="sep"> · </span>{up}</span></h1>'
-    )
+def _is_at(page: str, here: str, up: str) -> bool:
+    """Whether the play page's heading is this place, with the one it lies in below it."""
+    head = page.split('<header class="pane-head">')[1].split("</header>")[0]
+    return f"<h1>{here}</h1>" in head and f"<p>{up}" in head
 
 
 @pytest.fixture
@@ -390,7 +388,7 @@ def test_campaign_form_offers_valid_settings_and_resumes_at_the_start(
         "/campaigns", data={**form, "setting": "brackenreach"}, follow_redirects=False
     )
     assert created.status_code == 303
-    assert _h1("Alderbank", "Mereward") in client.get(created.headers["location"]).text
+    assert _is_at(client.get(created.headers["location"]).text, "Alderbank", "Mereward")
 
     pack.rename(pack.with_name("relocated"))
     response = client.get(created.headers["location"])
@@ -453,15 +451,10 @@ def test_play_shows_current_place_description_and_map_tab(
     client: TestClient, mapped_campaign: Path
 ) -> None:
     page = client.get("/campaigns/mapped").text
-    assert re.search(  # The heading, the phone's time and place line, the description.
-        re.escape(_h1("Alderbank", "Mereward")) + r'.*?<p class="place-line" aria-hidden="true">'
-        r'.*?</p>\s*<p class="place-description">'
-        r"A ferry village of weathered cottages on the west bank\.</p>",
-        page,
-        re.S,
-    )
-    assert '<a href="/campaigns/mapped" aria-current="page">Play</a>' in page
-    assert '<a href="/campaigns/mapped/map">Map</a>' in page
+    assert _is_at(page, "Alderbank", "Mereward")
+    described = "A ferry village of weathered cottages on the west bank."
+    assert f'<p class="place-description">{described}</p>' in page
+    assert '<a class="tool-plate" href="/campaigns/mapped/map">' in page
 
     with MemoryStore(mapped_campaign) as store:
         store.save_event(
@@ -487,12 +480,7 @@ def test_play_shows_current_place_description_and_map_tab(
         )
     page = client.get("/campaigns/mapped").text
     # The turn that arrived shows the description before its narration, not the top (D-177).
-    assert re.search(
-        re.escape(_h1("Workshop", "Alderbank · Mereward"))
-        + r'\s*<p class="place-line" aria-hidden="true">'
-        r"Workshop · Alderbank</p>\s*</header>",
-        page,
-    )
+    assert _is_at(page, "Workshop", "Alderbank")
     assert re.search(
         r'<article class="turn" aria-label="Turn 1".*?</figure>\s*<div class="arrival">\s*'
         r'<p class="kicker">Workshop</p>\s*<p class="place-description">'
@@ -510,7 +498,7 @@ def test_play_shows_current_place_description_and_map_tab(
             Event(3, 3, extracted=[StateDelta("set", "workshop", "description", "Now empty.")])
         )
     page = client.get("/campaigns/mapped").text
-    assert re.search(r'</p>\s*<p class="place-description">Now empty\.</p>\s*</header>', page)
+    assert re.search(r'<main [^>]*>\s*<p class="place-description">Now empty\.</p>', page)
 
 
 @pytest.mark.parametrize("with_setting", [False, True])
@@ -673,7 +661,8 @@ def test_map_tab_shows_the_site_map_while_the_party_is_there(
 
     # Without a setting map, the tab shows only while the party is at a mapped site.
     manifest.write_text(manifest.read_text().replace('picture = "map.png"\n', ""))
-    assert '<a href="/campaigns/mapped/map">Map</a>' in client.get("/campaigns/mapped").text
+    to_map = '<a class="tool-plate" href="/campaigns/mapped/map">'
+    assert to_map in client.get("/campaigns/mapped").text
     with MemoryStore(mapped_campaign) as store:
         store.save_event(
             Event(2, 2, extracted=[StateDelta("set", SCENE_TARGET, "location", "reedcross")])
@@ -990,8 +979,8 @@ def test_upload_replaces_pack_for_new_campaigns_only(client: TestClient, tmp_pat
 
     after = client.post("/campaigns", data={**form, "name": "after"}, follow_redirects=False)
     assert after.status_code == 303
-    assert _h1("Alderbank", "Mereward") in client.get(before.headers["location"]).text
-    assert _h1("New Alderbank", "Mereward") in client.get(after.headers["location"]).text
+    assert _is_at(client.get(before.headers["location"]).text, "Alderbank", "Mereward")
+    assert _is_at(client.get(after.headers["location"]).text, "New Alderbank", "Mereward")
 
 
 RULES_SAMPLE = Path(__file__).parents[1] / "playtests" / "rules" / "sample" / "rules.toml"
@@ -1117,7 +1106,7 @@ def test_failed_replacement_preserves_pack(
     assert [folder.name for folder in root.iterdir()] == ["brackenreach"]
 
 
-def test_campaign_pages_show_tabs_and_a_settings_cog_not_the_name(client: TestClient) -> None:
+def test_campaign_pages_show_tabs_and_a_menu_not_the_name(client: TestClient) -> None:
     token = login(client)
     created = create_campaign(client, token, "The-Salt-Road")
     assert created.headers["location"] == "/campaigns/The-Salt-Road"
@@ -1125,11 +1114,14 @@ def test_campaign_pages_show_tabs_and_a_settings_cog_not_the_name(client: TestCl
     assert "<title>The Salt Road · AI Game Master</title>" in page  # the name's one place now
     story = client.get(created.headers["location"] + "/story").text
     assert "<title>Story · The Salt Road" in story and "<h1>Story</h1>" in story  # as its tab
-    for path in ("", "/people", "/story"):
+    for path, menu in (("", "Menu"), ("/people", "Settings"), ("/story", "Settings")):
         shown = client.get(created.headers["location"] + path).text
-        assert 'class="brand"' not in shown and 'class="campaign-tabs"' in shown
-        # The cogwheel opens the settings; the way back to the list is its first entry.
-        assert '<summary aria-label="Settings" title="Settings">' in shown
+        # The play page has tools in place of the tabs (D-354).
+        assert 'class="brand"' not in shown
+        assert ('class="campaign-tabs"' in shown) == bool(path)
+        assert ('class="tool-bar"' in shown) != bool(path)
+        # One button opens the menu; the way back to the list is its first entry.
+        assert f'<summary aria-label="{menu}" title="{menu}">' in shown
         assert '<li><a class="button secondary" href="/">All campaigns</a></li>' in shown
     listing = client.get("/").text
     assert 'class="brand"' in listing and "All campaigns</a></li>" not in listing
@@ -1575,14 +1567,16 @@ def test_scene_now_shows_the_scene_after_a_move(web_config: Path) -> None:
         arrived = client.post(
             "/campaigns/first/turn", data={"action": "I go to the tavern", "csrf": token}
         ).text
-        assert _h1("The Salty Dog", "Greywick · Alderhush Valley") in arrived
+        assert _is_at(arrived, "The Salty Dog", "Greywick")
         assert "&lt;Rowan&gt; · Turn 1</figcaption>" in arrived
         assert '<span class="speaker">Mara</span> – <em>quietly</em>' in arrived
         assert 'aria-label="Roll result"' not in arrived
-        cast = arrived.split('<ul class="cast-list">', 1)[1].split("</ul>", 1)[0]
-        assert "<strong>Mara</strong>" in cast and "the ferrier" not in cast
-        assert "<strong>the porter</strong>" in cast and "Watch" in cast
-        assert re.findall(r'<meter.*?aria-label="(.*?) HP"', cast) == ["&lt;Rowan&gt;"]
+        world = arrived.split('<section class="world', 1)[1].split("</section>", 1)[0]
+        here, party = world.split('<ul class="party-row"')
+        assert '<strong class="edge-name">Mara' in here and "the ferrier" not in here
+        assert '<strong class="edge-name">the porter' in here and "Watch" in here
+        assert re.findall(r'<meter.*?aria-label="(.*?) HP"', world) == ["&lt;Rowan&gt;"]
+        assert "&lt;Rowan&gt;" in party and "&lt;Rowan&gt;" not in here
         page = client.post(
             "/campaigns/first/turn", data={"action": "I go to the yard", "csrf": token}
         ).text
@@ -1732,7 +1726,7 @@ def test_play_and_journal_show_places_across_moves(client: TestClient, tmp_path:
         ("Thornby", "1"),
     ]
     play = client.get("/campaigns/first").text
-    assert _h1("Market Square", "Thornby · Alderhush Valley") in play
+    assert _is_at(play, "Market Square", "Thornby")
 
 
 def test_narration_shows_emphasis_and_escapes_html(client: TestClient) -> None:
@@ -1825,20 +1819,12 @@ def test_combat_roll_slip_and_scene_health(web_config: Path) -> None:
         combat = page.split('aria-label="Turn 2"', 1)[1].split("</article>", 1)[0]
         assert "<dt>Result</dt>" not in combat
 
-    rail = play.split('class="scene-rail"', 1)[1].split("</aside>", 1)[0]
-    assert re.findall(r'<meter.*?aria-label="(.*?) HP"', rail) == [
-        "Rowan",
-        "Hound",
-        "Mill guard",
-        "Scout",
-    ]
-    assert "<strong>Miller</strong>" in play
-    rail = play.split('<ul class="cast-list">', 1)[1].split("</ul>", 1)[0]
-    assert rail.index("<strong>Rowan</strong>") < rail.index("Also here") < rail.index("Miller")
-    assert (
-        'class="cast-health down"' in play
-        and '0/2 HP · <span class="down-word">Down</span>' in play
-    )
+    # These rules have no turn order: who is hurt shows it where they stand.
+    here, party = play.split('<div class="here">', 1)[1].split('<ul class="party-row"', 1)
+    names = [re.sub(r"<.*?>", "", name) for name in re.findall(r'edge-name">(.*?)</strong>', here)]
+    assert names == ["Hound Down", "Mill guard", "Scout", "Miller Witness"]
+    assert here.count("<meter") == 1 and here.count('class="bystander down"') == 1
+    assert 'value="9" aria-label="Rowan HP"' in party
     assert "9/10 HP" in sheet_of(play)
 
 
@@ -1877,7 +1863,6 @@ def test_d20_campaign_uses_a_rules_pack_from_the_data_directory(
     tabs = re.findall(r'role="tab"[^>]*data-tab="([^"]+)"', sheet_of(sheet))
     assert tabs[0] == "Skills" and tabs[-1] == "Portrait"  # one part at a time (D-168)
     assert sheet_of(sheet).count('role="tabpanel"') == len(tabs)
-    assert '<p class="kicker game-clock">Day 1, morning</p>' in sheet
     marks = '<span class="time-marks" aria-hidden="true"><i class="past"></i>' + "<i></i>" * 3
     assert marks + "</span>Day 1, morning</span>" in sheet  # one mark per part of the day (D-204)
     set_testing_mode(client, token, True, "d20")
@@ -2511,17 +2496,6 @@ def test_party_plates_show_the_rulesets_extra_bars(
     assert "<span>9/9 WP</span>" in client.get("/campaigns/d20").text
 
 
-def test_wide_screens_dock_the_latest_rolls(client: TestClient) -> None:
-    token = login(client)
-    create_campaign(client, token)
-    assert "dice-dock" not in client.get("/campaigns/first").text  # no rolls yet
-    set_testing_mode(client, token, True)
-    client.post("/campaigns/first/turn", data={"action": ACTION, "csrf": token})
-    page = client.get("/campaigns/first").text
-    assert 'class="dice-dock"' in page and "Latest rolls · turn 1" in page
-    assert 'data-dice-turn="1" data-dice-card="0"' in page
-
-
 def test_the_character_sheet_lists_items_with_usage_examples(
     client: TestClient, tmp_path: Path
 ) -> None:
@@ -2838,7 +2812,7 @@ def test_the_play_page_shows_the_fight_board(client: TestClient, tmp_path: Path)
     login(client)
     page = client.get("/campaigns/road")
     assert page.status_code == 200 and 'class="board-svg" style="--cols: 14"' in page.text
-    assert "Board · The rutted road" in page.text
+    assert '<div class="world-board">' in page.text  # it stands behind the story
     assert "Wren at C3 (acting now)" in page.text and "Orc at M3" in page.text
     assert 'class="b-reach"' in page.text  # Wren may still move this turn
     assert '<i class="key tag"></i>cramped' in page.text
@@ -2995,20 +2969,26 @@ def test_a_foe_met_gets_a_portrait_from_the_people_tab_and_on_the_board(
     assert "Upload portrait" not in profile and "Replace portrait" not in profile
 
     play = client.get("/campaigns/road").text
-    # On the play page the foe's plate portrait opens the same profile; a hero's does not.
-    assert 'data-opens="profile-orc" aria-haspopup="dialog" aria-label="About Orc">' in play
-    assert (
-        play.count("data-opens=") == 1 and '<dialog class="drawer profile" id="profile-orc"' in play
-    )
     assert '<img class="plate-portrait" src="/campaigns/road/portrait/orc"' in play
-    # A companion's card is a party card, but they have no Sheet: the portrait opens the profile.
+    # Outside the fight the foe's portrait opens the same profile; a hero's does not.
+    fight = state.pop("fight")
+
+    def before_opener() -> str:
+        with sqlite3.connect(path) as db:
+            db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+        page = client.get("/campaigns/road").text
+        opener = 'data-opens="profile-orc" aria-haspopup="dialog" aria-label="About Orc">'
+        assert page.count("data-opens=") == page.count(opener) == 1
+        assert '<dialog class="drawer profile" id="profile-orc"' in page
+        return page.split(opener)[0].rsplit("<li", 1)[1]
+
+    assert 'class="bystander"' in before_opener()
+    # A companion stands with the party, but they have no Sheet: the portrait opens the profile.
+    state["entities"]["orc"]["companion"] = True
+    assert 'class="party-hero"' in before_opener()
+    del state["entities"]["orc"]["companion"]
+    state["fight"] = fight
     with sqlite3.connect(path) as db:
-        state["entities"]["orc"]["companion"] = True
-        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
-    before = client.get("/campaigns/road").text.split('data-opens="profile-orc"', 1)[0]
-    assert 'class="name-plate in-party' in before.rsplit("<li", 1)[1]
-    with sqlite3.connect(path) as db:
-        del state["entities"]["orc"]["companion"]
         db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
     # The board marker shows the picture, clipped to the foe's square, with its mark on a badge.
     assert '<image href="/campaigns/road/portrait/orc"' in play
@@ -3607,7 +3587,7 @@ def test_what_a_fight_starts_with_stands_before_the_turns_own_roll(
     assert len(rows) > 1 and rows[0].endswith("· bone dice")
 
 
-def test_the_pirate_game_opens_on_its_own_play_screen(
+def test_a_campaign_opens_on_the_binnacle(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = _sea_campaign(tmp_path)
@@ -3626,9 +3606,9 @@ def test_the_pirate_game_opens_on_its_own_play_screen(
     # Everything the tabs and tool row open is still on the page.
     for part in ("data-open-sheet", "/people", "/story", 'id="open-help"', "/inventory"):
         assert part in page, part
-    # Another game keeps the old page for now (#1152). A land fight stays on the screen, with no
-    # board too, and the actions stand where the tools were.
-    assert "data-look" not in client.get("/campaigns/first").text
+    # So does every other game (#1152). A land fight stays on the screen, with no board too, and
+    # the actions stand where the tools were.
+    assert 'data-look="binnacle"' in client.get("/campaigns/first").text
     with sqlite3.connect(path) as db:
         (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
         fight = json.loads(raw)

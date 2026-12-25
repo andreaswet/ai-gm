@@ -186,7 +186,7 @@ def test_crouch_and_stand_are_free_once_a_turn_and_a_foe_hits_the_prone_harder()
     state = _applied(state, after)
     assert state["fight"]["turn"]["free"] == ["crouch"] and after.details["attacks"] == []
     buttons = {b.id: b for b in RS.panel("pc", state).buttons}
-    assert not buttons["crouch"].enabled and buttons["stand"].enabled
+    assert "crouch" not in buttons and buttons["stand"].enabled
     assert buttons["attack"].enabled and not buttons["move_away"].enabled  # stand up first
     with pytest.raises(IntentError, match="once a turn"):
         RS.resolve(Action("crouch", "pc"), state, Dice(1))

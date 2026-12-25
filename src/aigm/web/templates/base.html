@@ -12,7 +12,7 @@
   <header class="masthead">
     <div class="masthead-inner">
       {# A campaign's pages show its tabs in place of a name; the way back is in the settings menu. #}
-      {# The pirate game's play screens have a bar of tools instead (D-354). #}
+      {# The play screens have a bar of tools instead (D-354). #}
       {% if look %}{% elif active_tab %}{% include "_campaign_tabs.html" %}{% else %}
       {% block brand %}
       <a class="brand" href="{{ url_for('campaigns').path }}">

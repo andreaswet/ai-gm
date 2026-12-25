@@ -537,6 +537,7 @@ def player_attack(
         _let_go(changes, actor, weapon)
     if not strike.hit:
         return strike
+    alive = not sheet.is_dead(changes[target])
     spec = weapon.damage if weapon else own[0].damage if own else fists or pack.unarmed
     if weapon is not None and weapon.close is not None and close:
         spec = weapon.close
@@ -565,6 +566,8 @@ def player_attack(
         strike.befell += [n for n in changes.notes[said:] if n != rule]
     if not strike.harmless and not ranged:
         _brewed(pack, changes, actor, target, strike, dice, target_is_pc)
+    if alive and _avenge(pack, changes, target, actor) is not None:
+        strike.befell.append(changes.notes[-1])
     return strike
 
 
@@ -654,7 +657,9 @@ def befall(
     rule = pack.gear.conditions.get(hit.condition)
     deadly = rule is not None and rule.kills
     if deadly and hit.condition in effects.active(char, changes.clock):
-        return False  # no second bite puts it off
+        if hit.damage is None:
+            return False  # no second bite puts it off
+        hit, deadly = replace(hit, condition=""), False  # what else it does still counts
     if hit.one_in > 1:
         label = f"{name}: {hit.condition or 'more'} on a 1 in {hit.one_in}"
         if dice.roll(1, hit.one_in, label=label)[0] > 1:
@@ -892,12 +897,22 @@ def defend(
     if attack.on_hit is not None and not ignored:  # a hat that takes the blow takes it all
         if befall(pack, changes, defender, attack.on_hit, dice, pc=pc):
             row["effect"] = True
-    ghost = features.avenged(pack.features, changes[defender])
-    if ghost and sheet.is_dead(changes[defender]) and not sheet.is_dead(changes[foe]):
-        slay(changes, foe)
-        changes.notes.append(f"{name}'s {ghost.name}: {ghost.avenged} {changes.name(foe)} dies.")
+    ghost = _avenge(pack, changes, defender, foe)
+    if ghost is not None:
         _dies(changes, foe, f"{name}'s {ghost.name}", ghost.avenged, True)
     return row, strike
+
+
+def _avenge(pack: RulesPack, changes: Changes, victim: str, killer: str) -> features.Feature | None:
+    """The feature of the dead ``victim`` that takes the killer along, if it does (D-367)."""
+    ghost = features.avenged(pack.features, changes[victim])
+    if ghost is None or not sheet.is_dead(changes[victim]) or sheet.is_dead(changes[killer]):
+        return None
+    slay(changes, killer)
+    changes.notes.append(
+        f"{changes.name(victim)}'s {ghost.name}: {ghost.avenged} {changes.name(killer)} dies."
+    )
+    return ghost
 
 
 class KeptDice(Dice):

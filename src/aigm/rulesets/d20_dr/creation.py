@@ -608,7 +608,10 @@ def _kit(
         kit["items"][pack.gear.shot] = kit["items"].get(pack.gear.shot, 0) + shot
         kit["lines"].append(f"{shot} {pack.gear.shot}")
     hp = abilities.get("toughness", 0) + _count(dice, klass.hp, "HP")
-    hp += sum(_count(dice, f.gain_hp, f"{f.name} HP") for f in known if f.gain_hp)
+    for name in kit["features"]:  # each time it is given, as when a hero grows
+        feature = pack.features.get(name)
+        if feature is not None and feature.gain_hp is not None:
+            hp += _count(dice, feature.gain_hp, f"{feature.name} HP")
     kit["hp"] = max(1, hp)
     (luck,) = dice.roll(1, klass.luck_die, label="luck")
     kit["luck"] = luck

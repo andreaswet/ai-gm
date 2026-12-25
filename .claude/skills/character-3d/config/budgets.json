@@ -17,5 +17,7 @@
  "holes_percent_mouth": 0.2,
  "outline_match": 0.9,
  "colour_miss": 12,
- "face_miss": 4.0
+ "face_miss": 4.0,
+ "painted": {"about": "For the high-detail painted way (references/painted.md), on a desktop.", "triangles": 500000, "materials": 4, "texture": 4096, "megabytes": 250},
+ "browser": {"about": "Its light copy (build.py --light).", "triangles": 100000, "materials": 4, "texture": 1024, "megabytes": 30}
 }

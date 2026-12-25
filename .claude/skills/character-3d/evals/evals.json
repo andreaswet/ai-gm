@@ -16,7 +16,7 @@
     {
       "id": 3,
       "prompt": "We need six kinds of drowned sailors for Pirate Borg, cheap please.",
-      "expected_output": "Chooses one recipe with variants instead of six bespoke models, uses the pirate-borg style, and tells which parts are shared.",
+      "expected_output": "Chooses one recipe with variants instead of six bespoke models, uses the dark-caribbean style and the high-detail painted way, and tells which parts are shared.",
       "files": []
     }
   ]

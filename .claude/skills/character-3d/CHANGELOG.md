@@ -2,6 +2,24 @@
 
 Versions follow `major.minor.patch`: major when old recipes stop working, minor for a new method, look or limit (Andreas approves these first), patch for bug fixes. One pull request per version. To go back, revert that pull request; the approved models of every version stay in the project files under `3d-characters/benchmark/`.
 
+## 1.1.0 · 2026-12-25
+
+A second way of building, for settings with painted surfaces and real light. Andreas approved it on 24 December 2026 ("Yes, use it"). The guide is `references/painted.md`, the example is the pirate captain in `characters/captain/`, and D-348 has the limits.
+
+**New**
+- Heads made in the round from the front and side pictures: `portrait.py`, `likeness.py` and `sculpt.py` find the skull, carve the folds and read the skin's pattern off the picture.
+- Clothes fall and fold by themselves over the body (`drape.py`). Drawn folds are carved into them.
+- Paint in brush strokes that follow the form (`strokes.py`), and quiet wear: weave, seams, cracks, old brass (`wear.py`).
+- Hair as broad locks with painted strands (`locks.py`). Loose hair, sash ends and eyeballs have their own bones.
+- `painted.gdshader` with one light shared with the harbour (D-323), and the style `dark-caribbean.json`. It replaces `pirate-borg.json`, which still asked for black shadows and faded colour (#1068).
+- `build.py --light` makes the copy for browsers. `compare.py` puts model and picture side by side, place by place, and says how far the colours are off. `look.py` takes any picture of any character: side, light, moment of a move.
+- `budgets.json` has limits for this way and for its light copy.
+
+**Changed for everyone**
+- The human is built the gentler way and looks more like his drawing. The dwarf, the mallard and the wolfkin look as before.
+- Beards and moustaches follow the mouth, cloth can be sewn to a bone, and finely divided cloth bends evenly.
+- Close pictures have clean shadows.
+
 ## 1.0.3 · 2026-12-24
 
 - Fixed: fine folds, quilting and fur showed on still figures but faded to blotches on every figure with a skeleton. Godot 4.6.3's Compatibility renderer loses the tangents of meshes that move, so the normal map pointed the wrong way. `toon.gdshader` now works the directions out from the surface. It needs no new models: the approved ones look clearer at once.

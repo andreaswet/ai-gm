@@ -16,6 +16,8 @@ Measured in Godot 4.6.3 (Compatibility renderer) in December 2026 with the bench
 
 Where the numbers come from: D-235 (30,000 / 12,000 / 4,000) and D-236 (3 million triangles, 1,000 draws, 20 figures, 100 MB download per fight). Twenty of these figures with shadows take 59 draws and 1.8 million triangles at 14 metres, 51 draws and 0.8 million at 27 metres. The four characters together use 119 MB of texture memory. There is no graphics card in the cloud machine, so frame rate has **not** been measured. Do that on a real desktop before raising any limit.
 
+**The high-detail painted way** has limits of its own (`painted.md`, D-348). What it costs is in the table there.
+
 Smaller enemies seen only from the fight camera can take 1024 textures (`--quick` uses them) and look the same at 27 metres.
 
 ## The file
@@ -28,7 +30,7 @@ Hard edges and hidden places cut the surface into islands. Faces get about three
 
 ## Into Godot
 
-Copy into the project: `godot/toon.gdshader`, `outline.gdshader`, `look.gd`, `character_import.gd`, and the setting's style file as `res://style.json`. Copy `[importer_defaults]` from our `project.godot` too: it names the import script and keeps every track. Then every `.glb` gets on import:
+Copy into the project: `godot/toon.gdshader`, `outline.gdshader` (for the painted way `painted.gdshader` and `light.gdshaderinc`), `look.gd`, `character_import.gd`, and the setting's style file as `res://style.json`. Copy `[importer_defaults]` from our `project.godot` too: it names the import script and keeps every track. Then every `.glb` gets on import:
 
 - the setting's shader in place of the standard material,
 - looping idle, guard, walk and run,

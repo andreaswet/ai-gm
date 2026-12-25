@@ -204,7 +204,8 @@ def thicken(v, f, rows, cols, thickness, closed=False):
                 edge[(a, b)] = 1
     rim = [(b, a, a + k, b + k) for (a, b) in edge if (b, a) not in edge]
     del idx
-    return w, np.vstack([f, f[:, ::-1] + k, np.array(rim)]), np.r_[np.zeros(k), np.ones(k)]
+    back = np.c_[f[:, :1], f[:, :0:-1]] + k  # starts at the same corner, so that a bent face is split the same way on both sides
+    return w, np.vstack([f, back, np.array(rim)]), np.r_[np.zeros(k), np.ones(k)]
 
 
 def facing(v, f, centre):

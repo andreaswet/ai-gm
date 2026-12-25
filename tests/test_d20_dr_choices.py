@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 from test_d20_dr_bouts import _attack, _do, _state, rs  # noqa: F401
 from test_d20_dr_ground import Script, _apply
@@ -191,8 +193,15 @@ def test_on_a_board_a_breath_needs_someone_close(rs):  # noqa: F811
     state = _apply(state, done)
     assert state["fight"]["moved"]["pc"] == 1 and state["fight"]["board"]["at"]["pc"] != [0, 0]
     state["fight"]["board"]["at"]["pc"] = [0, 0]
+    plain = {"power": "Breathe on them"}
     late = rs.resolve(action, state, Script())  # used this hour, so nobody walks for it
     assert not late.success and not late.details["notes"][0].startswith("Hero closes in")
+    for whom in ({"target": "foe"}, {"targets": ["foe"]}):  # either way, someone far is too far
+        far = _field(rs, "A1", "J1", pc={"features": ["foul breath"]})
+        far["scene"] = {"present": ["pc", "foe"]}
+        far["fight"]["moved"] = {"pc": 5}
+        with pytest.raises(IntentError, match="out of reach"):
+            rs.resolve(replace(action, params={**plain, **whom}), far, Script())
 
 
 def test_a_blade_on_the_gun_strikes_while_they_reload(rs):  # noqa: F811

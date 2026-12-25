@@ -75,15 +75,21 @@ def _dawn(clock: int) -> int:
     return (clock // DAY + 1) * DAY
 
 
+def named(params: JSON) -> list:
+    """Whom an action names, as ``targets`` or as one ``target``."""
+    raw = params.get("targets")
+    if raw is None and isinstance(params.get("target"), str):
+        return [params["target"]]
+    return raw if isinstance(raw, list) else []
+
+
 def _targets(
     effect: Effect, caster: str, params: JSON, changes: Changes, here: set[str]
 ) -> list[str]:
     if not effect.needs_targets:
         return [caster]
-    raw = params.get("targets")
-    if raw is None and isinstance(params.get("target"), str):
-        raw = [params["target"]]
-    if not isinstance(raw, list) or not raw or any(t not in here for t in raw):
+    raw = named(params)
+    if not raw or any(t not in here for t in raw):
         raise IntentError("name the target(s) here (targets)")
     if len(set(raw)) != len(raw):
         raise IntentError("name each target once")

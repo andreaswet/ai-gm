@@ -2168,7 +2168,7 @@ class D20DR:
         name = casting.find(table, next((a for a in asked if a), None))
         if name is None or table[name].effect != "harm":
             return
-        for target in action.params.get("targets") or ():
+        for target in casting.named(action.params):
             if isinstance(target, str) and target in changes and target != action.actor:
                 if changes[target].get("kind") not in NOT_FIGHTERS:
                     found = next((f for f in action.foes if f.id == target), Foe(target))
@@ -2311,7 +2311,7 @@ class D20DR:
             return
         if casting.why_not(self.pack, changes[action.actor], name, changes.clock):
             return
-        for target in action.params.get("targets") or ():
+        for target in casting.named(action.params):
             if target != action.actor and target in ground.at:
                 self._get_at(changes, ground, action.actor, target, None, touch=True)
         self._see(changes, ground)

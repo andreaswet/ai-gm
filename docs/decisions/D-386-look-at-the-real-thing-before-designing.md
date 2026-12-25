@@ -25,4 +25,4 @@ What this adds to D-324:
 
 **Why:** D-324 named buildings, ships, plants, weapons and furniture, but not animals, people, clothes, hair or creatures. Those are where a wrong shape is noticed fastest. This rules out designing from memory or from a generated picture alone. Scanned textures save work and give real grain and relief, and working them over keeps one look. That rules out putting a photo texture into the pirate game unchanged.
 
-**Status:** accepted
+**Status:** accepted; amended by D-388 (textures are no longer worked over in strokes)

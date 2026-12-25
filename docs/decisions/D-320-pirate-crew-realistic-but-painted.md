@@ -15,4 +15,4 @@
 
 **Why:** Andreas compared the same captain in three versions, large and at about the size seen in a fight: exaggerated, realistic but painted, and fully realistic. The second one won. It rules out the oversized heads, noses and hands of the first version. It also rules out photo-like skin and cloth, which would cost much more work for each character and can't be seen at fight size.
 
-**Status:** accepted
+**Status:** accepted; amended by D-388 (no visible brush strokes, clothes checked against real garments)

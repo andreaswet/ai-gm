@@ -932,6 +932,9 @@ def create_app(
     ) -> Response:
         """The 3D fight page (D-259), with what happened after turn ``since`` to act out."""
         since = session.summary().turn if since is None else since
+        shown = fight3d.hud(session, since, actor)
+        if model := fight3d.place_model(data_dir, shown["data"]):
+            shown["data"]["model"] = request.url_for("place_model", **model).path
         return render(
             request,
             "fight.html",
@@ -939,7 +942,7 @@ def create_app(
             error=error,
             tell_error=tell_error,
             status_code=status_code,
-            **fight3d.hud(session, since, actor),
+            **shown,
         )
 
     @app.get("/campaigns/{name}/fight/3d")
@@ -973,6 +976,14 @@ def create_app(
             media_type=fight3d.media_type(file),
             headers={"Content-Encoding": "gzip"},
         )
+
+    @app.get("/fight3d/places/{setting}/{place}/{version}.zip")
+    def place_model(setting: str, place: str, version: str) -> Response:
+        """A finished place for the 3D view (#1097). A new version has a new address."""
+        found = fight3d.place_file(data_dir, setting, place)
+        if found is None or found[1] != version:
+            raise HTTPException(404, "No such place.")
+        return FileResponse(found[0], media_type="application/zip")
 
     @app.get("/campaigns/{name}/map")
     def campaign_map(request: Request, name: str, whole: bool | None = None) -> Response:

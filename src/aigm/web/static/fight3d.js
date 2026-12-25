@@ -532,7 +532,7 @@ function begin() {
   const script = document.createElement("script");
   script.src = `${build}.js`;
   script.addEventListener("error", cannot);
-  script.addEventListener("load", () => {
+  script.addEventListener("load", async () => {
     const engine = new window.Engine({
       canvas,
       executable: build,
@@ -543,6 +543,8 @@ function begin() {
     });
     const progress = get("#f3-progress");
     const onProgress = (done, all) => { if (all) progress.value = done / all; };
+    // The finished place this fight stands in, for place.gd. Without it the board is drawn plain.
+    if (data.model) await engine.preloadFile(data.model, "/place.zip").catch(() => {});
     engine.startGame({ onProgress }).catch(cannot);
   });
   document.head.append(script);

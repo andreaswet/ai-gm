@@ -12,11 +12,12 @@ is in `docs/decisions/D-259-the-3d-fight-page.md`).
   `tests/fights3d.py` has a stand-in for the view with the same calls.
 - **Where the party is** comes with the fight data as `scene`: the places, the light and the
   weather, by name. `GET /campaigns/<name>/scene` gives the same outside a fight, with who is
-  there (D-347). The view draws the light: day, dusk or night. It doesn't draw the place or the
-  weather yet.
+  there (D-347). The view draws the light: day, dusk or night, and the place when the
+  setting has a finished one (below). It doesn't draw the weather yet.
 - **Scripts:** `main.gd` the talk, the mouse and fingers, and acting out; `ground.gd` the board and where its
   squares are; `shapes.gd` the look of each name on the map; `figure.gd` the stand-in fighters;
-  `marks.gd` rings, ways and squares in reach; `camera.gd`; `builder.gd` puts shapes together.
+  `marks.gd` rings, ways and squares in reach; `camera.gd`; `builder.gd` puts shapes together;
+  `place.gd` a finished place.
 - **Light** is in `light/` (D-323): `light.gdshaderinc` works out all light on a surface, in both
   renderers alike, and every shader includes it. `painted.gdshader` draws whatever stands on the
   board, `sky.gdshader` the air behind it. `day.tres`, `dusk.tres` and `night.tres` hold the
@@ -25,6 +26,20 @@ is in `docs/decisions/D-259-the-3d-fight-page.md`).
 - **Models** go in `models/<setting>/<name>.glb`, or `models/shared/<name>.glb`, with the name
   from the map or the kind it counts as. A missing one falls back as `shapes.gd` says. They are
   never committed.
+
+## A finished place
+
+`places3d/<setting>/<place>.zip` in the app's data folder (D-359). It lies over this project's
+own files, so everything in it is under `place/`:
+
+| File | What it is |
+| --- | --- |
+| `place.json` | `looks`: for each look its settings in `light/painted.gdshader` by name, with colours as `"#rrggbb"`, and `picture`, what is painted on it. `boards`: for each board of the setting `at`, where the corner of its square A1 lies, as `[x, z]` in metres. |
+| `shapes/<look>.<anything>.res` | A Godot mesh with that look, in the place's own metres, Y up. |
+| `pictures/<name>.webp`, `<name>_slopes.webp` | A picture that repeats, and how its surface leans. |
+| `boards/<board>.heights` | How high the ground lies under the board: 32-bit floats from north-west to south-east, four to a square's side and one at the end, with 5 more squares on every side. |
+
+The board's rules stay in the setting. Only its squares' lines are drawn over a place.
 
 ## Building it
 

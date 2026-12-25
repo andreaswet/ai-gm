@@ -10,6 +10,7 @@ const PAINT_BEFORE := preload("res://light/ground_before.gdshader")
 const SIDE := 1.5  ## A square's side in metres (D-236). A level is half of it (D-239).
 const LEVEL := SIDE / 2.0
 const CELLS := 4  ## Cells of the ground's mesh along a square's side.
+const LIFT := 0.04  ## The lines between squares above ground a place draws, so that they show.
 const RIM := 5  ## Squares of ground past the board's edge, fading away.
 const NONE := Vector3i(-1, -1, -1)
 
@@ -99,6 +100,11 @@ func inside(square: Vector3i) -> bool:
 	return square.z == 0 or (_floor(square.z).rows[square.y] as String)[square.x] != "_"
 
 
+## How many corners the mesh of this map's ground has.
+static func corners(of: Dictionary) -> int:
+	return (((of.rows[0] as String).length() + 2 * RIM) * CELLS + 1) * ((of.rows.size() + 2 * RIM) * CELLS + 1)
+
+
 func middle() -> Vector3:
 	return Vector3(columns, 0, rows) * SIDE / 2.0
 
@@ -142,7 +148,8 @@ func show_floor(shown: int) -> void:
 # -- building ---------------------------------------------------------------------------------
 
 
-func build(fresh: Dictionary, setting: String) -> void:
+## With ``model``, a place that has this board, only the lines between the squares are drawn here.
+func build(fresh: Dictionary, setting: String, model: PackedFloat32Array) -> void:
 	map = fresh
 	columns = (map.rows[0] as String).length()
 	rows = map.rows.size()
@@ -160,6 +167,11 @@ func build(fresh: Dictionary, setting: String) -> void:
 		_floors.append(Node3D.new())
 		add_child(_floors[up])
 		things.append({})
+	if model:
+		_across = (columns + 2 * RIM) * CELLS + 1
+		_heights = model
+		_lines()
+		return
 	_floors[0].add_child(_land())
 	for up in range(1, _floors.size()):
 		_slabs(up, things[up])
@@ -262,6 +274,41 @@ func _land() -> MeshInstance3D:
 	mesh.surface_set_material(0, material)
 	var out := MeshInstance3D.new()
 	out.mesh = mesh
+	return out
+
+
+## The lines between the squares, over ground that a finished place draws. Each is dark with a pale
+## line along it, so that it shows on dark stone and on pale sand.
+func _lines() -> void:
+	for ink: Array in [[Color(0, 0, 0, 0.32), -0.025, 0.012], [Color(1, 0.97, 0.88, 0.2), 0.012, 0.03]]:
+		_floors[0].add_child(_line_mesh(ink[0], ink[1], ink[2]))
+
+
+func _line_mesh(colour: Color, near: float, far: float) -> MeshInstance3D:
+	var points := PackedVector3Array()
+	for along in 2:  # first the lines that go from west to east
+		for line in ([rows, columns][along] as int) + 1:
+			for step in ([columns, rows][along] as int) * CELLS:
+				var ends: Array[Vector3] = []
+				for corner: Vector2 in [Vector2(0, near), Vector2(1, near), Vector2(1, far), Vector2(0, far)]:
+					var spot := Vector2((step + corner.x) * SIDE / CELLS, line * SIDE + corner.y)
+					if along:
+						spot = Vector2(spot.y, spot.x)
+					ends.append(Vector3(spot.x, height_at(spot.x, spot.y) + LIFT, spot.y))
+				points.append_array([ends[0], ends[1], ends[2], ends[0], ends[2], ends[3]])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = points
+	var out := MeshInstance3D.new()
+	out.mesh = ArrayMesh.new()
+	out.mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	out.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var ink := StandardMaterial3D.new()
+	ink.albedo_color = colour
+	ink.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ink.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ink.cull_mode = BaseMaterial3D.CULL_DISABLED
+	out.material_override = ink
 	return out
 
 

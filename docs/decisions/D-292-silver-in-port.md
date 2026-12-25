@@ -21,4 +21,4 @@
 
 **Why:** a price that only the GM remembers is no price (golden rule 7). This rules out silver appearing or vanishing by what the narrator happens to write about a sale.
 
-**Status:** accepted; the share button amended by D-297
+**Status:** accepted; the share button amended by D-297, one price in every port by D-352; buying with a button in D-355

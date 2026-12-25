@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from aigm.ruleset import JSON, Action, Button, IntentError, Panel
-from aigm.rulesets.d20_dr import captives, convoy, hands, hold, nations, ships, trade, yard
+from aigm.rulesets.d20_dr import captives, convoy, hands, hold, market, nations, ships, trade, yard
 from aigm.rulesets.d20_dr.pack import RulesPack
 from aigm.rulesets.d20_dr.purse import UNSHARED, Purse, purse
 from aigm.rulesets.d20_dr.sea import STORES, Sea, Upgrade
@@ -55,11 +55,12 @@ def panel(state: JSON, actor: str, pack: RulesPack) -> Panel | None:
     everyone = convoy.everyone(changes, block, pack.ships)
     money = purse(changes, ship, state.get("party") or (), actor)
     yard_sea = nations.prices(pack.sea, changes, ship)
+    here = market.at(pack.sea, changes, ship)
     shut = nations.refuses(changes, ship)
     found = [
-        *_sell(pack, changes, ship, block, shut),
+        *_sell(here, pack, changes, ship, block, shut),
+        *_buy(here, block, everyone, money, shut),
         *_mend(yard_sea, block, money, shut, changes.clock),
-        _stores(pack.sea, everyone, money, shut),
         _upgrade(yard_sea, state, block, money, shut),
         *_crew(pack.sea, changes, block, everyone, money, shut),
     ]
@@ -76,8 +77,10 @@ def press(actor: str, button: str, option: str | None) -> Action:
     if what == "mend":
         work, _, by = str(option).partition(":")
         return Action("repair_ship", actor, {"work": work, "by": by, "days": STAY})
-    if what == "stores":
+    if what == "buy" and str(option).isdigit():
         return Action("provision", actor, dict.fromkeys(STORES, int(option or 0)))
+    if what == "buy":
+        return Action("buy_cargo", actor, {"what": option})
     if what == "upgrade":
         return Action("upgrade_ship", actor, {"upgrade": option})
     if option == JOIN:
@@ -129,11 +132,12 @@ def _pick(
     )
 
 
-def _sell(pack: RulesPack, changes: Changes, ship: str, block: JSON, shut: str) -> list[Button]:
+def _sell(
+    sea: Sea, pack: RulesPack, changes: Changes, ship: str, block: JSON, shut: str
+) -> list[Button]:
     """One button for all there is to sell: the cargo, and the prize the ship brings."""
-    sea = pack.sea or Sea()
     stock, prize = trade.for_sale(sea, block), convoy.brought(changes, block, pack.ships)
-    worth = {what: n * trade.price(sea, block, what) for what, n in stock.items()}
+    worth = {what: trade.worth(sea, block, what, n) for what, n in stock.items()}
     total = f"{hold.slots(sum(stock.values()))} · {_silver(sum(worth.values()))}"
     rows = [(w, _capital(w), f"{hold.slots(n)} · {_silver(worth[w])}") for w, n in stock.items()]
     lists: list[tuple[tuple[str, str], ...]] = [()] * len(rows)
@@ -157,7 +161,11 @@ def _sell(pack: RulesPack, changes: Changes, ship: str, block: JSON, shut: str) 
                 hers.append(("Your crew", f"{gone} leave, no room"))
             lists.append((state, *hers, ("Price", _silver(silver))))
             label = "Sell" if rows else "Sell prize"
-            total = _silver(silver + sum(worth.values()))
+            both = dict(stock)  # sold together, they share what the port wants
+            for what, slots in hold.goods(prize[1]).items():
+                hold.add(both, what, slots)
+            cargo = sum(trade.worth(sea, block, what, n) for what, n in both.items())
+            total = _silver(convoy.hull(pack.ships, prize[1]) + cargo)
             total = f"Cargo and prize · {total}" if rows else total
             rows.append((PRIZE, name, _silver(silver)))
     if not rows:
@@ -223,20 +231,39 @@ def _mend(sea: Sea, block: JSON, money: Purse, shut: str, clock: int) -> list[Bu
     return [*mend, *(b for b in left if b.id not in done)]
 
 
-def _stores(sea: Sea, block: JSON, money: Purse, shut: str) -> Button | None:
+def _buy(sea: Sea, block: JSON, everyone: JSON, money: Purse, shut: str) -> list[Button]:
+    """One button for all that comes aboard for silver: the stores, for ``everyone``, and a slot
+    of any goods the port has on sale. What can't be bought stands apart with its reason."""
+    costs = {n: trade.stores_cost(sea, everyone, dict.fromkeys(STORES, n)) for n in STORES_DAYS}
     if not sea.stores:
-        return None  # no fixed price: the GM says what they cost
-    rows, dearer = [], ""
-    for days in STORES_DAYS:
-        cost = trade.stores_cost(sea, block, dict.fromkeys(STORES, days))
-        if why := _too_dear(cost, money):
-            dearer = dearer or why
-        else:
-            rows.append((str(days), _days(days), _silver(cost)))
-    left = min(block.get(store) or 0 for store in STORES)
-    return _pick(
-        "stores", "Take on stores", rows, shut or ("" if rows else dearer), f"{_days(left)} left"
-    )
+        costs = {}  # no fixed price: the GM says what they cost
+    stores = [
+        (str(n), _days(n), _silver(cost)) for n, cost in costs.items() if cost <= money.silver()
+    ]
+    on_sale, free = trade.on_sale(sea, block), hold.free(block)
+    goods = [
+        (what, _capital(what), _silver(cost) + " · cheap" * cheap)
+        for what, (cost, cheap) in on_sale.items()
+        if cost <= money.silver()
+    ]
+    left = []
+    if costs and (shut or not stores):
+        why = shut or _too_dear(min(costs.values()), money)
+        left.append(Button("stores", "Take on stores", False, why))
+        stores = []
+    if on_sale and (shut or not free or not goods):
+        least = min(cost for cost, _ in on_sale.values())
+        why = shut or ("" if free else "Hold is full") or f"{_too_dear(least, money)} a slot"
+        left.append(Button("goods", "Buy cargo", False, why))
+        goods = []
+    days = _days(min(block.get(store) or 0 for store in STORES))
+    room = f"{free} of {hold.slots(block['cargo_max'])} free"
+    if stores and goods:
+        rows = [(n, f"Stores, {name}", cost) for n, name, cost in stores] + goods
+        return [_pick("buy", "Buy", rows, "", f"Stores for {days} · {room}"), *left]
+    if stores:
+        return [_pick("buy", "Take on stores", stores, "", f"{days} left"), *left]
+    return [*([_pick("buy", "Buy cargo", goods, "", room)] if goods else []), *left]
 
 
 def _upgrade(sea: Sea, state: JSON, block: JSON, money: Purse, shut: str) -> Button | None:

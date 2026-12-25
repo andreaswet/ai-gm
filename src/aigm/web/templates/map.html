@@ -161,6 +161,7 @@
             {% if point.held and point.pieces[0] < point.pieces[1] %}<ul class="map-pieces">{% for piece in point.held %}<li>{{ piece }}</li>{% endfor %}</ul>{% endif %}
             {% endif %}
             <p>{{ point.description }}</p>
+            {% for line in point.trade %}<p>{{ line }}</p>{% endfor %}
             {% for goal in campaign_map.jobs.get(point.id, ()) %}<p class="map-job-goal">Job: {{ goal }}</p>{% endfor %}
           </article>
         {% endfor %}

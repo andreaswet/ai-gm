@@ -33,7 +33,8 @@
 |---|---|---|
 | Sleeve tears when the arm lifts | Cloth follows the trunk by nearness | `bones=Follow(...)` or `me.limb(...)` |
 | Spot of tunic on the cloak | Layers collide | Order of `curtains`: inner first. Then the cloak stays off by itself |
-| Cloak like a tent when lying | Something pushes from below | Chains lose their push near the ground; check `hang` |
+| Cloak like a tent when lying | Something pushes from below | `lay` in `cloth.py` spreads it out over the body as it ends; look what holds a joint up there |
+| Someone who has fallen lies in an arch, or hovers | A knot, a buckle, a cuff or a fist carries the body | What gives way is said in `pressed` in `lying.py` |
 | Feet slide in the game | Figure moved at another speed than the move was made for | Use `metres_per_second` |
 | A move keeps the turn, bent toes or face of the one before | Tracks that stand still were left out | Import with `animation/remove_immutable_tracks` off; `godot_check.py` lists what is left unset |
 | Figure swings back after a turn | The game didn't take over the turn | Use `turns`, see `moves.md` |

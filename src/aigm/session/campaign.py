@@ -43,6 +43,7 @@ from aigm.core import (
     entity_title,
     hexes,
     initial,
+    market,
 )
 from aigm.core.board import Board, Square
 from aigm.core.clock import clock_label, clock_part, is_dark
@@ -100,6 +101,7 @@ from aigm.ruleset import (
     AttackRecord,
     Bar,
     Button,
+    CargoHolds,
     CharacterCreation,
     Choice,
     Coins,
@@ -438,6 +440,8 @@ class MapPoint:
     """What each piece held is."""
     walk: str = ""
     """How long the walk there takes from where the party is, such as "2 hours on foot"."""
+    trade: tuple[str, ...] = ()
+    """What the only port there is known to sell cheaply and pay well for (D-352)."""
 
 
 @dataclass(frozen=True)
@@ -772,6 +776,7 @@ def _initialize_campaign(
         raise ValueError(f"a party has at most {MAX_PARTY} player characters")
     if setting is not None:
         _check_cards(setting, ruleset)
+        _check_markets(setting, ruleset)
     if start is not None and setting is None:
         raise KeyError("a start needs a setting")
     chosen = setting.find_start(start) if setting is not None and start is not None else None
@@ -876,6 +881,26 @@ def _check_cards(setting: SettingPack, ruleset: Ruleset) -> None:
                     f"{place.id}: specials names the card {card!r}, which the rules pack's "
                     "treasure deck has no special card with one item for"
                 )
+
+
+def _check_markets(setting: SettingPack, ruleset: Ruleset) -> None:
+    """Every port trades in goods that the rules know, when they know any (D-352)."""
+    goods = ruleset.trade_goods() if isinstance(ruleset, CargoHolds) else {}
+    known = {name.casefold() for name in goods}
+    for place in setting.places:
+        for what in place.attrs.get(market.MARKET, {}).get(market.PRICES, {}):
+            if known and what.casefold() not in known:
+                raise SettingPackError(f"{place.id}: the rules know no trade goods {what!r}")
+
+
+def _use_markets(setting: SettingPack | None, state: GameState) -> None:
+    """A port's prices are always the pack's, also in a campaign that began before (D-352)."""
+    for place in setting.places if setting is not None else ():
+        if place.id in state.entities:
+            kept = state.entities[place.id].attrs
+            kept.pop(market.MARKET, None)
+            if market.MARKET in place.attrs:
+                kept[market.MARKET] = copy.deepcopy(place.attrs[market.MARKET])
 
 
 def new_pack_entities(setting: SettingPack, known: dict[str, bool]) -> list[Entity]:
@@ -1027,6 +1052,14 @@ class CampaignSession:
         self._map_points: dict[str | None, dict[str, MapPoint]] = {}
         if setting is not None and setting.has_map_tab:
             # At this point state still holds only the player and copied places.
+            ports: dict[str, list[tuple[str, ...]]] = {}
+            for place in state.entities.values():
+                known = market.words(place.attrs)
+                if known and isinstance(ruleset, CargoHolds):
+                    for around in state.place_chain(place.id):
+                        ports.setdefault(around.id, []).append(known)
+            # An island says it for its only port, whose own dot may be on another map.
+            trade = {pid: found[0] for pid, found in ports.items() if len(found) == 1}
             for place in state.entities.values():
                 position = place_position(place.attrs.get("position"))
                 if place.kind == "place" and position is not None:
@@ -1039,6 +1072,7 @@ class CampaignSession:
                         entity_title(place.attrs) or place.id,
                         place.place_description or "",
                         *position,
+                        trade=trade.get(place.id, ()),
                     )
         self._campaign_seed = campaign_seed
         self._player_id = player_id
@@ -1076,6 +1110,7 @@ class CampaignSession:
                 store.add_to_initial_state(added)  # the pack grew since (D-141)
                 for entity in added:
                     state.add(copy.deepcopy(entity))
+            _use_markets(setting, state)
             session = cls(
                 path, ruleset, campaign_seed, player_id, state, providers_factory, setting=setting
             )
@@ -2412,6 +2447,7 @@ class CampaignSession:
         has_map = self._state.has_map
         self._state = store.load_campaign()[3]
         self._state.has_map = has_map
+        _use_markets(self.setting, self._state)
         self._latest = None
         self._round_start = None
         self._locations.clear()

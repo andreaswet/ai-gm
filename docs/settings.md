@@ -102,7 +102,9 @@ notes = "Goblins sleep in the loft by day. A loose stone by the wheel hides a si
   opens three. While someone other than the party is present, the narrator is
   offered one open rumor to tell if it fits; once told it shows on the Jobs tab.
   When every open rumor is heard, or its site already reached, the next three
-  open (D-127).
+  open (D-127). With `told_in`, a place ID, a rumor is the talk of that place: it is told only
+  there and comes before the others, in the pack's order, also in a campaign that began before
+  the pack had it (D-356).
 - **Rumors in order** is optional: `rumors_in_order = true`, near the top before
   the first `[[places]]` block, keeps the rumors in the order listed, for a
   series of missions handed out one after another. Code doesn't shuffle them;
@@ -349,7 +351,7 @@ always = true
   their kin with these weights; kin a place doesn't list keep the rules pack's
   weight, and a weight of 0 rules one out (D-068).
 - **Items** are optional on a place: a table of item names and counts, coins
-  included, such as `items = { Chainmail = 1, silver = 12 }`. They lie there
+  included, such as `items = { Chainmail = 1, silver = 12 }`. A name has at most 6 words. They lie there
   from the start, kept by code like a dropped item (D-087): the party can pick
   up what is listed and nothing else (issue #569). An amount may be dice, as in
   `silver = "3d6 x 100"`, rolled once when the campaign begins (D-338). Put the worth of a
@@ -364,6 +366,12 @@ always = true
   crime is wanted there, the law comes; code sets the fine or the time in the
   cells from the rules pack, and what the player can't pay is owed for a week
   (D-143). Without a keeper anywhere, crimes are only remembered (D-083).
+- **A market** is optional on a port: `[places.market]` with `prices`, the trade goods of the
+  rules pack that cost more or less there, in percent of the usual price (50 to 200), such as
+  `prices = { Barley = 75, Beeswax = 120 }`, and `slots`, how many cargo slots of each it trades
+  at that price in a month (1 when left out). Past that the usual price holds. Everyone knows
+  which goods a port has cheap and pays well for, so its panel on the Map tab says so. A running
+  campaign takes the pack's prices each time it is opened (D-352).
 - **Nations** are optional: one `[[nations]]` block for each power of the setting (D-256),
   with an `id`, a `name` ("The Northern Crown"), the `adjective` its ships carry
   ("Northern"), the `ports` it holds (place IDs; whatever lies inside one is its too), its

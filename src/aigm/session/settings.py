@@ -12,6 +12,7 @@ from itertools import combinations
 from pathlib import Path
 from threading import Lock
 
+from aigm.core import market
 from aigm.core.board import MAP_FIELDS, Board, BoardError, parse_board
 from aigm.core.decks import Decks, parse_decks
 from aigm.core.delta import DeltaError, validate_place
@@ -610,6 +611,9 @@ def load_setting_pack(folder: Path) -> SettingPack:
     if not isinstance(in_order, bool):
         errors.append("rumors_in_order must be true or false")
     rumor_ids = {r.id for r in rumors}
+    ordered = rumor_ids if in_order else {rid for s in starts for rid in s.rumors}
+    if late := [r.id for r in rumors if r.told_in is not None and r.id in ordered]:
+        errors.append(f"{', '.join(late)}: rumors told in order can't have told_in")
     for chosen in starts:
         if unknown := [rid for rid in chosen.rumors if rid not in rumor_ids]:
             errors.append(f"{chosen.id}: rumors names no rumor {', '.join(unknown)}")
@@ -1372,7 +1376,7 @@ def _rumors(rows: object, state: GameState, errors: list[str]) -> tuple[Rumor, .
     rumors: list[Rumor] = []
     for index, row in enumerate(rows, 1):
         label = str(row.get("id") or f"rumor {index}")
-        unknown = row.keys() - {"id", "text", "site"}
+        unknown = row.keys() - {"id", "text", "site", "told_in"}
         if unknown:
             errors.append(f"{label}: unknown fields {', '.join(sorted(unknown))}")
         rumor_id = _text(row.get("id"), f"{label} id", errors)
@@ -1382,10 +1386,14 @@ def _rumors(rows: object, state: GameState, errors: list[str]) -> tuple[Rumor, .
         site = row.get("site")
         if getattr(state.entities.get(str(site)), "kind", None) != "place":
             errors.append(f"{label}: site must name a place in the pack")
+        told_in = row.get("told_in")
+        known = state.entities.get(told_in) if isinstance(told_in, str) else None
+        if "told_in" in row and (known is None or known.kind != "place"):
+            errors.append(f"{label}: told_in must name a place in the pack")
         if rumor_id is not None and any(r.id == rumor_id for r in rumors):
             errors.append(f"{label}: rumor IDs must be unique")
         elif rumor_id is not None and text is not None and isinstance(site, str):
-            rumors.append(Rumor(rumor_id, " ".join(text.split()), site))
+            rumors.append(Rumor(rumor_id, " ".join(text.split()), site, told_in))
     return tuple(rumors)
 
 
@@ -1805,6 +1813,11 @@ def _place(index: int, row: dict[str, object], errors: list[str]) -> Entity | No
             errors.append(f"{label}: law must be at most {LAW_LIMIT} words")
         elif law is not None:
             attrs["law"] = " ".join(law.split())
+    if market.MARKET in row:  # what is cheap and dear in this port (D-352)
+        if why := market.problem(row[market.MARKET]):
+            errors.append(f"{label}: {why}")
+        else:
+            attrs[market.MARKET] = row[market.MARKET]
     if "tasks" in row:  # hard tasks with steps, counted by code (D-145)
         tasks = _tasks(row["tasks"], label, errors)
         if tasks:
@@ -1868,6 +1881,9 @@ def _amounts(value: object, label: str, errors: list[str]) -> JSON | None:
         errors.append(
             f"{label} needs a whole-number count of 1 or more, or dice like 3d6 x 100, by item name"
         )
+        return None
+    if long := [k for k in counts if len(k.split()) > NAME_LIMIT]:  # nobody could pick it up
+        errors.append(f"{label}: {long[0]!r} must be at most {NAME_LIMIT} words")
         return None
     return {" ".join(k.split()): n for k, n in counts.items()}
 

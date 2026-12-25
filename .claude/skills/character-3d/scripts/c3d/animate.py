@@ -6,29 +6,43 @@ import os
 import numpy as np
 
 from . import glb
-from .motion import bake
+from .cloth import Touch, swing
+from .hold import fists
+from .lying import lie, outline
+from .motion import Body
 
-LEGS = [(s + a, s + b) for s in ("Left", "Right") for a, b in (("UpperLeg", "LowerLeg"), ("LowerLeg", "Foot"))]
-ARMS = [(s + a, s + b) for s in ("Left", "Right") for a, b in (("UpperArm", "LowerArm"), ("LowerArm", "Hand"))]
+THIGHS = [("LeftUpperLeg", "LeftLowerLeg"), ("RightUpperLeg", "RightLowerLeg")]
 
 
-def thickness(rig, fig, weights, pairs):
-    """How thick each limb is, measured on the model, so that loose cloth stays outside it."""
-    v = np.concatenate([p.v for p in fig.parts])
-    out = []
-    for a, b in pairs:
-        i = rig.order.index(a)
-        q = v[weights[:, i] > 0.75]
-        if len(q) < 10:
-            continue
-        p0, e = rig.joint[a], rig.joint[b] - rig.joint[a]
-        t = ((q - p0) @ e) / (e @ e)
-        q, t = q[(t > 0.1) & (t < 0.9)], t[(t > 0.1) & (t < 0.9)]
-        if len(q) < 10:
-            continue
-        r = np.percentile(np.linalg.norm(q - p0 - t[:, None] * e, axis=1), 94)
-        out.append((a, b, float(r) + 0.012, None))
-    return out
+def bake(rig, clip, skin, fps=30, touch=None, layers=(), shape=None):
+    """All bone rotations for a clip: [(rotations relative to rest, hips position)], plus checks.
+
+    skin: (which points, their places, their weights) used to keep the body on top of the ground. touch, layers: what loose cloth lies on, see cloth.py.
+    shape: what the body lies on when it has fallen, see lying.py.
+    """
+    body = Body(rig)
+    frames = []
+    some, pts, w = skin
+    keep = [rig.order.index(b) for b in body.order]
+    for k in body.within_reach(clip.poses(fps, body.apart / body.leg), clip.loop):
+        g, p = body.pose(k)
+        if shape and np.max(k.get("drop", 0)) > 0:
+            lie(body, shape[0], g, p, k["drop"], 0.72 * body.leg, body.edge["Right"])
+        z = np.zeros(len(pts))
+        for b, i in zip(body.order, keep):
+            on = w[:, i] > 0
+            if on.any():
+                z[on] += w[on, i] * ((pts[on] - rig.joint[b]) @ g[b].T + p[b])[:, 2]
+        if shape and "drop" in k:  # what gives way under the weight goes into the ground
+            z += shape[1][some] * np.asarray(k["drop"])[shape[2][some]]
+        low = z.min()
+        if low < -0.004 and k.get("floor", 1) > 0.5:
+            p = {b: q + np.array([0, 0, -low - 0.004]) for b, q in p.items()}
+            p["Root"] = np.zeros(3)
+        frames.append((g, p))
+    come = clip.travel(fps) * body.leg
+    loose = swing(rig, frames, fps, clip.loop, touch, np.gradient(come) * fps, layers)
+    return [({**g, **more}, p["Hips"]) for (g, p), more in zip(frames, loose)], frames
 
 
 def layers(rig, fig):
@@ -36,7 +50,7 @@ def layers(rig, fig):
     out, cloth = [], list(rig.curtains)
     for k, name in enumerate(cloth[1:], 1):
         v = np.concatenate([p.v for p in fig.parts if isinstance(p.bones, str) and p.bones in cloth[:k]])
-        for a, b in LEGS[::2]:
+        for a, b in THIGHS:
             p0, e = rig.joint[a], rig.joint[b] - rig.joint[a]
             q = v[(v[:, 0] * p0[0] > 0) & (v[:, 2] < p0[2] + 0.03)]
             if len(q) > 10:
@@ -134,16 +148,17 @@ def animate(path, fig, weights, scale, clips, fps=30):
     pick = np.union1d(pick, np.concatenate(list(foot.values())))
     for s in foot:  # where the heel really is
         rig.stance["heel"] = float(v[foot[s]][:, 1].max() - rig.joint[s + "Foot"][1]) * 0.85
-    has_cloak = any("Cloak" in b for b in loose)
-    hard = thickness(rig, fig, weights, LEGS + (ARMS if has_cloak else [])) + layers(rig, fig)
+    touch, worn = Touch(rig, fig, weights) if loose else None, layers(rig, fig)
+    shape = outline(rig, v, weights)
     start = np.r_[0, np.cumsum([len(p.v) for p in fig.parts])]
     pairs = np.concatenate([p.edges + k for p, k in zip(fig.parts, start)])
     rest = np.linalg.norm(v[pairs[:, 0]] - v[pairs[:, 1]], axis=1)
     owner = np.repeat([p.name for p in fig.parts], [len(p.edges) for p in fig.parts])
     leg = (rig.joint["LeftUpperLeg"][2] - rig.joint["LeftFoot"][2]) / 0.80
+    rig.fists = fists(rig, v, weights, pairs)
 
     def one(c):
-        frames, _ = bake(rig, c, (v[pick], weights[pick]), fps, hard)
+        frames, _ = bake(rig, c, (pick, v[pick], weights[pick]), fps, touch, worn, shape)
         moved, through, tear, where = [], 0, 0.0, None
         for i, fr in enumerate(frames):
             f = positions(rig, *fr)
@@ -155,14 +170,14 @@ def animate(path, fig, weights, scale, clips, fps=30):
                 if more[k] > tear:
                     tear, where = more[k], str(owner[k])
             moved.append({s: deform(rig, f, v[foot[s]], weights[foot[s]]) for s in foot})
-        slide, sink = 0.0, 0.0
-        for a, b in zip(moved, moved[1:]):
+        slide, sink, come = 0.0, 0.0, c.travel(fps) * leg
+        for a, b, x in zip(moved, moved[1:], np.diff(come)):
             for s in foot:
                 sink = min(sink, b[s][:, 2].min())
                 down = (a[s][:, 2] < 0.004) & (b[s][:, 2] < 0.004)
                 if down.sum() > 0.15 * len(down):
                     step = b[s][down] - a[s][down]
-                    step[:, 1] -= c.speed * leg / fps  # the ground passes under a walking character
+                    step[:, 1] -= x  # the ground passes under a walking character
                     slide = max(slide, float(np.percentile(np.linalg.norm(step[:, :2], axis=1), 50)))
         checks = dict(
             seconds=c.length,
@@ -176,6 +191,12 @@ def animate(path, fig, weights, scale, clips, fps=30):
             tear_mm=round(tear * scale * 1000),
             tear_in=where,
         )
+        down = [i / fps for i, k in enumerate(c.poses(fps)) if 0 < np.max(k.get("drop", 0)) and np.min(k["drop"]) < 1]
+        if down:  # from when to when he comes to lie
+            checks["falls"] = [round(down[0], 2), round(down[-1], 2)]
+        if c.go:  # how far the game moves it, frame by frame
+            checks["pace"] = c.pace
+            checks["travel"] = [round(float(x) * scale, 4) for x in come]
         return (c.name, frames, curve(c.face, len(frames), fps) if c.face else None), checks
 
     done = side_by_side(one, clips)

@@ -125,10 +125,10 @@ def test_silver_paid_before_counts_and_is_not_taken_again(rs):
 
 def test_stores_are_paid_for_by_the_size_of_the_crew(rs):
     state = _port(rs, silver=50, crew=15)
-    stores = _buttons(rs, state)["port:stores"]
+    stores = _buttons(rs, state)["port:buy"]
     assert stores.roll == "30 silver"  # one choice only, so the button says its price
     assert stores.options == (("10", "10 days"),) and stores.option_rolls == ("30 silver",)
-    after, _ = _press(rs, state, "port:stores", "10")
+    after, _ = _press(rs, state, "port:buy", "10")
     assert _silver(after) == 20 and _ship(after)["food"] == 16
 
 

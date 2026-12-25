@@ -384,6 +384,11 @@ of `up_to` and `change`; and `[creation.ready.<name>]` drafts the player can tak
 whole as ready-made characters. A kin gives its kin ability as `ability = "<name>"`,
 or several as `abilities = [...]` (#455); a character of that kin starts with all of them.
 
+A `d20_dr` pack takes ready-made heroes too, as `[creation.ready."<name>"]`: a whole
+character with class, numbers, gear, traits, a `text` for the player who is choosing and
+`facts` about their past. The fields are listed at the top of
+`src/aigm/rulesets/d20_dr/creation.py`.
+
 Trade (D-092, #326): an item can give `price` (in the smallest coin) and
 `supply` (`common`, `uncommon`, `rare` or `unique`). `[services."<name>"]` have
 a `price`, and optionally `effect = "healer"` (that healer's next care succeeds)

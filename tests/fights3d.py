@@ -81,13 +81,27 @@ def duel(
     return path
 
 
+BURNING = ("flame", "lamp_glass", "window")
+TILE = """[gd_resource type="PlaneMesh" format=3]
+
+[resource]
+size = Vector2(1.3, 4.3)
+center_offset = Vector3({middle})
+"""
+
+
 def finished_place(data: Path, setting: str, place: str) -> Path:
-    """A place of one large violet slab, 3 m high, that has the duel's board (#1097)."""
+    """A place of one large violet slab, 3 m high, that has the duel's board (#1097). A flame covers
+    column C, lamp glass D and a window E."""
     path = data / fight3d.PLACES / setting / f"{place}.zip"
     path.parent.mkdir(parents=True, exist_ok=True)
     about = {
-        "looks": {"slab": {"colour": "#c030ff", "hue": [0, 0, 0], "grime": 0}},
+        "looks": {
+            "slab": {"colour": "#c030ff", "hue": [0, 0, 0], "grime": 0},
+            **{kind: {"kind": kind} for kind in BURNING},
+        },
         "boards": {"yard": {"at": [40, -20]}},
+        "lamps": [{"at": [44, 5, -19], "strength": 6, "colour": "#ffbc73"}],
     }
     slab = '[gd_resource type="BoxMesh" format=3]\n\n[resource]\nsize = Vector3(200, 6, 200)\n'
     rows = GRID.split("\n")
@@ -95,6 +109,9 @@ def finished_place(data: Path, setting: str, place: str) -> Path:
     with zipfile.ZipFile(path, "w") as file:
         file.writestr("place/place.json", json.dumps(about))
         file.writestr("place/shapes/slab.tres", slab)
+        for at, kind in enumerate(BURNING):
+            middle = f"{40 + (at + 2.5) * 1.5}, 3.03, {-20 + 2.25}"  # a square is 1.5 m
+            file.writestr(f"place/shapes/{kind}.tres", TILE.format(middle=middle))
         file.writestr("place/boards/yard.heights", struct.pack("<f", 3.0) * corners)
     return path
 

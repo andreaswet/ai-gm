@@ -34,7 +34,7 @@ own files, so everything in it is under `place/`:
 
 | File | What it is |
 | --- | --- |
-| `place.json` | `looks`: for each look its `kind`, the shader in `surfaces/` that draws it (`solid` when left out), and that shader's settings by name. A colour is `"#rrggbb"` or `[r, g, b]`, and `picture` and `turf` are names of pictures. `boards`: for each board of the setting `at`, where the corner of its square A1 lies, as `[x, z]` in metres. `lamps`: for each lamp `at` as `[x, y, z]`, `strength` and `colour`. |
+| `place.json` | `looks`: for each look its `kind`, the shader in `surfaces/` that draws it (`solid` when left out), and that shader's settings by name. `flame`, `lamp_glass` and `window` give light or let it out. A colour is `"#rrggbb"` or `[r, g, b]`, and `picture` and `turf` are names of pictures. `boards`: for each board of the setting `at`, where the corner of its square A1 lies, as `[x, z]` in metres. `lamps`: for each lamp `at` as `[x, y, z]`, `strength` and `colour`. |
 | `shapes/<look>.<anything>.res` | A Godot mesh with that look, in the place's own metres, Y up, with the marks below. |
 | `pictures/<name>.webp`, `<name>_slopes.webp` | A picture that repeats, and how its surface leans. |
 | `boards/<board>.heights` | How high the ground lies under the board: 32-bit floats from north-west to south-east, four to a square's side and one at the end, with 5 more squares on every side. |
@@ -51,6 +51,7 @@ floats:
 | `CUSTOM0.y`, `.z` | The light from around by day and by night: the square root of red, green and blue, where 255 stands for 2 by day and 1 by night. |
 | `CUSTOM0.w` | The light of all lamps, the same way, where 255 stands for 16. |
 | `UV2.x` | How dirty it is, 0 to 1. Add 2 for every row that it lies down in the gap between two boards. |
+| `UV2.y` | For a `window`: a number for the room behind it, 0 to 1. From 0.42 up somebody has a candle there at night. |
 
 ## Building it
 

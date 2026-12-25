@@ -51,6 +51,9 @@ SIGN_DAYS = 3
 ENTRANCES = "entrances"
 """On the campaign's record: who is on the way to meet the heroes in person,
 ``{"id", "place", "day", "how", "why", "deeds"}``."""
+VESSEL = "vessel"
+"""On the captain's record: the ship the party met them in, ``{"id", "size"}``, and until the
+party is done with it ``at``, the clock when they met (D-374)."""
 TRUSTED, HATED = 45, -35
 NEWS_KEPT = 8
 NEWS_DAYS = 20
@@ -204,8 +207,17 @@ def party_weight(state: GameState, ruleset: Ruleset, pcs: Collection[str]) -> in
 
 
 def busy_captains(state: GameState, with_party: Collection[str]) -> set[str]:
-    """The captains with no days of their own: with the player, on an errand or held on one."""
-    return {c for c in captains(state) if c in with_party or ERRAND in state.entities[c].attrs}
+    """The captains with no days of their own: with the player, on an errand or held on one, or
+    met at sea just now."""
+    away = {c for c in captains(state) if ERRAND in state.entities[c].attrs}
+    met = {c for c, r in captains(state).items() if "at" in r.get(VESSEL, {})}
+    return away | met | {c for c in captains(state) if c in with_party}
+
+
+def aboard(state: GameState) -> list[str]:
+    """The captains on a ship in sight of where the party is."""
+    near = {p.id for p in state.places_in_sight(state.place_chain(state.scene.location))}
+    return [c for c, r in captains(state).items() if r.get(VESSEL, {}).get("id") in near]
 
 
 def start_deltas(state: GameState, day: int) -> tuple[list[StateDelta], bool]:
@@ -413,11 +425,13 @@ def captains_brief(
             signs = [{**n, "shown": day} if n == found else n for n in record[SIGNS]]
             deltas.append(keep_delta(state, {**record, SIGNS: signs}))
     living = captains(state)
-    for eid in here:
+    afloat = [c for c in aboard(state) if c not in here]
+    for eid in (*here, *afloat):
         if eid not in living:
             continue
         captain = living[eid]
-        facts = [f"{captain['temper']}, has {SHIPS[captain['ship']]}"]
+        facts = [f"is aboard {captain[VESSEL]['id']}, in sight"] if eid in afloat else []
+        facts += [f"{captain['temper']}, has {SHIPS[captain['ship']]}"]
         facts.append(f"wants {AMBITIONS[captain['ambition']]}")
         if captain.get("vision"):
             facts.append(f"sees this place as {captain['vision']}")

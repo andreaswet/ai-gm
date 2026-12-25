@@ -21,7 +21,7 @@ from aigm.core.standing import FLAG, friendly
 from aigm.core.state import HUNTING, IN_SIGHT_OF, SIGHTED
 from aigm.core.terrain import Point, Terrain, along, bearing, distance
 from aigm.dice import Dice, Roll
-from aigm.ruleset import JSON, IntentError, Passage, Resolution, Sight, StateDelta
+from aigm.ruleset import JSON, Coming, IntentError, Passage, Resolution, Sight, StateDelta
 from aigm.rulesets.d20_dr import (
     captives,
     convoy,
@@ -32,6 +32,7 @@ from aigm.rulesets.d20_dr import (
     notoriety,
     others,
     sheet,
+    ships,
     voyage,
     weather,
     yard,
@@ -134,12 +135,11 @@ def _day_seed(seed: int, ship: str, what: str, day: int) -> int:
     return int.from_bytes(hashlib.sha256(text.encode()).digest()[:8], "big") >> 1
 
 
-def _met(sea: Sea, seed: int, ship: str, day: int) -> tuple[Dice, int | None]:
+def _met(sea: Sea, seed: int, ship: str, day: int, sure: bool) -> tuple[Dice, int | None]:
     """The dice of a calendar day with its encounter die thrown, and the clock time something
-    is met, if at all."""
+    is met, if at all. The die isn't thrown for a meeting that is ``sure``."""
     dice = Dice(_day_seed(seed, ship, "sea", day))
-    (rolled,) = dice.roll(1, sea.encounter, label="sea encounter")
-    if rolled != 1:
+    if not sure and (not sea.encounter or dice.roll(1, sea.encounter, "sea encounter") != (1,)):
         return dice, None
     (hour,) = dice.roll(1, DAY // HOUR, label="hour of the encounter")
     return dice, day * DAY + hour * HOUR
@@ -237,6 +237,8 @@ class Voyage:
     seed: int
     loss: Harm
     """What a character loses in a day of thirst or hunger."""
+    coming: Coming | None = None
+    """Who meets the party on the first day that has room for it (D-374)."""
 
     def __post_init__(self) -> None:
         self.known: int | None = None  # the last day whose weather a forecast may use
@@ -344,7 +346,7 @@ class Voyage:
         rolls: list[Roll] = []
         toll = voyage.Toll()
         facts, arrivals = [], []
-        stop, met = "ordered", ""
+        stop, met, came = "ordered", "", ""
         dying = [due for eid in aboard if (due := sheet.dies_at(changes[eid])) and due > start]
         last = min(t for t in (until, *dying) if t is not None) if dying else until
         while stop == "ordered" and (last is None or run.clock < last):
@@ -359,7 +361,7 @@ class Voyage:
                 continue
             for other in list(self.fleet):
                 near = self._far(other) <= others.REACH and not run.arrived
-                if near and (other.mind == "hunts" or other is self.quarry):
+                if near and (other.mind in others.CLOSES or other is self.quarry):
                     stop = "met"
                     chased = other is self.quarry
                     ends = (name, other.name) if chased else (other.name, name)
@@ -379,7 +381,7 @@ class Voyage:
                 gone.append((other.id, other.track(now)))
                 self.fleet.remove(other)
             day = (now - 1) // DAY
-            dice, at = _met(sea, seed, ship, day) if sea.encounter else (Dice(0), None)
+            dice, at = _met(sea, seed, ship, day, self.coming is not None)
             if now % DAY == 0:
                 notes += (out := voyage.use_stores(held))
                 crew = {**self.block, **held}["crew"]
@@ -401,7 +403,10 @@ class Voyage:
                     arrivals.append((now, self._arrival()))
             if at == now:
                 stop = "met"
-                met = self._meet(dice)
+                if self.coming is not None:
+                    met, came = self._comes(dice, self.coming)
+                else:
+                    met = self._meet(dice)
             if at == now or (at is None and now % DAY == 0):
                 rolls += dice.log  # shown once the day's die is settled, so it gives nothing away
 
@@ -420,6 +425,7 @@ class Voyage:
         changes.tick(run.clock - start)
         sheet.bleed_out(changes, aboard)
         details = {"notes": notes, "stop": stop, **({"met": met} if met else {})}
+        details |= {"came": came} if came else {}
         if stop == "warned":
             details["advice"] = (
                 "Choose a port to shelter in, or sail on: a storm can damage the hull."
@@ -508,6 +514,56 @@ class Voyage:
         reach = accumulate(m.weight for m in rows)
         return next((m for m, top in zip(rows, reach, strict=True) if n <= top), None)
 
+    def _some_way_off(self, dice: Dice) -> tuple[Point | None, int]:
+        """A spot in sight for a ship that is met, if there is water for it, and its heading."""
+        miles = sum(dice.roll(2, 6, label="how far off"))
+        (where,) = dice.roll(1, 360, label="where")
+        (heading,) = dice.roll(1, 360, label="their heading")
+        miles = max(2, round(miles * self._sky(self.run.clock).clear))
+        unit = self.course["unit"][1]
+        return others.place(self.chart, self.run.point, miles, unit, where), heading
+
+    def _sighted(
+        self, eid: str, label: str, mind: str, spot: Point, heading: int, speed: int
+    ) -> JSON:
+        since = self.run.clock - HOUR  # so it chooses its way as the party sails on
+        unit = tuple(self.course["unit"])
+        other = Other(eid, label, mind, heading, [spot], since, unit, speed)
+        return other.to_json(self.run.clock, self.run.point)
+
+    def _comes(self, dice: Dice, who: Coming) -> tuple[str, str]:
+        """Somebody meets the party in a ship of their own (D-374): the one they had, mended
+        since, or a new one of its size. Returns the words for the game master and its ID."""
+        types, changes, eid = self.types, self.changes, who.ship
+        old = ships.block(changes[eid], types) if eid in changes else None
+        if eid is None or old is None:
+            fit = ships.of_size(types, who.size)
+            if not fit:
+                return who.text, ""
+            kind = types[fit[dice.roll(1, len(fit), label="their ship")[0] - 1]]
+            eid, label = free_id(changes, kind.id), kind.name
+            changes.create(eid, {"kind": "place", "scale": "area", "label": label,
+                                 "ship": {"type": kind.id}})  # fmt: skip
+            block: JSON = {"type": kind.id}
+            if loot.PIRATE in self.sea.loot:
+                block["loot"] = loot.PIRATE
+            block |= loot.lade(self.sea, types, block, dice, label)
+        else:
+            kind, label = types[old["type"]], changes.name(eid)
+            block = {**changes[eid]["ship"], "hp": old["max_hp"], "broken": False}
+        most = {**ships.new_block(kind), **block}["crew_max"]
+        changes.set(eid, "ship", {**block, "crew": max(1, round(who.manned * most))})
+        changes.set(eid, IN_SIGHT_OF, self.ship)
+        spot, heading = self._some_way_off(dice)
+        mind = "hunts" if who.fights else "hails"
+        if spot is not None:
+            speed = ships.block(changes[eid], types)["speed"]
+            changes.set(eid, SIGHTED, self._sighted(eid, label, mind, spot, heading, speed))
+        elif who.fights:  # it rises right beside the party's ship
+            changes.set(eid, HUNTING, True)
+        changes.notes.append("A sail is sighted.")
+        return f"{who.text} Their ship: {label} ({eid}).", eid
+
     def _meet(self, dice: Dice) -> str:
         """What is met (D-246): a meeting of the pack's that the party hasn't had, in words
         for the game master, or "" when none is left. A notorious party may meet hunters
@@ -534,16 +590,11 @@ class Voyage:
             spot, mind, heading = None, row.mind, 0
             if row.ships and mind != "near":
                 beast = any("monster" in types[kind].traits for kind, _ in row.ships)
-                minds = [mind] if mind else ["hunts"] if beast else list(others.DOES)
+                minds = [mind] if mind else ["hunts"] if beast else ["hunts", "runs", "holds"]
                 mind = minds[dice.roll(1, len(minds), label="what they want")[0] - 1]
                 if mind == "hunts" and flag is not None and friendly(changes[flag]):
                     mind = "holds"
-                miles = sum(dice.roll(2, 6, label="how far off"))
-                (where,) = dice.roll(1, 360, label="where")
-                (heading,) = dice.roll(1, 360, label="their heading")
-                unit = self.course["unit"][1]
-                miles = max(2, round(miles * self._sky(self.run.clock).clear))
-                spot = others.place(self.chart, self.run.point, miles, unit, where)
+                spot, heading = self._some_way_off(dice)
             made = []
             for kind, number in row.ships:
                 count = max(1, sheet.roll(dice, number, f"number of {types[kind].name}"))
@@ -559,11 +610,8 @@ class Voyage:
                     if flag is not None:
                         place[FLAG] = flag
                     if spot is not None:
-                        speed, now = types[kind].speed, self.run.clock
-                        unit = tuple(self.course["unit"])
-                        since = now - HOUR  # so it chooses its way as the party sails on
-                        other = Other(eid, label, mind, heading, [spot], since, unit, speed)
-                        place[SIGHTED] = other.to_json(now, self.run.point)
+                        speed = types[kind].speed
+                        place[SIGHTED] = self._sighted(eid, label, mind, spot, heading, speed)
                     changes.create(eid, place)
                     changes.set(eid, "ship", ship)  # a new ship is made of its type alone
                     made.append(f"{label} ({eid})")

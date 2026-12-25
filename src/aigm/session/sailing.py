@@ -14,14 +14,18 @@ from aigm.core import SCENE_TARGET, GameState, Leg, entity_title
 from aigm.core.clock import clock_label, span
 from aigm.core.terrain import Point, Terrain, distance
 from aigm.core.worldmap import Atlas, WorldMap
+from aigm.pipeline.captains import captain_lines
 from aigm.pipeline.charts import places_on, unheard, vague
 from aigm.pipeline.companions import stays_at, travelling_companions
 from aigm.pipeline.deaths import dead
 from aigm.pipeline.extraction import LAST_PLACE
+from aigm.pipeline.meetings import met_deltas, waiting
 from aigm.pipeline.passages import berth, chase, course, helm_of, ship_spot
+from aigm.pipeline.plan import plan_day
 from aigm.ruleset import (
     JSON,
     STAYS,
+    CaptainShips,
     Helm,
     IntentError,
     Passage,
@@ -330,12 +334,25 @@ class Sea:
         scene = self.json["scene"]
         present = [eid for eid in scene["present"] if eid not in behind]
         before = {**self.json, "scene": {**scene, "present": present}}
-        sailed = self.ruleset.sail(before, held, self._chart, self.seed, until)
+        units = self.ruleset.clock_units()
+        size, today = units[-1].size, plan_day(self.state, units)
+        found = waiting(self.state, self.state.party, today, size, captain_lines())
+        if found is not None and isinstance(self.ruleset, CaptainShips):
+            args = (before, held, self._chart, self.seed, until, found[1])
+            sailed = self.ruleset.sail_to(*args)
+        else:
+            sailed = self.ruleset.sail(before, held, self._chart, self.seed, until)
         if until is not None and sailed.clock < until:
             raise IntentError("the ship stopped before that")
         resolution = sailed.resolution
+        came: list[StateDelta] = []
+        if found is not None and (ship := resolution.details.get("came")):
+            day = plan_day(replace(self.state, clock=sailed.clock), units)
+            came = met_deltas(self.state, found[0], ship, day, size, sailed.clock)
         details = {**resolution.details, "notes": [*notes, *resolution.details.get("notes", [])]}
-        resolution = replace(resolution, deltas=[*leaving, *resolution.deltas], details=details)
+        resolution = replace(
+            resolution, deltas=[*leaving, *resolution.deltas, *came], details=details
+        )
         return replace(sailed, resolution=resolution), held
 
     def _leaving(self, behind: Collection[str]) -> tuple[list[StateDelta], list[str]]:

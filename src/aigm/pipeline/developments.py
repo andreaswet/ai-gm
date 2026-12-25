@@ -85,6 +85,9 @@ WORD_DAYS = 6
 PRIZE = 600
 """Most silver one development brings in from outside, for each size of ship and each cycle that
 passed, up to five."""
+AT_SEA = "at sea"
+"""Where a captain may come to the heroes besides a place, when the party has a ship (D-374)."""
+FIGHT, TALK = "fight", "talk"
 FEEL, FEEL_PLAYER = 60, 15
 """How far one development moves a feeling, toward a captain and toward the player."""
 LIMITS = {"what": 40, "why": 25, "public": 30, "sign": 25, "comes": 25, AIM: 20}
@@ -130,6 +133,10 @@ DEVELOPMENTS_SCHEMA: JSON = {
                         "properties": {
                             "id": _TEXT,
                             "place": {**_TEXT, "description": "A listed place's ID."},
+                            "wants": {
+                                "enum": [FIGHT, TALK],
+                                "description": f"Only when `place` is `{AT_SEA}`.",
+                            },
                             "why": {
                                 **_TEXT,
                                 "description": f"At most {LIMITS['comes']} words.",
@@ -351,6 +358,7 @@ def development_slots(
     day_size: int,
     story: str,
     mix: str,
+    sea: bool = False,
 ) -> dict[str, str]:
     known, unknown, busy = captains(state), light(state), busy_captains(state, _with(state, pcs))
     lines = [
@@ -406,6 +414,7 @@ def development_slots(
         "far": str(_far(days)),
         "near": "\n".join(f"- {i}: {what}" for i, what in near(state, pcs).items()),
         "places": ", ".join(places(state, pcs)),
+        "sea": f"And `{AT_SEA}`, for `comes` alone: the heroes have a ship." if sea else "",
         "story": story or "(just begun)",
         "mood": _mood(state, pcs, day, mix),
         "faces": "\n".join(
@@ -470,6 +479,8 @@ class _World:
     """The names the player has no reason to know."""
     far: int
     """How many may still have nothing to do with the heroes."""
+    sea: bool = False
+    """Whether the party has a ship on which it can be met."""
     paid_back: set[str] = field(default_factory=set)
     thinks: dict[str, JSON] = field(default_factory=dict)
     fates: dict[str, tuple[str, str]] = field(default_factory=dict)
@@ -554,7 +565,15 @@ class _World:
         _need(isinstance(comes, dict), "comes names a captain, a place and why")
         who = self.one(comes.get("id"))
         _need(who in (deed["who"], *deed["others"]), "only one of those in it comes")
-        _need(comes.get("place") in self.places, "a captain comes to a listed place")
+        place, wants = comes.get("place"), comes.get("wants")
+        if place == AT_SEA:
+            _need(self.sea, "the heroes have no ship to be met on")
+            _need(self.all[who]["ship"], f"{who} has no ship to meet them in")
+            _need(wants in (FIGHT, TALK), f"who comes {AT_SEA} wants to {FIGHT} or to {TALK}")
+            taken = any(n["place"] == AT_SEA for n in self.entrances)
+            _need(not taken, "somebody waits for them at sea already")
+        else:
+            _need(place in self.places, "a captain comes to a listed place")
         why = " ".join(str(comes.get("why") or "").split())
         _need(0 < len(why.split()) <= LIMITS["comes"], "comes needs a short why")
         _need(all(n["id"] != who for n in self.entrances), f"{who} is on the way already")
@@ -565,7 +584,9 @@ class _World:
             for ref in _ids(row, "because")
             if ref in self.of_player and self.of_player[ref][0] == who
         ]
-        found = {"id": who, "place": comes["place"], "day": day, "how": deed["what"], "why": why}
+        found = {"id": who, "place": place, "day": day, "how": deed["what"], "why": why}
+        if place == AT_SEA:
+            found["wants"] = wants
         self.entrances.append({**found, DEEDS: old})
 
     def relevant(self, row: JSON, deed: JSON) -> None:
@@ -696,6 +717,7 @@ def development_deltas(
     day: int,
     days: int,
     pcs: Collection[str],
+    sea: bool = False,
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
     """What the answer changes, and each part code refused with why. An answer that can't be
     read changes nothing, and tomorrow asks again for all the days."""
@@ -739,6 +761,7 @@ def development_deltas(
             for f in faces(state, pcs, day)
         },
         entrances=copy.deepcopy(record.get(ENTRANCES, [])),
+        sea=sea,
     )
     bad: list[tuple[object, str]] = []
 
@@ -853,17 +876,32 @@ def entrance_deltas(
     around = {p.id for p in state.place_chain(state.scene.location)}
     able = alive - busy_captains(state, ())
     found = next((n for n in waiting if n["id"] in able and n["place"] in around), None)
-    rest = [n for n in waiting if n is not found and n["id"] in alive]
+    rest = [n for n in waiting if n is not found and n["id"] in alive and not stale(state, n, day)]
     after = {**record, ENTRANCES: rest} | ({"entered": day} if found else {})
     out = [keep_delta(state, after)] if after != record else []
     if found is None:
         return out, ""
+    came, text = come_deltas(state, found, day_size, line)
+    return [*out, *came, StateDelta("add", SCENE_TARGET, "present", found["id"])], f"\n{text}"
+
+
+def stale(state: GameState, found: JSON, day: int) -> bool:
+    """Whether somebody has waited at sea too long, or has no ship left to wait in."""
+    if found["place"] != AT_SEA:
+        return False
+    captain = captains(state).get(found["id"]) or light(state).get(found["id"]) or {}
+    return not captain.get("ship") or day - found["day"] > NEWS_DAYS
+
+
+def come_deltas(
+    state: GameState, found: JSON, day_size: int, line: str
+) -> tuple[list[StateDelta], str]:
+    """One who comes to the heroes becomes a person, if they were none, and the old deed they
+    come for is settled; and what the narrator is told."""
     eid = found["id"]
     known = eid in state.entities
     name = captains_name(state, eid) if known else light(state)[eid]["name"]
-    if not known:
-        out += person_deltas(state, eid)
-    out.append(StateDelta("add", SCENE_TARGET, "present", eid))
+    out = [] if known else person_deltas(state, eid)
     old, open_deeds = "", [m for m in _open(state, eid) if m in found[DEEDS]] if known else []
     for m in open_deeds:
         ago = (state.clock - m["at"]) // day_size
@@ -874,6 +912,6 @@ def entrance_deltas(
         kept = [{**m, "repaid": True} if m in open_deeds else m for m in rows]
         out.append(StateDelta("set", eid, deeds.REMEMBERS, kept))
     told = Template(line).safe_substitute(
-        name=name, how=found["how"], why=f"{found['why'].rstrip('.')}.", deeds=old
+        name=name, id=eid, how=found["how"], why=f"{found['why'].rstrip('.')}.", deeds=old
     )
-    return out, f"\n{told}"
+    return out, told

@@ -261,6 +261,7 @@ from aigm.pipeline.lore import (
     lore_change_deltas,
     pick_lore,
 )
+from aigm.pipeline.meetings import vessel_deltas
 from aigm.pipeline.minds import (
     EXTRACTOR_OUTPUT,
     knowledge_deltas,
@@ -282,6 +283,7 @@ from aigm.pipeline.orders import (
 )
 from aigm.pipeline.pace import pace_upkeep
 from aigm.pipeline.passages import (
+    helm_of,
     passage_lines,
     passages_brief,
     ship_weather,
@@ -516,6 +518,7 @@ from aigm.ruleset import (
     TYPED,
     Action,
     Boardings,
+    CaptainShips,
     CatchesUp,
     Choice,
     ClockUnit,
@@ -3526,6 +3529,8 @@ class TurnPipeline:
         most one call a turn, both by the game master (D-371, D-372). A failed call is logged
         with no text, and the next day tries again."""
         day, pcs = plan_day(state, self.ruleset.clock_units()), state.pcs(self.player_id)
+        ships = vessel_deltas(state, self.ruleset, day, self.prompts.captains)  # D-374
+        state = _apply_scene(self.ruleset, state, ships, turn, laid, dropped)
         begun, wanted = start_deltas(state, day)
         deltas: list[StateDelta] = []
         bad: list[tuple[object, str]] = []
@@ -3541,10 +3546,12 @@ class TurnPipeline:
             size = self.ruleset.clock_units()[-1].size
             story = story_and_turn(self.memory, turn - 1)[0]
             mix = play_mix(self.memory.recent_events(MIX_TURNS))
-            slots = development_slots(state, day, days, pcs, party, size, story, mix)
+            sea = isinstance(self.ruleset, CaptainShips)
+            sea = sea and helm_of(self.ruleset, state, self.atlas) is not None
+            slots = development_slots(state, day, days, pcs, party, size, story, mix, sea)
             template = self.prompts.developments
             text = self._prep_text(template, slots, DEVELOPMENTS_SCHEMA, turn, calls)
-            deltas, bad = development_deltas(text, state, day, days, pcs)
+            deltas, bad = development_deltas(text, state, day, days, pcs, sea)
         else:
             deltas = begun
         dropped += [DroppedDelta(row, why) for row, why in bad]

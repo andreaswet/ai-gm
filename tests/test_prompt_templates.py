@@ -143,6 +143,7 @@ SNAPSHOT_CASES = [
             "story": "They came by sea.",
             "near": "- beach: Beach, a place they use",
             "places": "beach, hills",
+            "sea": "And `at sea`, for `comes` alone: the heroes have a ship.",
             "mood": "- They are in beach.",
             "faces": "- cook: Hob, the cook",
             "coming": "(nobody)",

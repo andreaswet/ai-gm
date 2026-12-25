@@ -1,6 +1,6 @@
 """Ships in sight on the chart: where they are, what they want and how they move (D-248).
 
-A ship met at sea keeps ``sighted`` on its place: ``mind`` (see ``MINDS``), ``heading`` in
+A ship met at sea keeps ``sighted`` on its place: ``mind`` (see ``DOES``), ``heading`` in
 degrees, ``way`` (the points it sails until the next full hour of the clock), ``since`` (when
 it set out on it) and ``unit`` (see :class:`aigm.ruleset.Sails`). It chooses its way at every
 full hour from where both ships are then, so a voyage stopped in between changes nothing.
@@ -25,8 +25,14 @@ from aigm.rulesets.d20_dr.weather import Weather
 
 SIGHT, REACH = 15, 1
 """How far off a ship is lost from sight, and from where it has come up, in the map's unit."""
-DOES = {"hunts": "steers for {}", "runs": "runs from {}", "holds": "holds her course"}
-"""What each of ``MINDS`` looks like from the party's ship."""
+DOES = {
+    "hunts": "steers for {}",
+    "hails": "steers for {}",
+    "runs": "runs from {}",
+    "holds": "holds her course",
+}
+"""What each mind looks like from the party's ship. One that hails comes up to talk (D-374)."""
+CLOSES = ("hunts", "hails")
 _TURNS = (0, 45, -45, 90, -90, 135, -135, 180)
 """The headings a ship tries when land lies ahead, as degrees off the one it wants."""
 
@@ -98,7 +104,7 @@ class Other:
     def lie(self, clock: int, here: Point) -> tuple[int, int]:
         """Where it is seen from ``here`` and its heading, both in compass degrees."""
         spot = self.spot(clock)
-        heading = bearing(spot, here) if self.mind == "hunts" else self.heading
+        heading = bearing(spot, here) if self.mind in CLOSES else self.heading
         return round(bearing(here, spot)) % 360, round(heading) % 360
 
     def steer(
@@ -116,7 +122,7 @@ class Other:
             hexes = sky.hexes(hexes) if hexes and self.sails else hexes
             return round(hexes * sea.hex * self.unit[1] * (self.due - clock) / DAY)
 
-        if self.mind == "hunts":
+        if self.mind in CLOSES:
             way = by_water(chart, start, ahead)
             if len(way) > 1:
                 self.way = _first(way, run(compass(*way[:2])))

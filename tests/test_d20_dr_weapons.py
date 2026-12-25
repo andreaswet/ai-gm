@@ -67,6 +67,24 @@ def test_the_lowest_number_on_the_damage_die_leaves_a_wound_that_festers(rs):
         assert state["entities"]["foe"]["hp"] == left
 
 
+@pytest.mark.parametrize("first", ["pcs", "foes"])
+def test_a_wound_an_ally_gives_lasts_as_long_as_a_heros(rs, first):
+    state = _state(rs, weapon="Club", fight={"first": first})
+    state["entities"]["foe"]["attacks"] = [{"name": "Nothing", "damage": "0"}]
+    saw = [{"name": "Saw", "damage": "1", "on_hit": {"condition": "festering", "rounds": "2"}}]
+    state["entities"]["mate"] = {"name": "Mate", "kind": "character", ALLY: True, "attacks": saw}
+    state["entities"]["mate"].update({"hp": 5, "max_hp": 5})
+    state["scene"]["present"].append("mate")
+    told: list[str] = []
+    for n in range(5):
+        for phase in ("before", "after"):
+            dice = Script(15) if n == 0 and phase == "after" else Script()
+            done = _do(state, rs.resolve_attacks(WAIT, None, state, dice, phase))
+            told += [n for n in done.details.get("notes", ()) if "festering and loses" in n]
+        state["entities"]["mate"]["attacks"] = [{"name": "Nothing", "damage": "0"}]
+    assert len(told) == 2
+
+
 def test_a_condition_brings_down_a_foe_before_it_strikes(rs):
     state = _state(rs, weapon="Club")
     state["entities"]["foe"].update({"hp": 1, "effects": {"festering": 9}})

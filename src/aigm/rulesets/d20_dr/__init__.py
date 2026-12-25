@@ -2791,6 +2791,7 @@ class D20DR:
                 fight_now = targets.remember(fight_now, action, base, ids, here, down)
             if phase == "after" and not going:
                 led = any(sheet.awake(changes[pc], changes.clock) for pc in here)
+                changes.acted = _acted_before(state, action)
                 attacks += self._allies_strike(changes, ground, [f.id for f in foes], dice, led)
                 fight_now = targets.struck_back(fight_now, changes)
                 fight_now = bouts.set_on(fight_now, changes.blows)

@@ -126,7 +126,7 @@ def test_luck_and_a_leaders_words_can_both_go_into_one_roll(rs):  # noqa: F811
     swing = Action("attack", "mate", {"target": "foe"}, (Foe("foe"),))
     done = rs.resolve(swing, state, Script(6))
     offered = [(c.id, c.hint) for c in rs.choices(swing, done, state)]
-    assert offered[0] == ("inspired", "Once this fight. Fails unless you spend luck too.")
+    assert offered[0] == ("inspired", "Once this fight. Needs luck too.")
     short = rs.choose(swing, done, Pick("inspired"), state, Script())
     assert short.summary == "Mate attacks Foe: miss. Mate adds 3: not enough"
     for pick in (Pick("luck", "dr"), Pick("inspired")):

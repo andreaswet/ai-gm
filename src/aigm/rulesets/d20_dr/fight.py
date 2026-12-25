@@ -48,6 +48,8 @@ class Overrides:
     no_fumble: bool = False
     inspired: bool = False
     """Add what a leader's words gave them (D-366)."""
+    helped: tuple[list, ...] = ()
+    """Prayers said for this roll: the name, what it adds and what it does to the DR (D-370)."""
 
 
 @dataclass
@@ -68,6 +70,8 @@ class Strike:
     """It hit without a roll."""
     added: int = 0
     """How much of the modifier a leader's words gave."""
+    helped: tuple[list, ...] = ()
+    """The prayers in this roll, as in :class:`Overrides`."""
     crit_from: int = 20
     fumbles: bool = True
     ability: str = "strength"
@@ -416,6 +420,10 @@ def test(
     if over.dr_shift:
         dr -= over.dr_shift
         rows.append(["Luck", f"DR -{over.dr_shift}"])
+    for name, plus, shift in over.helped:
+        modifier, dr = modifier + plus, dr + shift
+        if plus or shift:
+            rows.append([name, f"+{plus}" if plus else f"DR {shift:+d}"])
     heart = sheet.inspired(char)
     added = heart if over.inspired else 0
     if over.d20 is None:
@@ -439,7 +447,7 @@ def test(
         changes.set(eid, sheet.INSPIRED, 0)
     modifier += added
     strike = Strike(d20, modifier, dr, hit, crit, fumble, rows=rows, crit_from=crit_from)
-    strike.added = added
+    strike.added, strike.helped = added, over.helped
     return strike
 
 
@@ -846,6 +854,9 @@ class Defence:
     luck: bool = False
     hat: bool = False
     inspired: bool = False
+    d20: int | None = None
+    """The roll a prayer was said for, already made."""
+    helped: tuple[list, ...] = ()
 
 
 def defend(
@@ -863,7 +874,8 @@ def defend(
     rows: list[list[str]] = []
     dr = changes[foe].get("dr_to_defend")
     dr = dr if type(dr) is int else pack.normal_dr
-    over = Overrides(inspired=spend is not None and spend.inspired)
+    spend = spend or Defence()
+    over = Overrides(d20=spend.d20, inspired=spend.inspired, helped=spend.helped)
     strike = test(pack, changes, defender, "defence", dr, dice, rows, over, other=foe)
     bonus = boost(pack, changes[foe], changes.clock, "damage")  # before a fragile one ends
     break_fragile(pack, changes, foe)  # attacking ends it, hit or miss
@@ -877,6 +889,8 @@ def defend(
     }
     if strike.added:
         row["defence"]["inspired"] = strike.added
+    if strike.helped:
+        row["defence"]["helped"] = list(strike.helped)
     if strike.hit:
         return row, strike
     name = changes.name(defender)
@@ -891,12 +905,12 @@ def defend(
     hat = worn_hat(pack, changes[defender])
     if hat is not None and hat.soak:
         damage = max(0, damage - hat.soak)
-    ignored = spend is not None and spend.hat and hat is not None and hat.breakable
+    ignored = spend.hat and hat is not None and hat.breakable
     if ignored and hat is not None:
         damage = 0
         changes.set(defender, "hat_broken", True)
         changes.notes.append(f"{name}'s {hat.name} takes the blow and breaks.")
-    if spend is not None and spend.luck and luck.of(changes[defender]) > 0:
+    if spend.luck and luck.of(changes[defender]) > 0:
         (cut,) = dice.roll(1, LUCK_CUT, label=f"{name} luck")
         damage = max(0, damage - cut)
         changes.notes.append(f"{name} spends luck to take {cut} off the hit.")

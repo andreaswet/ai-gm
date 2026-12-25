@@ -46,6 +46,8 @@ Each relic, ritual and mishap does one thing (``effect``), with its numbers:
   side until the next dawn. They take orders as the caster's companions and attack with
   their sheet's first attack.
 - ``wind``: in a sea fight the wind turns to blow from the side the caster asks for.
+- ``aid`` (a prayer only, D-370): said after a roll, without an action. ``roll`` is added to
+  any test or attack by a hero there, or a negative ``amount`` lowers the DR of one defence.
 
 ``spirit = true`` adds the caster's Spirit to ``roll``. ``target`` is ``self``, ``one``
 (the default), ``many`` (up to ``most``), ``foes`` (every foe of the fight going on) or
@@ -86,11 +88,12 @@ KINDS = (
     "summon",
     "supply",
     "wind",
+    "aid",
 )
 UNITS = {"rounds": 1, "minutes": 10, "ten minutes": 100, "hours": 600, "days": 14_400}
 TARGETS = ("self", "one", "many", "foes", "random")
 PERIODS = ("", "night", "hour", "day")
-SELF_KINDS = ("self_harm", "forget", "learn", "raise", "summon", "wind")
+SELF_KINDS = ("self_harm", "forget", "learn", "raise", "summon", "wind", "aid")
 
 
 @dataclass(frozen=True)
@@ -191,6 +194,12 @@ def _effect(
         raise ValueError(f"{where}: summon needs a foe kind from [foes], not {foe!r}")
     if row["effect"] == "harm" and target == "random":  # it may pick someone with no HP yet
         raise ValueError(f"{where}: harm needs a target the caster names")
+    if row["effect"] == "aid":
+        shift = row.get("amount", 0)
+        if not where.startswith("prayers.") or ("roll" in row) == (shift != 0):
+            raise ValueError(f"{where}: an aid is a prayer with either a roll or an amount")
+        if type(shift) is int and shift > 0:
+            raise ValueError(f"{where}: an aid's amount lowers a DR, so it is below 0")
     if row["effect"] == "boost" and (not abilities or "roll" not in row):
         raise ValueError(f"{where}: a boost needs abilities and a roll for how long")
     if row.get("per", "") not in PERIODS:

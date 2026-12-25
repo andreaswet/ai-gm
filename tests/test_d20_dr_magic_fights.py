@@ -133,10 +133,10 @@ def test_spare_hp_say_what_they_took(rs):
 @pytest.mark.parametrize(("condition", "d20"), [("cursed", 18), ("unseen", 8)])
 def test_the_defence_preview_counts_conditions_like_the_real_roll(rs, condition, d20):
     changes = Changes(_state(rs, ann={"effects": {condition: 5}}))
-    peek = rs._would_defend(changes, "ann", "rat", Script(d20))
+    peek = rs._next_defence(changes, "ann", "rat", Script(d20))
     bite = FoeAttack("Bite", Roll(1, 2))
     _, strike = fight.defend(rs.pack, changes, "ann", "rat", bite, Script(d20, 1), None)
-    assert peek == strike.hit
+    assert (peek.hit, peek.dr) == (strike.hit, strike.dr)
 
 
 def test_an_unseen_foe_is_seen_after_attacking_even_when_it_misses(rs):

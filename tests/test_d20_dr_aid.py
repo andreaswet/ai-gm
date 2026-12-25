@@ -104,13 +104,16 @@ def test_it_goes_together_with_luck_and_is_said_once(rs):
     assert ("Steady hand", "+2") in rs.roll_cards(done)[0].parts[0].lines
 
 
-def test_two_prayers_count_together_only_when_both_can_be_said(tmp_path):
+def test_two_prayers_are_not_reckoned_together(tmp_path):
     rs = _pack(tmp_path, ROWS + '[prayers."Third"]\neffect = "aid"\nroll = "d4"\n')
-    for left, offered in ((2, [STEADY, "aid:ann:Third"]), (1, [])):
-        state = _state(rs, left=left)
-        state["entities"]["ann"]["prayers"].append("Third")
-        done = rs.resolve(SWING, state, Script(6))  # six short
-        assert [c[0] for c in _offers(rs, SWING, done, state)] == offered
+    state = _state(rs)
+    state["entities"]["ann"]["prayers"].append("Third")
+    done = rs.resolve(SWING, state, Script(6))  # six short
+    assert rs.choices(SWING, done, state) == []
+    done = rs.resolve(SWING, state, Script(8))  # four short: each could be enough
+    assert [c[0] for c in _offers(rs, SWING, done, state)] == [STEADY, "aid:ann:Third"]
+    done = rs.choose(SWING, done, Pick(STEADY), state, Script(1))
+    assert [c[0] for c in _offers(rs, SWING, done, state)] == ["aid:ann:Third"]
 
 
 def test_another_hero_there_can_say_it(rs):

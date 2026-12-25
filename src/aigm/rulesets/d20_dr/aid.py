@@ -55,19 +55,6 @@ def known(
     return out
 
 
-def together(aids: Collection[Aid], said: Aid | None = None) -> int:
-    """The most these can add to a roll, with the prayers their speakers have left today, after
-    ``said``."""
-    most = 0
-    for by in {a.by for a in aids}:
-        mine = sorted((a.die for a in aids if a.by == by and a != said), reverse=True)
-        left = next(a.left for a in aids if a.by == by)
-        if left is not None:
-            mine = mine[: max(0, left - (said is not None and said.by == by))]
-        most += sum(mine)
-    return most
-
-
 def choice(aid: Aid, who: str, roller: str, hint: str, phase: str = "") -> Choice:
     says = f"Pray {aid.name}" if aid.by == roller else f"{who} prays {aid.name}"
     if aid.left == 0:

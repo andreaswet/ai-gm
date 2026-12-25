@@ -71,6 +71,17 @@ def is_dark(clock: int, units: tuple[ClockUnit, ...]) -> bool | None:
     return units[-2].names[part[0] - 1] in units[-2].dark
 
 
+def daylight(clock: int, units: tuple[ClockUnit, ...]) -> str:
+    """The light outdoors: "day", "night", or "dusk" for an hour on either side of nightfall
+    and of daybreak. Always "day" on a clock that doesn't tell (D-347)."""
+    if is_dark(clock, units) is None:
+        return "day"
+    hour = units[-1].size // 24
+    if is_dark(clock - hour, units) != is_dark(clock + hour, units):
+        return "dusk"
+    return "night" if is_dark(clock, units) else "day"
+
+
 def span(amount: int, units: tuple[ClockUnit, ...]) -> str:
     """A length of time in whole hours, or in days when it is long: "2 hours"."""
     sizes = {unit.name: unit.size for unit in units}

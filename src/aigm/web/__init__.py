@@ -891,6 +891,12 @@ def create_app(
         with open_campaign(existing_campaign_path(name)) as session:
             return JSONResponse(session.fight_data(since, actor))
 
+    @app.get("/campaigns/{name}/scene")
+    def scene(name: str) -> Response:
+        """Where the party is and who is there as data for a 3D view (D-347)."""
+        with open_campaign(existing_campaign_path(name)) as session:
+            return JSONResponse(session.scene_data())
+
     def fight_page(
         request: Request,
         name: str,

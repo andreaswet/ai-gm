@@ -345,6 +345,9 @@ def test_the_web_app_sends_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
         token = re.search(r'name="csrf" value="([^"]+)"', client.get("/login").text).group(1)
         client.post("/login", data={"password": "pw", "csrf": token})
         start = client.get(url).json()
+        now = client.get("/campaigns/duel/scene").json()
+        assert now["fight"] and now["scene"] == start["scene"]
+        assert {p["id"] for p in now["people"]} == {f["id"] for f in start["figures"]}
         assert start["turn"] == 0 and start["events"] == [] and start["actor"] == "player"
         _play(session, "attack", "orc")
         _play(session, "hold")

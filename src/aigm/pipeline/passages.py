@@ -31,6 +31,14 @@ def helm_of(ruleset: Ruleset, state: GameState, atlas: Atlas | None) -> Helm | N
     return ruleset.helm(state.to_json())
 
 
+def ship_weather(ruleset: Ruleset, state: GameState, atlas: Atlas | None, seed: int) -> str:
+    """The day's weather where the party has a ship on a chart, which comes before the
+    land's (D-285); else empty."""
+    if isinstance(ruleset, Sails) and helm_of(ruleset, state, atlas):
+        return ruleset.weather(state.to_json(), seed)
+    return ""
+
+
 def berth(state: GameState, atlas: Atlas, place_id: str) -> tuple[WorldMap, Point] | None:
     """Where a ship lies when it is at a place: the water nearest to it on the chart. A
     place's exact spot is its pack position on the map picture, else the middle of its hex."""

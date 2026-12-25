@@ -189,12 +189,16 @@
 /* A result: the total on a six-sided plate, then the test and how it went, on one line. */
 .stage .slip-box { display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: .6rem; margin-block-start: .35rem; }
 .stage .margin-note .roll-slip { display: flex; flex-wrap: wrap; gap: 0 .9rem; inline-size: auto; margin: 0; padding: 0; border: 0; background: none; font-size: 1.03rem; line-height: 1.35; }
-.stage .roll-slip .roll-test { display: flex; flex-wrap: wrap; gap: 0 .4em; color: var(--muted); }
-.stage .roll-slip .roll-test dd:last-child { order: -1; } /* how it went comes first */
+/* Label and text run on as one line of words, so neither waits for a line of its own. */
+.stage .margin-note .roll-slip :is(dt, dd) { display: inline; margin: 0; }
+.stage .roll-slip .roll-test { display: block; color: var(--muted); }
 .stage .roll-slip .roll-test dt { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
-.stage .roll-slip .roll-test dd:has(+ dt + dd + dt)::after { content: " ·"; }
+.stage .roll-slip .roll-test dd:has(+ dt + dd):not(:has(strong))::after { content: "\a0· "; } /* the dot stays with the words before it */
 .stage .roll-slip strong, .stage .roll-slip dt { color: var(--ink); font-weight: 600; }
-.stage .roll-slip .attack-row { gap: .5rem; margin: 0; padding: 0; border: 0; }
+/* How an attack went stays on the line of the last name: the template leaves no space between them. */
+.stage .roll-slip .attack-row { display: block; margin: 0; padding: 0; border: 0; }
+.stage .roll-slip .attack-row dd { margin-inline-start: .5rem; }
+.stage .roll-slip .attack-row dd:has(.dmg, .no-dmg) { white-space: nowrap; }
 .stage .roll-slip strong.miss { color: var(--muted); }
 .stage .roll-slip .dmg { color: var(--bad); }
 .stage .dice-link { display: grid; place-items: center; flex: none; min-inline-size: 2.75rem; min-block-size: 2.75rem; margin: 0 -.35rem 0 -.35rem; padding: 0; color: var(--red); }

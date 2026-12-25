@@ -172,7 +172,7 @@
 .f3-float { color: var(--ink); font: 400 2.6rem/1 var(--display); text-shadow: var(--scene-ink); }
 .f3-float.hurts { color: var(--bad); }
 
-.edge-name, .tool-name { padding: .1rem .9rem .15rem; background: linear-gradient(90deg, transparent, var(--glass-edge) .9rem calc(100% - .9rem), transparent); font: 500 1.05rem/1.5 var(--serif); }
+.edge-name, .edge-told, .tool-name { padding: .1rem .9rem .15rem; background: linear-gradient(90deg, transparent, var(--glass-edge) .9rem calc(100% - .9rem), transparent); font: 500 1.05rem/1.5 var(--serif); }
 @media (hover: none) {
   .edge-name, .tool-name { padding-inline: 0; font-size: .9rem; }
   .edge-name { background: var(--glass-edge); }

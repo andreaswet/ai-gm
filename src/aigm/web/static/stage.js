@@ -173,6 +173,9 @@ for (const kind of ["pointerover", "focusin"]) {
     const at = event.target.closest?.(".act-plate, .dial, .turn-order li");
     const line = at?.querySelector(".plate-line, .edge-name");
     if (line) clear(line);
+    // A finger's tap, or a screen too narrow for labels: what they say stands below the strip.
+    const name = event.target.closest?.(".turn-order li, .party-ship")?.querySelector(".edge-name");
+    document.querySelector(".edge-told")?.replaceChildren(...(name?.cloneNode(true).childNodes ?? []));
   });
 }
 

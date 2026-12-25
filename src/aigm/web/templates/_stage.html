@@ -75,7 +75,7 @@
       <span class="ship-mark" aria-hidden="true">{{ sea.markers|selectattr("id", "equalto", row.id)|map(attribute="mark")|first }}</span>
       <meter min="0" max="{{ row.bar.maximum }}" value="{{ row.bar.current }}" aria-hidden="true"></meter>
       {% if row.state %}<span class="ship-state">{{ row.state|capitalize }}</span>{% endif %}
-      <span class="edge-name">{{ row.name }}<span class="edge-role">{{ row.bar.current }} / {{ row.bar.maximum }} {{ row.bar.label }}{% if row.detail %}, {{ row.detail }}{% endif %}</span></span>
+      <span class="edge-name">{{ row.name }}<span class="edge-role">{{ row.bar.current }} / {{ row.bar.maximum }} {{ row.bar.label }}{% if row.state %}<span class="told-state">, {{ row.state }}</span>{% endif %}{% if row.detail %}, {{ row.detail }}{% endif %}</span></span>
     </li>
     {% endfor %}
   </ol>
@@ -113,6 +113,8 @@
     {% endif %}
   </div>
   {% endif %}
+  {# On a touchscreen: what the label of the ship or fighter tapped says. #}
+  {% if in_fight %}<p class="edge-told" aria-hidden="true"></p>{% endif %}
   <div class="world-foot">
     {% if heroes or sea_svg %}
     <ul class="party-row" aria-label="Your party">{% if sea_svg %}{{ flagship(panel.rows[0]) }}{% endif %}{% for entity in heroes %}{{ hero(entity, entity.id in party_ids) }}{% endfor %}</ul>

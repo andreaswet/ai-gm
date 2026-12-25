@@ -139,8 +139,14 @@
 .turn-order meter { position: absolute; z-index: 1; inset: auto .1rem -.15rem; inline-size: calc(100% - .2rem); block-size: .4rem; }
 .turn-order .edge-name { inset-block: calc(100% + 1rem) auto; transform: none; translate: -50%; }
 .turn-order .edge-role { display: block; }
+.turn-order .told-state, .edge-told { display: none; }
 .turn-order .down > :not(.edge-name, .ship-state) { opacity: .5; }
 .turn-order:has(.ship-state) .edge-name { inset-block-start: calc(100% + 2.5rem); } /* under the words */
+@media (hover: none), (max-width: 63.99rem) {
+  .edge-told:not(:empty) { position: absolute; z-index: 2; inset: 4.6rem 1rem auto; display: block; inline-size: fit-content; margin: 0 auto; text-align: center; pointer-events: none; }
+  .edge-told > .edge-role { display: block; }
+  .turn-order:has(.ship-state) ~ .edge-told { inset-block-start: 6.2rem; }
+}
 
 /* The bar stands in the middle of the world, or under the party when both don't fit in a row. */
 .world-foot:has(.action-bar) { display: flex; flex-wrap: wrap; gap: .9rem 1.5rem; }
@@ -322,6 +328,8 @@
   :is(#fight3d, .at-sea) .pane { flex: 1 1 48%; }
   .world .turn-order { inset-inline: 0 3.5rem; translate: none; justify-content: safe center; inline-size: auto; max-inline-size: none; padding-inline: 1rem; overflow-x: auto; }
   .turn-order .edge-name { display: none; }
+  .turn-order:has(.ship-state) { padding-block-end: 2.6rem; }
+  .world:has(.ship-state) .sea-svg { --above: 6.2rem; }
   .at-sea .turn-order { background: none; }
   .at-sea .turn-order:has(> :nth-child(4)) { inset-inline: 0 3.5rem; max-inline-size: none; }
   .sea-svg { --above: 4.5rem; --below: calc(var(--foot, 9rem) + .8rem); inset-inline-start: .6rem; inline-size: calc(100% - 1.2rem); }

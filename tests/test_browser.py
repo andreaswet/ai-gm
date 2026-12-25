@@ -788,6 +788,8 @@ def test_the_binnacle_while_exploring(server: str, browser: object, size: str) -
 def test_a_sea_fight_on_the_binnacle(server: str, browser: object, size: str) -> None:
     """The picture frames the ships clear of what lies over it, a line shows what a press aims
     at, and the ships sail to where a round took them (D-295, D-354)."""
+    from playwright.sync_api import expect
+
     width, height = SIZES[size]
     page = browser.new_page(viewport={"width": width, "height": height})
     watch = Watch(page)
@@ -808,6 +810,11 @@ def test_a_sea_fight_on_the_binnacle(server: str, browser: object, size: str) ->
     page.locator(".f3-pick[open] button", has_text="The Heron").focus()
     assert aim.is_visible() and page.locator(".aimed").get_attribute("data-ship") == "heron"
     _shot(page, size, "sea-fight")
+
+    page.locator(".turn-order li", has_text="The Raven").hover()  # a finger's tap does the same
+    label = ".edge-told" if size == "phone" else ".turn-order li:hover .edge-name"
+    expect(page.locator(label)).to_contain_text("hull, ")
+    expect(page.locator(label)).to_be_visible()
 
     lies = page.locator(".ours").get_attribute("data-at")
     page.locator(".f3-pick[open] button", has_text="The Heron").click()

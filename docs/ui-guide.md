@@ -193,7 +193,8 @@ characters.
 - Each hull shows once: the party's ship stands before its crew with hers, and the enemies are the
   strip at the top, nearest first, with the same letters. A word that always shows says who is
   derelict, has surrendered or lies at anchor; how far off she is, on which side and whether
-  "guns bear" shows when pointed at, and so does "Fights worse: …" on the party's ship.
+  "guns bear" shows when pointed at, and so does "Fights worse: …" on the party's ship. On a
+  touchscreen a tap says it in a line below the strip, as in a land fight.
 - The bar has at most six actions, each a whole round, so there is no End turn: Broadside, Close
   in, Board and Ram, then Repair and Break away. Only the first two carry a number, the chance to
   hit. A line on the water runs to the ship that a press pointed at is aimed at. A click on the

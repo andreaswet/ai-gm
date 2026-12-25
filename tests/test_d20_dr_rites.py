@@ -98,6 +98,9 @@ def test_a_light_falls_on_every_attack_where_it_is_once(rs):
 def test_a_name_far_away_tests_or_dies_in_time(rs):
     state = _state(rs, rituals=["Inked name"])
     state["scene"]["present"] = ["ann"]
+    with pytest.raises(IntentError, match="met"):  # a person the setting has, not met yet
+        _cast(rs, state, "Inked name", targets=["rat"])
+    state["entities"]["rat"]["last_place"] = "deck"
     saved = _cast(rs, state, "Inked name", 2, 12, targets=["rat"])
     assert "Rat resists (12 against DR 12)." in _notes(saved)
     done = _cast(rs, state, "Inked name", 2, 11, targets=["rat"])

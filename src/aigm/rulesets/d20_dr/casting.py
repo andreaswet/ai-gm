@@ -17,6 +17,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 from aigm.core.delta import SCENE_TARGET
+from aigm.core.state import LAST_PLACE
 from aigm.dice import Dice
 from aigm.ruleset import JSON, IntentError, StateDelta
 from aigm.rulesets.d20_dr import defeat, effects, features, fight, rites, sheet
@@ -100,7 +101,7 @@ def _targets(
         return _suited(effect, changes, others)
     raw = named(params)
     if effect.met:
-        if not raw or any(not isinstance(t, str) or t not in changes for t in raw):
+        if not raw or any(t not in here and not _met(changes, t) for t in raw):
             raise IntentError("name someone the party has met (targets)")
     elif not raw or any(t not in here for t in raw):
         raise IntentError("name the target(s) here (targets)")
@@ -116,6 +117,11 @@ def _targets(
         if why := _unsuited(effect, changes, str(target)):
             raise IntentError(why)
     return [str(t) for t in raw]
+
+
+def _met(changes: Changes, target: object) -> bool:
+    """Code keeps a last known place for everyone who has been in a scene with the party."""
+    return isinstance(target, str) and target in changes and bool(changes[target].get(LAST_PLACE))
 
 
 def _creature(char: JSON) -> bool:

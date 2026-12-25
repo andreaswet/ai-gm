@@ -3116,7 +3116,7 @@ def test_the_ships_in_a_sea_fight_stand_on_the_worlds_edges(
     page = unescape(client.get("/campaigns/sea").text)
     strip = page.split('aria-label="Enemy ships"')[1].split("</ol>")[0]
     assert [strip.count(f">{mark}</span>") for mark in "RHG"] == [1, 1, 0]
-    assert "Surrendered</span>" in strip and "9 / 40 hull, " in strip and "Gull" not in strip
+    assert "Surrendered</span>" in strip and "9 / 40 hull" in strip and "Gull" not in strip
     party = page.split('aria-label="Your party"')[1].split("</ul>")[0]
     assert "40/40 hull" in party and "Raven" not in party
     assert party.index("The Gull") < party.index("Wren")

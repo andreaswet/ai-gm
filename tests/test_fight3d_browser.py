@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
-from fights3d import duel, finished_place, stand_in
+from fights3d import SHORE, duel, finished_place, stand_in
 from test_browser import PASSWORD, Watch, _shot, browser, serving  # noqa: F401
 
 from aigm.core.board import parse_square
@@ -72,6 +72,7 @@ def real_fights(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
         duel(folder, f"{ruleset}-touch", ruleset, hp=40)
     duel(folder, "d20-place", "d20", hp=40, setting="forest-road")
     finished_place(folder, "forest-road", "forest_road")
+    duel(folder, "d20-shore", "d20", hp=40, grid=SHORE)
     with _server(folder, BUILT) as address:
         yield address
 
@@ -688,6 +689,27 @@ def test_a_fight_stands_in_its_finished_place(real_page: object) -> None:
     page.mouse.click(*_find(page, "C1"))
     page.wait_for_function("document.querySelector('#f3-said').textContent.includes('on C1')")
     _shot(page, "desktop", "fight3d-real-place")
+
+
+@real
+def test_water_lies_in_the_squares_that_have_some(real_page: object) -> None:
+    page = real_page
+    page.emulate_media(reduced_motion="reduce")
+    _open(page, "d20-shore")
+    sand, sea = _find(page, "C2"), _find(page, "F2")
+    page.mouse.move(5, 5)  # the square pointed at is marked
+    page.wait_for_timeout(500)
+    (red, _, blue), (sea_red, _, sea_blue) = _colour(page, sand), _colour(page, sea)
+    assert red / blue > 1.5 * sea_red / sea_blue
+    waves = {"x": 640, "y": 20, "width": 200, "height": 120}
+    still = page.screenshot(clip=waves)
+    page.wait_for_timeout(1000)
+    assert page.screenshot(clip=waves) == still  # for who asked for less motion
+    page.mouse.click(*_find(page, "E1"))  # and one can wade there
+    page.wait_for_function("document.querySelector('#f3-said').textContent.includes('on E1')")
+    page.wait_for_function(IDLE)
+    _find(page, "E1", "player", {"player": "E1"})  # where the mouse still finds her
+    _shot(page, "desktop", "fight3d-real-shore")
 
 
 def _fingers(page: object, *ways: tuple[tuple[float, float], tuple[float, float]]) -> None:

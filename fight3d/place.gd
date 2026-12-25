@@ -14,8 +14,9 @@ const KINDS := {
 	"flame": preload("res://surfaces/flame.gdshader"),
 	"lamp_glass": preload("res://surfaces/lamp_glass.gdshader"),
 	"window": preload("res://surfaces/window.gdshader"),
+	"water": preload("res://surfaces/water.gdshader"),
 }
-const BURNING := ["flame", "lamp_glass", "window"]  ## They stand in no lamp's way, nor in the sun's.
+const CLEAR := ["flame", "lamp_glass", "window", "water"]  ## They stand in no lamp's way, nor in the sun's.
 const HALO := preload("res://surfaces/halo.gdshader")
 const MOST_LAMPS := 24  ## The nearest ones light a board; each costs time at every corner of every shape.
 const FILE := "/place.zip"  ## Where the page puts it.
@@ -74,7 +75,7 @@ func _draw() -> void:
 		var shape := MeshInstance3D.new()
 		shape.mesh = load(FOLDER + "shapes/" + file)
 		shape.material_override = paints[called]
-		if _about.looks.get(called, {}).get("kind") in BURNING:
+		if _about.looks.get(called, {}).get("kind") in CLEAR:
 			shape.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(shape)
 	_draw_halos()
@@ -109,6 +110,7 @@ func _draw_halos() -> void:
 func _paint(look: Dictionary) -> ShaderMaterial:
 	var out := ShaderMaterial.new()
 	out.shader = KINDS[look.get("kind", "solid")]
+	out.render_priority = -1 if look.get("kind") == "water" else 0  # what is marked on the squares is drawn over it
 	var types := {}
 	for setting in out.shader.get_shader_uniform_list():
 		types[setting.name] = setting.type

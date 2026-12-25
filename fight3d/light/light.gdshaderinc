@@ -19,7 +19,10 @@ global uniform vec4 light_grade;  // exposure, contrast, richness of colour, ric
 global uniform sampler2D light_lamps_at : filter_nearest, repeat_disable;  // a column for each lamp: its place and strength, and its colour
 global uniform int light_lamps_count;
 global uniform float light_lamps;  // how bright they are at this hour
+global uniform float light_moves;  // 0 for a player who asked for less motion, otherwise 1
 global uniform float light_known;  // of the light worked out beforehand: 0 the day's, 1 the night's
+
+#define NOW (TIME * light_moves)
 
 vec3 to_real(vec3 c) {
 	return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
@@ -59,7 +62,7 @@ float _cloud(vec2 p) {
 
 /// How much of the sun the clouds let through at a place in the world.
 float through_clouds(vec3 place) {
-	vec2 p = (place.xz - light_sun.xz * place.y / max(light_sun.y, 0.2)) / 17.0 + TIME * 0.012;
+	vec2 p = (place.xz - light_sun.xz * place.y / max(light_sun.y, 0.2)) / 17.0 + NOW * 0.012;
 	float thick = _cloud(p) * 0.65 + _cloud(p * 2.3 + 7.0) * 0.35;
 	return 1.0 - light_sun.w * smoothstep(0.42, 0.68, thick);
 }
@@ -88,6 +91,11 @@ vec3 graded(vec3 c) {
 		c = mix(vec3(kept), c, 1.0 / (0.15 * (peak - kept) + 1.0));
 	}
 	return c;
+}
+
+/// Back from the graded colour to light, nearly, for what is seen through water.
+vec3 ungraded(vec3 c) {
+	return 0.18 * pow(max(c, vec3(0.0)) / 0.18, vec3(1.0 / light_grade.y)) / light_grade.x;
 }
 
 /// Hides the steps between one screen colour and the next in skies and haze.

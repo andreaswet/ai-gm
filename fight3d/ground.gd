@@ -6,6 +6,7 @@ const Builder := preload("res://builder.gd")
 const Shapes := preload("res://shapes.gd")
 const PAINT := preload("res://ground.gdshader")
 const PAINT_BEFORE := preload("res://light/ground_before.gdshader")
+const WATER := preload("res://surfaces/water.gdshader")
 
 const SIDE := 1.5  ## A square's side in metres (D-236). A level is half of it (D-239).
 const LEVEL := SIDE / 2.0
@@ -13,6 +14,12 @@ const CELLS := 4  ## Cells of the ground's mesh along a square's side.
 const LIFT := 0.04  ## The lines between squares above ground a place draws, so that they show.
 const RIM := 5  ## Squares of ground past the board's edge, fading away.
 const NONE := Vector3i(-1, -1, -1)
+const DROP := 0.15  ## How far a square's water lies below the square itself.
+const DEEP := [0.7, 1.2, 1.9, 2.8]  ## How deep it is one square from the shore, two, and so on.
+const WADE := 1.2  ## Nobody sinks deeper than this: they swim.
+const SALT := ["sand", "beach", "island", "sea", "reef", "deck"]  ## Ground that says that the water is the sea.
+const RIVER_BED := Color("8a8068")
+const RIVER := {"absorb": Vector3(0.75, 0.32, 0.55), "body": Color("41543a"), "murk": 0.75, "swell": 0.25, "foam_much": 0.4}
 
 const COLOURS := {
 	"sand": Color("d3b983"), "beach": Color("d3b983"), "island": Color("d3b983"),
@@ -32,7 +39,8 @@ var map := {}
 var columns := 0
 var rows := 0
 
-var _heights := PackedFloat32Array()  # at the corners of the mesh's cells
+var _heights := PackedFloat32Array()  # at the corners of the mesh's cells, of the water where there is some
+var _depths := PackedFloat32Array()  # and how far below that the bottom is
 var _across := 0  # corners along x
 var _floors: Array[Node3D] = []
 var _glass: StandardMaterial3D
@@ -85,12 +93,24 @@ func top(square: Vector3i) -> float:
 
 ## The height of the lowest floor's ground at any point, as it is drawn.
 func height_at(x: float, z: float) -> float:
+	return _between(_heights, x, z)
+
+
+## How deep somebody at this place stands in water.
+func depth_at(spot: Vector3) -> float:
+	if _heights.is_empty() or spot.y > height_at(spot.x, spot.z) + 0.3:  # nothing yet, or on a bridge
+		return 0.0
+	return minf(_between(_depths, spot.x, spot.z), WADE)
+
+
+## What these numbers for the mesh's corners come to at a point between them.
+func _between(what: PackedFloat32Array, x: float, z: float) -> float:
 	var u := clampf((x / SIDE + RIM) * CELLS, 0.0, _across - 1.001)
-	var down := _heights.size() / float(_across)
+	var down := what.size() / float(_across)
 	var v := clampf((z / SIDE + RIM) * CELLS, 0.0, down - 1.001)
 	var at := int(v) * _across + int(u)
-	var near := lerpf(_heights[at], _heights[at + 1], fmod(u, 1.0))
-	var far := lerpf(_heights[at + _across], _heights[at + _across + 1], fmod(u, 1.0))
+	var near := lerpf(what[at], what[at + 1], fmod(u, 1.0))
+	var far := lerpf(what[at + _across], what[at + _across + 1], fmod(u, 1.0))
 	return lerpf(near, far, fmod(v, 1.0))
 
 
@@ -170,6 +190,10 @@ func build(fresh: Dictionary, setting: String, model: PackedFloat32Array) -> voi
 	if model:
 		_across = (columns + 2 * RIM) * CELLS + 1
 		_heights = model
+		_depths.resize(model.size())
+		for at in model.size():  # a place's water lies at 0
+			_depths[at] = maxf(-model[at], 0.0)
+			_heights[at] = maxf(model[at], 0.0)
 		_lines()
 		return
 	_floors[0].add_child(_land())
@@ -212,68 +236,156 @@ func _wet(square: Vector3i) -> bool:
 
 
 ## The lowest floor's ground as one mesh: flat in the middle of each square, sloping to its
-## neighbours, and going on past the rim into the dark.
-func _land() -> MeshInstance3D:
+## neighbours along a line that wanders a little, and going on past the rim into the dark.
+func _land() -> Node3D:
 	_across = (columns + 2 * RIM) * CELLS + 1
 	var down := (rows + 2 * RIM) * CELLS + 1
 	var high := PackedFloat32Array()
+	var deep := _deep()
 	var tint: Array[Color] = []
 	for row in rows:
 		for column in columns:
 			var square := Vector3i(column, row, 0)
-			high.append(top(square) - (0.18 if _wet(square) else 0.0))
-			tint.append(_colour(square))
+			high.append(top(square) - (DROP if _wet(square) else 0.0))
+			tint.append(_bed(square) if deep[row * columns + column] else _colour(square))
+	var wander := FastNoiseLite.new()
+	wander.frequency = 0.45
 	_heights.resize(_across * down)
+	_depths.resize(_across * down)
 	var points := PackedVector3Array()
 	var colours := PackedColorArray()
-	points.resize(_across * down)
-	colours.resize(_across * down)
+	var levels := PackedFloat32Array()  # of the water here, or too low to be there
 	for v in down:
-		var z := v / float(CELLS) - RIM
-		var r := floori(z - 0.5)
-		var by := smoothstep(0.3, 0.7, z - 0.5 - r)
-		var upper := clampi(r, 0, rows - 1) * columns
-		var lower := clampi(r + 1, 0, rows - 1) * columns
 		for u in _across:
 			var x := u / float(CELLS) - RIM
-			var c := floori(x - 0.5)
-			var bx := smoothstep(0.3, 0.7, x - 0.5 - c)
-			var left := clampi(c, 0, columns - 1)
-			var right := clampi(c + 1, 0, columns - 1)
-			var y := lerpf(lerpf(high[upper + left], high[upper + right], bx), lerpf(high[lower + left], high[lower + right], bx), by)
-			var colour := tint[upper + left].lerp(tint[upper + right], bx).lerp(tint[lower + left].lerp(tint[lower + right], bx), by)
+			var z := v / float(CELLS) - RIM
+			var c := x - 0.5 + 0.2 * wander.get_noise_2d(x, z)
+			var r := z - 0.5 + 0.2 * wander.get_noise_2d(x + 50.0, z)
+			var fx := c - floorf(c)
+			var fz := r - floorf(r)
+			var bx := smoothstep(0.3, 0.7, fx)
+			var bz := smoothstep(0.3, 0.7, fz)
+			var y := 0.0
+			var colour := Color(0, 0, 0, 0)
+			var wet := 0.0001
+			var under := 0.0
+			var level := 0.0
+			for next in 4:
+				var right := next % 2
+				var lower := next / 2
+				var one := clampi(floori(r) + lower, 0, rows - 1) * columns + clampi(floori(c) + right, 0, columns - 1)
+				var share := (bx if right else 1.0 - bx) * (bz if lower else 1.0 - bz)
+				y += high[one] * share
+				colour += tint[one] * share
+				if deep[one]:
+					share = 0.0001 + (fx if right else 1.0 - fx) * (fz if lower else 1.0 - fz)
+					wet += share
+					under += deep[one] * share
+					level += high[one] * share
 			var out := maxf(maxf(-x, x - columns), maxf(-z, z - rows))
+			under = (under / wet + 0.5 * maxf(out, 0.0)) * smoothstep(0.35, 1.0, wet)
 			colour = colour.darkened(0.06 * absf(sin(u * 1.7 + v * 2.3) * cos(u * 0.9 - v * 1.1)))
 			colour.a = 1.0 if out <= 0.0 else clampf(0.8 * (1.0 - out / RIM), 0.0, 0.8)
-			var at := v * _across + u
-			_heights[at] = y
-			points[at] = Vector3(x * SIDE, y, z * SIDE)
-			colours[at] = colour
+			_heights[v * _across + u] = y
+			_depths[v * _across + u] = under
+			points.append(Vector3(x * SIDE, y - under, z * SIDE))
+			colours.append(colour)
+			levels.append(level / wet if wet > 0.0002 else -INF)
 	var normals := PackedVector3Array()
-	normals.resize(points.size())
+	var above := PackedVector2Array()  # how far above the water it lies
 	var corners := PackedInt32Array()
 	var cell := SIDE / CELLS
 	for v in down:
 		for u in _across:
 			var at := v * _across + u
-			var dx := _heights[at + mini(1, _across - 1 - u)] - _heights[at - mini(1, u)]
-			var dz := _heights[at + _across * mini(1, down - 1 - v)] - _heights[at - _across * mini(1, v)]
-			normals[at] = Vector3(-dx, 2.0 * cell, -dz).normalized()
+			var dx := points[at + mini(1, _across - 1 - u)].y - points[at - mini(1, u)].y
+			var dz := points[at + _across * mini(1, down - 1 - v)].y - points[at - _across * mini(1, v)].y
+			normals.append(Vector3(-dx, 2.0 * cell, -dz).normalized())
+			above.append(Vector2(minf(points[at].y - levels[at], 9.0), 0))
 			if u < _across - 1 and v < down - 1:
 				corners.append_array([at, at + 1, at + _across, at + 1, at + _across + 1, at + _across])
+	var material := ShaderMaterial.new()
+	material.shader = PAINT_BEFORE if Builder.before else PAINT
+	if levels.count(-INF) == levels.size():
+		return _shape(points, normals, colours, above, corners, material)
+	var water := _water(points, levels, colours)
+	for at in points.size():  # the outermost corners, which cannot be seen, go on as the bottom far out
+		var u := at % _across
+		var v := at / _across
+		points[at] += Vector3(int(u == _across - 1) - int(u == 0), 0, int(v == down - 1) - int(v == 0)) * 60.0
+	var out := _shape(points, normals, colours, above, corners, material)
+	out.add_child(water)
+	return out
+
+
+func _shape(points: PackedVector3Array, normals: PackedVector3Array, colours: PackedColorArray, marks: PackedVector2Array, corners: PackedInt32Array, material: ShaderMaterial) -> MeshInstance3D:
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = points
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_COLOR] = colours
+	arrays[Mesh.ARRAY_TEX_UV2] = marks
 	arrays[Mesh.ARRAY_INDEX] = corners
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	var material := ShaderMaterial.new()
-	material.shader = PAINT_BEFORE if Builder.before else PAINT
-	mesh.surface_set_material(0, material)
 	var out := MeshInstance3D.new()
-	out.mesh = mesh
+	out.mesh = ArrayMesh.new()
+	out.mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	out.material_override = material
+	return out
+
+
+## How deep the water is on each square of the lowest floor, 0 where there is none: deeper the
+## further it is from the shore.
+func _deep() -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	for row in rows:
+		for column in columns:
+			var far := 0
+			while far < DEEP.size() and not Builder.before and _all_wet(column, row, far):
+				far += 1
+			out.append(DEEP[far - 1] if far else 0.0)
+	return out
+
+
+func _all_wet(column: int, row: int, far: int) -> bool:
+	for down in range(maxi(0, row - far), mini(rows, row + far + 1)):
+		for across in range(maxi(0, column - far), mini(columns, column + far + 1)):
+			if not _wet(Vector3i(across, down, 0)):
+				return false
+	return true
+
+
+## Whether the water here is the sea, or a river or a lake.
+func _salt() -> bool:
+	var named: Array = (map.get("tags", {}) as Dictionary).values() + [map.get("environment", "")]
+	return named.any(func(one: Variant) -> bool: return str(one) in SALT or _kind(str(one)) in SALT)
+
+
+func _bed(square: Vector3i) -> Color:
+	return (COLOURS.sand if _salt() else RIVER_BED).darkened(0.05 * absf(sin(square.x * 12.9 + square.y * 78.2)))
+
+
+## The water, on the same corners as the ground. Beside a wet square it runs in under the land.
+func _water(ground: PackedVector3Array, levels: PackedFloat32Array, colours: PackedColorArray) -> MeshInstance3D:
+	var points := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var marks := PackedVector2Array()
+	var corners := PackedInt32Array()
+	for at in ground.size():
+		var level := maxf(levels[at], -99.0)
+		points.append(Vector3(ground[at].x, level, ground[at].z))
+		normals.append(Vector3.UP)
+		marks.append(Vector2(level - ground[at].y, 1.5))
+		if at % _across and at >= _across and [at, at - 1, at - _across, at - _across - 1].all(func(one: int) -> bool: return levels[one] > -99.0):
+			corners.append_array([at - _across - 1, at - _across, at - 1, at - _across, at, at - 1])
+	var material := ShaderMaterial.new()
+	material.shader = WATER
+	material.render_priority = -1  # whatever is marked on the squares is drawn over it
+	material.set_shader_parameter("side", SIDE)
+	if not _salt():
+		for setting: String in RIVER:
+			material.set_shader_parameter(setting, RIVER[setting])
+	var out := _shape(points, normals, colours, marks, corners, material)
+	out.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return out
 
 

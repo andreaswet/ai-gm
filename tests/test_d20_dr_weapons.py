@@ -93,6 +93,17 @@ def test_a_hero_is_hurt_once_for_every_round_it_lasts(rs, first):
     assert len(told) == 2
 
 
+@pytest.mark.parametrize("roll", [6, 1])
+def test_an_old_wound_costs_hp_from_the_first_turn_of_a_new_fight(rs, roll):
+    """Whichever side wins the initiative, the hero's own first turn starts with it."""
+    state = _state(rs, weapon="Club", effects={"festering": 9}, hp=50, max_hp=50, agility=20)
+    state["fight"] = None
+    start = Action("attack", "pc", {"target": "foe"}, (Foe("foe"),))
+    done = _do(state, rs.resolve_attacks(start, None, state, Script(roll), "before"))
+    assert state["fight"]["first"] == ("pcs" if roll == 6 else "foes")
+    assert sum("festering and loses" in n for n in done.details["notes"]) == 1
+
+
 def test_a_burning_foe_counts_its_armor_a_tier_lower(rs):
     state = _state(rs, weapon="Club")
     state["entities"]["foe"].update({"armor": 1, "effects": {"ablaze": 9}})

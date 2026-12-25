@@ -2759,6 +2759,9 @@ class D20DR:
             if action.surprise:
                 names = ", ".join(changes.name(e) for e in action.surprise if e in changes)
                 changes.notes.append(f"By surprise: {names}.")
+            if ours and phase == "before":  # the party's first turn starts with the fight
+                here = panel.party_here(state, action.actor)
+                self._party_suffers(changes, here, dice, changes.clock)
         attacks: list[JSON] = []
         here = panel.party_here(state, action.actor)
         ground = self.ground(changes, fight_now, here)

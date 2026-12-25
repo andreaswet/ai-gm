@@ -99,7 +99,7 @@ void fragment() {
 	broad *= mix(1.0, 0.45, far);
 	vec2 slope = (ripples * mix(0.55, 0.12, far) + broad) * 0.34 * calm + waves.yz;
 	facing = normalize(vec3(-slope.x, 1.0, -slope.y));
-	sparkling = normalize(vec3(-(ripples * mix(1.1, 0.2, far) + broad) * 0.34 - waves.yz, 1.0).xzy);
+	sparkling = normalize(vec3(-(ripples * mix(0.8, 0.2, far) + broad) * 0.34 - waves.yz, 1.0).xzy);
 	rough = mix(0.10, 0.24, far);
 
 	// What lies under it, bent by the broader waves; the ripples would only shred the picture. A
@@ -210,7 +210,7 @@ void light() {
 		c = mix(c, there, min(0.02 + 0.98 * pow(1.0 - max(dot(n, way), 0.02), 5.0), 0.85));
 
 		// The sun and the lamps glitter on the waves.
-		c += _glint(vec3(0.02), rough, normalize(sparkling), way, light_sun.xyz) * 0.35 * sun * seen;
+		c += _glint(vec3(0.02), rough + 0.08, normalize(sparkling), way, light_sun.xyz) * 0.35 * sun * seen;
 		for (int i = 0; i < light_lamps_count; i++) {
 			vec4 lamp = texelFetch(light_lamps_at, ivec2(i, 0), 0);
 			vec3 to = lamp.xyz - place;

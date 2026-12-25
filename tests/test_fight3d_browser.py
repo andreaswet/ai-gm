@@ -707,6 +707,8 @@ def test_water_lies_in_the_squares_that_have_some(real_page: object) -> None:
     assert page.screenshot(clip=waves) == still  # for who asked for less motion
     page.mouse.click(*_find(page, "E1"))  # and one can wade there
     page.wait_for_function("document.querySelector('#f3-said').textContent.includes('on E1')")
+    page.wait_for_function(IDLE)
+    _find(page, "E1", "player", {"player": "E1"})  # where the mouse still finds her
     _shot(page, "desktop", "fight3d-real-shore")
 
 

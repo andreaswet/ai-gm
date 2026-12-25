@@ -141,7 +141,12 @@ func still() -> void:
 
 
 func head() -> Vector3:
-	return position + Vector3.UP * (0.5 if lying in ["down", "dead"] else 1.95)
+	return above(0.5 if lying in ["down", "dead"] else 1.95)
+
+
+## A spot this high over its feet, which are under water when it wades.
+func above(height: float) -> Vector3:
+	return position + Vector3.UP * (height - (0.0 if lying else wading))
 
 
 # -- posing -----------------------------------------------------------------------------------

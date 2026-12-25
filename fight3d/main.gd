@@ -407,8 +407,8 @@ func _fly(who: Figure, target: Figure, seconds: float) -> void:
 	arrow.mesh = shape
 	arrow.material_override = Builder.paint()
 	add_child(arrow)
-	var from := who.position + Vector3.UP * 1.4
-	var to := target.position + Vector3.UP * (0.3 if target.lying else 1.2)
+	var from := who.above(1.4)
+	var to := target.above(0.3 if target.lying else 1.2)
 	arrow.look_at_from_position(from, to, Vector3.UP if absf((to - from).normalized().y) < 0.99 else Vector3.BACK)
 	var away := create_tween()
 	away.tween_interval(seconds * 0.6)
@@ -543,7 +543,7 @@ func _under_mouse() -> Dictionary:
 	var best := INF
 	var out := {}
 	for who: Figure in figures.values():
-		var low := who.position + Vector3.UP * 0.2
+		var low := who.above(0.2)
 		var high := who.head()
 		var near := Geometry3D.get_closest_points_between_segments(from, from + along * 200.0, low, high)
 		var reach := 0.7 if who.lying in ["down", "dead"] else 0.42

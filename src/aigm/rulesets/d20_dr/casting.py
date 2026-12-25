@@ -14,12 +14,12 @@ caster. Kept on the sheet: ``rituals`` (known), ``casts`` (``day`` and ``left``)
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from aigm.core.delta import SCENE_TARGET
 from aigm.dice import Dice
 from aigm.ruleset import JSON, IntentError, StateDelta
-from aigm.rulesets.d20_dr import effects, features, fight, sheet
+from aigm.rulesets.d20_dr import defeat, effects, features, fight, sheet
 from aigm.rulesets.d20_dr.magic import UNITS, Effect, Magic
 from aigm.rulesets.d20_dr.pack import RulesPack
 from aigm.rulesets.d20_dr.pets import free_id
@@ -75,15 +75,21 @@ def _dawn(clock: int) -> int:
     return (clock // DAY + 1) * DAY
 
 
+def named(params: JSON) -> list:
+    """Whom an action names, as ``targets`` or as one ``target``."""
+    raw = params.get("targets")
+    if raw is None and isinstance(params.get("target"), str):
+        return [params["target"]]
+    return raw if isinstance(raw, list) else []
+
+
 def _targets(
     effect: Effect, caster: str, params: JSON, changes: Changes, here: set[str]
 ) -> list[str]:
     if not effect.needs_targets:
         return [caster]
-    raw = params.get("targets")
-    if raw is None and isinstance(params.get("target"), str):
-        raw = [params["target"]]
-    if not isinstance(raw, list) or not raw or any(t not in here for t in raw):
+    raw = named(params)
+    if not raw or any(t not in here for t in raw):
         raise IntentError("name the target(s) here (targets)")
     if len(set(raw)) != len(raw):
         raise IntentError("name each target once")
@@ -138,6 +144,13 @@ def apply(
         notes.append(f"{changes.name(caster)}'s {effect.ability} rises from {now}.")
     elif kind == "summon":
         _summon(effect, pack, changes, caster, max(1, amount) if effect.roll else 1, dice)
+    elif kind == "supply":
+        (body,) = targets
+        changes.set(body, BUTCHERED, True)
+        sheet.set_item(
+            changes, caster, effect.item, sheet.carries(changes[caster], effect.item) + amount
+        )
+        notes.append(f"{changes.name(caster)} gets {amount} {effect.item}.")
     for eid in targets if kind in ON_TARGET else ():
         _on_target(effect, pack, changes, eid, amount, dice, party)
 
@@ -188,6 +201,10 @@ def dismiss(changes: Changes, party: list[str], present: list[str]) -> None:
         changes.notes.append(f"{', '.join(gone)} {verb} gone with the dawn.")
 
 
+def _time(amount: int, unit: str) -> str:
+    return f"{amount} {unit}" if amount > 1 else f"1 {unit.removesuffix('s')}"
+
+
 def _until(changes: Changes, eid: str, amount: int, unit: str) -> int:
     """When a timed effect ends. Round-long ones on someone who has had this round's
     turn last through their next."""
@@ -233,7 +250,7 @@ def _on_target(
         until = _until(changes, eid, amount, effect.unit)
         timed[effect.condition] = max(until, int(timed.get(effect.condition, 0)))
         changes.set(eid, "effects", timed)
-        notes.append(f"{name} is {effect.condition} for {max(1, amount)} {effect.unit}.")
+        notes.append(f"{name} is {effect.condition} for {_time(amount, effect.unit)}.")
     elif effect.effect == "lift":
         held = effects.active(changes[eid], changes.clock)
         if effect.condition in held:
@@ -254,7 +271,7 @@ def _on_target(
         names = ", ".join(named[:-1]) + " and " + named[-1] if len(named) > 1 else named[0]
         verb = "are" if len(named) > 1 else "is"
         notes.append(
-            f"{name}'s {names} {verb} {effect.amount:+d} for {max(1, amount)} {effect.unit}."
+            f"{name}'s {names} {verb} {effect.amount:+d} for {_time(amount, effect.unit)}."
         )
     elif effect.effect == "revive":
         if not sheet.is_dead(changes[eid]):
@@ -425,8 +442,11 @@ def cast(
     rows: list[list[str]] = []
     strike = fight.test(pack, changes, eid, "spirit", dr, dice, rows, over)
     if helper is not None and not strike.hit:  # the other caster's test can carry it
-        strike = fight.test(pack, changes, helper, "spirit", dr, dice, rows, over)
-        if strike.hit:  # their cast is spent; a failure locks the ritual for them too
+        # What a leader's words add is the caster's own to spend, on the caster's own roll.
+        alone = replace(over, inspired=False) if over is not None else None
+        second = fight.test(pack, changes, helper, "spirit", dr, dice, rows, alone)
+        if second.hit:  # their cast is spent; a failure locks the ritual for them too
+            strike = second
             changes.set(helper, "casts", {**theirs, "left": int(theirs["left"]) - 1})
         else:
             changes.set(helper, "casts", theirs)
@@ -623,6 +643,44 @@ PERIODS = {"night": (DAY, DAY // 2), "hour": (HOUR, 0), "day": (DAY, 0)}
 PER_WORDS = {"night": "tonight", "hour": "this hour", "day": "today"}
 
 
+BUTCHERED = "butchered"
+"""A dead animal whose meat was taken."""
+
+
+def _edible(char: JSON) -> bool:
+    fresh = sheet.is_dead(char) and char.get(BUTCHERED) is not True
+    return fresh and char.get("creature") == "animal" and not defeat.undead(char)
+
+
+def _period(power: Effect, clock: int) -> int:
+    """The number of the night, hour or day it is now, for a limited power."""
+    length, start = PERIODS[power.per]
+    return (clock - start) // length
+
+
+def _refill(power: Effect, char: JSON) -> str | None:
+    return next((d for d in power.refill if sheet.carries(char, d)), None)
+
+
+def costs(pack: RulesPack, char: JSON, name: str, clock: int) -> str:
+    """What using a power again now takes from their pack, or nothing."""
+    power = _magic(pack).powers[name]
+    used = (char.get(POWERS_USED) or {}).get(power.group or name)
+    drink = _refill(power, char) if power.per and used == _period(power, clock) else None
+    return f"Uses 1 {drink}" if drink else ""
+
+
+def why_not(pack: RulesPack, char: JSON, name: str, clock: int) -> str:
+    """Why someone can't use their power now, or nothing."""
+    power = _magic(pack).powers[name]
+    if power.item and not sheet.carries(char, power.item):
+        return f"No {power.item} left."
+    used = (char.get(POWERS_USED) or {}).get(power.group or name)
+    if power.per and used == _period(power, clock) and _refill(power, char) is None:
+        return f"Used {PER_WORDS[power.per]}."
+    return ""
+
+
 def use_power(
     pack: RulesPack,
     changes: Changes,
@@ -643,14 +701,27 @@ def use_power(
         raise IntentError(f"{who} has these powers: {', '.join(own) or 'none'}")
     power = magic.powers[name]
     targets = _targets(power, eid, params, changes, here)
+    if power.effect == "supply" and not _edible(changes[targets[0]]):
+        raise IntentError(f"{changes.name(targets[0])} is no dead animal with meat left on it")
+    if power.effect != "supply" and power.item and not sheet.carries(char, power.item):
+        raise IntentError(f"{who} has no {power.item}")
+    if power.again and own.count(name) > 1:
+        power = replace(power, roll=power.again)
     if power.per:
-        length, start = PERIODS[power.per]
-        now, key = (clock - start) // length, power.group or name
+        now, key = _period(power, clock), power.group or name
         used = dict(char.get(POWERS_USED) or {})
         if used.get(key) == now:
-            changes.notes.append(f"{who} has used {power.group or name} {PER_WORDS[power.per]}.")
-            return None, None
+            drink = _refill(power, char)
+            if drink is None:
+                changes.notes.append(
+                    f"{who} has used {power.group or name} {PER_WORDS[power.per]}."
+                )
+                return None, None
+            sheet.use_item(changes, eid, drink)
+            changes.notes.append(f"{who} drinks the {drink} first.")
         changes.set(eid, POWERS_USED, {**used, key: now})
+    if power.effect != "supply" and power.item:
+        sheet.use_item(changes, eid, power.item)
     if power.feeds:  # kept for a few days: a dawn may not be settled yet
         old = char.get(FED) if isinstance(char.get(FED), list) else []
         settled = char.get(DAWN) if type(char.get(DAWN)) is int else clock // DAY - 2

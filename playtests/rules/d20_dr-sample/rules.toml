@@ -300,6 +300,11 @@ text = "Swinging wild: two attacks a turn, each 4 harder to land. Ends with the 
 attack_dr = 4
 attacks = 2
 fight_only = true
+[conditions.lucky]
+text = "Luck is with them: easier to strike in melee, harder to defend."
+melee_dr = -2
+hard_to_hit = -2
+fight_only = true
 [conditions.steady]
 text = "Fear sharpened into focus: attacks are 2 easier to land. Ends with the fight."
 attack_dr = -2
@@ -556,6 +561,25 @@ powers = ["Eat flesh", "Eat a brain"]
 text = "Their luck changes with each dawn."
 daily_luck = "d6"
 
+[powers."Breathe on them"]
+effect = "condition"
+condition = "stunned"
+roll = "1"
+per = "hour"
+close = true
+refill = ["Beer"]
+button = "Breathe on them"
+text = "They reel for a moment."
+[powers."Eat smoked fish"]
+effect = "heal"
+roll = "d4"
+again = "d6"
+item = "Smoked fish"
+button = "Eat smoked fish"
+[powers."Smoke the meat"]
+effect = "supply"
+roll = "d4"
+item = "Smoked fish"
 [powers.Wail]
 effect = "harm"
 roll = "d12"
@@ -719,6 +743,32 @@ text = "Brews something nobody should drink."
 most = 4
 brew = { item = "Black brew", servings = "d4", ability = "toughness", dr = 14, damage = "d6" }
 cards = { black = 2, red = ["d8", "d10", "d12"] }
+
+[features."bone dice"]
+text = "Throws five dice before every fight."
+fight_start = { dice = "5d6", even = "lucky" }
+
+[features."old campaigner"]
+text = "Reads the ground before anyone else."
+fight_start = { ability = "presence", dr = 10, surprise = true }
+
+[features."loud captain"]
+text = "A few words before the fight."
+inspire = "d4"
+
+[features."foul breath"]
+text = "Best kept at a distance."
+powers = ["Breathe on them"]
+
+[features."pike on the gun"]
+text = "A blade under the barrel."
+most = 2
+bayonet = { damage = "d4", again = "d6" }
+
+[features."camp cook"]
+text = "Makes a meal of anything."
+most = 2
+powers = ["Eat smoked fish", "Smoke the meat"]
 
 [features."gun belt"]
 text = "Draws one cannon after another."

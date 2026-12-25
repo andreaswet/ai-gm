@@ -102,6 +102,9 @@ def _new_feature(
         (n,) = dice.roll(1, len(left), label=f"{who} new feature")
         row = left[n - 1]
     feature = pack.features.get(row.feature)
+    if feature is None or feature.name not in have:  # what comes with it, the first time
+        for item, spec in row.items.items():
+            _give(changes, eid, item, max(0, sheet.roll(dice, spec, item)))
     if feature is not None:
         changes.set(eid, "features", [*have, feature.name])
         if feature.draws and feature.name in have:

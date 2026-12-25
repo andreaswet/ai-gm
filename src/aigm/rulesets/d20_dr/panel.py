@@ -26,6 +26,7 @@ from aigm.rulesets.d20_dr import (
     aims,
     captain,
     captives,
+    casting,
     effects,
     features,
     fight,
@@ -44,6 +45,8 @@ if TYPE_CHECKING:
 Options = tuple[tuple[str, str], ...]
 
 NO_RUN_UP = "Too close for a run-up."
+FAR = "No foe is within reach this turn: move closer first."
+POWER = "power:"
 
 
 def luck_bar(char: JSON) -> tuple[Bar, ...]:
@@ -98,18 +101,23 @@ def party_here(state: JSON, actor: str) -> list[str]:
     return here or [actor]
 
 
-def _treat_button(rules: D20DR, actor: str, state: JSON) -> Button | None:
+def _hurt(actor: str, state: JSON) -> Options:
+    """The wounded of the party here."""
     chars = state["entities"]
-    hurt = [
+    return tuple(
         (eid, entity_title(chars[eid]) or eid)
         for eid in party_here(state, actor)
         if isinstance(chars.get(eid), dict)
         and not sheet.is_dead(chars[eid])
         and (sheet.hp(chars[eid]) or 0) < (sheet.max_hp(chars[eid]) or 0)
-    ]
+    )
+
+
+def _treat_button(rules: D20DR, actor: str, state: JSON) -> Button | None:
+    hurt = _hurt(actor, state)
     if not hurt:
         return None
-    kit = any(sheet.carries(chars[actor], item) for item in rules.pack.treatment.items)
+    kit = any(sheet.carries(state["entities"][actor], item) for item in rules.pack.treatment.items)
     return Button(
         "treat",
         "Treat wounds",
@@ -119,12 +127,15 @@ def _treat_button(rules: D20DR, actor: str, state: JSON) -> Button | None:
     )
 
 
-def _in_reach(rules: D20DR, ground: Ground, actor: str, state: JSON, foes: Options) -> Options:
-    """The foes the character can attack this turn: a shot from here, a blow after walking."""
+def _in_reach(
+    rules: D20DR, ground: Ground, actor: str, state: JSON, foes: Options, touch: bool = False
+) -> Options:
+    """The foes the character can attack this turn: a shot from here, a blow after walking.
+    With ``touch``, those a bare hand can get at."""
     changes = Changes(state)
     char = changes[actor]
-    limit = fight.hand_feet(rules.pack, ground.move, char)
-    weapon = fight.weapon_in_hand(rules.pack, char)
+    limit = ground.move.square if touch else fight.hand_feet(rules.pack, ground.move, char)
+    weapon = None if touch else fight.weapon_in_hand(rules.pack, char)
     shoots = weapon is not None and weapon.ranged
     spots = [None] if shoots else ground.spots(actor, rules.steps_left(changes, ground, actor))
     return tuple(
@@ -173,11 +184,7 @@ def buttons(
             targets = _in_reach(rules, ground, actor, state, up)
             if not targets:
                 shoots = weapon is not None and weapon.ranged
-                reason = (
-                    "No foe is in range and in sight: move closer first."
-                    if shoots
-                    else "No foe is within reach this turn: move closer first."
-                )
+                reason = "No foe is in range and in sight: move closer first." if shoots else FAR
         out.append(Button("attack", label, not reason, reason, targets or up, group="attack"))
         if weapon is not None and weapon.throw is not None:
             far = weapon.throw.range or None
@@ -221,6 +228,13 @@ def buttons(
                 group="" if unloaded else "attack",
             ),
         )
+        if unloaded and shot and up and features.bayonet(rules.pack.features, char):
+            at = up if ground is None else _in_reach(rules, ground, actor, state, up, touch=True)
+            why = "" if at else FAR
+            out.append(
+                Button("reload_stab", "Reload and stab", not why, why, at or up, group="attack")
+            )
+    out.extend(_power_buttons(rules, ground, actor, state, up))
     conditions = rules.pack.gear.conditions
     if any(c in conditions and conditions[c].escape for c in effects.active(char, clock)):
         out.append(Button("escape", "Break free", group="defend"))
@@ -230,6 +244,31 @@ def buttons(
     if ground is not None:
         out.append(Button("end_turn", "End turn", group="end"))
     return tuple(out)
+
+
+def _power_buttons(
+    rules: D20DR, ground: Ground | None, actor: str, state: JSON, foes: Options
+) -> list[Button]:
+    """The powers the pack gives a button in a fight: on a foe, or on one of the party."""
+    chars, clock, out = state["entities"], int(state.get("clock", 0)), []
+    for name in dict.fromkeys(features.powers(rules.pack.features, chars[actor])):
+        power = rules.pack.magic.powers[name] if rules.pack.magic else None
+        if power is None or not power.button:
+            continue
+        at: Options = ()
+        why = casting.why_not(rules.pack, chars[actor], name, clock)
+        if power.needs_targets and power.effect in ("harm", "condition"):
+            at = foes
+            if power.close and ground is not None:
+                at = _in_reach(rules, ground, actor, state, foes, touch=True)
+            why = why or ("" if at else FAR)
+        elif power.needs_targets:
+            at = _hurt(actor, state)
+            why = why or ("" if at else "No one is hurt.")
+        group = "attack" if power.effect in ("harm", "condition") else ""
+        uses = casting.costs(rules.pack, chars[actor], name, clock)
+        out.append(Button(POWER + name, power.button, not why, why, at, roll=uses, group=group))
+    return out
 
 
 def panel(rules: D20DR, actor: str, state: JSON) -> Panel | None:
@@ -355,6 +394,11 @@ def press(rules: D20DR, actor: str, button: str, option: str | None, state: JSON
             way = option
         key = {"command": "old", "cargo": "what"}.get(way)
         return Action("prize", actor, {"way": way, **({key: option} if key else {})})
+    if button == "reload_stab":
+        return Action("reload", actor, {"target": option}, foes)
+    if button.startswith(POWER):
+        aimed = {"targets": [option]} if option else {}
+        return Action("use_power", actor, {"power": button.removeprefix(POWER), **aimed}, foes)
     if button == "treat":
         return Action("treat", actor, {"target": option}, foes)
     return Action(button, actor, {}, foes)

@@ -39,7 +39,7 @@ PERSUADED = "order_test"
 """The detail code sets on the test's result, so only that result can let the order go."""
 ORDERED = "order_round"
 """The fight round a companion last followed an order in, kept by code. Its own name, so no
-ruleset mark (such as d20's tactician order) is mistaken for it."""
+ruleset mark (such as a tactician's order) is mistaken for it."""
 REFUSES = LADDER.index("refuses to take part")
 
 

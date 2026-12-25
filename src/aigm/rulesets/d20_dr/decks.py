@@ -20,8 +20,10 @@ logged roll. Which ships are lashed, and how, is for the ruleset to say, as :cla
 from __future__ import annotations
 
 import logging
+import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from typing import Any
 
 from aigm.core.board import (
@@ -163,6 +165,20 @@ def parse_decks(data: Mapping[str, Any]) -> Decks:
                 raise BoardError(f"deck plans: two plans for {kind}")
             found[kind] = board
     return Decks(found, str(sea), title, str(tags[PLANK]), level, tuple(debris))
+
+
+@lru_cache(maxsize=8)
+def _read(text: str) -> Decks:
+    return parse_decks(tomllib.loads(text))
+
+
+def read_decks(text: str) -> tuple[Decks | None, str | None]:
+    """A setting pack's ``decks`` file, and why it can't be used. Plans are kept between page
+    loads: a pack is read afresh for each."""
+    try:
+        return _read(text), None
+    except ValueError as exc:
+        return None, str(exc)
 
 
 # -- Two ships side by side ----------------------------------------------------------------

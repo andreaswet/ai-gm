@@ -21,7 +21,14 @@ from aigm.core.standing import FLAG
 from aigm.core.state import HUNTING, IN_SIGHT_OF, SIGHTED
 from aigm.core.terrain import Point, Terrain, along, bearing, distance
 from aigm.dice import Dice, Roll
-from aigm.ruleset import JSON, Coming, IntentError, Passage, Resolution, Sight, StateDelta
+from aigm.ruleset import (
+    JSON,
+    IntentError,
+    Passage,
+    Resolution,
+    Sight,
+    StateDelta,
+)
 from aigm.rulesets.d20_dr import (
     captives,
     convoy,
@@ -36,6 +43,9 @@ from aigm.rulesets.d20_dr import (
     voyage,
     weather,
     yard,
+)
+from aigm.rulesets.d20_dr.offers import (
+    Coming,
 )
 from aigm.rulesets.d20_dr.others import Other, in_sight
 from aigm.rulesets.d20_dr.pets import free_id

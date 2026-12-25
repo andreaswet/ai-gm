@@ -16,7 +16,6 @@ from pathlib import Path
 
 from aigm.core import CLOCK_TARGET, acts, hexes
 from aigm.core.board import Square, Ways, parse_square, square_name
-from aigm.core.decks import Lashed
 from aigm.core.state import IN_SIGHT_OF, SIGHTED
 from aigm.core.terrain import Terrain
 from aigm.dice import BACKGROUND, Dice
@@ -37,7 +36,6 @@ from aigm.ruleset import (
     CardVersus,
     Choice,
     ClockUnit,
-    Coming,
     CreationStep,
     Foe,
     FoeTurn,
@@ -47,7 +45,6 @@ from aigm.ruleset import (
     IntentError,
     Panel,
     Passage,
-    Payday,
     Pick,
     Resolution,
     RollCard,
@@ -56,7 +53,6 @@ from aigm.ruleset import (
     StateDelta,
     StoryOnly,
     UnknownTargetError,
-    Vessel,
 )
 from aigm.rulesets import mishaps, telling
 from aigm.rulesets.d20_dr import (
@@ -108,16 +104,22 @@ from aigm.rulesets.d20_dr import (
     yard,
 )
 from aigm.rulesets.d20_dr.bouts import Bout
+from aigm.rulesets.d20_dr.decks import Lashed, read_decks
 from aigm.rulesets.d20_dr.gear import FoeAttack, Throw, Weapon
 from aigm.rulesets.d20_dr.ground import UNIT, Ground, begin, next_round, ways
 from aigm.rulesets.d20_dr.magic import Effect
+from aigm.rulesets.d20_dr.offers import (
+    Coming,
+    Payday,
+    Vessel,
+)
 from aigm.rulesets.d20_dr.pack import ABILITIES, RulesPack, load_rules_pack
 from aigm.rulesets.d20_dr.purse import Purse
 from aigm.rulesets.d20_dr.purse import purse as purse_of
 from aigm.rulesets.d20_dr.sea import HEADINGS, STORES, Sea
 from aigm.rulesets.d20_dr.sheet import INSPIRED, Changes
 from aigm.rulesets.d20_dr.world.captains import CAPTAIN, new_captain
-from aigm.rulesets.d20_dr.world.turns import PirateWorld
+from aigm.rulesets.d20_dr.world.turns import DECKS, PirateWorld
 from aigm.rulesets.d20_dr.world.works import WORKS, new_works
 
 MOVE_SCHEMA: JSON = {
@@ -252,9 +254,13 @@ ERRAND_DR = 12
 """What the law asks for a crime of each size: a fine in silver and days in the cells."""
 
 
-PACK_FIELDS = {"person": {CAPTAIN: new_captain}, "place": {WORKS: new_works}}
-"""What a pirate setting may say of its people and places beyond the engine's fields
-(:func:`aigm.registry.pack_fields`)."""
+PACK_FIELDS = {
+    "person": {CAPTAIN: new_captain},
+    "place": {WORKS: new_works},
+    "file": {DECKS: read_decks},
+}
+"""What a pirate setting may say of its people and places, and its files, beyond the engine's
+fields (:func:`aigm.registry.pack_fields`)."""
 _WORLD = PirateWorld()
 
 

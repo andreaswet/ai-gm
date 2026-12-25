@@ -2823,7 +2823,7 @@ def use_setting(pipeline: TurnPipeline, setting: SettingPack, state: GameState) 
     pipeline.sparks = setting.sparks
     pipeline.boards = setting.boards
     pipeline.place_kinds = setting.place_kinds
-    pipeline.decks = setting.decks
+    pipeline.own = setting.own
     pipeline.place_notes = setting.place_notes
     pipeline.place_foes = _waiting_foes(setting, len(state.pcs(pipeline.player_id)))
     pipeline.background = setting.background

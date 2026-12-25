@@ -28,7 +28,15 @@ from aigm.pipeline.deaths import dead
 from aigm.pipeline.errands import ERRAND
 from aigm.pipeline.extraction import HOME
 from aigm.pipeline.returns import local
-from aigm.ruleset import JSON, Coins, Reckoned, Ruleset, StateDelta
+from aigm.ruleset import (
+    JSON,
+    Coins,
+    Ruleset,
+    StateDelta,
+)
+from aigm.rulesets.d20_dr.offers import (
+    Reckoned,
+)
 from aigm.rulesets.d20_dr.prompts import load_fragment
 
 CAPTAIN = "captain"

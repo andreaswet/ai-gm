@@ -30,8 +30,9 @@ def uses_rules_pack(ruleset_id: str) -> bool:
 
 def pack_fields(kind: str) -> dict[str, Callable[[object], tuple[object, str | None]]]:
     """The fields the games add to a setting pack's rows of a ``kind`` (``person`` or
-    ``place``), each with its check: the value to keep, and why it can't be used. A game lists
-    its own in ``PACK_FIELDS``."""
+    ``place``), each with its check: the value to keep, and why it can't be used. A ``file``
+    field names a TOML file of the pack, and its check gets the text. A game lists its own in
+    ``PACK_FIELDS``."""
     found: dict[str, Callable[[object], tuple[object, str | None]]] = {}
     for ruleset_id in available():
         own: Mapping[str, Mapping[str, Callable[[object], tuple[object, str | None]]]]

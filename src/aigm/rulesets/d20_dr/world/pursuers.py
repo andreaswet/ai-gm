@@ -10,7 +10,13 @@ from string import Template
 
 from aigm.core import GameState
 from aigm.core.names import entity_title
-from aigm.ruleset import JSON, Pursuers, StateDelta
+from aigm.ruleset import (
+    JSON,
+    StateDelta,
+)
+from aigm.rulesets.d20_dr.offers import (
+    Pursuers,
+)
 
 LET_GO = "let_go"
 LET_GO_SCHEMA: JSON = {

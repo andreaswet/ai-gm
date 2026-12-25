@@ -15,7 +15,16 @@ from aigm.core.hexes import distance as hexes_between
 from aigm.core.terrain import Point, Terrain
 from aigm.core.worldmap import Atlas, WorldMap
 from aigm.pipeline.charts import locate, named_place, vague
-from aigm.ruleset import JSON, Action, Helm, Pursuers, Ruleset, Sails
+from aigm.ruleset import (
+    JSON,
+    Action,
+    Helm,
+    Ruleset,
+    Sails,
+)
+from aigm.rulesets.d20_dr.offers import (
+    Pursuers,
+)
 
 HARBOUR = 50
 """How far from a place, in the map's unit, a ship may still lie at it: the pack's spot for a

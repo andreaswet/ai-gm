@@ -11,8 +11,15 @@ from collections.abc import Mapping, Sequence
 
 from aigm.core.state import IN_SIGHT_OF
 from aigm.dice import Dice
-from aigm.ruleset import UNDER, Action, IntentError, Payday
+from aigm.ruleset import (
+    UNDER,
+    Action,
+    IntentError,
+)
 from aigm.rulesets.d20_dr import market, nations, sailing, sheet, ships, trade, yard
+from aigm.rulesets.d20_dr.offers import (
+    Payday,
+)
 from aigm.rulesets.d20_dr.others import SIGHTED, forget
 from aigm.rulesets.d20_dr.pack import RulesPack
 from aigm.rulesets.d20_dr.pets import free_id

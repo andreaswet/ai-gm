@@ -52,7 +52,7 @@ class Flow:
     def __init__(self, v, f, n, says, towards, rounds=60):
         along = lambda d: unit(d - n * (d * n).sum(1, keepdims=True))
         known = sum(along(d) * w[:, None] for d, w in says) + 0.03 * along(towards)
-        sure = sum(w for _, w in says) + 0.03
+        sure = sum((w for _, w in says), np.full(len(v), 0.03))
         t = tris(f)
         e = np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]])
         e = np.concatenate([e, e[:, ::-1]])
@@ -67,6 +67,13 @@ class Flow:
         d, i = self.tree.query(q, k=4)
         w = 1 / (d + 1e-4)
         return unit((self.way[i] * w[..., None]).sum(1))
+
+    def torn(self, wide=0.006):
+        """For each of its points, 0 to 1: does the hair around it part or swirl? There the locks run away from each other and
+        leave bare skin, so it wants an undercoat that runs across them."""
+        d, i = self.tree.query(self.v, k=24)
+        w = (d < wide)[..., None]
+        return np.clip(8 * (1 - np.linalg.norm((self.way[i] * w).sum(1) / w.sum(1), axis=1)) - 0.4, 0, 1)
 
     def roots(self, gap, rng, where=None):
         """Places spread evenly over the skin, none closer together than gap. where: for each of its points how likely one is kept."""
@@ -88,14 +95,14 @@ class Flow:
         return q[left]
 
 
-def grown(flow, field, roots, long, half, lift, tone, rng, n=9, thick=0.26, wander=0.25, shape=None, free=None, within=None, under=False):
+def grown(flow, field, roots, long, half, lift, tone, rng, n=9, thick=0.26, wander=0.25, shape=None, free=None, within=None, under=False, sides=4):
     """Locks that start at the roots and lie along the flow over the surface of a field.
 
     long, half: length and half width in metres of each. lift: metres above the field at root and tip. tone: of each lock.
     wander: how much neighbours differ in direction. shape(lines, rng): bends them at the end. free(points): 0 to 1, how far a
     place is beyond the end of the body, where a hair goes on as it went and no longer follows the surface.
     within(points): how far inside the edge of the hair a place is, plus how far a lock may hang over it; it ends where that is 0.
-    under: flat and broad ones that only close the gaps and stay below the others."""
+    under: flat and broad ones that only close the gaps and stay below the others. sides: 3 is enough for a single hair."""
     thick, root = (0.12, 0.6) if under else (thick, 0.25)
     if figure.LIGHT:  # with few points a lock cuts corners, so the layers need more room
         half, lift = half * WIDER * 1.12, (lift[0] + (-0.0006 if under else 0.0005), lift[1] + (-0.0006 if under else 0.0008))
@@ -121,7 +128,7 @@ def grown(flow, field, roots, long, half, lift, tone, rng, n=9, thick=0.26, wand
         over = within(lines.reshape(-1, 3)).reshape(len(lines), n) < 0
         stop = np.where(over.any(1), np.maximum(over.argmax(1), 1), n - 1) / (n - 1)
         lines, ups = (np.stack([resampled(k, t, t * s) for k, s in zip(what, stop)]) for what in (lines, ups))
-    out = Locks(around=4, along=n, ridge=0.2, bend=0.05)
+    out = Locks(around=sides, along=n, ridge=0.2, bend=0.05)
     for line, up, wide, own in zip(lines, ups, half, tone):
         w = wide * np.interp(t, [0, 0.2, 0.5, 0.8, 1], [root, 0.85, 1.0, 0.62, 0.02])
         out.add(line, w, thick * w + 0.0003, unit(up), own, (2, 0.12, rng.uniform(-1, 1)))

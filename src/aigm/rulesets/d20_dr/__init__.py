@@ -3652,13 +3652,12 @@ class D20DR:
             shift = fight.LUCK_DR if luck and "dr" not in spent else 0
             heart = heart if INSPIRED not in spent else 0
             aids = self._aids(action, resolution, state, spent)
-            most = sum(a.die for a, _ in aids if a.left != 0)
-            if heart and (hint := _enough(heart, heart, short, shift, most)):
+            known = [one for one, _ in aids]
+            if heart and (hint := _enough(heart, heart, short, shift, aid.together(known))):
                 offered.append(_add(heart, hint))
             prayers = []
             for one, who in aids:
-                others = heart + most - (one.die if one.left != 0 else 0)
-                hint = _enough(1, one.die, short, shift, others)
+                hint = _enough(1, one.die, short, shift, heart + aid.together(known, one))
                 if hint and short > 1:
                     hint = f"{_adds(self.pack, one)} {hint}"
                 if hint:

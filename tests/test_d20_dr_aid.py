@@ -104,6 +104,15 @@ def test_it_goes_together_with_luck_and_is_said_once(rs):
     assert ("Steady hand", "+2") in rs.roll_cards(done)[0].parts[0].lines
 
 
+def test_two_prayers_count_together_only_when_both_can_be_said(tmp_path):
+    rs = _pack(tmp_path, ROWS + '[prayers."Third"]\neffect = "aid"\nroll = "d4"\n')
+    for left, offered in ((2, [STEADY, "aid:ann:Third"]), (1, [])):
+        state = _state(rs, left=left)
+        state["entities"]["ann"]["prayers"].append("Third")
+        done = rs.resolve(SWING, state, Script(6))  # six short
+        assert [c[0] for c in _offers(rs, SWING, done, state)] == offered
+
+
 def test_another_hero_there_can_say_it(rs):
     state = _state(rs)
     swing = Action("attack", "bo", {"target": "rat"}, (Foe("rat"),))

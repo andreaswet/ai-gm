@@ -442,6 +442,8 @@ class MapPoint:
     """How long the walk there takes from where the party is, such as "2 hours on foot"."""
     trade: tuple[str, ...] = ()
     """What the only port there is known to sell cheaply and pay well for (D-352)."""
+    places: tuple[tuple[str, bool], ...] = ()
+    """The pack's places in it that no map shows, and whether the party is there."""
 
 
 @dataclass(frozen=True)
@@ -2034,6 +2036,27 @@ class CampaignSession:
                 )
         return made
 
+    def _unmapped(self, holder: str) -> tuple[tuple[str, bool], ...]:
+        """The pack's places in ``holder`` that the party has heard of and no map shows: none
+        for one with its own map or with rooms to find (D-339)."""
+        setting = self.setting
+        if setting is None or holder in setting.place_maps or holder in setting.sites:
+            return ()
+        plotted = {pid for points in self._map_points.values() for pid in points}
+        here = {p.id for p in self._state.place_chain(self._state.scene.location)}
+        inner = [
+            self._state.entities[p.id]
+            for p in setting.places
+            if p.attrs.get("inside") == holder and p.id in self._state.entities
+        ]
+        return tuple(
+            (entity_title(e.attrs) or e.id, e.id in here)
+            for e in inner
+            if e.attrs.get("inside") == holder  # still there: a ship may have sailed
+            and e.id not in plotted
+            and (e.id in here or not unheard(self._state, e.id))
+        )
+
     def _walked(self, event: Event, start: str, to: str) -> str:
         """How long the party walked in ``event``, in words, when it did."""
         ticks = walk_time(self.ruleset, self._state, start, to)
@@ -2098,6 +2121,10 @@ class CampaignSession:
         marker = next((points[place.id] for place in chain if place.id in points), None)
         rooms = entity_title(self._state.entities[inside].attrs) or inside if inside else None
         if shown is None:
+            points = {
+                pid: replace(point, places=self._unmapped(pid)) for pid, point in points.items()
+            }
+            marker = points[marker.id] if marker is not None else None
             other = entity_title(site.attrs) or site.id if site is not None else rooms
             return MapView(
                 setting.name,

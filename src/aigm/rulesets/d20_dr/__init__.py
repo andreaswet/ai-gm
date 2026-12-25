@@ -71,6 +71,7 @@ from aigm.rulesets.d20_dr import (
     hands,
     hold,
     loot,
+    market,
     nations,
     notoriety,
     others,
@@ -681,7 +682,7 @@ class D20DR:
                 },
                 *self._bribe_schema(),
                 {
-                    "description": "Sell cargo in port at the rules' fixed price (what: one "
+                    "description": "Sell cargo in port at the port's price (what: one "
                     "of the goods, or left out for all; slots: how many, or left out for all of "
                     "it). Code pays the party.",
                     "properties": {
@@ -1887,7 +1888,8 @@ class D20DR:
         if state.get("fight"):
             raise IntentError("no one shifts cargo mid-fight")
         purse = self._purse(action, state, changes, here)
-        yard.stow(changes, here, block, action.params, self.pack.sea or Sea(), purse)
+        sea = market.at(self.pack.sea or Sea(), changes, here)
+        yard.stow(changes, here, block, action.params, sea, purse)
         return self._done(here, "cargo", changes)
 
     def _sell_cargo(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
@@ -1897,6 +1899,7 @@ class D20DR:
         if why := nations.refuses(changes, here, "buys nothing from"):
             return Resolution(False, why)
         purse, what = self._purse(action, state, changes, here), action.params.get("what")
+        sea = market.at(sea, changes, here)
         sold = trade.sell(sea, block, what, action.params.get("slots"), purse)
         told = {**SETTLED, "pays_most": 0, "notes": changes.notes, "slip": [["Sold", sold]]}
         summary = f"{changes.name(action.actor)} sells cargo"
@@ -1910,7 +1913,7 @@ class D20DR:
         why = nations.refuses(changes, here, "buys nothing from")
         if why := why or (port.refuses(changes, here, prize[0]) if prize else ""):
             return Resolution(False, why)
-        purse = self._purse(action, state, changes, here)
+        purse, sea = self._purse(action, state, changes, here), market.at(sea, changes, here)
         eid, silver, back, lost = convoy.sell(sea, changes, here, self.pack.ships, purse)
         name = convoy.title(changes, eid)
         crew = f"{back} back aboard" + (f", {lost} left" if lost else "")

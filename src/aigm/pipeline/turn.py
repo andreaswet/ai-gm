@@ -399,6 +399,15 @@ from aigm.pipeline.rounds import (
     was_told,
 )
 from aigm.pipeline.sent_away import keep_away, sent_away_deltas
+from aigm.pipeline.service import (
+    bound_deltas,
+    seeking_brief,
+    service_brief,
+    service_deltas,
+    service_lines,
+    service_schema,
+    service_upkeep,
+)
 from aigm.pipeline.sites import (
     LEARNED,
     LEARNED_SCHEMA,
@@ -696,6 +705,7 @@ class TurnPrompts:
     crowns: Mapping[str, str] = field(default_factory=crown_lines)
     """What is said of prices on heads, letters of marque and wars, a line each (D-376)."""
     works: Mapping[str, str] = field(default_factory=work_lines)
+    service: Mapping[str, str] = field(default_factory=service_lines)
     """What is said of silver paid for something built together, a line each (D-364)."""
     question: PromptTemplate = field(default_factory=lambda: load_prompt("question", 1))
     """Answers a question to the GM, outside the story (D-223)."""
@@ -832,6 +842,7 @@ class TurnPrompts:
     task: str = field(default_factory=lambda: load_fragment("task", 1))
     """How to name work at a task here, added to the intent message (D-145)."""
     work: str = field(default_factory=lambda: load_fragment("work", 1))
+    serve: str = field(default_factory=lambda: load_fragment("serve", 1))
     """How to name silver paid in and captains asked, added to the intent message (D-364)."""
     crown: str = field(default_factory=lambda: load_fragment("crown", 1))
     """How to name business with a port's officials, added to the intent message (D-376)."""
@@ -1188,6 +1199,12 @@ class TurnPipeline:
             if crown:  # what the officials here would settle with the player (D-376)
                 text = "\n\n" + self.prompts.crown
                 messages[-1] = {**messages[-1], "content": messages[-1]["content"] + text}
+            serve = service_schema(state, self.ruleset)
+            if serve:  # signing on with a captain here, or leaving (D-382)
+                text = "\n\n" + self.prompts.serve
+                messages[-1] = {**messages[-1], "content": messages[-1]["content"] + text}
+            if found := seeking_brief(state, self.ruleset, self.prompts.service["seeking"]):
+                messages[-1] = {**messages[-1], "content": messages[-1]["content"] + found}
             barred = obstacle_schema(state)
             if barred:  # things in the way here the player may try to get past (D-192)
                 text = "\n\n" + self.prompts.obstacle + "\n" + barrier_lines(state)
@@ -1213,6 +1230,7 @@ class TurnPipeline:
                             **(barred or {}),
                             **works,
                             **crown,
+                            **serve,
                             **QUIET_SCHEMA,  # every turn: a stall is not a quiet turn (D-193)
                             **TALKING_SCHEMA,  # nor a turn of talk with someone here
                             # The player may answer last turn's question with a detail (D-201).
@@ -2531,20 +2549,33 @@ class TurnPipeline:
                     # The rules' lines again, so who the trap dropped is told as they are now.
                     redone = self.ruleset.narration_brief(resolution)
                     brief, mechanics = brief.replace(mechanics, redone, 1), redone
+        # Whom the party serves: orders closed since, and whether it still does (D-382).
+        pcs_now = new_state.pcs(self.player_id)
+        service_day = plan_day(new_state, units) if units else 0
+        kept_up, works_text = service_upkeep(
+            new_state, self.ruleset, pcs_now, service_day, self.prompts.service
+        )
+        new_state = _apply_scene(self.ruleset, new_state, kept_up, turn, laid, dropped)
         # Silver for what is built together here, and what a captain answers (D-364).
-        works_text = ""
         works_coins: dict[str, dict[str, int]] = {}
         if units and (
             self.ruleset.cannot_act(Action(FREEFORM, acting), (acting_state or state).to_json())
             is None
         ):
             coins = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else {}
-            laid_in, works_text = work_deltas(
+            laid_in, work_text = work_deltas(
                 intent_out, new_state, acting, new_state.pcs(self.player_id), coins,
                 plan_day(new_state, units), self.prompts.works,
             )  # fmt: skip
+            works_text += work_text
             unpaid = new_state
             new_state = _apply_scene(self.ruleset, new_state, laid_in, turn, laid, dropped)
+            served, service_text = service_deltas(  # signing on, shares in port, leaving (D-382)
+                intent_out, new_state, self.ruleset, pcs_now, service_day, dice,
+                self.prompts.service,
+            )  # fmt: skip
+            new_state = _apply_scene(self.ruleset, new_state, served, turn, laid, dropped)
+            works_text += service_text
             works_coins = coins_moved(unpaid, new_state, new_state.pcs(self.player_id), coins)
             settled, crown_text = crown_deltas(  # with the officials of a port (D-376)
                 intent_out, new_state, acting, new_state.pcs(self.player_id), coins,
@@ -2721,7 +2752,7 @@ class TurnPipeline:
         if open_works(new_state):
             brief += "\nBeing built here together (code counts the silver):\n"
             brief += works_lines(new_state)
-        brief += works_text
+        brief += works_text + service_brief(new_state, self.prompts.service)
         if open_barriers(new_state):  # what the story put in the way (D-192)
             brief += "\n" + self.prompts.barred + "\n" + barrier_lines(new_state)
         brief += way_text
@@ -3252,6 +3283,9 @@ class TurnPipeline:
             extracted,
             dropped,
         )
+        # An order taken now is where the captain's ship may sail from now on (D-382).
+        bound = bound_deltas(new_state)
+        new_state = _apply_scene(self.ruleset, new_state, bound, turn, extracted, dropped)
         # The player's answer to the law, after this turn's coins and crimes (D-143).
         coins = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else {}
         fined, bad_law = law_deltas(

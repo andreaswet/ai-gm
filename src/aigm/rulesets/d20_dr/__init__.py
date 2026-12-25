@@ -28,6 +28,7 @@ from aigm.ruleset import (
     ITEM_WEAR,
     JSON,
     TYPED,
+    UNDER,
     Action,
     AttackRecord,
     Bar,
@@ -46,6 +47,7 @@ from aigm.ruleset import (
     IntentError,
     Panel,
     Passage,
+    Payday,
     Pick,
     Resolution,
     RollCard,
@@ -60,6 +62,7 @@ from aigm.rulesets import mishaps, telling
 from aigm.rulesets.d20_dr import (
     aid,
     aims,
+    berths,
     bouts,
     captain,
     captives,
@@ -213,6 +216,7 @@ CODE_ONLY = (
     "coins",
     "own_ship",
     "captain",
+    UNDER,
     loot.CABINS,
     spoils.KEEPSAKE,
     fight.WEARS,
@@ -1150,6 +1154,8 @@ class D20DR:
         self._watch(state, changes, action.actor)
         sheet.bleed_out(changes)
         fight.perish(self.pack, changes, changes.ids())
+        if (why := berths.refuses(changes, action)) and not fight_now:
+            return Resolution(False, why)
         reason = self._cannot_act(action.actor, changes)
         if action.kind == "rest" and not sheet.is_dead(changes[action.actor]):
             reason = None  # time passes for those out cold, so they can wake
@@ -1882,7 +1888,7 @@ class D20DR:
             return f"{name} is a derelict and can't sail"
         if block.get("broken"):
             return f"{name}'s crew has broken and takes no orders"
-        return pursuit.held(self.pack, changes, ship)
+        return berths.kept(changes, ship) or pursuit.held(self.pack, changes, ship)
 
     def _sail(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         if self.pack.sea is None:
@@ -1914,6 +1920,8 @@ class D20DR:
         name = changes.name(ship)
         if course is None:
             raise IntentError(f"there is no way by sea for {name} to get there")
+        if "chase" not in course and (why := berths.off_course(changes, ship, course["to"])):
+            return Resolution(False, why)
         now = sailing.held_course(changes, ship, block)
         # The same way on from the same spot is kept, with the points the player gave it.
         if (
@@ -1961,6 +1969,7 @@ class D20DR:
             course,
             sailing.ahead(course),
             (
+                *berths.facts(changes, ship),
                 *sailing.ship_facts(sea, self.pack.ships, block, changes),
                 *notoriety.facts(self.pack.sea, changes),
             ),
@@ -1980,7 +1989,28 @@ class D20DR:
         if not isinstance(held, dict) or not ships.whole_ok(held, self.pack.ships):
             raise IntentError(f"{ship} is not a ship the rules pack knows")
         crew = _heroes(state)
-        self._own(changes, ship, crew, crew[0])
+        hired = berths.captain(changes, ship) is not None
+        self._own(changes, ship, crew, "" if hired else crew[0])
+        return changes.deltas
+
+    def sign_on(
+        self, state: JSON, captain: str, size: int, manned: float, ship: str | None, dice: Dice
+    ) -> tuple[str, list[StateDelta]]:
+        changes, here = Changes(state), [(state.get("scene") or {}).get("location")]
+        while here[-1] in changes and (inside := changes[here[-1]].get("inside")) not in here:
+            here.append(inside)
+        chain = [p for p in here if isinstance(p, str) and p in changes]
+        ship = berths.moor(self.pack, changes, captain, size, manned, ship, chain, dice)
+        self._own(changes, ship, _heroes(state), "")
+        return ship, changes.deltas
+
+    def pay_off(self, state: JSON, ship: str) -> Payday | None:
+        changes = Changes(state)
+        return berths.pay_off(self.pack, changes, ship, [p for p in _heroes(state) if p in changes])
+
+    def sign_off(self, state: JSON, ship: str) -> list[StateDelta]:
+        changes = Changes(state)
+        berths.leave(changes, ship, [p for p in _heroes(state) if p in changes])
         return changes.deltas
 
     def nation_means(self, nation: JSON, names: Mapping[str, str]) -> tuple[str, ...]:
@@ -1990,6 +2020,8 @@ class D20DR:
         changes, helm = Changes(state), self.helm(state)
         name = notoriety.now(self.pack.sea, changes) if self.pack.sea is not None else 0
         block = ships.block(changes[helm.ship], self.pack.ships) if helm is not None else None
+        if helm is not None and berths.captain(changes, helm.ship) is not None:
+            block = None  # another captain's ship makes nobody of a hand (D-382)
         if block is None or not block["crew_max"]:
             return 0, 0.0, name
         size = ships.size_of(self.pack.ships[block["type"]])
@@ -2031,6 +2063,7 @@ class D20DR:
         if block is None:
             return None
         mine = {changes[eid].get("own_ship") for eid in changes.ids()}
+        mine = {s for s in mine if berths.captain(changes, s) is None}
         prizes_of = {
             (changes[eid].get("ship") or {}).get(convoy.BRINGS) for eid in mine if eid in changes
         }

@@ -135,6 +135,18 @@ def crew_event(spirits: Spirits | None, changes: Changes, ship: str, event: obje
     changes.notes.append(f"{what}: the crew's spirits lift.")
 
 
+def shared(
+    spirits: Spirits | None, changes: Changes, ship: str, block: JSON, pcs: int, earned: int,
+    hand: int,
+) -> bool:  # fmt: skip
+    """``hand`` silver for each of the crew out of ``earned``: a fair share lifts its spirits.
+    Whether it was fair."""
+    lifts = hand >= fair(earned, block, pcs, spirits.least if spirits else 1)
+    if spirits is not None and lifts:
+        _set(changes, ship, prize_at=changes.clock, shared_at=changes.clock, spirits=0)
+    return lifts
+
+
 def share_plunder(
     spirits: Spirits | None, block: JSON, pcs: list[str], params: JSON, purse: Purse
 ) -> str:
@@ -156,9 +168,7 @@ def share_plunder(
         got = way.party // parts * (most if pc == captain else 1)
         got += way.party % parts if n == 0 else 0
         add_silver(changes, pc, got)
-    lifts = way.hand >= fair(max(silver, earned), block, len(pcs), spirits.least if spirits else 1)
-    if spirits is not None and lifts:
-        _set(changes, ship, prize_at=changes.clock, shared_at=changes.clock, spirits=0)
+    lifts = shared(spirits, changes, ship, block, len(pcs), max(silver, earned), way.hand)
     changes.notes.append(
         f"The plunder, {silver} silver, is divided: {way.hand} silver to each of the "
         f"{block['crew']} crew, {way.party} to the party. It is paid."

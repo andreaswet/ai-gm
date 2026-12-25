@@ -18,6 +18,7 @@ from aigm.core.names import entity_title
 from aigm.core.state import IN_SIGHT_OF, LAST_PLACE, SIGHTED
 from aigm.ruleset import JSON, Button, IntentError, Panel, ShipHold, StateDelta
 from aigm.rulesets.d20_dr import (
+    berths,
     captives,
     convoy,
     hold,
@@ -488,12 +489,33 @@ def panel(state: JSON, actor: str, pack: RulesPack) -> Panel | None:
     def bringing(whom: str, need: int) -> str:
         return f"Bringing {whom} in takes {need} of your {crew} crew{left}."
 
-    no_sale = why or wreck or convoy.why_not(pack.ships, crew, pair.theirs)
+    under = berths.captain(changes, pair.mine)  # a hand neither takes nor sells her (D-382)
+    theirs = berths.decides(changes, under) if under is not None else ""
+    no_sale = why or wreck or theirs or convoy.why_not(pack.ships, crew, pair.theirs)
     along = not convoy.why_not(pack.ships, crew, pair.block)
     stay = convoy.split(crew, pair.block, pair.theirs)
     old_ship = [bringing(mine, stay)]
     if gone := max(0, crew - pair.theirs["crew_max"]):
         old_ship.append(f"{gone} of them leave when {mine} is sold.")
+    command = Button(
+        BUTTON + "command",
+        "Take command",
+        not (why or wreck),
+        why or wreck,
+        (
+            *((("bring", f"Yes, and bring {mine} in"),) if along else ()),
+            ("adrift", f"Yes, and leave {mine} adrift"),
+            ("scuttle", f"Yes, and sink {mine}"),
+        ),
+        confirm=" ".join(
+            [
+                f"Her hull is {pair.theirs['hp']} of {pair.theirs['max_hp']}.",
+                *_lost_by_command(pair, mine),
+                *(old_ship if along else []),
+                *unseen,
+            ]
+        ),
+    )
     buttons = (
         # What has been taken already is no choice any more, so its button is gone.
         *((_cargo_button(pair, why, pack),) if _no_cargo(pair) != _EMPTY else ()),
@@ -513,25 +535,7 @@ def panel(state: JSON, actor: str, pack: RulesPack) -> Panel | None:
         # Not beside "Capture crew", so the panel keeps to six buttons.
         *(_join_button(changes, pair, why, pack.ships) if kept or not survivors else ()),
         *((Button(BUTTON + "cabin", "Search cabin", not why, why),) if not searched else ()),
-        Button(
-            BUTTON + "command",
-            "Take command",
-            not (why or wreck),
-            why or wreck,
-            (
-                *((("bring", f"Yes, and bring {mine} in"),) if along else ()),
-                ("adrift", f"Yes, and leave {mine} adrift"),
-                ("scuttle", f"Yes, and sink {mine}"),
-            ),
-            confirm=" ".join(
-                [
-                    f"Her hull is {pair.theirs['hp']} of {pair.theirs['max_hp']}.",
-                    *_lost_by_command(pair, mine),
-                    *(old_ship if along else []),
-                    *unseen,
-                ]
-            ),
-        ),
+        *((command,) if not theirs else ()),
         # Whoever neither sails nor sinks her casts off, so that is where selling her is asked.
         Button(BUTTON + "cast_off", "Cast off")
         if no_sale
@@ -562,6 +566,8 @@ def panel(state: JSON, actor: str, pack: RulesPack) -> Panel | None:
             else ()
         ),
     )
+    if theirs:
+        buttons = (*buttons, Button(BUTTON + "command", "Take command", False, theirs))
     return Panel("Prize" if pair.taken else "Lashed together", (), buttons, docked=True)
 
 

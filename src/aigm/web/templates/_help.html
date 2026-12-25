@@ -10,7 +10,7 @@
     <details name="help"><summary>What can I write?</summary><p>Anything your hero says or does, in your own words. One thing at a time.</p></details>
     <details name="help"><summary>How do I ask the GM something?</summary><p>Start the line with ?. No turn is played.</p></details>
     <details name="help"><summary>Can I take a turn back?</summary><p>Yes, the last one, with Undo.</p></details>
-    <details name="help"><summary>Where is the story so far?</summary><p>Under Story, in the cogwheel menu.</p></details>
+    <details name="help"><summary>Where is the story so far?</summary><p>Under Story, in the {{ 'menu' if look else 'cogwheel menu' }}.</p></details>
     {% if summary.terms %}
     <details name="help"><summary>Words of the rules ({{ summary.terms|length }})</summary>
       <dl class="terms">{% for word, line in summary.terms.items() %}<div><dt>{{ word }}</dt><dd>{{ line }}</dd></div>{% endfor %}</dl>
@@ -23,7 +23,7 @@
       <p data-part=".story">The story is here. The newest part is at the bottom.</p>
       <p data-part="#composer">Write what your hero does here, and send it.</p>
       <p data-part="[data-open-sheet]">Sheet shows who your hero is.</p>
-      <p data-part=".settings">Help and the settings are behind the cogwheel.</p>
+      <p data-part=".settings">Help and the settings are {{ 'in the menu' if look else 'behind the cogwheel' }}.</p>
     </div>
     <button class="button secondary" type="button" id="tour-back">Back</button>
     <button class="button" type="button" id="tour-next">Next</button>

@@ -12,17 +12,20 @@
   </div>
   {% endif %}
 {% endmacro %}
-{% macro story_turn(turn, player_name, dice=false, arrival_title=true, open_question=false) %}
+{# The button that opens a turn's dice. ``faces`` writes the first roll's total on it (D-354). #}
+{% macro dice_button(turn, faces) %}{% set rolled = turn.cards|selectattr("versus")|first if faces %}<button class="dice-link" type="button" data-dice-turn="{{ turn.turn }}" aria-controls="dice-panel" aria-haspopup="dialog" title="Show the dice">{% if rolled %}<span class="die-face" aria-hidden="true">{{ rolled.versus.roll }}</span>{% else %}<svg class="die-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><circle cx="8.5" cy="8.5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="15.5" cy="15.5" r="1.5"/></svg>{% endif %}<span class="visually-hidden">Show the dice</span></button>{% endmacro %}
+{% macro story_turn(turn, player_name, dice=false, arrival_title=true, open_question=false, faces=false) %}
   {# The presses this turn's passage tells (D-253). #}
   {% if turn.steps %}
   <details class="told-steps"><summary>Step by step ({{ turn.steps|length }})</summary>
-    {% for step in turn.steps %}{{ story_turn(step, player_name, dice) }}{% endfor %}
+    {% for step in turn.steps %}{{ story_turn(step, player_name, dice, faces=faces) }}{% endfor %}
   </details>
   {% endif %}
   <figure class="margin-note">
     {# A turn that a voyage began has no words of the player's (D-242). #}
     {# A button press is a small label, not the player's own words (guide, section 5). #}
-    <figcaption class="kicker">{% if turn.player_input %}{{ turn.actor_name or player_name }} · {% endif %}Turn {{ turn.turn }}{% if turn.pressed and turn.player_input %} · {{ turn.player_input }}{% endif %}</figcaption>
+    {# On the pirate game's play screens typed words need no label but another hero's name (D-354). #}
+    <figcaption class="kicker{% if faces and turn.player_input and not turn.pressed and turn.actor_name in ("", none, player_name) %} visually-hidden{% endif %}">{% if turn.player_input %}{{ turn.actor_name or player_name }} · {% endif %}Turn {{ turn.turn }}{% if turn.pressed and turn.player_input %} · {{ turn.player_input }}{% endif %}</figcaption>
     {# An empty test name: something was found or taken, and nothing was tested (D-290). #}
     {% set found = turn.combat_test == "" and turn.slip %}
     {% if turn.result and not found %}<p class="press-result">{{ turn.result[:1]|upper }}{{ turn.result[1:] }}{% if turn.result[-1] not in ".!?" %}.{% endif %}</p>{% endif %}
@@ -36,7 +39,7 @@
       {% for label, text in turn.slip %}<div class="attack-row"><dt>{{ label }}</dt><dd>{{ text }}</dd></div>{% endfor %}
       {% elif turn.combat_test %}
       <div class="roll-test">
-        <dt>Test</dt><dd>{{ turn.combat_test|capitalize }}</dd>
+        <dt>Test</dt><dd>{{ turn.combat_test[:1]|upper }}{{ turn.combat_test[1:] }}</dd>
         {% if turn.roll_odds %}<dt>Odds</dt><dd>{{ turn.roll_odds|capitalize }}</dd>{% endif %}
         {% for label, text in turn.slip %}<dt>{{ label }}</dt><dd>{{ text }}</dd>{% endfor %}
         <dt>Result</dt><dd><strong class="{{ 'hit' if turn.roll_success else 'miss' }}">{{ "Success" if turn.roll_success else "Failure" }}</strong></dd>
@@ -49,9 +52,9 @@
       </div>
       {% endfor %}
     </dl>
-    {% if dice and turn.rolls %}<button class="dice-link" type="button" data-dice-turn="{{ turn.turn }}" aria-controls="dice-panel" aria-haspopup="dialog" title="Show the dice"><svg class="die-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><circle cx="8.5" cy="8.5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="15.5" cy="15.5" r="1.5"/></svg><span class="visually-hidden">Show the dice</span></button>{% endif %}
+    {% if dice and turn.rolls %}{{ dice_button(turn, faces) }}{% endif %}
     </div>
-    {% elif dice and turn.rolls %}<button class="dice-link" type="button" data-dice-turn="{{ turn.turn }}" aria-controls="dice-panel" aria-haspopup="dialog" title="Show the dice"><svg class="die-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><circle cx="8.5" cy="8.5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="15.5" cy="15.5" r="1.5"/></svg><span class="visually-hidden">Show the dice</span></button>
+    {% elif dice and turn.rolls %}{{ dice_button(turn, faces) }}
     {% endif %}
     {% if turn.item_changes %}
     <ul class="item-notes" aria-label="Items this turn">

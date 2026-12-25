@@ -728,6 +728,15 @@ class Inventory(Protocol):
     def gear_page(self, actor: str, state: JSON) -> GearPage: ...
 
 
+@runtime_checkable
+class PlayScreens(Protocol):
+    """Rulesets whose game has play screens of its own beside the book (D-354)."""
+
+    def play_screens(self) -> tuple[str, ...]:
+        """The IDs of the web app's play screens the player may switch to."""
+        ...
+
+
 @dataclass(frozen=True)
 class AbilityRow:
     """One line of the Abilities drawer (D-093): what the ability costs and does, and its

@@ -400,6 +400,9 @@ class D20DR:
         """The character sheet's layout (D-157)."""
         return sheet_view.view(self.pack, character, self.sheet_facts(character))
 
+    def play_screens(self) -> tuple[str, ...]:
+        return ("binnacle",)
+
     def terms(self) -> dict[str, str]:
         return sheet_view.terms(self.pack)
 

@@ -1,0 +1,175 @@
+/* The Binnacle (D-354): dark glass, thin brass lines and the marks of a ship's instrument. Brass
+   is yours, chosen or in focus; red is only harm and foes. */
+@font-face { font-family: "Spectral"; src: url("fonts/Spectral.woff2") format("woff2"); font-weight: 400 600; font-display: swap; }
+@font-face { font-family: "Spectral"; src: url("fonts/Spectral-Bold.woff2") format("woff2"); font-weight: 650 800; font-display: swap; }
+@font-face { font-family: "Spectral"; src: url("fonts/Spectral-Italic.woff2") format("woff2"); font-style: italic; font-weight: 400 800; font-display: swap; }
+@font-face { font-family: "Bellefair"; src: url("fonts/Bellefair.woff2") format("woff2"); font-display: swap; }
+
+/* By day: the same instrument, its glass over a pale dial. */
+[data-look="binnacle"] {
+  --display: "Bellefair", Georgia, serif;
+  --serif: "Spectral", Georgia, serif;
+  --canvas: #b9c3bd;
+  --paper: #f3eee1;
+  --facing-paper: #e9e2d0;
+  --card: #fbf8ef;
+  --paper-edge: #c3ad82;
+  --rule: #94773f;
+  --ink: #16232a;
+  --muted: #4b5558;
+  --red: #74500f; /* the page's accent, which here is brass: red is --bad */
+  --red-dark: #5a3d08;
+  --on-red: #fbf8ef;
+  --gold: #94702c;
+  --gold-hi: #74500f;
+  --bad: #a3271a;
+  --good: #2b6048;
+  --pool: #2b5a78;
+  --shadow: #16232a59;
+  --lift: 0 .6rem 2.2rem #0b151a59;
+  --double-rule: 1px solid var(--paper-edge);
+  --radius: 0;
+  --radius-lg: 0;
+  --glass: linear-gradient(#f3eee1f2, #eee8d9f7);
+  --glass-edge: #f3eee1f0;
+  --lit: #a97a1e;
+  --lit-glow: #ffe9b8b3;
+  --map-light: brightness(.96) saturate(.95);
+  --map-shade: linear-gradient(transparent 70%, #0b151a4d);
+  --halo: 0 0 .5rem #f3eee1, 0 0 .2rem #f3eee1;
+  --well: #1a1210;
+}
+
+[data-look="binnacle"][data-theme="dark"] {
+  --canvas: #0a1012;
+  --paper: #0b1214;
+  --facing-paper: #131d20;
+  --card: #1d2629;
+  --paper-edge: #4d412b;
+  --rule: #7d6540;
+  --ink: #f1ecdf;
+  --muted: #c6c0b0;
+  --red: #f4cf8b;
+  --red-dark: #ffe2a4;
+  --on-red: #14100a;
+  --gold: #c79a58;
+  --gold-hi: #f4cf8b;
+  --bad: #ff8068;
+  --good: #93cdb0;
+  --pool: #86b4d6;
+  --shadow: #04080a99;
+  --lift: 0 .6rem 2.4rem #000000b3;
+  --glass: linear-gradient(#090e10ed, #080c0ef4);
+  --glass-edge: #090e10eb;
+  --lit: #ffe2a4;
+  --lit-glow: #ffcd788c;
+  --map-light: brightness(.8) saturate(.9);
+  --map-shade: linear-gradient(#090e1066, transparent 9rem 62%, #090e10b3);
+  --halo: 0 1px 2px #000, 0 0 .5rem #000;
+}
+
+.stage { color: var(--ink); background: var(--canvas); font: 500 1.05rem/1.5 var(--serif); }
+.stage :is(h1, h2, h3) { font-weight: 400; }
+.stage .button { border-radius: 0; }
+.stage .button:not(.secondary) { border-color: var(--red); background: var(--red); color: var(--on-red); }
+.stage .kicker { color: var(--muted); font: 500 .9rem/1.3 var(--serif); letter-spacing: 0; text-transform: none; }
+
+.world { background: radial-gradient(120% 90% at 40% 30%, var(--facing-paper), var(--canvas)); }
+.world-map img { filter: var(--map-light); }
+.world-map::after { content: ""; position: absolute; inset: 0; background: var(--map-shade); pointer-events: none; }
+.world > :is(.here, .world-foot, .world-plan) { z-index: 1; }
+
+/* Ovals in a brass ring; whoever is picked to act has a second, lit one. */
+.world :is(.face, .plate-portrait) { border: 2px solid var(--gold); outline: 2px solid var(--glass-edge); outline-offset: -4px; background: var(--card); color: var(--red); font-weight: 400; box-shadow: 0 3px 10px #0009; }
+.stage .acts-pick { border-radius: 50%; box-shadow: none; }
+.stage .acts-pick[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--lit), 0 0 1.25rem 3px var(--lit-glow); }
+.bystander.foe :is(.face, .plate-portrait) { border: 2px dashed var(--bad); color: var(--bad); }
+.party-hero.down :is(.face, .plate-portrait) { filter: grayscale(1) brightness(.7); }
+.hero-harm { border: 1.5px solid var(--bad); background: var(--paper); color: var(--bad); }
+.party-hero .cast-health { color: #fff; font-weight: 600; font-size: .9rem; text-shadow: 0 1px 2px #000, 0 0 4px #000; }
+.party-hero .cast-health meter { background: var(--well); box-shadow: 0 0 0 1.5px var(--gold); }
+.party-hero .cast-health meter::-webkit-meter-bar { background: var(--well); }
+.party-hero .cast-health meter::-webkit-meter-optimum-value { background: #a22f1e; }
+.party-hero .cast-health meter::-moz-meter-bar { background: #a22f1e; }
+.party-hero .cast-health.extra-bar meter::-webkit-meter-optimum-value { background: #2f5d7c; }
+.party-hero .cast-health.extra-bar meter::-moz-meter-bar { background: #2f5d7c; }
+
+/* Eight-sided plates with a thin brass edge. */
+.tool-plate, .pane-fold, .stage .settings > summary { color: var(--red); }
+.tool-plate::before, .tool-plate::after { content: ""; position: absolute; inset: 0; clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px); background: var(--rule); transition: background .14s; }
+.tool-plate::after { inset: 1.5px; background: var(--paper); }
+.tool-plate:is(:hover, :focus-visible)::before { background: var(--lit); }
+.tool-plate:is(:hover, :focus-visible)::after { background: var(--card); }
+.tool-plate:active::after { background: var(--lit); }
+.tool-plate:active { color: var(--on-red); }
+.tool-plate .badge { min-inline-size: 1.35rem; padding: 0 .3rem; border-radius: 1rem; background: var(--red); color: var(--on-red); font-size: .85rem; line-height: 1.35rem; text-align: center; }
+.edge-name, .tool-name { padding: .1rem .9rem .15rem; background: linear-gradient(90deg, transparent, var(--glass-edge) 14% 86%, transparent); font: 500 1.05rem/1.5 var(--serif); }
+.edge-role { color: var(--muted); font-style: italic; }
+.here summary { padding-inline: .8rem; background: var(--glass-edge); }
+
+/* The pane: glass with a brass edge that is marked like a rule. */
+.pane-sheet::before {
+  border-inline-start: 1.5px solid var(--gold);
+  background:
+    repeating-linear-gradient(var(--gold) 0 1px, transparent 1px 60px) 0 12px / 11px 100% no-repeat,
+    repeating-linear-gradient(var(--gold) 0 1px, transparent 1px 12px) 0 12px / 5.5px 100% no-repeat,
+    var(--glass);
+  box-shadow: -10px 0 34px #00000061;
+}
+.pane-head h1 { color: var(--red); font-size: 1.5rem; line-height: 1.1; }
+.pane-head p { color: var(--muted); font-style: italic; font-size: .97rem; line-height: 1.4; }
+.pane-head .threat-line { color: var(--bad); font-style: normal; }
+.pane-fold::before { content: ""; position: absolute; z-index: -1; inset: 0; background: var(--glass-edge); clip-path: polygon(100% 0, 0 14%, 0 86%, 100% 100%); }
+.pane-fold:is(:hover, :focus-visible) { color: var(--lit); }
+[data-unread] .pane-fold .line-icon { filter: drop-shadow(0 0 4px var(--lit)); }
+[data-unread]::after { content: ""; position: absolute; inset: calc(50% - 2.9rem) .5rem auto auto; inline-size: .8rem; block-size: .8rem; border: 2px solid var(--paper); border-radius: 50%; background: var(--lit); }
+.stage .settings > summary { border-radius: 50%; }
+[data-folded] .settings > summary { background: var(--glass-edge); }
+
+/* The story: the player's words in brass, the result on its die, the newest passage first in
+   weight and with the large letter. */
+.stage .turn p, .stage .story > .prose { font-size: 1.2rem; line-height: 1.46; text-wrap: pretty; }
+.stage .turn .invite-note { font-size: .95rem; }
+.stage .story > .prose, .stage .turn:not(#latest-turn) > :is(.prose, .dialogue) { color: color-mix(in srgb, var(--ink) 84%, var(--paper)); }
+.stage .place-description, .stage .turn .arrival .place-description { color: var(--muted); font-size: 1.05rem; font-style: italic; line-height: 1.45; }
+.stage .play-scroll > .place-description { margin-block-end: 1rem; }
+.stage .ornament { block-size: 0; margin-block: .6rem; visibility: hidden; }
+.stage .story > * + .turn { margin-block-start: 1.25rem; }
+.stage .story > .ornament + .turn { margin-block-start: 0; }
+.stage .margin-note { max-inline-size: none; inline-size: auto; margin: 0 0 .5rem; padding: 0; border: 0; }
+.stage .margin-note blockquote { color: var(--red); font: italic 500 1.2rem/1.36 var(--serif); }
+.stage .drop-cap::first-letter, #latest-turn > .prose:first-of-type::first-letter { float: inline-start; padding: .32rem .55rem 0 0; margin: 0; color: var(--red); font: 400 4.85rem/3.2rem var(--display); }
+.stage .dialogue { padding-inline-start: .9rem; border-color: var(--gold); }
+.stage .speaker { color: var(--red); font-variant: normal; letter-spacing: 0; }
+
+/* A result: the total on a six-sided plate, then the test and how it went, on one line. */
+.stage .slip-box { display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: .6rem; margin-block-start: .35rem; }
+.stage .margin-note .roll-slip { display: flex; flex-wrap: wrap; gap: 0 .9rem; inline-size: auto; margin: 0; padding: 0; border: 0; background: none; font-size: 1.03rem; line-height: 1.35; }
+.stage .roll-slip .roll-test { display: flex; flex-wrap: wrap; gap: 0 .4em; color: var(--muted); }
+.stage .roll-slip .roll-test dd:last-child { order: -1; } /* how it went comes first */
+.stage .roll-slip .roll-test dt { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+.stage .roll-slip .roll-test dd:has(+ dt + dd + dt)::after { content: " ·"; }
+.stage .roll-slip strong, .stage .roll-slip dt { color: var(--ink); font-weight: 600; }
+.stage .roll-slip .attack-row { gap: .5rem; margin: 0; padding: 0; border: 0; }
+.stage .roll-slip strong.miss { color: var(--muted); }
+.stage .roll-slip .dmg { color: var(--bad); }
+.stage .dice-link { display: grid; place-items: center; flex: none; min-inline-size: 2.75rem; min-block-size: 2.75rem; margin: 0 -.35rem 0 -.35rem; padding: 0; color: var(--red); }
+.die-face { display: grid; place-items: center; inline-size: 2rem; block-size: 2.15rem; background: var(--red); color: var(--on-red); clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); font: 400 1.3rem/1 var(--display); }
+.dice-link:hover .die-face { background: var(--lit); }
+
+/* The field to write in: a brass frame with cut corners, clearly the one place to type. */
+.stage .say-box, .pane-last { --cut: polygon(9px 0, calc(100% - 9px) 0, 100% 9px, 100% calc(100% - 9px), calc(100% - 9px) 100%, 9px 100%, 0 calc(100% - 9px), 0 9px); }
+.stage .say-box { position: relative; min-block-size: 3.4rem; padding: 2px .3rem 2px .9rem; gap: .6rem; border: 0; outline: 0; background: none; color: var(--red); }
+.stage .say-box::before, .stage .say-box::after { content: ""; position: absolute; z-index: -1; inset: 0; clip-path: var(--cut); background: var(--gold); }
+.stage .say-box::after { inset: 1.5px; background: var(--card); }
+.stage .say-box:focus-within::before { background: var(--lit); }
+.stage .say-box:focus-within::after { inset: 2.5px; }
+.stage .say-box textarea { padding: .55rem 0; color: var(--ink); font-size: 1.15rem; line-height: 1.4; }
+.stage .say-box textarea::placeholder { color: var(--muted); font-style: normal; opacity: 1; }
+.stage .say-box .button { min-inline-size: 2.75rem; min-block-size: 2.75rem; padding: 0; border: 0; background: none; box-shadow: none; color: var(--red); }
+.stage .say-box .button:hover { color: var(--lit); }
+.stage .composer-tools .button { min-block-size: 2.75rem; padding: 0 .4rem; border: 0; background: none; color: var(--red); }
+.stage .composer-tools .button:hover { text-decoration: underline; }
+.stage .acts-note { color: var(--red); font-size: 1rem; }
+.pane-last { padding: .3rem .9rem .4rem; background: var(--glass-edge); font-size: 1.12rem; line-height: 1.45; }
+[data-folded] .stage .thinking, [data-folded] .thinking { text-shadow: var(--halo); }

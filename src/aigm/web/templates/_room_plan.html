@@ -1,0 +1,16 @@
+{# The rooms the party has found of a site, and the ways between them (D-339). ``page`` is the
+   address of the Map tab when the plan is shown elsewhere. #}
+{% macro room_plan(plan, title, page="") %}
+<div class="map-picture room-plan">
+  <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+    {% for line in plan.lines %}<line x1="{{ line[0] }}" y1="{{ line[1] }}" x2="{{ line[2] }}" y2="{{ line[3] }}"/>{% endfor %}
+    {% for line in plan.stubs %}<line class="room-stub" x1="{{ line[0] }}" y1="{{ line[1] }}" x2="{{ line[2] }}" y2="{{ line[3] }}"/>{% endfor %}
+  </svg>
+  {% for line in plan.stubs %}<span class="room-end" aria-hidden="true" style="--x: {{ line[2] }}%; --y: {{ line[3] }}%"></span>{% endfor %}
+  <ul aria-label="Rooms found in {{ title }}">
+    {% for room in plan.rooms %}
+    <li><a class="map-room" href="{{ page }}#map-place-{{ room.id }}"{% if room.here %} aria-current="location"{% endif %} style="--x: {{ room.x }}%; --y: {{ room.y }}%">{% if room.here %}<span class="map-pin" aria-hidden="true"></span>{% endif %}<span>{{ room.name }}{% if room.here %}<span class="visually-hidden">, you are here</span>{% endif %}</span></a></li>
+    {% endfor %}
+  </ul>
+</div>
+{% endmacro %}

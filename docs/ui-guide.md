@@ -304,6 +304,9 @@ characters.
   A card's name keeps one line and may end in "…": the full name is in the
   note above the tool row once picked, the Sheet and the fight panel. Both are exceptions to "Cut-off
   content".
+- A port with its own prices has two short lines under its description on the Map tab, "Cheap:
+  Barley" and "Pays well for: Beeswax" (D-352). An island with one such port says the same; one with
+  several leaves it to each port. They name goods only; silver shows in the Port drawer.
 
 ## 7. Light and dark
 

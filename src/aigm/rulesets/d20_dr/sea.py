@@ -59,6 +59,7 @@ from typing import Any
 from aigm.core import hexes
 from aigm.rulesets.d20_dr import loot
 from aigm.rulesets.d20_dr.loot import Goods, Kind
+from aigm.rulesets.d20_dr.market import Market
 from aigm.rulesets.d20_dr.nations import Nations
 from aigm.rulesets.d20_dr.notoriety import Notoriety
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
@@ -337,6 +338,8 @@ class Sea:
     trader_die: int = 6
     """What is met is one of ``traders`` when this die shows a 1 (D-330)."""
     goods: Mapping[str, Goods] = field(default_factory=dict)
+    market: Market = Market()
+    """The port the ship lies in, once ``market.at`` has looked (D-352)."""
     loot: Mapping[str, Kind] = field(default_factory=dict)
     relic_rise: int = 0
     """In tenths of a percent."""

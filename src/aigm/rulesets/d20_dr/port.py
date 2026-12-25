@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from aigm.ruleset import JSON, Action, Button, IntentError, Panel
-from aigm.rulesets.d20_dr import captives, convoy, hands, hold, nations, ships, trade, yard
+from aigm.rulesets.d20_dr import captives, convoy, hands, hold, market, nations, ships, trade, yard
 from aigm.rulesets.d20_dr.pack import RulesPack
 from aigm.rulesets.d20_dr.purse import UNSHARED, Purse, purse
 from aigm.rulesets.d20_dr.sea import STORES, Sea, Upgrade
@@ -57,7 +57,7 @@ def panel(state: JSON, actor: str, pack: RulesPack) -> Panel | None:
     yard_sea = nations.prices(pack.sea, changes, ship)
     shut = nations.refuses(changes, ship)
     found = [
-        *_sell(pack, changes, ship, block, shut),
+        *_sell(market.at(pack.sea, changes, ship), pack, changes, ship, block, shut),
         *_mend(yard_sea, block, money, shut, changes.clock),
         _stores(pack.sea, everyone, money, shut),
         _upgrade(yard_sea, state, block, money, shut),
@@ -129,11 +129,12 @@ def _pick(
     )
 
 
-def _sell(pack: RulesPack, changes: Changes, ship: str, block: JSON, shut: str) -> list[Button]:
+def _sell(
+    sea: Sea, pack: RulesPack, changes: Changes, ship: str, block: JSON, shut: str
+) -> list[Button]:
     """One button for all there is to sell: the cargo, and the prize the ship brings."""
-    sea = pack.sea or Sea()
     stock, prize = trade.for_sale(sea, block), convoy.brought(changes, block, pack.ships)
-    worth = {what: n * trade.price(sea, block, what) for what, n in stock.items()}
+    worth = {what: trade.worth(sea, block, what, n) for what, n in stock.items()}
     total = f"{hold.slots(sum(stock.values()))} · {_silver(sum(worth.values()))}"
     rows = [(w, _capital(w), f"{hold.slots(n)} · {_silver(worth[w])}") for w, n in stock.items()]
     lists: list[tuple[tuple[str, str], ...]] = [()] * len(rows)
@@ -157,7 +158,11 @@ def _sell(pack: RulesPack, changes: Changes, ship: str, block: JSON, shut: str) 
                 hers.append(("Your crew", f"{gone} leave, no room"))
             lists.append((state, *hers, ("Price", _silver(silver))))
             label = "Sell" if rows else "Sell prize"
-            total = _silver(silver + sum(worth.values()))
+            both = dict(stock)  # sold together, they share what the port wants
+            for what, slots in hold.goods(prize[1]).items():
+                hold.add(both, what, slots)
+            cargo = sum(trade.worth(sea, block, what, n) for what, n in both.items())
+            total = _silver(convoy.hull(pack.ships, prize[1]) + cargo)
             total = f"Cargo and prize · {total}" if rows else total
             rows.append((PRIZE, name, _silver(silver)))
     if not rows:

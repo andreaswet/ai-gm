@@ -1707,6 +1707,7 @@ class D20DR:
         if yard.in_port(changes, ship):  # however it got there: the story may bring it in
             spot = None
         course = sailing.held_course(changes, ship, block)
+        sea = market.at(self.pack.sea, changes, ship)  # a prize sells at this port's prices
         aboard = ships.ship_place(state, (state.get("scene") or {}).get("location")) == ship
         return Helm(
             ship,
@@ -1715,7 +1716,7 @@ class D20DR:
             course,
             sailing.ahead(course),
             (
-                *sailing.ship_facts(self.pack.sea, self.pack.ships, block, changes),
+                *sailing.ship_facts(sea, self.pack.ships, block, changes),
                 *notoriety.facts(self.pack.sea, changes),
             ),
             f"{name} can't sail mid-fight"

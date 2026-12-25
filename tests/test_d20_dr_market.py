@@ -110,6 +110,8 @@ def test_cargo_and_a_prizes_cargo_share_what_the_port_wants(rs):
     state = _in_port(rs, _brought(rs, CARGO))
     state["entities"]["isle"]["market"] = {"prices": {"Barley": 200}, "slots": 2}
     whole = _button(rs, state, "port:sell").roll
+    sold = _button(rs, state, "port:sell").option_rolls[-1]
+    assert dict(rs.helm(state).facts)["Prize"].endswith(f" · {sold}")  # the Map tab says it too
     silver = [state["entities"]["ann"]["coins"]["silver"]]
     for option in ("Barley", "@prize"):
         state = _press_convoy(rs, state, "port:sell", option)

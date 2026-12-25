@@ -96,6 +96,7 @@ from aigm.rulesets.d20_dr import (
     voyage,
     waters,
     weather,
+    weeks,
     worn,
     yard,
 )
@@ -1001,6 +1002,20 @@ class D20DR:
                     },
                 },
                 {
+                    "description": "Stay in a town or camp and let weeks pass at once, when the "
+                    f"player says so, such as to spend the winter: up to {weeks.MOST} weeks, a "
+                    "whole season. Costs board and lodging. For a night, use rest.",
+                    "properties": {
+                        "kind": {"const": "stay"},
+                        "params": {
+                            "required": ["weeks"],
+                            "properties": {
+                                "weeks": {"type": "integer", "minimum": 1, "maximum": weeks.MOST}
+                            },
+                        },
+                    },
+                },
+                {
                     "description": "Treat someone's wounds with a carried kit: stops "
                     "bleeding and poison, heals a little.",
                     "properties": {
@@ -1069,6 +1084,7 @@ class D20DR:
             "test": self._test,
             "attack": self._attack,
             "rest": self._rest,
+            "stay": self._stay,
             "treat": self._treat,
             "reaction": self._reaction,
             "reload": self._reload,
@@ -2688,6 +2704,28 @@ class D20DR:
             f"A {length} rest: " + "; ".join(lines),
             deltas=changes.deltas,
             details={"rest": length, "notes": changes.notes},
+        )
+
+    def _stay(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+        if state.get("fight"):
+            return Resolution(False, "Nobody can settle down in the middle of a fight")
+        heroes = weeks.living(changes, self._pcs(state, action.actor))
+        place = (state.get("scene") or {}).get("location")
+        ship = changes[action.actor].get("own_ship")
+        count = action.params.get("weeks")
+        if why := weeks.cant_stay(self.pack, changes, heroes, place, ship, count):
+            return Resolution(False, why)
+        cost = weeks.stay(self.pack, changes, heroes, ship, count, dice)
+        long = weeks.long(count)
+        changes.notes.append(
+            f"{long} have passed here. Board and lodging cost {cost} silver, paid."
+        )
+        slip = [["Time passed", long], ["Paid", f"{cost:,} silver"]]
+        return Resolution(
+            True,
+            f"{long} pass",
+            deltas=changes.deltas,
+            details={"notes": changes.notes, "slip": slip, "test_label": ""},
         )
 
     def _night(self, changes: Changes, pc: str, dice: Dice, stores: bool = False) -> str:

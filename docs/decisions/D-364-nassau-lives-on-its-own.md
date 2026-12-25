@@ -13,7 +13,7 @@
 - **Three captains are there from the start:** Benjamin Hornigold, Henry Jennings and Thomas Barrow. The other four Andreas had picked (#1141) come later.
 - **The Brethren of the Coast exist** (Andreas, the same day). They are the rulebook's own; what we add to them is shown to Andreas like everything else we invent.
 - **The tone blends history, swashbuckling adventure, fantasy and horror** (Andreas, the same day). The supernatural can tempt and threaten the captains too. Horror stays rare, as pillar 5 in `docs/design/00-vision.md` says, so that it still frightens.
-- **A whole season may pass at once,** so that years go by in a campaign.
+- **A whole season may pass at once,** so that years go by in a campaign. In `d20_dr` the player says so in a town or camp, for up to 13 weeks. The heroes pay board and lodging and come out healed. The crew looks after itself and loses no heart, the hull still grows foul, and all else on the clock runs on. The prices are ours and easy to change.
 - **New captains rise over the years, and the AI game master invents them** (Andreas, the same day, after reading the trial). They are made the same way as every other person in the game: a people sheet (D-068) and the ruleset's stock stats, with templates where they help. There are no separate tables for captains and no fixed list, and Andreas need not see them first. Code decides when one is needed, keeps the ship, crew and silver within bounds and refuses a name that is taken. The GM sees the captains there are and have been, so that it does not repeat itself. The captains from history stay as written.
 - **A trial comes first, outside the game:** the captains live through ten years on their own, and Andreas reads what happened before anything is built.
 

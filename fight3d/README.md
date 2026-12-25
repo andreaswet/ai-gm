@@ -12,7 +12,8 @@ is in `docs/decisions/D-259-the-3d-fight-page.md`).
   `tests/fights3d.py` has a stand-in for the view with the same calls.
 - **Where the party is** comes with the fight data as `scene`: the places, the light and the
   weather, by name. `GET /campaigns/<name>/scene` gives the same outside a fight, with who is
-  there (D-347). The view doesn't draw any of it yet.
+  there (D-347). The view draws the light: day, dusk or night. It doesn't draw the place or the
+  weather yet.
 - **Scripts:** `main.gd` the talk, the mouse and fingers, and acting out; `ground.gd` the board and where its
   squares are; `shapes.gd` the look of each name on the map; `figure.gd` the stand-in fighters;
   `marks.gd` rings, ways and squares in reach; `camera.gd`; `builder.gd` puts shapes together.

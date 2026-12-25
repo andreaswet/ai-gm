@@ -169,7 +169,7 @@ def test_scene(count: int = 20, light: str = "day") -> JSON:
         )
     return {
         "turn": 0,
-        "light": light if light in LIGHTS else "day",
+        "scene": {"places": [], "light": light if light in LIGHTS else "day", "weather": ""},
         "map": board,
         "figures": figures,
         "actor": "f0",

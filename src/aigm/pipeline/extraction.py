@@ -72,6 +72,7 @@ CODE_ONLY = (
     FOE_BREAKS,
     FOE_AIM,
     "founder",
+    "captain",  # a captain with a life of their own (D-364)
     "sheet",
     "sheet_tries",
     "more_tries",
@@ -579,6 +580,13 @@ def last_place_deltas(state: GameState, pcs: Collection[str]) -> list[StateDelta
     ]
 
 
+def retired(attrs: JSON) -> bool:
+    """Whether someone is a captain who left the sea for good (D-364): nobody meets them any
+    more."""
+    captain = attrs.get("captain")
+    return isinstance(captain, dict) and bool(captain.get("gone"))
+
+
 def usual_here(state: GameState, pcs: Collection[str]) -> list[str]:
     """Characters whose home is where the player is but who aren't in the scene (#231)."""
     here = state.scene.location
@@ -592,6 +600,7 @@ def usual_here(state: GameState, pcs: Collection[str]) -> list[str]:
         and eid not in state.scene.present
         and eid not in pcs
         and entity.attrs.get("dead") is not True
+        and not retired(entity.attrs)
     ]
 
 

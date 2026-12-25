@@ -123,6 +123,17 @@ SNAPSHOT_CASES = [
             "player_facts": "- wren (Wren): Wren's father drowned in the mill race.",
         },
     ),
+    (
+        "captain",
+        1,
+        {
+            "home": "The Beach. Tents and fires.",
+            "living": "- ann: Ann, bold, wants to obey nobody",
+            "gone": "(none)",
+            "news": "- Ann sails a bigger ship now",
+            "story": "(just begun)",
+        },
+    ),
 ]
 
 
@@ -139,6 +150,8 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "sheet_more.v3.md",
         "summary.v1.md",
         "prep.v8.md",
+        "captain.v1.md",
+        "captains.v1.md",
         "changed.v1.md",
         "round.v2.md",
         "business.v1.md",

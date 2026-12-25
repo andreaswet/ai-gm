@@ -19,6 +19,7 @@ from aigm.core import GameState, entity_title
 from aigm.core.worldmap import Atlas
 from aigm.dice import BACKGROUND, Dice
 from aigm.pipeline.charts import LEAD, NEAR_NAME, VAGUE
+from aigm.pipeline.extraction import retired
 from aigm.pipeline.prepared import Rumor
 from aigm.pipeline.tables import Table
 
@@ -115,6 +116,7 @@ def spark_brief(
         and e.id not in state.scene.present
         and e.attrs.get("knows_player")
         and not e.attrs.get("dead")
+        and not retired(e.attrs)
     )
     lines = [
         f"- Lean towards: {_pick(KINDS, dice, 'spark kind')}, {_pick(WHERE, dice, 'spark where')}."

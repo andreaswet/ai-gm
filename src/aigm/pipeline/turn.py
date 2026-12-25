@@ -99,6 +99,14 @@ from aigm.pipeline.bonds import (
     bond_scene,
     bonds_brief,
 )
+from aigm.pipeline.captains import (
+    CAPTAIN_SCHEMA,
+    captain_lines,
+    captain_slots,
+    captains_brief,
+    live,
+    risen_deltas,
+)
 from aigm.pipeline.changes import change_deltas, ending_brief, return_brief
 from aigm.pipeline.charts import here_on_map, map_brief, spot_names
 from aigm.pipeline.companions import bond, companion_deltas, travelling_companions
@@ -641,6 +649,10 @@ class TurnPrompts:
     summary: PromptTemplate = field(default_factory=lambda: load_prompt("summary", 1))
     prep: PromptTemplate = field(default_factory=lambda: load_prompt("prep", 8))
     """Writes the next adventure (D-195)."""
+    captain: PromptTemplate = field(default_factory=lambda: load_prompt("captain", 1))
+    """Invents a captain who steps up when few are left (D-364)."""
+    captains: Mapping[str, str] = field(default_factory=captain_lines)
+    """What the captains did, a line each (D-364)."""
     question: PromptTemplate = field(default_factory=lambda: load_prompt("question", 1))
     """Answers a question to the GM, outside the story (D-223)."""
     secrets: str = field(default_factory=lambda: load_fragment("secrets", 1))
@@ -2344,6 +2356,8 @@ class TurnPipeline:
             new_state = self._prep(new_state, turn, dice, calls, laid, dropped)
             moved_on = self._plans_go_on(new_state, clock_units)
             new_state = _apply_scene(self.ruleset, new_state, moved_on, turn, laid, dropped)
+        if clock_units:  # the captains live the months that have passed (D-364)
+            new_state = self._captains(new_state, turn, dice, calls, laid, dropped)
         # Companions told to stay are where they were told to be, whatever moved the party (D-282).
         kept = held_deltas(new_state)
         new_state = _apply_scene(self.ruleset, new_state, kept, turn, laid, dropped)
@@ -2577,6 +2591,11 @@ class TurnPipeline:
         changed_text, told = return_brief(new_state, self.prompts.changed)  # D-195
         new_state = _apply_scene(self.ruleset, new_state, told, turn, laid, dropped)
         brief += changed_text
+        if clock_units:  # what is said of the captains, and any who are here (D-364)
+            now = plan_day(new_state, clock_units)
+            heard, told = captains_brief(new_state, tellers, now, self.prompts.captains)
+            new_state = _apply_scene(self.ruleset, new_state, told, turn, laid, dropped)
+            brief += heard
         if clock_units:  # the closing brief sees this turn's changes too (#767)
             now = change_deltas(start, new_state, plans, clock_day(new_state, clock_units))
             preview = _apply_scene(self.ruleset, new_state, now, turn, [], [])
@@ -3416,6 +3435,38 @@ class TurnPipeline:
         dropped += [DroppedDelta(row, reason) for row, reason in bad]
         deltas = prep_spots(deltas, state, self.atlas, dice)
         return _apply_scene(self.ruleset, state, deltas, turn, laid, dropped)
+
+    def _captains(
+        self,
+        state: GameState,
+        turn: int,
+        dice: Dice,
+        calls: list[LLMCall],
+        laid: list[StateDelta],
+        dropped: list[DroppedDelta],
+    ) -> GameState:
+        """The captains' months, and a newcomer the game master invents when few are left
+        (D-364). A failed call is logged with no text, and another month may bring one."""
+        day = plan_day(state, self.ruleset.clock_units())
+        with_party = {*state.scene.present, *state.pcs(self.player_id)}
+        lived, wanted = live(state, day, with_party, dice, self.prompts.captains)
+        state = _apply_scene(self.ruleset, state, lived, turn, laid, dropped)
+        if not wanted or self.providers.prep is None:
+            return state
+        slots = captain_slots(state, story_and_turn(self.memory, turn - 1)[0])
+        try:
+            completion = self.providers.prep.complete(
+                self.prompts.captain.render(**slots), json_schema=CAPTAIN_SCHEMA
+            )
+            text, u = completion.text, completion.usage
+        except Exception as exc:
+            log.warning("turn %d: no new captain was written: %s", turn, exc)
+            text, u = "", Usage(0, 0, 0.0)
+        calls.append(LLMCall(PREP, text, u.input_tokens, u.output_tokens, u.cost_usd))
+        risen, why = risen_deltas(text, state, day, dice)
+        if why:
+            dropped.append(DroppedDelta(text, why))
+        return _apply_scene(self.ruleset, state, risen, turn, laid, dropped)
 
     def _story(
         self, story: str, since: int, turn: int, narration: str, calls: list[LLMCall]

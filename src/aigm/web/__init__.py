@@ -690,11 +690,16 @@ def create_app(
         rules_turn: int | None = None,
         tell_error: str = "",
         overfull: Overfull | None = None,
+        since: int | None = None,
+        actor: str | None = None,
     ) -> Response:
+        """The Play page. ``since`` is the turn a play screen's 3D fight shows already, and
+        ``actor`` whose buttons it shows (D-354)."""
         summary = session.summary()
         # The fight panel's buttons are for one party member, chosen with ?actor= .
         party_ids = [pc for pc, _, _ in summary.party]
-        panel_actor = session.turn_of() or request.query_params.get("actor")  # D-044
+        actor = actor or request.query_params.get("actor")
+        panel_actor = session.turn_of() or actor  # D-044
         if panel_actor not in party_ids:
             panel_actor = party_ids[0] if party_ids else None
         history = session.latest_turns(RECENT_TURNS)
@@ -710,20 +715,31 @@ def create_app(
             else None
         )
         portraits = faces(request, name, session)
-        screens = {key: SCREENS[key] for key in session.play_screens if key in SCREENS}
-        picked = request.cookies.get(SCREEN_COOKIE)
-        screen = picked if picked in screens else next(iter(screens), None)
+        look = screen_of(request, session)
         # Nothing to rest from before turn 1; a start in a fight keeps its panel (#452).
-        panel = session.panel(panel_actor) if history or session.turn_of() else None
-        # Fights and other docked panels keep the old page until the screens show them (#1152).
-        busy = session.in_fight() or sea is not None or (panel is not None and panel.docked)
+        fight = session.in_fight() and sea is None
+        panel = session.panel(panel_actor) if history or fight or session.turn_of() else None
+        # Other docked panels keep the old page until the screens can show them (#1152).
+        busy = sea is not None or (panel is not None and panel.docked and not fight)
+        shown = {}
+        if look and not busy and (fight or since is not None):
+            shown = fight3d.on_stage(session, panel, since, panel_actor)
+            panel = shown.pop("panel")
+            place_link(request, shown["data"])
+            if fight and shown["actor"] != panel_actor:
+                actor = shown["actor"]
+            speaker = speaker or (actor or "" if fight else "")
         world = session.map_view()
         return render(
             request,
             "play.html",
-            screens=screens,
-            screen=screen,
-            look=None if busy else screen,
+            screens={key: SCREENS[key] for key in session.play_screens if key in SCREENS},
+            screen=look,
+            look=None if busy else look,
+            fight=fight,
+            # A page that fight3d.js swaps in place, or the last one it swaps in.
+            swapped=shown and (since is not None or (view3d and shown["data"]["map"])),
+            **shown,
             world=world,
             ship=ship,
             board=board,
@@ -783,6 +799,12 @@ def create_app(
             bond_levels=list(BOND_LEVELS),
         )
 
+    def screen_of(request: Request, session: CampaignSession) -> str:
+        """The play screen picked in this browser, else the game's first, or "" (D-354)."""
+        screens = [key for key in session.play_screens if key in SCREENS]
+        picked = request.cookies.get(SCREEN_COOKIE)
+        return picked if picked in screens else next(iter(screens), "")
+
     def kept_choice(request: Request, cookie: str, value: str, name: str, csrf: str) -> Response:
         """Keep a display choice in this browser, or drop it when empty; back to the play page."""
         verify_form(request, csrf)
@@ -821,10 +843,12 @@ def create_app(
         say: str = "",
         actor: str = "",
         ask: int = 0,
+        since: int | None = None,
     ) -> Response:
         """The play page. ``ask`` opens the question about the line just sent (D-270). ``say`` is
         a line to start the text box with and ``actor`` who says
-        it, such as a hero using a thing from the Inventory page (D-250)."""
+        it, such as a hero using a thing from the Inventory page (D-250). ``since`` is the turn
+        a 3D fight on it shows already."""
         with open_campaign(existing_campaign_path(name)) as session:
             if (pc := session.creating()) is not None:  # characters first (#223)
                 return RedirectResponse(
@@ -840,6 +864,7 @@ def create_app(
                 overfull=asked if ask else None,
                 intent_turn=intent_turn,
                 rules_turn=rules_turn,
+                since=since,
             )
 
     def faces(request: Request, name: str, session: CampaignSession) -> dict[str, Face]:
@@ -853,6 +878,11 @@ def create_app(
         for eid in portrait_ids(data_dir, name):
             found[eid] = Face(request.url_for("portrait", name=name, character=eid).path, True)
         return found
+
+    def place_link(request: Request, data: dict[str, object]) -> None:
+        """Tell the 3D view where its finished place is, when there is one (D-359)."""
+        if model := fight3d.place_model(data_dir, data):
+            data["model"] = request.url_for("place_model", **model).path
 
     def creator_page(
         request: Request,
@@ -1028,12 +1058,27 @@ def create_app(
         tell_error: str = "",
         since: int | None = None,
         actor: str | None = None,
+        action: str = "",
+        speaker: str = "",
     ) -> Response:
-        """The 3D fight page (D-259), with what happened after turn ``since`` to act out."""
+        """The 3D fight page (D-259), with what happened after turn ``since`` to act out. On
+        the pirate game's play screens the Play page is that page (D-354)."""
         since = session.summary().turn if since is None else since
+        if screen_of(request, session):
+            return play_page(
+                request,
+                name,
+                session,
+                status_code=status_code,
+                error=error,
+                tell_error=tell_error,
+                action=action,
+                speaker=speaker,
+                since=since,
+                actor=actor,
+            )
         shown = fight3d.hud(session, since, actor)
-        if model := fight3d.place_model(data_dir, shown["data"]):
-            shown["data"]["model"] = request.url_for("place_model", **model).path
+        place_link(request, shown["data"])
         return render(
             request,
             "fight.html",
@@ -1056,6 +1101,9 @@ def create_app(
         with open_campaign(existing_campaign_path(name)) as session:
             if session.creating() is not None:  # characters first (#223)
                 return RedirectResponse(request.url_for("play", name=name).path, status_code=303)
+            if screen_of(request, session):
+                play = request.url_for("play", name=name).path
+                return RedirectResponse(f"{play}?{request.url.query}", status_code=303)
             error = turn_notice(session, session.summary().turn, intent_turn, rules_turn)
             return fight_page(request, name, session, error=error, since=since, actor=actor)
 
@@ -1492,17 +1540,19 @@ def create_app(
         actor: Field = "",
         after: Field = "",
         anyway: Field = "",
+        shown: Field = "",
         csrf: Field = "",
         who: Annotated[list[str], Form()] = [],  # noqa: B006 - FastAPI copies form defaults
         order: Annotated[list[str], Form()] = [],  # noqa: B006
     ) -> Response:
         verify_form(request, csrf)
+        page, fought = sent_from(shown, actor)
         path = existing_campaign_path(name)
         if (refusal := storage_refusal(request, name, action)) is not None:
             return refusal
         with open_campaign(path) as session:
             if already_played(session, after):
-                return after_turn(request, name, None)  # show the turn already played
+                return after_turn(request, name, None, fought=fought)  # the turn already played
             if (pc := session.creating()) is not None:  # characters first (#223)
                 return RedirectResponse(
                     request.url_for("creator", name=name, pc=pc).path, status_code=303
@@ -1515,7 +1565,7 @@ def create_app(
                     if pc in names and text.strip()
                 ]
                 if session.in_fight():  # in a fight each hero acts at their card
-                    return play_page(
+                    return page(
                         request,
                         name,
                         session,
@@ -1523,7 +1573,7 @@ def create_app(
                         error="Orders are for turns outside a fight.",
                     )
                 if not given:
-                    return play_page(
+                    return page(
                         request,
                         name,
                         session,
@@ -1535,9 +1585,9 @@ def create_app(
                 actor = given[0][0]
             text = action.strip()
             if (question := question_text(text)) is not None:  # a question to the GM (D-223)
-                return ask_gm(request, name, session, action, question)
+                return ask_gm(request, name, session, action, question, page, fought)
             if not 1 <= len(text) <= 8000:
-                return play_page(
+                return page(
                     request,
                     name,
                     session,
@@ -1549,13 +1599,13 @@ def create_app(
                 party = {pc for pc, _, _ in session.summary().party}
                 result = session.start_turn(text, actor if actor in party else None, ask=not anyway)
             except TurnWaitingError:
-                return play_page(request, name, session, status_code=409, error=WAITING_MESSAGE)
+                return page(request, name, session, status_code=409, error=WAITING_MESSAGE)
             except CampaignEndedError as exc:
-                return play_page(request, name, session, status_code=409, error=str(exc))
+                return page(request, name, session, status_code=409, error=str(exc))
             except Exception as exc:
                 # Provider SDK failures can also cross this request boundary.
                 LOG.warning("Turn failed for campaign %s: %s", name, exc)
-                return play_page(
+                return page(
                     request,
                     name,
                     session,
@@ -1563,15 +1613,21 @@ def create_app(
                     status_code=503,
                     error="The turn could not be completed. Try again.",
                 )
-        return after_turn(request, name, result)
+        return after_turn(request, name, result, fought=fought)
 
     def ask_gm(
-        request: Request, name: str, session: CampaignSession, action: str, question: str
+        request: Request,
+        name: str,
+        session: CampaignSession,
+        action: str,
+        question: str,
+        page: Callable[..., Response],
+        fought: dict[str, object] | None,
     ) -> Response:
-        """Answer a line that starts with "?" outside the story, then show the play page
-        with the answer under the latest turn. Nothing is played or saved (D-223)."""
+        """Answer a line that starts with "?" outside the story, then show the page it was
+        sent from with the answer under the latest turn. Nothing is played or saved (D-223)."""
         if not 1 <= len(question) <= QUESTION_LIMIT:
-            return play_page(
+            return page(
                 request,
                 name,
                 session,
@@ -1582,10 +1638,10 @@ def create_app(
         try:
             session.ask(question)
         except CampaignEndedError as exc:
-            return play_page(request, name, session, status_code=409, error=str(exc))
+            return page(request, name, session, status_code=409, error=str(exc))
         except Exception as exc:  # provider SDK failures can cross this boundary too
             LOG.warning("Question failed for campaign %s: %s", name, exc)
-            return play_page(
+            return page(
                 request,
                 name,
                 session,
@@ -1593,7 +1649,7 @@ def create_app(
                 status_code=503,
                 error="The question could not be answered. Try again.",
             )
-        return RedirectResponse(request.url_for("play", name=name).path + "#asked", status_code=303)
+        return after_turn(request, name, None, "asked", fought)
 
     @app.post("/campaigns/{name}/undo")
     def undo(

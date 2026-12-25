@@ -3609,7 +3609,8 @@ def test_the_pirate_game_opens_on_its_own_play_screen(
     # Everything the tabs and tool row open is still on the page.
     for part in ("data-open-sheet", "/people", "/story", 'id="open-help"', "/inventory"):
         assert part in page, part
-    # Another game keeps the old page, and so does a fight until its own screen is made (#1152).
+    # Another game keeps the old page for now (#1152). A land fight stays on the screen, with no
+    # board too, and the actions stand where the tools were.
     assert "data-look" not in client.get("/campaigns/first").text
     with sqlite3.connect(path) as db:
         (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
@@ -3618,7 +3619,9 @@ def test_the_pirate_game_opens_on_its_own_play_screen(
         fight["scene"]["present"].append("rat")
         fight["fight"] = {"round": 1, "foes": ["rat"], "acted": []}
         db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(fight),))
-    assert "data-look" not in client.get("/campaigns/sea").text
+    page = client.get("/campaigns/sea").text
+    assert 'data-look="binnacle"' in page and 'data-button="attack"' in page
+    assert "action-bar" in page and 'class="tool-bar"' not in page and "world-board" not in page
     with sqlite3.connect(path) as db:
         db.execute("UPDATE campaign SET initial_state = ?", (raw,))
 

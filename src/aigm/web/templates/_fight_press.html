@@ -1,0 +1,34 @@
+{# What a press in a 3D fight sends, on its own page (D-259) and on the pirate game's play
+   screens (D-354). Imported with context: name, session, summary, actor, chances and data. #}
+{% from "_fight_reasons.html" import explained_by %}
+{# One press as a form: the same a click on the board sends. #}
+{% macro press_form(button, value=none, label="", look="button secondary") %}
+{% set chance = chances.get((button.id, value)) %}
+{% set at = (button.options|map(attribute=0)|list).index(value) if value is not none else none %}
+{% set roll = (button.option_rolls[at] if button.option_rolls else "") if button.options|length > 1 else button.roll %}
+<form class="fight-button" method="post" action="{{ url_for('press', name=name).path }}" data-turn data-button="{{ button.id }}"{% if value is not none %} data-option="{{ value }}"{% endif %}>
+  <input type="hidden" name="csrf" value="{{ session.csrf }}">
+  <input type="hidden" name="after" value="{{ summary.turn }}">
+  <input type="hidden" name="button" value="{{ button.id }}">
+  <input type="hidden" name="actor" value="{{ actor or '' }}">
+  {% if value is not none %}<input type="hidden" name="option" value="{{ value }}">{% endif %}
+  <button class="{{ look }}" type="submit"{% if label %}{{ explained_by(button, at) }}{% endif %}>
+    {%- if caller %}{{ caller() }}{% else %}<span>{{ label or button.label }}</span>
+    {%- if not label and value is not none or chance is defined and chance is not none or roll %}<span class="fight-roll">
+      {{- [button.options[0][1] if not label and value is not none else "", (chance ~ "% to hit") if chance is not none and chance is defined else roll]|select|join(" · ") -}}
+    </span>{% endif %}{% endif %}</button>
+</form>
+{% endmacro %}
+{# The keyboard's way to do what a click on the ground does. #}
+{% macro walk_form(look="") %}
+<form{% if look %} class="{{ look }}"{% endif %} id="walk" method="post" action="{{ url_for('press', name=name).path }}" data-turn>
+  <input type="hidden" name="csrf" value="{{ session.csrf }}">
+  <input type="hidden" name="after" value="{{ summary.turn }}">
+  <input type="hidden" name="button" value="walk_to">
+  <input type="hidden" name="actor" value="{{ actor or '' }}">
+  <label class="field-label" for="walk-square">Square</label>
+  <select id="walk-square" name="option">
+    {% for row in data.reach|sort(attribute="cost") %}<option value="{{ row.at }}">{{ row.at }} · {{ row.cost }} {{ data.map.unit }}</option>{% endfor %}
+  </select>
+  <button class="button" type="submit">Walk there</button>
+</form>{% endmacro %}

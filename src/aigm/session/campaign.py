@@ -21,6 +21,7 @@ import stat
 import tempfile
 import threading
 import tomllib
+from collections import Counter
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -756,6 +757,22 @@ def rules_choices(data_dir: Path) -> list[RulesChoice]:
                 continue  # made for another ruleset, or broken
             choices.append(RulesChoice(ruleset_id, pack, name or ruleset.name))
     return choices
+
+
+def _marks(names: Mapping[str, str], party: Collection[str]) -> dict[str, str]:
+    """What stands on each marker: the initial, or for a foe who shares it with someone a
+    number that no other foe has. "Sailor 4" has its 4 already."""
+    firsts = Counter(initial(name) for name in names.values())
+    own = {eid: name.rsplit(" ", 1)[-1] for eid, name in names.items()}
+    free = (str(n) for n in itertools.count(1) if str(n) not in own.values())
+    marks = {}
+    for eid, name in names.items():
+        first = initial(name)
+        if own[eid].isdecimal():
+            marks[eid] = own[eid]
+        else:
+            marks[eid] = next(free) if eid not in party and firsts[first] > 1 else first or "?"
+    return marks
 
 
 def load_ruleset(
@@ -1954,25 +1971,16 @@ class CampaignSession:
         data, positions = view
         board = Board.from_json(data)
         party = set(data.get("party", []))
-        names = {
-            eid: entity_title(state.entities[eid].attrs) or eid
-            for eid in positions
-            if eid in state.entities
-        }
-        firsts = [initial(names[e]) for e in positions if e not in party and e in names]
-        markers, counts = [], dict.fromkeys(firsts, 0)
+        # In an order that no turn changes and with the fallen, so that a mark stays the same.
+        there = {*positions, *party, *(data.get("lying") or {})}
+        names = {e: entity_title(at.attrs) or e for e, at in state.entities.items() if e in there}
+        marks = _marks(names, party)
         reach = data.get("reach") or {}
-        for eid, square in positions.items():
-            if eid not in names:
-                continue
-            mark = initial(names[eid]) or "?"
-            number = names[eid].rsplit(" ", 1)[-1]
-            if number.isdecimal():  # "Sailor 4" keeps its 4 when Sailor 3 is gone
-                mark = number
-            elif eid not in party and firsts.count(mark) > 1:
-                counts[mark] += 1
-                mark = str(counts[mark])
-            markers.append(BoardMarker(eid, names[eid], mark, eid in party, square, eid in reach))
+        markers = [
+            BoardMarker(eid, names[eid], marks[eid], eid in party, square, eid in reach)
+            for eid, square in positions.items()
+            if eid in names
+        ]
         reach_squares = frozenset(tuple(sq) for found in reach.values() for sq in found)
         picture = (
             board.picture is not None

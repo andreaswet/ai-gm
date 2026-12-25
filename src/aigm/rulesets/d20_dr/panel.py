@@ -124,6 +124,7 @@ def _treat_button(rules: D20DR, actor: str, state: JSON) -> Button | None:
         enabled=kit,
         reason="" if kit else "Nothing to treat wounds with",
         options=tuple(hurt),
+        icon="treat",
     )
 
 
@@ -159,8 +160,8 @@ def _move_buttons(
     far = tuple(f for f in foes if ground.feet(actor, f[0]))
     near = why or ("" if far else "Every foe is already close.")
     return (
-        Button("move_in", "Move closer", not near, near, far or foes),
-        Button("move_away", "Move away", not why, why),
+        Button("move_in", "Move closer", not near, near, far or foes, group="move"),
+        Button("move_away", "Move away", not why, why, group="move"),
     )
 
 
@@ -185,13 +186,18 @@ def buttons(
             if not targets:
                 shoots = weapon is not None and weapon.ranged
                 reason = "No foe is in range and in sight: move closer first." if shoots else FAR
-        out.append(Button("attack", label, not reason, reason, targets or up, group="attack"))
+        icon = "shoot" if weapon is not None and weapon.gun else "strike"
+        out.append(
+            Button("attack", label, not reason, reason, targets or up, group="attack", icon=icon)
+        )
         if weapon is not None and weapon.throw is not None:
             far = weapon.throw.range or None
             at = tuple(f for f in up if ground is None or ground.in_range(actor, f[0], far))
             why = "" if at else f"No foe within {far} {UNIT} and in sight."
             label = f"Throw the {weapon.name}"
-            out.append(Button("attack_thrown", label, not why, why, at or up, group="attack"))
+            out.append(
+                Button("attack_thrown", label, not why, why, at or up, group="attack", icon="throw")
+            )
         leaps = features.leap(rules.pack.features, char) and not (weapon and weapon.ranged)
         if leaps:
             near = None if ground is None else fight.hand_feet(rules.pack, ground.move, char)
@@ -211,7 +217,11 @@ def buttons(
         elif weapon is not None and weapon.close is not None and not unloaded:
             out.append(
                 Button(
-                    "attack_close", f"Fire the {weapon.name} up close", options=up, group="attack"
+                    "attack_close",
+                    f"Fire the {weapon.name} up close",
+                    options=up,
+                    group="attack",
+                    icon="shoot",
                 )
             )
     # Someone who fires several in a turn may load the next while the one in hand is ready.
@@ -226,6 +236,7 @@ def buttons(
                 bool(shot),
                 "" if shot else f"No {rules.pack.gear.shot} left",
                 group="" if unloaded else "attack",
+                icon="reload",
             ),
         )
         if unloaded and shot and up and features.bayonet(rules.pack.features, char):
@@ -267,7 +278,18 @@ def _power_buttons(
             why = why or ("" if at else "No one is hurt.")
         group = "attack" if power.effect in ("harm", "condition") else ""
         uses = casting.costs(rules.pack, chars[actor], name, clock)
-        out.append(Button(POWER + name, power.button, not why, why, at, roll=uses, group=group))
+        out.append(
+            Button(
+                POWER + name,
+                power.button,
+                not why,
+                why,
+                at,
+                roll=uses,
+                group=group,
+                icon="abilities",
+            )
+        )
     return out
 
 
@@ -321,9 +343,12 @@ def panel(rules: D20DR, actor: str, state: JSON) -> Panel | None:
         row = PanelRow("hands", hands.CREW, f"{left} of {len(ours)} fighting")
         rows = (*rows[: len(party)], row, *rows[len(party) :])
     if fight_now:
-        return Panel(
-            f"Round {fight_now.get('round', 1)}", rows, buttons(rules, actor, state, ground)
-        )
+        moves = None
+        if ground is not None and actor in up and not fight.held(rules.pack, chars[actor], clock):
+            left, most = ground.left(actor), ground.pace(actor)
+            moves = Bar(UNIT, left * ground.move.square, most * ground.move.square)
+        shown = buttons(rules, actor, state, ground)
+        return Panel(f"Round {fight_now.get('round', 1)}", rows, shown, moves=moves)
     treat = _treat_button(rules, actor, state)
     prize = prizes.panel(state, actor, rules.pack)
     if prize is not None:  # the wounded are still treated here, but no one rests

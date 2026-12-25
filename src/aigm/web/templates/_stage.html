@@ -1,7 +1,10 @@
 {# The world and what stands on its edges on the pirate game's play screens (D-354): who is
-   here at the top left, the party at the bottom left and the tools beside it. #}
+   here at the top left, the party at the bottom left and the tools beside it. In a land fight
+   the turn order stands at the top and the action bar in the tools' place; the 3D view behind it
+   is drawn on play.html's canvas. #}
 {% from "_line_icon.html" import line_icon %}
 {% from "_room_plan.html" import room_plan %}
+{% from "_stage_fight.html" import action_bar with context %}
 {% macro oval(entity) %}{% if entity.id in portraits %}<img class="plate-portrait{% if not portraits[entity.id].own %} look-face{% endif %}" src="{{ portraits[entity.id].url }}" alt="">{% else %}<span class="face" aria-hidden="true">{{ entity.title|initial }}</span>{% endif %}{% endmacro %}
 {% macro pool(title, label, current, maximum, words="") %}
     <div class="cast-health{% if label != "HP" %} extra-bar{% endif %}">
@@ -14,7 +17,10 @@
   {% set ails = [] %}
   {% for sheet in summary.sheets if sheet.id == entity.id %}{% for line in sheet.view.conditions %}{% set _ = ails.append(line.split(": ")[0]) %}{% endfor %}{% endfor %}
   <li class="party-hero{% if entity.dead or (entity.health and entity.health[0] == 0) %} down{% endif %}">
-    {% if acts %}<button class="acts-pick" type="button" data-acts="{{ entity.id }}" aria-pressed="false" aria-label="{{ entity.title }} acts">{{ oval(entity) }}</button>
+    {% if fight and acts %}
+    {% if turn_of or entity.id == actor or summary.party|length < 2 %}<span class="acts-pick"{% if entity.id == actor %} aria-current="true"{% endif %}>{{ oval(entity) }}</span>
+    {% else %}<a class="acts-pick" data-hero="{{ entity.id }}" href="{{ url_for('play', name=name).path }}?actor={{ entity.id|urlencode }}" aria-label="{{ entity.title }} acts">{{ oval(entity) }}</a>{% endif %}
+    {% elif acts %}<button class="acts-pick" type="button" data-acts="{{ entity.id }}" aria-pressed="false" aria-label="{{ entity.title }} acts">{{ oval(entity) }}</button>
     {% elif entity.id in profiles %}{{ profile_opener(entity.id, entity.title, false) }}
     {% else %}{{ oval(entity) }}{% endif %}
     {% if ails %}<span class="hero-harm">{{ line_icon("harm") }}<span class="visually-hidden">{{ ails|join(", ") }}</span></span>{% endif %}
@@ -29,8 +35,25 @@
     <strong class="edge-name">{{ entity.title }}{% if entity.foe %} <span class="foe-tag">Foe</span>{% elif entity.role %} <span class="edge-role">{{ entity.role }}</span>{% endif %}</strong>
   </li>
 {% endmacro %}
-<section class="world" aria-label="Where you are">
-  {% if world and world.plan %}
+{# Who acts in which order; whoever acts now is lit. #}
+{% macro turn_order(foes) %}
+  <ol class="turn-order" aria-label="{{ 'Turn order' if turn_of else 'Who is in the fight' }}">
+    {% for row in panel.rows %}
+    {# A turn that waits isn't saved yet, but the board shows its blows (D-259). #}
+    {% set hp = data.figures|selectattr("id", "equalto", row.id)|map(attribute="hp")|first or row.hp %}
+    {# The same letter or number as on the flat board. #}
+    {% set mark = (board.markers if board else [])|selectattr("id", "equalto", row.id)|map(attribute="mark")|first %}
+    <li class="{{ 'foe' if row.id in foes }}{{ ' acted' if row.acted }}{{ ' down' if hp and hp[0] == 0 }}" data-who="{{ row.id }}"{% if row.id == (turn_of or actor) %} aria-current="true"{% endif %}>
+      {% if mark and row.id not in portraits %}<span class="face" aria-hidden="true">{{ mark }}</span>{% else %}{{ oval({"id": row.id, "title": row.name}) }}{% endif %}
+      {% if hp %}<meter min="0" max="{{ hp[1] }}" value="{{ hp[0] }}" aria-hidden="true"></meter>{% endif %}
+      <span class="edge-name">{{ row.name }}<span class="edge-role">{% if row.detail != "dead" and hp %}{{ hp[0] }} / {{ hp[1] }} HP, {% endif %}{{ row.detail }}</span></span>
+    </li>
+    {% endfor %}
+  </ol>
+{% endmacro %}
+<section class="world" aria-label="{{ 'The fight' if fight else 'Where you are' }}">
+  {% if fight and board_floors %}<div class="world-board">{{ board_figure() }}</div>
+  {% elif world and world.plan %}
   <div class="world-plan">{{ room_plan(world.plan, world.name, url_for("campaign_map", name=name).path) }}</div>
   {% elif world and not world.found %}
   {# The map until the 3D view can show the place (#1097), with the party's own spot in view. #}
@@ -47,7 +70,8 @@
   {% for entity in (scene.present if scene else []) if not heroes or entity.id != heroes[0].id %}
   {% set _ = (heroes if entity.id in party_ids or entity.companion else others).append(entity) %}
   {% endfor %}
-  {% if others %}
+  {% if fight %}{% if panel %}{{ turn_order(others|selectattr("foe")|map(attribute="id")|list) }}{% endif %}
+  {% elif others %}
   <div class="here">
     <h2 class="visually-hidden">Also here</h2>
     <ul>{% for entity in others[:8] %}{{ bystander(entity) }}{% endfor %}</ul>
@@ -61,6 +85,7 @@
     <ul class="party-row" aria-label="Your party">{% for entity in heroes %}{{ hero(entity, entity.id in party_ids) }}{% endfor %}</ul>
     {% endif %}
     {% set open = not waiting and not ended %}
+    {% if fight %}{% if open and panel %}{{ action_bar() }}{% endif %}{% else %}
     <nav class="tool-bar" aria-label="Tools">
       {% if summary %}<a class="tool-plate" href="{{ url_for('play', name=name).path }}#sheet" data-open-sheet>{{ line_icon("sheet") }}<span class="tool-name">Sheet</span></a>{% endif %}
       {% if has_inventory %}<a class="tool-plate" href="{{ url_for('inventory', name=name).path }}">{{ line_icon("inventory") }}<span class="tool-name">Inventory</span></a>{% endif %}
@@ -70,5 +95,6 @@
       {% if open and rest_panel %}<button class="tool-plate" id="open-rest" type="button" aria-controls="rest" aria-haspopup="dialog">{{ line_icon("rest") }}<span class="tool-name">{{ panel.heading }}</span></button>{% endif %}
       <span class="visually-hidden" id="jobs-news-status" role="status"></span>
     </nav>
+    {% endif %}
   </div>
 </section>

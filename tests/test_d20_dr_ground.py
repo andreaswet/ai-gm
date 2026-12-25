@@ -15,7 +15,17 @@ from aigm.dice import Dice, Roll
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
-from aigm.ruleset import TYPED, Action, FightBoards, Foe, IntentError, Pick, Resolution, StoryOnly
+from aigm.ruleset import (
+    TYPED,
+    Action,
+    Bar,
+    FightBoards,
+    Foe,
+    IntentError,
+    Pick,
+    Resolution,
+    StoryOnly,
+)
 from aigm.rulesets.d20_dr import D20DR, with_rules_pack
 from aigm.rulesets.d20_dr.ground import read
 from aigm.session.settings import load_setting_pack
@@ -195,11 +205,13 @@ def test_hard_ground_halves_the_walk(rs, ground):
 def test_moving_with_a_button_goes_on_with_the_round_until_the_attack(rs):
     state = _state(rs, "A1", "I1", pc={"weapon": "Club"})
     assert not _buttons(rs, state)["attack"].enabled
+    assert rs.panel("pc", state).moves == Bar("feet", 20, 20)
     state, moved = _press(rs, state, "move_in", "foe")
     assert _where(state, "pc") == "F1" and moved.details["attacks"] == []
     assert state["fight"]["round"] == 1 and state["clock"] == 0
     shown = {r.id: r.detail for r in rs.panel("pc", state).rows}
     assert shown == {"pc": "standing, 0 feet left to move", "foe": "standing, 12 feet away"}
+    assert rs.panel("pc", state).moves == Bar("feet", 0, 20)
     state, done = _press(rs, state, "end_turn")
     assert state["fight"]["round"] == 2 and state["clock"] == 1 and "moved" not in state["fight"]
     assert _where(state, "foe") == "G1" and len(done.details["attacks"]) == 1
@@ -242,6 +254,7 @@ def test_who_is_held_can_strike_but_not_walk(rs):
         rs.resolve(Action("attack", "pc", {"target": "foe"}, FOES), state, Dice(1))
     shown = _buttons(rs, state)
     assert not shown["move_in"].enabled and "entangled" in shown["move_in"].reason
+    assert rs.panel("pc", state).moves is None  # nothing to count
     assert rs.panel("pc", state).rows[0].detail == "entangled"
     assert _buttons(rs, _state(rs, "A1", "B1", pc=held))["attack"].enabled
 

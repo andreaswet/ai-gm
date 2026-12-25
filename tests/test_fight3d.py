@@ -1,13 +1,15 @@
 """The 3D fight page (D-259, issue #918): a click on a square, the action bar, the page a press
-answers with, the built view's files and the scene that measures it. The page itself is played
-in a browser in ``test_fight3d_browser.py``."""
+answers with, the built view's files and the scene that measures it. In the pirate game the Play
+page is that page (D-354). Both are played in a browser in ``test_fight3d_browser.py``."""
 
 from __future__ import annotations
 
 import gzip
 import json
 import re
+import sqlite3
 from collections.abc import Iterator
+from contextlib import closing
 from html import unescape
 from itertools import product
 from pathlib import Path
@@ -113,6 +115,23 @@ def test_the_bar_never_shows_more_than_six_buttons(walk: bool, beside: int) -> N
         assert all(g.size > 1 for g in groups if g.title)
 
 
+def test_the_play_screens_bar_keeps_the_rulesets_order_and_every_place() -> None:
+    """What can't be pressed now stays where it was and says why; the moves share one picture."""
+    away = Button("move_away", "Move away", group="move")
+    shut = Button("move_in", "Move closer", False, "Every foe is already close.", group="move")
+    empty = Button("load", "Reload the pistol", False, "No shot left", icon="reload")
+    cut = Button("attack", "Attack", group="attack", icon="strike")
+    end = Button("end_turn", "End turn", group="end")
+    plates = fight3d.plates((empty, cut, shut, away, end), walk=True)
+    assert [(p.icon, p.title, p.buttons, p.walk, p.why) for p in plates] == [
+        ("strike", "Attack", (cut,), False, ""),
+        ("move", "Move", (away,), True, ""),
+        ("reload", "Reload the pistol", (), False, "No shot left"),
+    ]
+    (still,) = fight3d.plates((shut,))
+    assert not still.buttons and still.why == "Every foe is already close."
+
+
 # --- the built view's files ----------------------------------------------------------------
 
 
@@ -213,17 +232,99 @@ def test_without_a_build_the_flat_board_is_all(flat: Site) -> None:
 @RULESETS
 def test_the_page_offers_what_the_rules_offer(site: Site, ruleset: str) -> None:
     duel(site.data, "duel", ruleset)
-    assert "Fight in 3D" in site.page("/campaigns/duel")
     page = site.page("/campaigns/duel/fight/3d")
+    if ruleset == "d20":
+        assert "Fight in 3D" in site.page("/campaigns/duel")
+        assert "Your turn: Wren · 40 / 40 HP" in _words(page)
     fight = fight_of(page)
     assert fight["events"] == [] and fight["actor"] == "player"
-    assert "Your turn: Wren · 40 / 40 HP" in _words(page)
     # The chance on the button is the one beside the figure.
     chance = next(r["chance"] for r in fight["targets"]["orc"] if r["button"] == "attack")
     form = re.search(r'<form[^>]+data-button="attack" data-option="orc">.*?</form>', page, re.S)
     assert f"{chance}% to hit" in form.group(0)
     for row in fight["reach"]:  # every square a click may take is there for the keyboard
         assert f'<option value="{row["at"]}">' in page
+
+
+def test_the_play_page_is_the_fight_in_the_pirate_game(site: Site) -> None:
+    """One page: the story beside the board, with the bar, the turn order and what is left of
+    the turn (D-354). Its number is the rules' own, and so is why something can't be done."""
+    duel(site.data, "duel", "d20_dr")
+    page = site.page("/campaigns/duel")
+    assert 'data-look="binnacle"' in page and "Fight in 3D" not in page
+    assert 'id="action"' in page and 'class="pane-fold"' in page
+    order = re.search(r'<ol class="turn-order".*?</ol>', page, re.S).group(0)
+    assert re.findall(r'data-who="(\w+)"', order) == ["player", "orc"]
+    assert 'data-who="player" aria-current="true"' in order
+    left = fight_of(page)["reach"][0]
+    most = left["cost"] + left["left"]
+    dial = re.search(r'data-button="end_turn">.*?</form>', page, re.S).group(0)
+    assert f"{most} of {most} feet left" in _words(dial) and f'"{most} {most}"' in dial
+    walked = site.send("duel", "press", page, button=WALK_TO, option=left["at"]).text
+    assert f"{left['left']} of {most} feet left" in _words(walked)
+
+
+def test_many_targets_are_one_picker_and_the_turn_order_names_all(site: Site) -> None:
+    gun = {"weapon": "Hand cannon", "loaded": ["Hand cannon"], "items": {"shot": 3}}
+    duel(site.data, "duel", "d20_dr", foes=13, **gun)
+    page = site.page("/campaigns/duel")
+    pick = re.search(r'<details class="f3-pick" data-button="attack">.*?</details>', page, re.S)
+    assert pick.group(0).count("<option") > 6 and pick.group(0).count("<form") == 1
+    assert pick.group(0).count("% to hit") == pick.group(0).count("<option")
+    order = re.search(r'<ol class="turn-order".*?</ol>', page, re.S).group(0)
+    assert order.count("data-who=") == 14
+
+
+def test_the_buttons_are_for_a_hero_who_can_act(site: Site) -> None:
+    duel(site.data, "duel", "d20_dr", mate=True, dead=True)
+    page = site.page("/campaigns/duel")
+    bar = page.split('class="f3-foot action-bar"')[1]
+    assert set(re.findall(r'name="actor" value="([^"]*)"', bar)) == {"tam"}
+
+
+def test_the_story_tells_the_foes_blows_and_not_the_heros_as_theirs(site: Site) -> None:
+    duel(site.data, "duel", "d20_dr", foes=3, hp=40)
+    page = site.page("/campaigns/duel")
+    for _ in range(3):
+        page = site.send("duel", "press", page, button="end_turn").text
+    blows = re.findall(r"<dt>Orc \d → Wren</dt>\s*<dd><strong", page)
+    ends = re.findall(r'<div class="slip-box">\s*<p class="press-result">Wren ends', page)
+    assert blows and not ends
+
+
+def test_a_foes_answer_stands_beside_the_own_blow(site: Site) -> None:
+    duel(site.data, "duel", "d20_dr", hp=40, near=True)
+    page = site.send("duel", "press", site.page("/campaigns/duel"), button="attack", option="orc")
+    told = page.text.split('id="latest-turn"')[1]
+    assert "Wren attacks Orc" in told and "<dt>Wren → Orc</dt>" not in told
+    assert told.count("<dt>Orc → Wren</dt>") == 1
+
+
+@pytest.mark.parametrize("dead", [False, True])
+def test_every_foe_has_a_mark_of_its_own_and_keeps_it(site: Site, dead: bool) -> None:
+    names = ["Drowned man", "Drowned dog", "Skeleton", "Whaler", "Mutineer", "Drowned man 1"]
+    path = duel(site.data, "duel", "d20_dr", foes=6, mate=True, dead=dead)
+    with closing(sqlite3.connect(path)) as db, db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        for foe, name in zip(state["fight"]["foes"], names, strict=True):
+            state["entities"][foe]["name"] = name
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    order = re.search(r'<ol class="turn-order".*?</ol>', site.page("/campaigns/duel"), re.S)
+    marks = re.findall(r'<span class="face" aria-hidden="true">(\w+)', order.group(0))
+    assert marks == ["W", "T", "2", "3", "S", "4", "M", "1"]
+
+
+def test_the_play_page_still_plays_a_fight_without_a_build(flat: Site) -> None:
+    duel(flat.data, "duel", "d20_dr")
+    page = flat.page("/campaigns/duel")
+    assert 'data-look="binnacle"' in page and 'id="fight3d"' not in page
+    assert 'class="world-board"' in page and "action-bar" in page
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    body = {"csrf": csrf, "after": 0, "actor": "player", "button": WALK_TO, "option": "B1"}
+    after = flat.client.post("/campaigns/duel/press", data=body)
+    assert str(after.url).split("#")[0].endswith("/campaigns/duel")
+    assert "Walk to B1" in _words(after.text)
 
 
 def test_the_chance_to_hit_stands_on_each_target_only(site: Site) -> None:
@@ -239,7 +340,8 @@ def test_a_press_answers_with_what_happened_since(site: Site, ruleset: str) -> N
     duel(site.data, "duel", ruleset, hp=40)
     page = site.page("/campaigns/duel/fight/3d")
     walked = site.send("duel", "press", page, button=WALK_TO, option="C1")
-    assert walked.history and "/fight/3d?" in str(walked.url)
+    where = "/fight/3d" if ruleset == "d20" else "/duel"
+    assert walked.history and f"{where}?since=0" in str(walked.url)
     fight = fight_of(walked.text)
     assert [act["do"] for act in fight["events"]] == ["move"] and fight["turn"] == 1
     assert "Walk to C1" in _words(walked.text)
@@ -256,9 +358,10 @@ def test_a_refused_press_says_why_and_changes_nothing(site: Site, ruleset: str) 
     answer = site.send("duel", "press", page, button=WALK_TO, option="G3")
     fight = fight_of(answer.text)
     assert fight["events"] == [] and fight["figures"] == fight_of(page)["figures"]
-    assert re.search(r'<p class="notice f3-notice" role="alert">[^<]*G3', answer.text)
+    notice = r'<p class="notice[^"]*" role="alert">[^<]*'
+    assert re.search(f"{notice}G3", answer.text)
     unknown = site.send("duel", "press", answer.text, button="no_such_button")
-    assert 'id="fight3d"' in unknown.text and "f3-notice" in unknown.text
+    assert 'id="fight3d"' in unknown.text and re.search(f"{notice}[a-zA-Z]", unknown.text)
 
 
 def test_a_press_sent_twice_plays_once(site: Site) -> None:
@@ -279,7 +382,7 @@ def test_a_fight_goes_on_to_its_end_on_the_page(site: Site, ruleset: str) -> Non
         fight = fight_of(page)
         if 'id="tell"' in page:
             page = site.send("duel", "tell", page).text
-            assert "The GM's telling" in _words(page)
+            assert 'id="tell"' not in page  # told
             told += 1
         elif 'id="waiting"' in page:
             assert "f3-actions" not in page  # the roll first
@@ -294,8 +397,10 @@ def test_a_fight_goes_on_to_its_end_on_the_page(site: Site, ruleset: str) -> Non
             page = site.send("duel", "press", page, button=ends[ruleset]).text
         assert 'id="fight3d"' in page
     assert fight["map"] is None and told
-    assert "The fight is over" in _words(page) and "Back to the story" in page
-    assert "Fight in 3D" not in site.page("/campaigns/duel")
+    if ruleset == "d20":
+        assert "The fight is over" in _words(page) and "Back to the story" in page
+    play = site.page("/campaigns/duel")
+    assert "Fight in 3D" not in play and 'id="fight3d"' not in play
 
 
 def test_a_blow_shows_while_the_foes_answer_waits(site: Site) -> None:

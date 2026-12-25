@@ -59,7 +59,8 @@ sections, Bonds and Portrait sit behind tabs, one at a time (D-168).
 - **Fold** reference and rarely used actions behind a labelled fold that says
   how much is inside: "More actions (7)", "Not possible now (12)".
 - Actions that are not possible now are plain text with a short reason, inside
-  their own fold. They are not disabled buttons.
+  their own fold. They are not disabled buttons. On the pirate play screens, a picture in a fight's
+  bar that cannot be used now stays in its place, hatched, and says why in the line above the bar.
 - A fold remembers nothing between turns unless the player would be annoyed to
   reopen it every turn. Say which in the PR.
 - One thing in one place. Show a value once per screen: one target picker that
@@ -147,6 +148,14 @@ characters.
   focused, and always on a touch screen. There are no tabs: People, Story, Dice, Data and Undo
   are in the menu, and Orders stands above the text field. With more than one play screen, the
   menu picks it, one choice per browser. Below 64rem the world is not drawn and the pane is the page.
+- A land fight there is the same page (D-354): the 3D board fills the world, the turn order stands
+  in one row at its top, and the bar holds the fight's actions, at most six pictures with the last
+  one for the rest. What a picture does, its chance and its cost stand in one line above the bar
+  while it is pointed at, focused or open; a finger's first tap shows the line and the second does
+  it. The ring round End turn is the movement left, and the part a way pointed at would use is
+  marked on it. Keys 1 to 9 press the pictures. While the figures act the bar leaves; a close shot
+  shows only the die, the damage and the target's health. Each press swaps the page in place. On a
+  phone the board keeps the upper half, or the left one when it lies on its side.
 - In the story, a turn's rolls open from a die button inside its result box; its name for
   screen readers is "Show the dice". Result boxes share one width so the die buttons line up.
   From 80rem a fight shows one "Turn order" section (one line per fighter: name and position,
@@ -344,7 +353,7 @@ characters.
   one folder, `static/items/`, so either can be replaced without touching the page.
 - The play screen is The Binnacle (D-354, D-361), and Black Ink will be the other one to pick.
   Their shared arrangement is in `stage.css`; each look keeps its colours and lettering at the
-  top of a file of its own. Play still falls back to the book for fights, for panels that dock
+  top of a file of its own. Play still falls back to the book for sea fights, for panels that dock
   and for the games other than the pirate game, until The Binnacle shows those too (#1152).
 - The pirate game's other pages get a look of their own as they are rebuilt (D-322). Each one uses
   one flat panel material, tarred canvas, with no leather, gilt or scrolls. Brass marks only the

@@ -25,7 +25,7 @@
 .stage .masthead { position: absolute; z-index: 3; inset: .9rem .9rem auto auto; border: 0; background: none; }
 .stage .masthead-inner { display: block; min-block-size: 0; margin: 0; padding: 0; }
 .stage .settings ul { max-block-size: calc(100dvh - 5.5rem); margin-block-start: var(--space-2); overflow: auto; }
-.stage .settings-undo { display: list-item; }
+.stage .settings-undo:not([hidden]) { display: list-item; }
 
 /* --- the world and its edges */
 .world { position: absolute; inset: 0 var(--pane) 0 0; overflow: hidden; transition: inset var(--slide); }
@@ -48,7 +48,7 @@
 
 .world ul { display: flex; margin: 0; padding: 0; list-style: none; }
 .world :is(.face, .plate-portrait) { display: grid; border-radius: 50%; object-fit: cover; object-position: center 20%; }
-.world :is(.acts-pick, .profile-open) { display: block; inline-size: auto; padding: 0; border: 0; background: none; cursor: pointer; }
+.world :is(.acts-pick, .profile-open) { display: block; text-decoration: none; inline-size: auto; padding: 0; border: 0; background: none; cursor: pointer; }
 .party-hero, .bystander { position: relative; }
 
 .here { position: absolute; inset: .9rem 1.4rem auto; display: flex; flex-wrap: wrap; align-items: start; gap: .75rem 1rem; }
@@ -67,6 +67,8 @@
   pointer-events: none;
 }
 .world-foot > * { pointer-events: auto; }
+.world-foot > .party-row { pointer-events: none; } /* the empty room beside the portraits is the world's */
+.party-hero { pointer-events: auto; }
 .party-row { gap: .75rem; }
 .party-hero { inline-size: 5rem; }
 .party-hero :is(.face, .plate-portrait) { inline-size: 5rem; block-size: 6.25rem; font-size: 2.4rem; }
@@ -95,6 +97,82 @@
 .tool-plate .line-icon { z-index: 1; inline-size: 1.9rem; block-size: 1.9rem; }
 .tool-plate .badge { position: absolute; z-index: 1; inset: -.3rem -.3rem auto auto; }
 
+/* --- a land fight: the 3D view fills the window, behind the pane too */
+.stage :is(#fight3d, #hud) { display: contents; }
+#fight-canvas { position: absolute; inset: 0; display: block; inline-size: 100%; block-size: 100%; outline: none; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#fight3d .world { background: none; pointer-events: none; }
+#fight3d .world > :not(.world-foot) { pointer-events: auto; }
+/* The flat board stands in where the 3D view can't run, between the turn order and the party. */
+.world:has(> .world-board) { display: flex; flex-direction: column; justify-content: end; }
+.world:has(> .world-board) .world-foot { position: relative; inset: auto; margin: 0 1.4rem 1.2rem; }
+.world-board { flex: 1; min-block-size: 0; margin: 6.5rem 1.4rem 1rem; display: grid; place-items: center; overflow: auto; container-type: size; }
+.world-board .board-figure { inline-size: 100%; }
+.world-board .board-svg { max-block-size: max(18rem, 100cqb - 6rem); }
+#fight3d:not([data-state="cannot"]) .world-board { display: none; }
+
+.world .turn-order { position: absolute; inset: 0 auto auto 50%; translate: -50%; display: flex; justify-content: center; align-items: center; gap: clamp(.4rem, 1vw, 1rem); inline-size: max-content; max-inline-size: 100%; margin: 0; padding: .4rem 2.5rem 1rem; list-style: none; }
+.turn-order li { position: relative; flex: 0 1 auto; inline-size: 2.6rem; min-inline-size: 1.4rem; white-space: nowrap; }
+.turn-order :is(.face, .plate-portrait) { inline-size: 100%; block-size: auto; aspect-ratio: 26 / 33; font-size: 1.25rem; }
+.turn-order meter { position: absolute; z-index: 1; inset: auto .1rem -.15rem; inline-size: calc(100% - .2rem); block-size: .4rem; }
+.turn-order .edge-name { inset-block: calc(100% + 1rem) auto; transform: none; translate: -50%; }
+.turn-order .edge-role { display: block; }
+.turn-order .down > :not(.edge-name) { opacity: .5; }
+
+/* The bar stands in the middle of the world, or under the party when both don't fit in a row. */
+.world-foot:has(.action-bar) { display: flex; flex-wrap: wrap; gap: .9rem 1.5rem; }
+.world-foot:has(.action-bar) .party-row { flex: 1 1 0; min-inline-size: max-content; }
+.world-foot:has(.action-bar)::after { content: ""; flex: 1 1 0; }
+.action-bar { position: relative; display: flex; align-items: center; gap: 1.25rem; }
+.plates { display: flex; gap: .75rem; }
+.act-plate { display: block; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; list-style: none; }
+.act-plate::-webkit-details-marker { display: none; }
+.plate-face { position: absolute; z-index: 1; inset: 3px; display: grid; place-items: center; }
+.plate-face img { inline-size: 100%; block-size: 100%; object-fit: cover; }
+.plate-key { position: absolute; z-index: 1; inset: auto 3px 2px auto; min-inline-size: 1.1rem; font: inherit; font-size: .85rem; line-height: 1.1rem; text-align: center; }
+.dial { display: grid; place-items: center; inline-size: 5.5rem; block-size: 5.5rem; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+.dial > :is(svg, .dial-word) { grid-area: 1 / 1; }
+.dial svg { inline-size: 100%; block-size: 100%; }
+.dial circle { fill: none; }
+.dial-word { z-index: 1; inline-size: 3rem; }
+/* One line over the bar: the name and numbers of what is pointed at, or what is open.
+   fight3d.js moves an open one clear of the party and the pane. */
+.plate-line, .action-bar .f3-sheet, .action-bar > .notice { position: absolute; z-index: 2; inset: auto auto calc(100% + .9rem) 50%; translate: -50%; inline-size: max-content; max-inline-size: min(36rem, 100vw - var(--pane) - 2rem); }
+.plate-line { opacity: 0; pointer-events: none; transition: opacity .14s; }
+:is(.act-plate, .dial):is(:hover, :focus-visible, .armed) .plate-line { opacity: 1; }
+/* One line at a time: the mouse goes before the focus, and what is open says its own name. It
+   is still the button's name for a screen reader. */
+.action-bar:has(:is(.act-plate, .dial):hover) :is(.act-plate, .dial):not(:hover) .plate-line,
+.action-bar:has(.f3-pick[open]) .plate-line { opacity: 0; }
+.action-bar .f3-sheet { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .6rem 1rem; }
+.action-bar .fight-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; }
+.pick-form, #walk { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .5rem; max-inline-size: 100%; white-space: nowrap; }
+:is(.pick-form, #walk) select { inline-size: auto; max-inline-size: 100%; }
+.f3-sheet-name { flex-basis: 100%; margin: 0; text-align: center; }
+.action-bar .tool-name { display: none; }
+
+/* The bar leaves while the figures act, and everything does for a close shot. */
+.action-bar, .stage .masthead, #fight3d :is(.turn-order, .party-row, .pane) { transition: translate .34s cubic-bezier(.2, .8, .3, 1), opacity .24s, visibility .24s; }
+#fight3d.acting .action-bar { translate: 0 9rem; opacity: 0; visibility: hidden; }
+#fight3d.close :is(.turn-order, .party-row, .pane), .stage:has(#fight3d.close) .masthead { opacity: 0; pointer-events: none; }
+.f3-acting-out { position: absolute; inset: auto var(--pane) 2.2rem 0; display: grid; justify-items: center; }
+[data-folded] .f3-acting-out { inset-inline-end: 0; }
+.f3-acting-out p { display: flex; align-items: center; gap: 1rem; }
+.f3-shot { position: absolute; inset: 0; pointer-events: none; }
+.f3-shot > * { position: absolute; inset: auto auto 6% 50%; translate: -50%; }
+.f3-shot > .button:not(:focus-visible) { opacity: 0; } /* a press anywhere goes on */
+.f3-die { display: grid; justify-items: center; }
+.f3-damage { inset-block: 24% auto; }
+.f3-target { inset-block: 16% auto; display: grid; justify-items: center; inline-size: 18rem; }
+.f3-target meter { inline-size: 100%; block-size: .8rem; }
+.f3-float { position: absolute; z-index: 1; translate: -50% -100%; pointer-events: none; animation: f3-rise .9s ease-out forwards; }
+@keyframes f3-rise { 70% { opacity: 1; } to { translate: -50% calc(-100% - 2.2rem); opacity: 0; } }
+.f3-tip { position: absolute; z-index: 3; inset: 0 auto auto 0; display: grid; max-inline-size: 24rem; pointer-events: none; }
+/* A finger would hide what stands beside it. */
+.f3-tip.touch { inset: auto auto calc(var(--f3-bottom, 0px) + .5rem) calc((100vw - var(--pane)) / 2); translate: -50%; }
+.f3-loading { position: absolute; inset: 50% var(--pane) auto 0; display: grid; justify-items: center; gap: .75rem; }
+[data-folded] .f3-loading { inset-inline-end: 0; }
+:is(.f3-acting-out, .f3-shot, .f3-tip, .f3-loading)[hidden] { display: none; }
+
 /* A name shows when its picture is pointed at or has the focus; a touch screen, where nothing
    can be pointed at, always shows it. */
 .edge-name, .tool-name {
@@ -115,7 +193,7 @@
 .party-hero .edge-role { display: block; }
 .party-hero .edge-role::first-letter { text-transform: uppercase; }
 .bystander .edge-name { inset-block: calc(100% + .4rem) auto; }
-:is(.party-hero, .bystander, .tool-plate):is(:hover, :focus-visible, :focus-within) > :is(.edge-name, .tool-name) { opacity: 1; }
+:is(.party-hero, .bystander, .turn-order li, .tool-plate):is(:hover, :focus-visible, :focus-within) > :is(.edge-name, .tool-name) { opacity: 1; }
 @media (hover: none) {
   .edge-name, .tool-name { position: static; display: block; transform: none; opacity: 1; overflow: hidden; text-align: center; text-overflow: ellipsis; }
   .party-hero .edge-name { inline-size: auto; white-space: nowrap; }
@@ -123,6 +201,10 @@
   .bystander { inline-size: 5rem; }
   .bystander :is(.face, .plate-portrait) { margin-inline: auto; }
   .tool-plate { inline-size: 4.6rem; block-size: 4.4rem; align-content: center; }
+  .turn-order .edge-name, .plate-key { display: none; }
+  .action-bar .tool-name { position: absolute; z-index: 1; inset: auto 3px 3px; display: block; font-size: .85rem; line-height: 1.25rem; }
+  .act-plate .line-icon { margin-block-end: 1.1rem; }
+  :is(.act-plate:not(.armed), .dial) > .plate-line { opacity: 0; } /* a tapped plate stays "hovered" */
 }
 
 /* --- the story's pane */
@@ -160,9 +242,11 @@
 [data-folded] .pane-fold { inset-inline-end: 0; }
 [data-folded] .pane-fold .line-icon { transform: scaleX(-1); }
 [data-unread] .pane-fold::before { box-shadow: none; }
-.pane-last { align-self: stretch; margin: 0 1.75rem; }
+.pane-last { align-self: stretch; max-block-size: 45dvh; margin: 0 1.75rem; overflow-y: auto; scrollbar-width: thin; }
 .pane-last:has(+ .waiting-panel) { margin: 0; padding-inline: 1.75rem; }
-.last-result { display: flex; align-items: center; gap: .6rem; margin-block: .1rem .3rem; }
+.last-result { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .6rem; margin-block: .1rem .3rem; white-space: pre-line; }
+.last-result > :is(.press-result, strong) { flex: 1 0 0; margin: 0; }
+.last-result > :is(.press-result, strong) + span { flex-basis: 100%; } /* the answers to the own blow */
 
 [data-folded] .world { inset-inline-end: 0; }
 [data-folded] .pane-sheet::before, [data-folded] :is(.pane-head, .play-scroll) { transform: translateX(105%); visibility: hidden; transition: transform var(--slide), visibility 0s .45s; }
@@ -176,6 +260,7 @@
 @media (prefers-reduced-motion: reduce) {
   .stage, .stage *, .stage *::before, .stage *::after { transition: none !important; }
   .stage .drawer[open] { animation: none; }
+  .f3-float { display: none; }
 }
 
 /* A narrower world has the party over the tools instead of beside them. */
@@ -192,14 +277,40 @@
   .world { flex: none; }
   .world :is(.world-map, .world-plan, .here), .pane-fold { display: none; }
   .world-foot { position: static; display: flex; gap: 1rem; padding: .6rem 4rem .5rem .9rem; overflow-x: auto; }
-  .party-hero, .party-hero :is(.face, .plate-portrait) { inline-size: 3.4rem; }
+  .party-hero { flex: none; inline-size: 4.2rem; }
+  .party-hero :is(.face, .plate-portrait) { inline-size: 3.4rem; margin-inline: auto; }
   .party-hero :is(.face, .plate-portrait) { block-size: 4rem; }
-  .party-hero .cast-health { font-size: .75rem; }
+  .party-hero .cast-health { font-size: .8125rem; }
   .pane { flex: 1; min-block-size: 0; }
   .pane-head { padding: .5rem 1rem .25rem; }
   .stage .play-scroll { padding-inline: 1rem; }
   .stage .pane-sheet > :is(.composer, .waiting-panel, .play-on) { padding-inline: .75rem; }
   .stage :is(.drawer, .roll-show, .ask-first, .brings) { inset-inline-end: 0; }
   .pane-last { display: none; }
+  /* A fight needs its board: the view keeps the upper half, or the left one on its side. */
+  #fight3d .world { position: relative; flex: 1 1 52%; min-block-size: 0; }
+  #fight3d .world-foot { position: absolute; inset: auto .6rem .5rem; gap: .5rem; padding: 0; overflow: visible; }
+  #fight3d .world-foot::after { content: none; }
+  #fight3d .party-row { flex: 0 1 auto; min-inline-size: 0; max-inline-size: 100%; margin: -.4rem; padding: .4rem; overflow-x: auto; }
+  #fight3d .pane { flex: 1 1 48%; }
+  .world .turn-order { inset-inline: 0 3.5rem; translate: none; justify-content: safe center; inline-size: auto; max-inline-size: none; padding-inline: 1rem; overflow-x: auto; }
+  .turn-order .edge-name { display: none; }
+  #fight3d .tool-plate { inline-size: 3.4rem; block-size: 3.4rem; }
+  .plates { gap: .3rem; }
+  .action-bar { position: static; flex-wrap: wrap; justify-content: end; gap: .5rem; margin-inline-start: auto; }
+  .dial { inline-size: 4.4rem; block-size: 4.4rem; font-size: 1.05rem; }
+  .plate-line, .action-bar .f3-sheet, .action-bar > .notice { inset-block-end: 5.2rem; max-inline-size: calc(100vw - 1.2rem); }
+  .f3-tip.touch { inset-block-end: calc(48% + 5.4rem); inset-inline-start: 50%; inline-size: max-content; max-inline-size: calc(100vw - 1.2rem); }
+  .f3-acting-out { inset: auto 0 calc(48% + 1rem); }
+  .f3-shot > * { inset-block-end: calc(48% + 1rem); }
+  .f3-loading { inset: 25% 0 auto; }
   [data-folded] .pane-sheet::before, [data-folded] :is(.pane-head, .play-scroll) { transform: none; visibility: visible; }
+}
+@media (max-width: 63.99rem) and (orientation: landscape) {
+  .stage:has(#fight3d) { flex-direction: row; }
+  .plate-line, .action-bar .f3-sheet, .action-bar > .notice { max-inline-size: calc(52vw - 1.2rem); }
+  .f3-tip.touch { inset-block-end: 5.4rem; inset-inline-start: 26%; max-inline-size: calc(52vw - 1.2rem); }
+  .f3-acting-out { inset: auto 48% 1rem 0; }
+  .f3-shot > * { inset-block-end: 6%; }
+  .f3-loading { inset: 45% 48% auto 0; }
 }

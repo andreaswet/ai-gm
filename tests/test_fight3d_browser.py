@@ -1,10 +1,12 @@
 """The 3D fight page in a real browser (D-259, issue #918): a whole fight by clicks and by the
 keyboard, with a stand-in that answers for the Godot view, and the built view itself where one
-was made (``python fight3d/build.py``). Skipped as :mod:`test_browser` is."""
+was made (``python fight3d/build.py``). The ``d20_dr`` fights are played on The Binnacle, where
+the Play page is the fight (D-354). Skipped as :mod:`test_browser` is."""
 
 from __future__ import annotations
 
 import json
+import re
 from base64 import b64encode
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -21,7 +23,8 @@ from aigm.web import fight3d
 BUILT = fight3d.built()
 real = pytest.mark.skipif(BUILT is None, reason="the 3D view isn't built: python fight3d/build.py")
 READY = "document.querySelector('#fight3d').dataset.state === 'ready'"
-IDLE = "!document.querySelector('#fight3d').matches('.busy, .acting')"
+IDLE = "!document.querySelector('#fight3d')?.matches('.busy, .acting')"
+END = re.compile("^End")
 
 FRAMES = """async () => {
   for (let n = 0; n < 3; n += 1) await new Promise((next) => requestAnimationFrame(next));
@@ -46,7 +49,14 @@ def fights(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     duel(folder, "d20-tap", "d20", foes=3, hp=40)
     duel(folder, "d20-foes-first", "d20", foes=3, hp=40)
     duel(folder, "d20_dr-tell", "d20_dr", hp=40)
-    duel(folder, "pair", "d20_dr", hp=40, mate=True)
+    duel(folder, "d20_dr-words", "d20_dr", foes=3, hp=40)
+    duel(folder, "d20_dr-luck", "d20_dr", foes=3, hp=40, luck=2)
+    duel(folder, "d20_dr-crowd", "d20_dr", foes=11, hp=40)
+    duel(folder, "d20_dr-pair", "d20_dr", hp=40, mate=True)
+    duel(folder, "d20_dr-near", "d20_dr", hp=40, near=True)
+    duel(folder, "d20_dr-prize", "d20_dr", hp=1, near=True, aboard=True)
+    gun = {"weapon": "Hand cannon", "loaded": ["Hand cannon"], "items": {"shot": 3}}
+    duel(folder, "d20_dr-range", "d20_dr", foes=13, hp=40, **gun)
     with _server(folder, fight3d.built(stand_in(folder / "view"))) as address:
         yield address
 
@@ -57,8 +67,9 @@ def real_fights(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     folder = tmp_path_factory.mktemp("real")
     for ruleset in ("d20", "d20_dr"):
         duel(folder, ruleset, ruleset, hp=1)
-    duel(folder, "d20_dr-still", "d20_dr", hp=1)
-    duel(folder, "d20_dr-touch", "d20_dr", hp=40)
+    duel(folder, "d20-still", "d20", hp=1)
+    for ruleset in ("d20", "d20_dr"):
+        duel(folder, f"{ruleset}-touch", ruleset, hp=40)
     duel(folder, "d20-place", "d20", hp=40, setting="forest-road")
     finished_place(folder, "forest-road", "forest_road")
     with _server(folder, BUILT) as address:
@@ -116,6 +127,11 @@ def _fight(page: object) -> dict:
     return json.loads(page.locator("#fight-data").text_content())
 
 
+def _over(page: object) -> bool:
+    """The fight has ended: The Binnacle then goes on to the page without one."""
+    return not page.locator("#fight3d").count() or _fight(page)["map"] is None
+
+
 def _click(page: object, **on: str) -> None:
     """What the view says when the player clicks a figure (``who``) or a square."""
     page.evaluate("(on) => window.fightHost.press(JSON.stringify(on))", on)
@@ -131,22 +147,27 @@ def _played(page: object) -> list[str]:
 def test_a_fight_is_played_from_start_to_end_by_clicks(page: object, ruleset: str) -> None:
     name = f"{ruleset}-short"
     page.goto(f"/campaigns/{name}")
-    page.get_by_role("link", name="Fight in 3D").click()
+    if ruleset == "d20":
+        page.get_by_role("link", name="Fight in 3D").click()
     page.wait_for_function(READY)
     _click(page, square="B1")
     assert _played(page) == ["move"] and "stands on B1" in page.locator("#f3-said").text_content()
     for _ in range(60):
-        fight = _fight(page)
-        if fight["map"] is None:
+        if _over(page):
             break
         if page.locator("#waiting").count():
             page.locator("#waiting [data-go-on]").click()
             page.wait_for_function(IDLE)
-        elif "orc" in fight["targets"]:
+        elif "orc" in _fight(page)["targets"]:
             _click(page, who="orc")
         else:
-            page.get_by_role("button", name="End").click()
+            page.get_by_role("button", name=END).click()
             page.wait_for_function(IDLE)
+    if ruleset == "d20_dr":
+        page.locator(".tool-bar").wait_for()  # exploring again, on the same page
+        assert "The GM could not" not in page.locator("#latest-turn").text_content()
+        assert page.locator("#latest-turn").is_visible() and not page.locator("#tell").count()
+        return
     page.get_by_role("heading", name="The fight is over").wait_for()
     assert "fall" in _played(page)
     _shot(page, "desktop", f"fight3d-{ruleset}-over")
@@ -178,20 +199,149 @@ def test_what_the_mouse_points_at_is_explained(page: object) -> None:
 
 def test_the_keyboard_does_what_a_click_does(page: object) -> None:
     _open(page, "d20_dr-long")
-    page.get_by_text("Attack", exact=True).click()
+    page.keyboard.press("1")  # the pictures of the bar carry their number
+    assert page.locator(".f3-pick[open]").get_attribute("data-button") == "attack"
     marked = "viewLog.filter(([what]) => what === 'mark').at(-1)?.[1].targets"
     assert page.wait_for_function(f"{marked}?.length")  # the rings go with the pick
+    page.keyboard.press("2")  # one at a time
+    assert page.locator(".f3-pick[open]").get_attribute("id") == "f3-walk"
     page.keyboard.press("Escape")
     assert page.locator(".f3-pick[open]").count() == 0
-    walk = page.get_by_text("Walk to a square")
-    walk.focus()
+    assert page.evaluate("document.activeElement.matches('#f3-walk > summary')")
     page.keyboard.press("Enter")
-    page.get_by_label("Square").select_option("B1")
-    _shot(page, "desktop", "fight3d-walk")
+    page.locator("#walk-square").select_option("B1")
+    # The ring round End turn shows what the way would use.
+    way = next(one for one in _fight(page)["reach"] if one["at"] == "B1")
+    assert page.locator(".dial-use").get_attribute("stroke-dasharray").split()[0] == str(
+        way["cost"]
+    )
+    _shot(page, "desktop", "binnacle-walk")
     page.get_by_role("button", name="Walk there").press("Enter")
     page.wait_for_function(IDLE)
     assert _played(page) == ["move"]
     assert page.evaluate("document.activeElement.matches('#f3-walk > summary')")
+
+
+def test_words_typed_in_a_fight_are_played_in_place(page: object) -> None:
+    """The page is swapped, not loaded again, and a line half typed outlives a press (D-354)."""
+    _open(page, "d20_dr-words")
+    line = page.locator("#action")
+    line.fill("I shout at them to stop.")
+    _click(page, square="B1")
+    assert line.input_value() == "I shout at them to stop."
+    line.press("Enter")
+    page.wait_for_function(IDLE)
+    page.locator("#latest-turn", has_text="I shout at them to stop.").wait_for()
+    assert line.input_value() == "" and _played(page)[0] == "move"  # the same page as before
+    # What the menu takes back is the turn that stands there now.
+    page.locator(".settings > summary").click()
+    assert page.locator(".settings-undo").is_visible()
+    page.get_by_role("button", name="Help").click()
+    assert page.locator("#help").is_visible()
+    page.keyboard.press("Escape")
+    # With the story folded, the line that stays says what a press did.
+    page.locator("#pane-fold").click()
+    _click(page, square="A1")
+    assert page.locator("#pane-last").is_visible()
+
+
+def test_the_screen_is_quiet_while_the_figures_act(page: object) -> None:
+    _open(page, "d20_dr-long")
+    page.evaluate("window.slowView = 60000")
+    page.get_by_role("button", name=END).click()
+    page.get_by_role("button", name="Skip").wait_for()
+    page.locator(".action-bar").wait_for(state="hidden")
+    acting = page.locator(".turn-order [aria-current=true]")
+    assert acting.get_attribute("data-who") != "player"  # whoever moves is lit
+    page.keyboard.press("Escape")
+    page.wait_for_function(IDLE)
+    assert page.locator(".action-bar").is_visible()
+
+
+def test_a_waiting_roll_comes_before_the_board(page: object) -> None:
+    _open(page, "d20_dr-luck")
+    for _ in range(20):
+        if page.locator("#waiting").count():
+            break
+        page.locator("#action").fill("Then I run")
+        page.get_by_role("button", name=END).click()
+        page.wait_for_function(IDLE)
+    assert not page.locator(".action-bar").count()
+    turn = _fight(page)["turn"]
+    _click(page, square="B1")
+    page.get_by_text("Answer the waiting roll first.").wait_for()
+    assert _fight(page)["turn"] == turn
+    while page.locator("#waiting").count():
+        page.get_by_role("button", name="Continue").click()
+        page.wait_for_function(IDLE)
+    assert page.locator("#action").input_value() == "Then I run"  # the roll hid the field
+
+
+def test_a_folded_story_names_the_blows_that_landed(page: object) -> None:
+    _open(page, "d20_dr-crowd")
+    page.locator("#pane-fold").click()
+    for _ in range(4):
+        page.get_by_role("button", name=END).click()
+        page.wait_for_function(IDLE)
+        last = page.locator(".last-result").inner_text().split("\n")
+        rows = page.locator("#latest-turn .attack-row")
+        missed = rows.locator(".miss").count()
+        landed = rows.count() - missed
+        if landed > 1:
+            assert re.fullmatch(rf"Wren: \d+ damage from {landed} attacks", last[0])
+        if missed:
+            assert last[-1].endswith(": miss" if missed == 1 else f"{missed} attacks miss")
+
+
+def test_a_folded_story_names_the_own_blow_and_the_answer(page: object) -> None:
+    _open(page, "d20_dr-near")
+    page.locator("#pane-fold").click()
+    _click(page, who="orc")
+    _die, own, answer = filter(None, page.locator(".last-result").inner_text().split("\n"))
+    assert own.startswith("Wren attacks Orc: ")
+    assert answer.startswith("Orc → Wren: ")
+
+
+def test_a_click_finds_its_foe_in_a_long_list(page: object) -> None:
+    _open(page, "d20_dr-range")
+    foe = list(_fight(page)["targets"])[-1]
+    assert page.locator("form.pick-form option").count() > 6
+    _click(page, who=foe)
+    name = next(one["name"] for one in _fight(page)["figures"] if one["id"] == foe)
+    assert f"Wren attacks {name}" in page.locator("#latest-turn").text_content()
+
+
+def test_a_won_boarding_fight_goes_on_to_the_prize(page: object) -> None:
+    page.goto("/campaigns/d20_dr-prize")
+    page.wait_for_function(READY)
+    for _ in range(60):
+        if not page.locator("#fight3d").count():
+            break
+        if page.locator("#waiting").count():
+            page.locator("#waiting [data-go-on]").click()
+        else:
+            page.evaluate("(on) => window.fightHost.press(JSON.stringify(on))", {"who": "orc"})
+        page.wait_for_function(IDLE)
+    page.get_by_role("heading", name="Prize").wait_for()
+    assert page.get_by_role("button", name="Capture crew").is_visible()
+
+
+def test_every_name_in_the_turn_order_is_whole_and_one_line_shows(page: object) -> None:
+    _open(page, "d20_dr-crowd")
+    edge = page.locator(".world").bounding_box()["width"]
+    for at in (0, -1):
+        row = page.locator(".turn-order li").nth(at)
+        row.hover()
+        name = row.locator(".edge-name").bounding_box()
+        assert name["x"] >= 0 and name["x"] + name["width"] <= edge
+    page.keyboard.press("1")
+    page.keyboard.press("Escape")
+    page.locator(".plates > :nth-child(2) .act-plate").hover()
+    page.wait_for_timeout(300)  # the lines fade
+    lines = page.locator(".plate-line").evaluate_all(
+        "(all) => all.filter((one) => getComputedStyle(one).opacity > 0).length"
+    )
+    assert lines == 1
 
 
 def test_a_walk_from_a_shut_fold_keeps_the_focus_in_the_bar(page: object) -> None:
@@ -212,18 +362,18 @@ def test_a_walk_from_a_shut_fold_keeps_the_focus_in_the_bar(page: object) -> Non
 
 
 def test_a_click_on_another_hero_picks_who_acts(page: object) -> None:
-    fight = _open(page, "pair")
-    assert fight["actor"] == "player" and page.get_by_role("link", name="Tam").is_visible()
+    fight = _open(page, "d20_dr-pair")
+    assert fight["actor"] == "player" and page.get_by_role("link", name="Tam acts").is_visible()
     _click(page, who="tam")
     page.wait_for_function("JSON.parse(document.querySelector('#fight-data').text).actor === 'tam'")
     page.wait_for_function(IDLE)
-    assert page.locator("[data-hero=tam]").get_attribute("aria-current") == "true"
+    assert page.get_by_role("link", name="Wren acts").is_visible()
     square = _fight(page)["reach"][0]["at"]
     _click(page, square=square)
     fight = _fight(page)
     at = {figure["name"]: figure["at"] for figure in fight["figures"]}
     assert at["Tam"] == square and at["Wren"] == "A1" and fight["actor"] == "tam"
-    _shot(page, "desktop", "fight3d-pair")
+    _shot(page, "desktop", "binnacle-pair")
 
 
 def test_a_blow_is_acted_out_once_and_can_be_skipped(page: object) -> None:
@@ -262,7 +412,7 @@ def test_the_die_goes_with_the_heros_own_blow(page: object) -> None:
         elif targets := _fight(page)["targets"]:
             page.evaluate("(who) => fightHost.press(JSON.stringify({ who }))", next(iter(targets)))
         else:
-            page.get_by_role("button", name="End").click()
+            page.get_by_role("button", name=END).click()
         page.wait_for_function(IDLE)
         mixed = [
             b for b in page.evaluate("blows") if {o["who"] == "player" for o in b} == {True, False}
@@ -293,7 +443,7 @@ def test_a_telling_that_fails_waits_for_its_button(
         if page.locator("#waiting").count():
             page.locator("#waiting [data-go-on]").click()
         else:
-            page.get_by_role("button", name="End").click()
+            page.get_by_role("button", name=END).click()
         page.wait_for_function(IDLE)
         if tries:
             break
@@ -306,9 +456,12 @@ def test_a_telling_that_fails_waits_for_its_button(
     assert all("503" in problem and "/tell" in problem for problem in page.problems)
     page.problems.clear()
     monkeypatch.undo()
+    page.locator("#action").fill("I wonder")
     again.click()
-    page.locator("#f3-told").wait_for()
-    assert not again.is_visible()
+    page.wait_for_function("!document.querySelector('#tell')")
+    page.wait_for_function(IDLE)
+    assert page.locator("#action").input_value() == "I wonder"  # typed while the GM wrote
+    assert page.locator("#latest-turn .prose").count()
 
 
 def test_a_browser_without_3d_is_sent_to_the_flat_board(page: object) -> None:
@@ -336,10 +489,9 @@ def _apart(page: object, *panels: str) -> None:
             assert css == other or clear, (css, other)
 
 
-@pytest.mark.parametrize("ruleset", ["d20", "d20_dr"])
-def test_a_phone_keeps_the_board_free(phone: object, ruleset: str) -> None:
+def test_a_phone_keeps_the_board_free(phone: object) -> None:
     page = phone
-    _open(page, f"{ruleset}-phone")
+    _open(page, "d20-phone")
     assert not page.locator("#f3-order[open]").count()  # shut, however few there are
     panels = [".f3-head", "#f3-order", "#hud .f3-foot"]
     _apart(page, *panels)
@@ -350,7 +502,7 @@ def test_a_phone_keeps_the_board_free(phone: object, ruleset: str) -> None:
         _apart(page, *panels, "#f3-result")
         left, top, right, bottom = page.evaluate("viewLog.findLast(([what]) => what === 'fit')[1]")
         assert (right - left) * (bottom - top) > 0.33
-        _shot(page, "phone", f"fight3d-{ruleset}-{way}")
+        _shot(page, "phone", f"fight3d-d20-{way}")
         # What a fold of the bar opens is whole, also one inside another.
         for fold in page.locator("#hud .f3-bar > .f3-actions > .f3-pick > summary").all():
             fold.click()
@@ -376,6 +528,25 @@ def test_a_phone_keeps_the_board_free(phone: object, ruleset: str) -> None:
         touched = {"pointerType": "touch", "bubbles": True}
         page.locator("#fight-canvas").dispatch_event("pointerdown", touched)
         page.wait_for_function("!document.querySelector('#f3-order').open")
+
+
+def test_the_binnacle_on_a_phone(phone: object) -> None:
+    """The board above, the story below, and a first tap on a picture only says what it does."""
+    page = phone
+    _open(page, "d20_dr-phone")
+    for way, size in (("upright", PHONE["viewport"]), ("sideways", SIDEWAYS)):
+        page.set_viewport_size(size)
+        page.evaluate(FRAMES)
+        _apart(page, ".turn-order", ".party-row", ".action-bar", ".pane")
+        for fold in page.locator(".plates .f3-pick > summary").all():
+            fold.tap()
+            _apart(page, ".f3-pick[open] > .f3-sheet", ".action-bar", ".pane")
+        page.keyboard.press("Escape")
+        _shot(page, "phone", f"binnacle-fight-{way}")
+    end = page.get_by_role("button", name=END)
+    end.tap()
+    page.wait_for_function(IDLE)
+    assert _fight(page)["turn"] or page.locator("#waiting").count()
 
 
 def test_a_tapped_things_words_stand_above_the_bar(phone: object) -> None:
@@ -467,18 +638,21 @@ def test_the_real_view_is_played_with_the_mouse(real_page: object, ruleset: str)
     page.wait_for_function("document.querySelector('#f3-said').textContent.includes('on C1')")
     page.wait_for_function(IDLE)
     for _ in range(40):
-        if _fight(page)["map"] is None:
+        if _over(page):
             break
         if page.locator("#waiting").count():
             page.locator("#waiting [data-go-on]").click()
         elif _fight(page)["targets"].get("orc"):
             (at,) = (f["at"] for f in _fight(page)["figures"] if f["id"] == "orc")
             page.mouse.click(*_find(page, at, "orc"))
-            page.wait_for_function("document.querySelector('#fight3d').matches('.busy')")
+            page.wait_for_function("document.querySelector('#fight3d')?.matches('.busy') ?? true")
         else:
-            page.get_by_role("button", name="End").click()
+            page.get_by_role("button", name=END).click()
         page.wait_for_function(IDLE)
-    page.get_by_role("heading", name="The fight is over").wait_for()
+    if ruleset == "d20":
+        page.get_by_role("heading", name="The fight is over").wait_for()
+    else:
+        page.locator(".tool-bar").wait_for()
     _shot(page, "desktop", f"fight3d-real-{ruleset}")
 
 
@@ -537,10 +711,12 @@ def _fingers(page: object, *ways: tuple[tuple[float, float], tuple[float, float]
 
 
 @real
-def test_the_real_view_is_played_with_fingers(real_phone: object) -> None:
+@pytest.mark.parametrize("ruleset", ["d20", "d20_dr"])
+def test_the_real_view_is_played_with_fingers(real_phone: object, ruleset: str) -> None:
     page = real_phone
-    _open(page, "d20_dr-touch")
-    small = {"start": (195.0, 300.0), "step": (45, 14)}
+    _open(page, f"{ruleset}-touch")
+    # The Binnacle's board takes the upper half of a phone.
+    small = {"start": (195.0, 300.0 if ruleset == "d20" else 180.0), "step": (45, 14)}
     way, tip = _find(page, "C3", **small), page.locator("#f3-tip")
     page.touchscreen.tap(*way)
     tip.get_by_text("Tap again to walk there").wait_for()
@@ -552,9 +728,12 @@ def test_the_real_view_is_played_with_fingers(real_phone: object) -> None:
 
     # Neither a drag nor two fingers count as a tap.
     x, y = _find(page, "D3", **small)
-    _fingers(page, ((x, y), (x, y + 60)))
+    pull = 60 if ruleset == "d20" else -40
+    _fingers(page, ((x, y), (x, y + pull)))
     assert not tip.is_visible() and _look(page, x, y) != {"square": "D3"}
-    assert _look(page, x, y + 60) == {"square": "D3"}
+    assert ruleset == "d20_dr" or _look(page, x, y + pull) == {"square": "D3"}
+    if ruleset == "d20_dr":
+        return  # no room on its half of the screen to feel along the board
     near = {json.dumps(_look(page, at, y + 60)) for at in range(20, 380, 30)}
     page.touchscreen.tap(195, 180)  # past the board: what the mouse pointed at is forgotten
     _fingers(page, ((x - 20, y + 60), (x - 60, y + 60)), ((x + 20, y + 60), (x + 60, y + 60)))
@@ -578,7 +757,7 @@ def test_the_speed_test_runs_on_a_phone(real_phone: object) -> None:
 def test_a_last_blow_nobody_watched_still_leaves_its_mark(real_page: object) -> None:
     """The fight is over and its data is empty, but the foe lies on the ground."""
     page = real_page
-    _open(page, "d20_dr-still")
+    _open(page, "d20-still")
     page.emulate_media(reduced_motion="reduce")  # nothing is acted out
     stood = 0
     for _ in range(40):
@@ -586,11 +765,13 @@ def test_a_last_blow_nobody_watched_still_leaves_its_mark(real_page: object) -> 
         if fight["map"] is None:
             break
         stands = {figure["id"]: figure["at"] for figure in fight["figures"]}
-        if fight["targets"].get("orc"):
+        if page.locator("#waiting").count():
+            page.locator("#waiting [data-go-on]").click()
+        elif fight["targets"].get("orc"):
             stood = stood or _width(page, _find(page, stands["orc"], "orc"), "orc")
             page.evaluate("fightHost.press(JSON.stringify({ who: 'orc' }))")
         else:
-            page.get_by_role("button", name="End").click()
+            page.get_by_role("button", name=END).click()
         page.wait_for_function(IDLE)
     lies = _width(page, _find(page, stands["orc"], "orc", stands), "orc")
     _shot(page, "desktop", "fight3d-real-still")

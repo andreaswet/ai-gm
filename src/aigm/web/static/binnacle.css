@@ -41,6 +41,7 @@
   --reserve: #2f5d7c;
   --on-bar: #fff;
   --bar-ink: 0 1px 2px #000, 0 0 4px #000;
+  --scene-ink: 0 2px 4px #000, 0 0 24px #000; /* under words that stand on the scene itself */
   --drop: 0 3px 10px #0009;
   --pane-lift: -10px 0 34px #00000061;
 }
@@ -62,7 +63,7 @@
 /* Ovals in a brass ring; whoever is picked to act has a second, lit one. */
 .world :is(.face, .plate-portrait) { border: 2px solid var(--gold); outline: 2px solid var(--glass-edge); outline-offset: -4px; background: var(--card); color: var(--red); font-weight: 400; box-shadow: var(--drop); }
 .stage .acts-pick { border-radius: 50%; box-shadow: none; }
-.stage .acts-pick[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--lit), 0 0 1.25rem 3px var(--lit-glow); }
+.stage .acts-pick:is([aria-pressed="true"], [aria-current="true"]) { box-shadow: 0 0 0 3px var(--lit), 0 0 1.25rem 3px var(--lit-glow); }
 .bystander.foe :is(.face, .plate-portrait) { border: 2px dashed var(--bad); color: var(--bad); }
 .party-hero.down :is(.face, .plate-portrait) { filter: grayscale(1) brightness(.7); }
 .hero-harm { border: 1.5px solid var(--bad); background: var(--paper); color: var(--bad); }
@@ -83,6 +84,64 @@
 .tool-plate:active::after { background: var(--lit); }
 .tool-plate:active { color: var(--on-red); }
 .tool-plate .badge { min-inline-size: 1.35rem; padding: 0 .3rem; border-radius: 1rem; background: var(--red); color: var(--on-red); font-size: .85rem; line-height: 1.35rem; text-align: center; }
+/* What a fight adds to the plates: a painted picture, hatched while it can't be pressed. */
+.plate-face { clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0 calc(100% - 8px), 0 8px); }
+.plate-face img { filter: brightness(.88) saturate(.9); transition: filter .14s; }
+.act-plate:is(:hover, :focus-visible) img { filter: brightness(1.12); }
+.plate-key, .action-bar .tool-name { background: var(--glass-edge); color: var(--ink); }
+:is(.f3-pick[open] > .act-plate, .act-plate:focus-visible) > .tool-plate::before { background: var(--lit); }
+.f3-pick[open] > .act-plate img { filter: brightness(1.18); }
+.f3-pick[open]::after { content: ""; display: block; block-size: 4px; margin: 6px auto -10px; inline-size: 2.1rem; background: var(--lit); box-shadow: 0 0 12px 2px var(--lit-glow); }
+.act-plate[aria-disabled="true"] { color: var(--muted); cursor: default; }
+.act-plate[aria-disabled="true"] > .tool-plate { color: var(--muted); }
+.act-plate[aria-disabled="true"] > .tool-plate::before { background: var(--paper-edge); }
+.act-plate[aria-disabled="true"] img { filter: grayscale(.85) brightness(.6); }
+.act-plate[aria-disabled="true"] .line-icon { opacity: .45; }
+.act-plate[aria-disabled="true"] .plate-face::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(-45deg, transparent 0 6px, var(--paper) 6px 8px); }
+.plate-line, .action-bar .f3-sheet, .action-bar > .notice, .f3-tip, .f3-acting-out p, .f3-loading span { padding: .45rem 1.6rem .55rem; border: 0; background: linear-gradient(90deg, transparent, var(--glass-edge) 9% 91%, transparent); font: 500 1.05rem/1.45 var(--serif); }
+.action-bar .f3-sheet, .f3-tip { background: var(--glass-edge); box-shadow: inset 0 0 0 1px var(--rule); }
+.plate-line strong, .f3-sheet-name strong, .f3-tip strong { margin-inline-end: .6rem; color: var(--red); font: 400 1.5rem/1 var(--display); }
+.plate-why, .f3-tip .muted, .f3-sheet .fight-why { color: var(--muted); }
+.act-plate[aria-disabled="true"] .plate-why, .action-bar > .notice { color: var(--bad); }
+.f3-sheet .button.secondary { min-block-size: 2.75rem; border-color: var(--rule); background: var(--card); color: var(--ink); }
+.f3-sheet .button.secondary:hover { border-color: var(--lit); }
+.f3-sheet .fight-roll { margin-inline-start: .5rem; color: var(--red); }
+.f3-sheet select { min-block-size: 2.75rem; border-color: var(--rule); border-radius: 0; background: var(--card); color: var(--ink); }
+
+/* End turn: a compass bowl whose ring is the movement left. */
+.dial { color: var(--ink); font: 400 1.32rem/.95 var(--display); }
+.dial .dial-rim { fill: var(--paper); stroke: var(--gold); stroke-width: 1.2; }
+.dial-face { stroke: var(--gold); stroke-width: 1; }
+.dial :is(.dial-ring, .dial-left, .dial-use) { stroke-width: 6; stroke: var(--paper-edge); transition: stroke-dasharray .2s; }
+.dial .dial-left { stroke: var(--red); }
+.dial .dial-use { stroke: var(--ink); }
+.dial:is(:hover, :focus-visible) .dial-face { fill: var(--card); }
+.dial:active .dial-face { fill: var(--lit); }
+
+/* The turn order on a strip of glass, marked like the pane's edge. */
+.world .turn-order { background: linear-gradient(90deg, transparent, var(--glass-edge) 2.5rem calc(100% - 2.5rem), transparent) 0 0 / 100% calc(100% - .45rem) no-repeat, repeating-linear-gradient(90deg, var(--gold) 0 1px, transparent 1px 12px) 50% 100% / calc(100% - 4rem) .4rem no-repeat; }
+.turn-order .foe :is(.face, .plate-portrait) { border: 2px dashed var(--bad); color: var(--bad); }
+.turn-order .acted > :not(.edge-name) { opacity: .6; }
+.turn-order [aria-current] :is(.face, .plate-portrait) { border: 3px solid var(--lit); box-shadow: 0 0 .9rem var(--lit-glow); }
+.turn-order .foe[aria-current] :is(.face, .plate-portrait) { border-color: var(--bad); }
+.turn-order [aria-current]::after { content: ""; position: absolute; inset: calc(100% + .15rem) auto auto 50%; translate: -50%; border: .5rem solid transparent; border-block: 0 solid transparent; border-block-end: .6rem solid var(--lit); }
+.turn-order meter { background: var(--well); }
+.turn-order meter::-webkit-meter-bar { border: 0; border-radius: 0; background: var(--well); }
+.turn-order meter::-webkit-meter-optimum-value { border-radius: 0; background: var(--health); }
+.turn-order meter::-moz-meter-bar { background: var(--health); }
+
+/* A blow close up: brass for the die, red for the harm, over whatever the view shows. */
+.f3-shot { color: var(--ink); text-shadow: var(--scene-ink); }
+.f3-die strong { display: grid; place-items: center; inline-size: 6.5rem; block-size: 7rem; background: var(--red); color: var(--on-red); clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); font: 400 4rem/1 var(--display); text-shadow: none; }
+.f3-damage { color: var(--bad); font: 400 clamp(6rem, 18vh, 13rem)/.8 var(--display); }
+.f3-target { font-weight: 600; }
+.f3-target meter { box-shadow: 0 0 0 1.5px var(--red); }
+.f3-target meter, .f3-target meter::-webkit-meter-bar { border: 0; border-radius: 0; background: var(--well); }
+.f3-target meter::-webkit-meter-optimum-value { border-radius: 0; background: var(--health); }
+.f3-target meter::-moz-meter-bar { background: var(--health); }
+.f3-float { color: var(--ink); font: 400 2.6rem/1 var(--display); text-shadow: var(--scene-ink); }
+.f3-float.hurts { color: var(--bad); }
+
 .edge-name, .tool-name { padding: .1rem .9rem .15rem; background: linear-gradient(90deg, transparent, var(--glass-edge) .9rem calc(100% - .9rem), transparent); font: 500 1.05rem/1.5 var(--serif); }
 @media (hover: none) {
   .edge-name, .tool-name { padding-inline: 0; font-size: .9rem; }
@@ -159,3 +218,9 @@
 .pane-last { padding: .3rem .9rem .4rem; background: var(--glass-edge); font-size: 1.12rem; line-height: 1.45; }
 [data-folded] :is(.waiting-panel, .play-on, .composer-tools .button, .acts-note:not(:empty), .thinking:not(:empty)) { background: var(--glass-edge); }
 [data-folded] :is(.acts-note, .thinking):not(:empty) { flex: 0 1 auto; padding: .1rem .6rem; }
+
+/* On a phone these lie over the party and the turn order runs off the side. */
+@media (max-width: 63.99rem) {
+  .plate-line, .action-bar .f3-sheet { background: var(--paper); }
+  .world .turn-order { mask-image: linear-gradient(90deg, transparent, #000 1rem calc(100% - 2.5rem), transparent); }
+}

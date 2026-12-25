@@ -157,10 +157,13 @@ class Ground:
 
     # -- walking --------------------------------------------------------------------------
 
+    def pace(self, eid: str) -> int:
+        """Squares of open ground ``eid`` can walk in a round."""
+        return max(self.move.steps, self._pace.get(eid, 0) // self.move.square)
+
     def left(self, eid: str) -> int:
         """Squares of open ground ``eid`` can still walk this round."""
-        steps = max(self.move.steps, self._pace.get(eid, 0) // self.move.square)
-        return max(0, steps - self.moved.get(eid, 0))
+        return max(0, self.pace(eid) - self.moved.get(eid, 0))
 
     def spots(self, eid: str, steps: int) -> dict[Square, int]:
         """The squares ``eid`` can stop on within ``steps``, nearest first, with the steps to

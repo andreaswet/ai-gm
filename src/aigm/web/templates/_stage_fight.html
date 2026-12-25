@@ -1,0 +1,85 @@
+{# The action bar of a land fight on the pirate game's play screens (D-354): a picture for each
+   thing to do and the round button that ends the turn. A name and its numbers stand in one line
+   above the bar while a picture is pointed at or open. fight3d.js drives it as it does the 3D
+   fight page's bar (D-259); without that script each press is a plain form. #}
+{% from "_fight_press.html" import press_form, walk_form with context %}
+{% from "_fight_reasons.html" import pick_reasons %}
+{% from "_line_icon.html" import line_icon %}
+{% macro face(icon, title, key) %}
+<span class="tool-plate"><span class="plate-face">{% if icon in ("move", "shoot", "strike") %}<img src="{{ url_for('static', path='/icons/' ~ icon ~ '.webp').path }}?v={{ asset_version }}" alt="">{% else %}{{ line_icon(icon) }}{% endif %}</span>
+<kbd class="plate-key" aria-hidden="true">{{ key }}</kbd><span class="tool-name" aria-hidden="true">{{ title.split(" ")|first }}</span></span>
+{% endmacro %}
+{% macro line(title, detail="", why="") %}<span class="plate-line"><strong>{{ title }}</strong>{% if detail %} <span>{{ detail }}</span>{% endif %}{% if why %} <span class="plate-why">{{ why }}</span>{% endif %}</span>{% endmacro %}
+{# What one press rolls: the chance to hit, or the ruleset's own words. #}
+{% macro odds(button, value) %}{% set chance = chances.get((button.id, value)) %}{{ chance ~ "% to hit" if chance is not none else button.roll }}{% endmacro %}
+{# A button with several targets as one line: the target to pick and the button itself, by its
+   first word where the name stands above. #}
+{% macro pick_form(button, word="") %}
+<form class="pick-form" method="post" action="{{ url_for('press', name=name).path }}" data-turn data-button="{{ button.id }}">
+  <input type="hidden" name="csrf" value="{{ session.csrf }}">
+  <input type="hidden" name="after" value="{{ summary.turn }}">
+  <input type="hidden" name="button" value="{{ button.id }}">
+  <input type="hidden" name="actor" value="{{ actor or '' }}">
+  <select name="option" aria-label="{{ button.label }}: to whom">{% for value, label in button.options %}{% set chance = chances.get((button.id, value)) %}<option value="{{ value }}">{{ label }}{% if chance is not none %} · {{ chance }}% to hit{% endif %}</option>{% endfor %}</select>
+  <button class="button secondary" type="submit"{% if word %} aria-label="{{ button.label }}"{% endif %}>{{ word or button.label }}</button>
+</form>
+{% endmacro %}
+{% macro moves_left() %}{% if panel.moves %}{{ panel.moves.current }} of {{ panel.moves.maximum }} {{ panel.moves.label }} left{% endif %}{% endmacro %}
+{% macro plate(one, key) %}
+{% set button = one.buttons|first %}
+{% if not button %}
+<button class="act-plate" type="button" aria-disabled="true">{{ face(one.icon, one.title, key) }}{{ line(one.title, why=one.why) }}</button>
+{% elif one.walk or one.buttons|length > 1 or button.options|length > 1 or button.confirm %}
+<details class="f3-pick"{% if one.walk %} id="f3-walk"{% else %} data-button="{{ button.id }}"{% endif %}>
+  <summary class="act-plate">{{ face(one.icon, one.title, key) }}{{ line(one.title, moves_left() if one.icon == "move" else (button.roll if chances.get((button.id, button.options[0][0])) is none else "")) }}</summary>
+  <div class="f3-sheet" role="group" aria-label="{{ one.title }}">
+    <p class="f3-sheet-name"><strong>{{ one.title }}</strong>{% if one.icon == "move" %} {{ moves_left() }}{% elif button.confirm %} {{ button.confirm }}{% endif %}</p>
+    {% if one.icon == "move" %}
+    {% if one.walk %}{{ walk_form() }}{% endif %}
+    {# What needs no target first. #}{% for each in one.buttons|sort(attribute="options") %}{% if each.options|length > 1 %}{{ pick_form(each) }}{% else %}{{ press_form(each, each.options[0][0] if each.options else none) }}{% endif %}{% endfor %}
+    {% elif button.options|length > 6 %}{{ pick_form(button, button.label.split(" ")|first) }}{{ pick_reasons(button) }}
+    {% else %}
+    <div class="fight-actions">{% for value, label in button.options %}{{ press_form(button, value, label) }}{% endfor %}</div>
+    {{ pick_reasons(button) }}
+    {% endif %}
+  </div>
+</details>
+{% else %}
+{% set value, target = button.options[0] if button.options else (none, "") %}
+{% call press_form(button, value, look="act-plate") %}
+{{ face(one.icon, one.title, key) }}{{ line(one.title, [target, odds(button, value)]|select|join(" · "), button.why or button.option_whys|first) }}
+{% endcall %}
+{% endif %}
+{% endmacro %}
+{% macro end_turn(button) %}
+{% set left = panel.moves %}
+{% call press_form(button, look="dial") %}
+<svg viewBox="0 0 88 88" aria-hidden="true" focusable="false"><circle class="dial-rim" cx="44" cy="44" r="42.5"/><circle class="dial-face" cx="44" cy="44" r="32.5"/>
+{% if left %}
+<g transform="rotate(-90 44 44)">{% for part, dash in (("ring", left.maximum ~ " 0"), ("left", left.current ~ " " ~ left.maximum), ("use", "0 " ~ left.maximum)) %}<circle class="dial-{{ part }}" cx="44" cy="44" r="37.5" pathLength="{{ left.maximum }}" stroke-dasharray="{{ dash }}"/>{% endfor %}</g>
+{% endif %}
+</svg><span class="dial-word" aria-hidden="true">{{ button.label }}</span>{{ line(button.label, moves_left()) }}
+{% endcall %}
+{% endmacro %}
+{% macro action_bar() %}
+{% set room = 5 if summary.abilities else 6 %}
+{% set few = plates|length <= room %}
+{% set shown = plates if few else plates[:room - 1] %}
+<div class="f3-foot action-bar" role="group" aria-label="What you can do">
+  <div class="plates">
+    {% for one in shown %}{{ plate(one, loop.index) }}{% endfor %}
+    {% if not few %}
+    <details class="f3-pick">
+      <summary class="act-plate">{{ face("more", "More", room) }}{{ line("More actions (" ~ (plates|length - room + 1) ~ ")") }}</summary>
+      <div class="f3-sheet" role="group" aria-label="More actions">
+        {% for one in plates[room - 1:] %}
+        {% for button in one.buttons %}{% if button.options|length > 1 %}{{ pick_form(button) }}{% else %}{% set value, label = button.options|first or (none, "") %}{{ press_form(button, value, button.label ~ (" · " ~ label if label else "")) }}{% endif %}{% else %}<p class="fight-why"><strong>{{ one.title }}</strong> {{ one.why }}</p>{% endfor %}
+        {% endfor %}
+      </div>
+    </details>
+    {% endif %}
+    {% if summary.abilities %}<button class="act-plate" type="button" data-opens="abilities" aria-haspopup="dialog">{{ face("abilities", "Abilities", shown|length + (1 if few else 2)) }}{{ line("Abilities") }}</button>{% endif %}
+  </div>
+  {% if ending %}{{ end_turn(ending) }}{% endif %}
+</div>
+{% endmacro %}

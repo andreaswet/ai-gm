@@ -24,20 +24,30 @@
   <figure class="margin-note">
     {# A turn that a voyage began has no words of the player's (D-242). #}
     {# A button press is a small label, not the player's own words (guide, section 5). #}
-    {# On the pirate game's play screens typed words need no label but another hero's name (D-354). #}
-    <figcaption class="kicker{% if faces and turn.player_input and not turn.pressed and turn.actor_name in ("", none, player_name) %} visually-hidden{% endif %}">{% if turn.player_input %}{{ turn.actor_name or player_name }} · {% endif %}Turn {{ turn.turn }}{% if turn.pressed and turn.player_input %} · {{ turn.player_input }}{% endif %}</figcaption>
     {# An empty test name: something was found or taken, and nothing was tested (D-290). #}
     {% set found = turn.combat_test == "" and turn.slip %}
-    {% if turn.result and not found %}<p class="press-result">{{ turn.result[:1]|upper }}{{ turn.result[1:] }}{% if turn.result[-1] not in ".!?" %}.{% endif %}</p>{% endif %}
+    {% set told = turn.result and not found %}
+    {# On the pirate game's play screens typed words need no label but another hero's name, and a
+       press none when its result says who did what, and neither does the GM's telling of a round.
+       A press's sentence then stands beside the die instead of the attack it names, but not of
+       the foes' attacks that followed it (D-354). #}
+    {% set plain = turn.steps or turn.player_input and (told if turn.pressed else turn.actor_name in ("", none, player_name)) %}
+    {% set own = turn.attacks and turn.attacks[0].attacker == (turn.actor_name or player_name) %}
+    {% set losses = turn.cards|selectattr("slip")|list %}
+    {% set beside = faces and told and turn.pressed and own and not turn.combat_test and not losses %}
+    <figcaption class="kicker{% if faces and plain %} visually-hidden{% endif %}">{% if turn.player_input %}{{ turn.actor_name or player_name }} · {% endif %}Turn {{ turn.turn }}{% if turn.pressed and turn.player_input %} · {{ turn.player_input }}{% endif %}</figcaption>
+    {% if beside %}<div class="slip-box">{% endif %}
+    {% if told %}<p class="press-result">{{ turn.result[:1]|upper }}{{ turn.result[1:] }}{% if turn.result[-1] not in ".!?" %}.{% endif %}</p>{% endif %}
+    {% if beside %}{% if dice and turn.rolls %}{{ dice_button(turn, faces) }}{% endif %}</div>{% endif %}
     {% if turn.player_input and not turn.pressed %}<blockquote class="prose">{% for words, skipped in turn.said %}{% if skipped %}<span class="skipped" role="button" tabindex="0" aria-expanded="false" aria-controls="skipped-{{ turn.turn }}" aria-describedby="skipped-{{ turn.turn }}">{{ words }}</span>{% else %}{{ words }}{% endif %}{% endfor %}</blockquote>{% endif %}
     {# Words nobody acted on are faded where they stand; a tap says why (D-270). #}
     {% if turn.unread %}<p class="section-note" id="skipped-{{ turn.turn }}" hidden>Not played this turn. Send it on its own if you still want it.</p>{% endif %}
-    {% set losses = turn.cards|selectattr("slip")|list %}
     {# Those rolled before the turn's own roll stand first, such as skills that start a fight. #}
     {% set at = namespace(early=0, rolled=false) %}
     {% for card in turn.cards %}{% if not card.slip %}{% set at.rolled = true %}{% elif not at.rolled %}{% set at.early = at.early + 1 %}{% endif %}{% endfor %}
     {% set early = losses[:at.early] if at.rolled else [] %}
-    {% if turn.combat_test or turn.attacks or found or losses %}
+    {% set attacks = turn.attacks[1:] if beside else turn.attacks %}
+    {% if turn.combat_test or attacks or found or losses %}
     <div class="slip-box">
     <dl class="roll-slip" aria-label="Roll result">
       {% for card in early %}
@@ -55,7 +65,7 @@
         <dt>Result</dt><dd><strong class="{{ 'hit' if turn.roll_success else 'miss' }}">{{ "Success" if turn.roll_success else "Failure" }}</strong></dd>
       </div>
       {% endif %}
-      {% for attack in turn.attacks %}
+      {% for attack in attacks %}
       <div class="attack-row">
         <dt>{{ attack.attacker }} → {{ attack.target }}</dt>
         <dd><strong class="{{ 'hit' if attack.hit else 'miss' }}">{{ "Hit" if attack.hit else "Miss" }}</strong> · <span class="{{ 'dmg' if attack.damage else 'no-dmg' }}">{{ attack.damage }} damage</span></dd>
@@ -67,9 +77,9 @@
       </div>
       {% endfor %}
     </dl>
-    {% if dice and turn.rolls %}{{ dice_button(turn, faces) }}{% endif %}
+    {% if dice and turn.rolls and not beside %}{{ dice_button(turn, faces) }}{% endif %}
     </div>
-    {% elif dice and turn.rolls %}{{ dice_button(turn, faces) }}
+    {% elif dice and turn.rolls and not beside %}{{ dice_button(turn, faces) }}
     {% endif %}
     {% if turn.item_changes %}
     <ul class="item-notes" aria-label="Items this turn">

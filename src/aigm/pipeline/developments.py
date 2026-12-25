@@ -100,6 +100,8 @@ ENTRANCES_KEPT = 6
 SIGNS_KEPT = 12
 LOST = "lost"
 """On the captains' record: how many dead the model has been told of."""
+CALLS = "calls"
+"""On the captains' record: how many calls code could read, so that old faces take turns."""
 FACES = 12
 """How many who remember a hero, and are no captains, one call is told of."""
 WORD_DAYS = 6
@@ -283,7 +285,7 @@ def _with(state: GameState, pcs: Collection[str]) -> set[str]:
     return {*state.scene.present, *pcs}
 
 
-def faces(state: GameState, pcs: Collection[str], day: int) -> list[str]:
+def faces(state: GameState, pcs: Collection[str]) -> list[str]:
     """Those who are no captains and remember a hero for something, away from the party. They
     take turns, so that nobody is forgotten, however long ago it was."""
     found = [
@@ -297,15 +299,13 @@ def faces(state: GameState, pcs: Collection[str], day: int) -> list[str]:
         and stays_at(state, eid) is None
         and _open(state, eid)
     ]
-    turn = (
-        (day // CYCLE + state.turn // TURNS[FULL]) * FACES % len(found) if len(found) > FACES else 0
-    )
+    turn = record_of(state).get(CALLS, 0) * FACES % len(found) if len(found) > FACES else 0
     return [*found[turn:], *found[:turn]][:FACES]
 
 
-def _of_player(state: GameState, pcs: Collection[str], day: int) -> dict[str, tuple[str, JSON]]:
+def _of_player(state: GameState, pcs: Collection[str]) -> dict[str, tuple[str, JSON]]:
     """What captains and old faces remember of the player, by an ID for the call."""
-    who = [*captains(state), *faces(state, pcs, day)]
+    who = [*captains(state), *faces(state, pcs)]
     rows = [(c, m) for c in who for m in _open(state, c)]
     return {f"p{n}": row for n, row in enumerate(rows, 1)}
 
@@ -426,7 +426,7 @@ def development_slots(
             who = f"known so far to {', '.join(d['knows'])}"
         told.append(f"- {d['id']} ({day - d['day']} days ago, {who}): {d['what']}")
     player = []
-    thinks = {c: relationship(state, c) for c in (*known, *faces(state, pcs, day))}
+    thinks = {c: relationship(state, c) for c in (*known, *faces(state, pcs))}
     thinks |= {c: r.get(RELATIONSHIP) for c, r in unknown.items()}
     for c, rel in thinks.items():
         if rel is not None:
@@ -437,7 +437,7 @@ def development_slots(
         f"- {p}: {c} remembers {deeds.hero_name(state, m)} for "
         f"{'a good turn' if m.get('good') else 'a wrong'}, "
         f'{(state.clock - m["at"]) // day_size} days ago: "{m["what"]}"'
-        for p, (c, m) in _of_player(state, pcs, day).items()
+        for p, (c, m) in _of_player(state, pcs).items()
     ]
     world = []
     held = nations({e.id: e.attrs for e in state.entities.values()})
@@ -469,7 +469,7 @@ def development_slots(
         "mood": _mood(state, pcs, day, mix),
         "faces": "\n".join(
             f"- {f}: {captains_name(state, f)}, {state.entities[f].attrs.get('label') or 'known'}"
-            for f in faces(state, pcs, day)
+            for f in faces(state, pcs)
         )
         or "(nobody)",
         "coming": "\n".join(
@@ -797,7 +797,7 @@ def development_deltas(
         for c, r in known.items()
     }
     everyone |= {c: copy.deepcopy(r) for c, r in unknown.items()}
-    remembering = [*known, *faces(state, pcs, day)]
+    remembering = [*known, *faces(state, pcs)]
     thinks = {c: rel for c in remembering if (rel := relationship(state, c)) is not None}
     thinks |= {c: r[RELATIONSHIP] for c, r in unknown.items() if RELATIONSHIP in r}
     world = _World(
@@ -806,7 +806,7 @@ def development_deltas(
         copy.deepcopy(record.get(DEEDS, [])),
         record.get("count", 0),
         1 + days // 30,
-        _of_player(state, pcs, day),
+        _of_player(state, pcs),
         set(near(state, pcs)),
         places(state, pcs),
         {(p, w["id"]): w["price"] - paid(w) for p, w in unfinished(state) if w.get("gave")},
@@ -815,8 +815,7 @@ def development_deltas(
         far=MOST if not record.get("count") else _far(days),
         thinks=dict(thinks),
         faces={
-            f: {"name": captains_name(state, f), HOME: _home(state, f)}
-            for f in faces(state, pcs, day)
+            f: {"name": captains_name(state, f), HOME: _home(state, f)} for f in faces(state, pcs)
         },
         entrances=copy.deepcopy(record.get(ENTRANCES, [])),
         sea=sea,
@@ -922,6 +921,7 @@ def _laid(
     signs = [*record.get(SIGNS, []), *sorted(world.signs, key=lambda n: n["day"])]
     after[SIGNS] = [n for n in signs if day - n["day"] <= NEWS_DAYS][-SIGNS_KEPT:]
     after["turn"] = state.turn
+    after[CALLS] = record.get(CALLS, 0) + 1
     for key in ("tried", "failed"):
         after.pop(key, None)
     lay([keep_delta(state, after)])

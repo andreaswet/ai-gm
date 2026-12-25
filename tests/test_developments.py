@@ -339,13 +339,13 @@ def test_a_captain_nobody_has_met_comes_in_person_once_the_heroes_are_there() ->
 
 def test_someone_minor_can_rise_and_come_back_for_what_a_hero_did_long_ago() -> None:
     state = _state()
-    assert faces(state, state.party, NOW) == ["cook"]
+    assert faces(state, state.party) == ["cook"]
     row = _row(who="cook", others=[], what="Hob won a sloop at dice.", because=["p1"], touches="p1")
     row |= {"rises": {"temper": "sly", "ambition": "free", "ship": 1}}
     row |= {"comes": {"id": "cook", "place": "beach", "why": "He wants the price of a boat."}}
     state, bad = _told(state, row)
     assert not bad and captains(state)["cook"]["temper"] == "sly"
-    assert not faces(state, state.party, NOW)
+    assert not faces(state, state.party)
     after, text = _enters(state)
     assert "Moss once did them a wrong, 100 days ago" in text and BURNED["what"] in text
     assert after.entities["cook"].attrs[REMEMBERS][0]["repaid"] is True
@@ -368,8 +368,14 @@ def test_everybody_who_remembers_a_hero_gets_a_turn() -> None:
     for n in range(30):
         row = {"name": f"Face {n}", REMEMBERS: [BURNED]}
         state.add(Entity(f"face{n}", "character", row))
-    seen = {f for day in range(0, 90, CYCLE) for f in faces(state, state.party, day)}
-    assert len(seen) == 31 and len(faces(state, state.party, 0)) == FACES
+    seen = set()
+    for _ in range(3):  # each call, however much or little time lies between them
+        found = faces(state, state.party)
+        assert len(found) == FACES
+        seen |= {*found}
+        state, _bad = _told(state)
+        state.turn += TURNS[GENTLE]
+    assert len(seen) == 31
 
 
 def test_a_captain_pays_by_themselves_for_what_is_begun_at_home() -> None:

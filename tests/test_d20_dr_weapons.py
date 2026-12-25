@@ -125,6 +125,25 @@ def test_a_hero_knocked_out_as_their_turn_starts_loses_that_turn(rs):
     assert not sheet.is_out(state["entities"]["pc"], clock + 1)
 
 
+@pytest.mark.parametrize("first", ["pcs", "foes"])
+def test_a_beaten_party_has_no_turn_to_be_hurt_in(rs, first):
+    """The foe's blow knocks the last hero out: the wound doesn't kill them on top of it."""
+    fight = {"first": first}
+    state = _state(rs, fight=fight, weapon="Club", effects={"festering": 9}, hp=3, agility=-3)
+    state["clock"] = 0
+    state["entities"]["foe"]["attacks"] = [{"name": "Fist", "damage": "3"}]
+
+    class Knock(Dice):
+        def roll(self, count: int, sides: int, label: str = "") -> tuple[int, ...]:
+            return (3 if "festering" in label else 5 if "at 0 HP" in label else 2,) * count
+
+    phase = "after" if first == "pcs" else "before"
+    done = rs.resolve_attacks(WAIT, None, state, Knock(0), phase)
+    assert not any("festering" in note for note in done.details["notes"])
+    _do(state, done)
+    assert not sheet.is_dead(state["entities"]["pc"]) and sheet.is_out(state["entities"]["pc"], 0)
+
+
 def test_a_burning_foe_counts_its_armor_a_tier_lower(rs):
     state = _state(rs, weapon="Club")
     state["entities"]["foe"].update({"armor": 1, "effects": {"ablaze": 9}})

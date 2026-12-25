@@ -277,7 +277,7 @@
   {% endif %}
   {% if screens %}
   <li>
-    <form class="screen-pick" method="post" action="{{ url_for('play_screen').path }}">
+    <form class="screen-pick" method="post" action="{{ url_for('play_screen').path }}" role="group" aria-label="Screen">
       Screen
       <input type="hidden" name="csrf" value="{{ session.csrf }}">
       <input type="hidden" name="name" value="{{ name }}">

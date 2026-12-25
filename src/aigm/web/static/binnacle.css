@@ -36,8 +36,14 @@
   --lit-glow: #ffe9b8b3;
   --map-light: brightness(.96) saturate(.95);
   --map-shade: linear-gradient(transparent 70%, #0b151a4d);
-  --halo: 0 0 .5rem #f3eee1, 0 0 .2rem #f3eee1;
+  /* The health bars, their words and the shadow under a portrait: the same by day and night. */
   --well: #1a1210;
+  --health: #a22f1e;
+  --reserve: #2f5d7c;
+  --on-bar: #fff;
+  --bar-ink: 0 1px 2px #000, 0 0 4px #000;
+  --drop: 0 3px 10px #0009;
+  --pane-lift: -10px 0 34px #00000061;
 }
 
 [data-look="binnacle"][data-theme="dark"] {
@@ -65,7 +71,6 @@
   --lit-glow: #ffcd788c;
   --map-light: brightness(.8) saturate(.9);
   --map-shade: linear-gradient(#090e1066, transparent 9rem 62%, #090e10b3);
-  --halo: 0 1px 2px #000, 0 0 .5rem #000;
 }
 
 .stage { color: var(--ink); background: var(--canvas); font: 500 1.05rem/1.5 var(--serif); }
@@ -83,19 +88,19 @@
 .world > :is(.here, .world-foot, .world-plan) { z-index: 1; }
 
 /* Ovals in a brass ring; whoever is picked to act has a second, lit one. */
-.world :is(.face, .plate-portrait) { border: 2px solid var(--gold); outline: 2px solid var(--glass-edge); outline-offset: -4px; background: var(--card); color: var(--red); font-weight: 400; box-shadow: 0 3px 10px #0009; }
+.world :is(.face, .plate-portrait) { border: 2px solid var(--gold); outline: 2px solid var(--glass-edge); outline-offset: -4px; background: var(--card); color: var(--red); font-weight: 400; box-shadow: var(--drop); }
 .stage .acts-pick { border-radius: 50%; box-shadow: none; }
 .stage .acts-pick[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--lit), 0 0 1.25rem 3px var(--lit-glow); }
 .bystander.foe :is(.face, .plate-portrait) { border: 2px dashed var(--bad); color: var(--bad); }
 .party-hero.down :is(.face, .plate-portrait) { filter: grayscale(1) brightness(.7); }
 .hero-harm { border: 1.5px solid var(--bad); background: var(--paper); color: var(--bad); }
-.party-hero .cast-health { color: #fff; font-weight: 600; font-size: .9rem; text-shadow: 0 1px 2px #000, 0 0 4px #000; }
+.party-hero .cast-health { color: var(--on-bar); font-weight: 600; font-size: .9rem; text-shadow: var(--bar-ink); }
 .party-hero .cast-health meter { background: var(--well); box-shadow: 0 0 0 1.5px var(--gold); }
 .party-hero .cast-health meter::-webkit-meter-bar { background: var(--well); }
-.party-hero .cast-health meter::-webkit-meter-optimum-value { background: #a22f1e; }
-.party-hero .cast-health meter::-moz-meter-bar { background: #a22f1e; }
-.party-hero .cast-health.extra-bar meter::-webkit-meter-optimum-value { background: #2f5d7c; }
-.party-hero .cast-health.extra-bar meter::-moz-meter-bar { background: #2f5d7c; }
+.party-hero .cast-health meter::-webkit-meter-optimum-value { background: var(--health); }
+.party-hero .cast-health meter::-moz-meter-bar { background: var(--health); }
+.party-hero .cast-health.extra-bar meter::-webkit-meter-optimum-value { background: var(--reserve); }
+.party-hero .cast-health.extra-bar meter::-moz-meter-bar { background: var(--reserve); }
 
 /* Eight-sided plates with a thin brass edge. */
 .tool-plate, .pane-fold, .stage .settings > summary { color: var(--red); }
@@ -106,8 +111,12 @@
 .tool-plate:active::after { background: var(--lit); }
 .tool-plate:active { color: var(--on-red); }
 .tool-plate .badge { min-inline-size: 1.35rem; padding: 0 .3rem; border-radius: 1rem; background: var(--red); color: var(--on-red); font-size: .85rem; line-height: 1.35rem; text-align: center; }
-.edge-name, .tool-name { padding: .1rem .9rem .15rem; background: linear-gradient(90deg, transparent, var(--glass-edge) 14% 86%, transparent); font: 500 1.05rem/1.5 var(--serif); }
-@media (hover: none) { .edge-name, .tool-name { padding-inline: 0; font-size: .9rem; } }
+.edge-name, .tool-name { padding: .1rem .9rem .15rem; background: linear-gradient(90deg, transparent, var(--glass-edge) .9rem calc(100% - .9rem), transparent); font: 500 1.05rem/1.5 var(--serif); }
+@media (hover: none) {
+  .edge-name, .tool-name { padding-inline: 0; font-size: .9rem; }
+  .edge-name { background: var(--glass-edge); }
+  .tool-name { background: none; }
+}
 .edge-role { color: var(--muted); font-style: italic; }
 .here summary { padding-inline: .8rem; background: var(--glass-edge); }
 
@@ -118,7 +127,7 @@
     repeating-linear-gradient(var(--gold) 0 1px, transparent 1px 60px) 0 12px / 11px 100% no-repeat,
     repeating-linear-gradient(var(--gold) 0 1px, transparent 1px 12px) 0 12px / 5.5px 100% no-repeat,
     var(--glass);
-  box-shadow: -10px 0 34px #00000061;
+  box-shadow: var(--pane-lift);
 }
 .pane-head h1 { color: var(--red); font-size: 1.5rem; line-height: 1.1; }
 .pane-head p { color: var(--muted); font-style: italic; font-size: .97rem; line-height: 1.4; }
@@ -176,5 +185,5 @@
 .stage .composer-tools .button:hover { text-decoration: underline; }
 .stage .acts-note { color: var(--red); font-size: 1rem; }
 .pane-last { padding: .3rem .9rem .4rem; background: var(--glass-edge); font-size: 1.12rem; line-height: 1.45; }
-[data-folded] .thinking { text-shadow: var(--halo); }
-[data-folded] :is(.waiting-panel, .play-on, .composer-tools .button) { background: var(--glass-edge); }
+[data-folded] :is(.waiting-panel, .play-on, .composer-tools .button, .acts-note:not(:empty), .thinking:not(:empty)) { background: var(--glass-edge); }
+[data-folded] :is(.acts-note, .thinking):not(:empty) { flex: 0 1 auto; padding: .1rem .6rem; }

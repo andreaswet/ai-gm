@@ -271,7 +271,8 @@ summary { color: var(--red); }
 .settings ul :focus-visible { outline-color: var(--red); }
 .settings li + li { margin-block-start: var(--space-2); }
 .settings .button { inline-size: 100%; }
-.screen-pick { display: flex; align-items: baseline; gap: var(--space-3); white-space: nowrap; }
+.screen-pick { display: flex; align-items: center; gap: var(--space-3); white-space: nowrap; }
+.screen-pick .chip { min-block-size: 2.75rem; }
 .settings a.button { display: flex; justify-content: center; text-decoration: none; }
 [data-theme="dark"] .when-light, :root:not([data-theme="dark"]) .when-dark { display: none; }
 

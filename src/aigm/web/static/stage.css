@@ -42,8 +42,9 @@
 }
 /* Over the look's shade. */
 .world-map .map-marker { z-index: 1; }
-.world-plan { position: absolute; inset: 6rem 2rem 10rem; display: grid; place-items: center; overflow: auto; }
-.world-plan .room-plan { inline-size: min(100%, 60rem); border: 0; background: none; box-shadow: none; }
+.world-plan { position: absolute; inset: 6rem 2rem 10rem; display: grid; place-items: center; container-type: size; }
+/* As large as fits both ways; the plan is 1.4 times as wide as it is high. */
+.world-plan .room-plan { inline-size: min(100cqi, 60rem, 140cqb); min-inline-size: 0; border: 0; background: none; box-shadow: none; }
 
 .world ul { display: flex; margin: 0; padding: 0; list-style: none; }
 .world :is(.face, .plate-portrait) { display: grid; border-radius: 50%; object-fit: cover; object-position: center 20%; }
@@ -51,7 +52,7 @@
 .party-hero, .bystander { position: relative; }
 
 .here { position: absolute; inset: .9rem 1.4rem auto; display: flex; flex-wrap: wrap; align-items: start; gap: .75rem 1rem; }
-.here ul { gap: 1rem; }
+.here ul { flex-wrap: wrap; gap: .75rem 1rem; }
 .here summary { min-block-size: 2.75rem; align-content: center; white-space: nowrap; }
 .here details[open] ul { margin-block-start: .5rem; }
 .bystander :is(.face, .plate-portrait) { inline-size: 2.75rem; block-size: 3.45rem; font-size: 1.3rem; }
@@ -110,10 +111,11 @@
 .bystander .edge-name { inset-block: calc(100% + .4rem) auto; }
 :is(.party-hero, .bystander, .tool-plate):is(:hover, :focus-visible, :focus-within) > :is(.edge-name, .tool-name) { opacity: 1; }
 @media (hover: none) {
-  .edge-name, .tool-name { position: static; display: block; transform: none; opacity: 1; overflow: hidden; text-align: center; }
-  /* As much of a name as one line holds in whole words, so the first name stays readable. */
-  .edge-name { block-size: 1lh; white-space: normal; }
-  .tool-plate { block-size: 4.4rem; align-content: center; }
+  .edge-name, .tool-name { position: static; display: block; transform: none; opacity: 1; overflow: hidden; text-align: center; text-overflow: ellipsis; }
+  .edge-role { display: none; }
+  .bystander { inline-size: 5rem; }
+  .bystander :is(.face, .plate-portrait) { margin-inline: auto; }
+  .tool-plate { inline-size: 4.6rem; block-size: 4.4rem; align-content: center; }
 }
 
 /* --- the story's pane */
@@ -165,7 +167,7 @@
 @keyframes come-up { from { opacity: 0; transform: translateX(1.5rem); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .stage, .stage * { transition: none !important; }
+  .stage, .stage *, .stage *::before, .stage *::after { transition: none !important; }
   .stage .drawer[open] { animation: none; }
 }
 

@@ -23,6 +23,7 @@ from c3d.dress import (
     braided,
     button,
     clipped,
+    collar,
     drawn_boot,
     frayed,
     inwards,
@@ -44,7 +45,7 @@ from c3d.figure import Figure
 from c3d.human import unit
 from c3d.lids import Lids
 from c3d.likeness import Hairs, Likeness, View, onto
-from c3d.locks import Combed, Locks, on_page, through
+from c3d.locks import Combed, Locks, on_page, resampled, through
 from c3d.paint import Flat, Over, edge, signed
 from c3d.portrait import POINTS, Sheet
 from c3d.rig import Follow, Loose, Sewn
@@ -1282,59 +1283,89 @@ def shirt(fig, me):
     v, f = finer(v, f, 1)
     v, f = clipped(v, f, np.where(v[:, 1] < 0, -opening(v) - 0.002, 0.05), 0.004)
     fig.add("shirt", v, f, LINEN, bones=worn_on(me, v), tris=260, grain=Woven(flat_front, **SHIRTING))
-    # the collar and, under it, the front folded open: the line where each folds and its free edge, columns front and side, row
-    leaves = [
-        (
-            [(601, 396, 290), (560, 402, 291), (533, 424, 296), (522, 446, 302), (525, 470, 316), (528, 497, 332), (530, 518, 345), (532, 530, 356), (534, 540, 366)],
-            [(601, 390, 306), (556, 397, 307), (527, 420, 308), (517, 440, 310), (507, 464, 326), (502, 490, 344), (503, 510, 361), (503, 526, 380), (504, 537, 394)],
-        ),
-        (
-            [(533, 541, 364), (544, 558, 394), (560, 568, 426), (578, 578, 458), (594, 588, 490), (604, 594, 513)],
-            [(530, 543, 372), (516, 552, 414), (546, 568, 444), (573, 580, 469), (592, 590, 494), (605, 596, 516)],
-        ),
+    # the collar: from the back of the neck to the end of the opening, where it folds and its free edge, columns front and side, row
+    fold = [
+        (601, 396, 290),
+        (560, 402, 291),
+        (533, 424, 296),
+        (522, 446, 302),
+        (525, 470, 316),
+        (528, 497, 332),
+        (530, 518, 345),
+        (532, 535, 358),
+        (538, 548, 377),
+        (546, 558, 397),
+        (565, 569, 430),
+        (585, 581, 470),
+        (604, 592, 516),
+    ]
+    free = [
+        (601, 390, 306),
+        (556, 397, 307),
+        (527, 420, 308),
+        (517, 440, 310),
+        (507, 464, 326),
+        (502, 490, 344),
+        (500, 510, 361),
+        (497, 526, 380),
+        (498, 537, 397),
+        (516, 556, 426),
+        (548, 570, 453),
+        (575, 580, 484),
+        (600, 592, 521),
     ]
     body = Surface(np.concatenate([me.p.v, v]), np.concatenate([me.p.f[(me.p.f < human.SKIN_POINTS).all(1)], tris(f)[:, [0, 1, 2, 2]] + len(me.p.v)]))
-    tree = cKDTree(me.skin)
-    for k, pair in enumerate(leaves):
-        lines, many = [], 15 if k else 27
-        for line, off in zip(pair, (0.004, 0.010)):
-            q = np.array([at(*c) for c in line])
-            front = body(q[:, 0], q[:, 2])[0][:, 1]
-            low = q[:, 2] < row(360)
-            q[low, 1] = np.minimum(q[low, 1], np.where(np.isfinite(front[low]), front[low] - off - 0.005 * (1 - k), 9))
-            q[0, 0] = 0 if k == 0 else q[0, 0]
-            lines.append(curve(np.linspace(0, 1, len(q)), q)(np.linspace(0, 1, many)))
-        thin = np.interp(np.arange(many), [0, many - 6, many - 1], [1, 1, 0.15 if k else 1])
-        if k == 0:  # inside, from the fold down to the neck
-            low = me.skin[tree.query(lines[0] - np.outer(np.interp(np.arange(many), [0, 12, many - 1], [0.034, 0.032, 0.026]), [0, 0, 1]))[1]]
-            low = lines[0] + (low * [0.97, 1, 1] - lines[0]) * np.interp(np.arange(many), [0, 11, many - 6, many - 1], [1, 1, 0.12, 0.05])[:, None]  # it runs out where the shirt opens
-            low = gaussian_filter(low, (2.5, 0), mode="nearest")
-            low[0, 0] = 0
-            round_neck = lambda q: np.concatenate([q[::-1] * [-1, 1, 1], q[1:]])
-            lines, low, thin = [round_neck(q) for q in lines], round_neck(low), np.r_[thin[::-1], thin[1:]]
-            q = np.concatenate([lines[0], low])
-            fig.add(
-                "collar",
-                *thicken(q, facing(q, grid_faces(2, len(low)), (0, -0.04, 1.55))[:, ::-1], 2, len(low), 0.003)[:2],
-                LINEN,
-                bones=Sewn(("shirt",), lines[0], low),
-                sharp=60,
-                sheet="gear",
-                grain=Woven(flat_front, **SHIRTING),
-            )
-        for s in (1, -1) if k else (1,):
-            a, b = (q * [s, 1, 1] for q in lines)
-            held = Sewn(("shirt",), a, a if k else low)
-            fig.add(
-                "collar",
-                *leaf(a, b, 0.011 - 0.004 * k, 0.005 * thin, rows=6)[1],
-                LINEN,
-                bones=held,
-                sharp=60,
-                rounds=1,
-                sheet="gear",
-                grain=Woven(flat_front, **SHIRTING, seams=[Seam(Along(b).field, (0.0055,), 0)]),
-            )
+    under = np.concatenate([me.skin, me.shirt, v])
+    tree, s = cKDTree(under), np.linspace(0, 1, 60)
+    ends = np.interp(s, [0.93, 1], [1, -0.6])  # it runs out under the end of the opening
+
+    def front(q):
+        y = [s(q[:, 0], q[:, 2])[0][:, 1] for s in (body, me.belly)]
+        return np.min([np.where(np.isfinite(k), k, 9.0) for k in y] + [q[:, 1] + 0.012], 0)
+
+    edge_ = lambda q: 0.5 - 0.5 * np.cos(np.pi * np.clip((row(345) - q[:, 2]) / (row(345) - row(385)), 0, 1))  # from where it lies on his chest
+    # the opening isn't the same on both sides: how much further from the middle the left edge is, in columns
+    other = lambda r: np.interp(r, [340, 365, 397, 436, 472, 513], [0, 6, 4, 0, -8, -16])
+
+    def half(left):
+        """Seam, fold and free edge of one side, from the back of the neck to the end of the opening."""
+        lines = []
+        for line, off in zip((fold, free), (0.004, 0.006)):
+            off = off * ends
+            q = np.array([at(c + left * other(r), d, r) for c, d, r in line])
+            q[0, 0] = 0
+            q = resampled(curve(np.linspace(0, 1, len(q)), q)(np.linspace(0, 1, 400)), np.linspace(0, 1, 400), s)
+            chest = edge_(q)
+            q[:, 1] += (np.minimum(q[:, 1], front(q) - off) - q[:, 1]) * chest
+            lines.append(q)
+        a, b = lines
+        # sewn on: round the neck three centimetres further down, beside the opening on the cloth right under it
+        chest = np.clip((row(325) - a[:, 2]) / (row(325) - row(372)), 0, 1)[:, None]
+        q = a - np.outer(np.interp(s, [0, 0.35, 0.6], [0.034, 0.032, 0.026]), [0, 0, 1]) * (1 - chest) + unit(b - a) * 0.008 * chest
+        low = gaussian_filter(under[tree.query(q)[1]], (1.5, 0), mode="nearest") * [0.97, 1, 1]
+        low[:, 1] += 0.002 * chest[:, 0]
+        low[0, 0] = 0
+        return [q[::-1] * [-1, 1, 1] if left else q[1:] for q in (low, a, b)]
+
+    low, fold, free = (np.concatenate(k) for k in zip(half(1), half(0)))
+    notch = [(470, 393.5), (497, 393.5), (505, 380), (517, 371), (525, 373), (536, 391), (520, 427), (470, 427)]
+
+    def cut(q):
+        r = FRONT[1] - q[:, 2] * FRONT[2]
+        return -signed(notch, FRONT[0] - np.abs(q[:, 0]) * FRONT[2] - (q[:, 0] > 0) * other(r), r) / FRONT[2]
+
+    def lies(q, t):
+        return np.c_[q[:, 0], q[:, 1] + (np.minimum(q[:, 1], front(q) - 0.0045 * np.r_[ends[::-1], ends[1:]]) - q[:, 1]) * edge_(q), q[:, 2]]
+
+    fig.add(
+        "collar",
+        *collar(low, fold, free, lies=lies, cut=cut),
+        LINEN,
+        bones=Sewn(("shirt",), fold, low),
+        sharp=60,
+        sheet="gear",
+        grain=Woven(flat_front, **SHIRTING, seams=[Seam(Along(free).field, (0.0055,), 0)]),
+    )
 
 
 def coat(fig, me):

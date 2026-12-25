@@ -677,6 +677,45 @@ def leaf(inner, outer, bulge, thick, rows=5):
     return g, thicken(*_faced(g, n), rows, len(a), thick)[:2]
 
 
+def collar(low, fold, free, roll=0.004, bulge=0.010, lies=None, cut=None, thick=0.0022, turned=6, fall=16):
+    """A shirt's collar in one piece, from one end of its opening round the neck to the other: sewn on, up, over the fold and
+    down to its free edge. Beside the opening there is hardly any way up, and it is the shirt's own front that is folded open.
+
+    low, fold, free: three lines with as many points each, along the seam on the cloth, along the fold and along the free edge.
+    roll: how round the fold is, bulge: how far the fall stands off between fold and edge. lies(points): moves places out of what
+    lies under the fall. cut(points): negative where a notch is cut out, such as the one between collar and lapel. A notch never
+    reaches the fold, so that the piece stays whole."""
+    low, fold, free = (np.asarray(k, float) for k in (low, fold, free))
+    wide = np.linalg.norm(free - fold, axis=1, keepdims=True)
+    along, down = unit(np.gradient(fold, axis=0)), unit(free - fold)
+    down = unit(down - along * (down * along).sum(1, keepdims=True))
+    out = np.cross(along, down)
+    out = out * np.sign((out * (fold - fold.mean(0))).sum() + 1e-9)
+    r = np.minimum(roll, 0.30 * wide)
+    rows = [low + (fold + down * r - out * r - low) * t for t in np.linspace(0, 1, 5)[:-1]]
+    rows += [fold + down * r * (1 - np.sin(a)) - out * r * np.cos(a) for a in np.linspace(0, np.pi, turned)]
+    start = rows[-1]
+    n_ = np.minimum(bulge, 0.22 * wide)
+    for t in np.linspace(0, 1, fall + 1)[1:]:
+        q = start + (free - start) * t + out * n_ * np.sin(np.pi * t**0.75)
+        rows.append(q if lies is None else lies(q, t))
+    g = np.stack(rows)
+    g[5 + turned :] = gaussian_filter(g, (0.8, 0.8, 0), mode="nearest")[5 + turned :]
+    v = g.reshape(-1, 3)
+    f = grid_faces(len(g), len(fold))
+    middle = (4 + turned + fall // 3) * len(fold) + np.arange(len(fold))
+    if (normals(v, f)[middle] * out).sum() < 0:
+        f = f[:, ::-1]
+    if cut is not None:
+        far = np.where(np.arange(len(v)) < (5 + turned) * len(fold), 0.01, cut(v))
+        v, f = clipped(v, f, far, 0)
+        f = f[:, [0, 1, 2, 2]]
+    v, f = thicken(v, f, 1, len(v), thick)[:2]
+    f = tris(f)
+    f = f[(f[:, 0] != f[:, 1]) & (f[:, 1] != f[:, 2]) & (f[:, 2] != f[:, 0])]
+    return v, f[:, [0, 1, 2, 2]]
+
+
 def _faced(g, n):
     v, f = g.reshape(-1, 3), grid_faces(*g.shape[:2])
     return v, f if (normals(v, f) * n.reshape(-1, 3)).sum() > 0 else f[:, ::-1]

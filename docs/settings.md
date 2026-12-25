@@ -102,7 +102,9 @@ notes = "Goblins sleep in the loft by day. A loose stone by the wheel hides a si
   opens three. While someone other than the party is present, the narrator is
   offered one open rumor to tell if it fits; once told it shows on the Jobs tab.
   When every open rumor is heard, or its site already reached, the next three
-  open (D-127).
+  open (D-127). With `told_in`, a place ID, a rumor is the talk of that place: it is told only
+  there and comes before the others, in the pack's order, also in a campaign that began before
+  the pack had it (D-356).
 - **Rumors in order** is optional: `rumors_in_order = true`, near the top before
   the first `[[places]]` block, keeps the rumors in the order listed, for a
   series of missions handed out one after another. Code doesn't shuffle them;
@@ -349,7 +351,7 @@ always = true
   their kin with these weights; kin a place doesn't list keep the rules pack's
   weight, and a weight of 0 rules one out (D-068).
 - **Items** are optional on a place: a table of item names and counts, coins
-  included, such as `items = { Chainmail = 1, silver = 12 }`. They lie there
+  included, such as `items = { Chainmail = 1, silver = 12 }`. A name has at most 6 words. They lie there
   from the start, kept by code like a dropped item (D-087): the party can pick
   up what is listed and nothing else (issue #569). An amount may be dice, as in
   `silver = "3d6 x 100"`, rolled once when the campaign begins (D-338). Put the worth of a

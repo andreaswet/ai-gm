@@ -30,7 +30,9 @@ is in `docs/decisions/D-259-the-3d-fight-page.md`).
 - **Light** is in `light/` (D-323): `light.gdshaderinc` works out all light on a surface, in both
   renderers alike, and every shader includes it. `painted.gdshader` draws whatever stands on the
   board, `sky.gdshader` the air behind it. `day.tres`, `dusk.tres` and `night.tres` hold the
-  numbers, and `light.gd` puts one of them in place. `before.gd` and `ground_before.gdshader` are
+  numbers, and `light.gd` puts one of them in place. In a fight the place steps back a little and
+  people don't, most of all by night (D-377): "In a fight" in `mood.gd` holds how much, and a
+  surface with some `rim` counts as a person. `before.gd` and `ground_before.gdshader` are
   the look from before the overhaul, kept to compare with until it is done.
 - **Models** go in `models/<setting>/<name>.glb`, or `models/shared/<name>.glb`, with the name
   from the map or the kind it counts as. A missing one falls back as `shapes.gd` says. They are

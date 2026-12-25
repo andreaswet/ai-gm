@@ -242,7 +242,7 @@ def _buy(sea: Sea, block: JSON, everyone: JSON, money: Purse, shut: str) -> list
     ]
     on_sale, free = trade.on_sale(sea, block), hold.free(block)
     goods = [
-        (what, _capital(what), f"1 slot · {_silver(cost)}" + " · cheap" * cheap)
+        (what, _capital(what), _silver(cost) + " · cheap" * cheap)
         for what, (cost, cheap) in on_sale.items()
         if cost <= money.silver()
     ]

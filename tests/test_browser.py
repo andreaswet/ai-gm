@@ -68,6 +68,11 @@ def _data(folder: Path) -> Path:
     text = text.replace('start = "forest_road"', 'start = "forest_road"\npicture = "map.png"')
     (setting / "setting.toml").write_text(text + AMBUSH)
     sailing_saltreach(folder / "settings" / "saltreach")
+    manifest = folder / "settings" / "saltreach" / "setting.toml"
+    port = 'id = "gullhaven"\n'  # it has barley cheap (D-352)
+    manifest.write_text(
+        manifest.read_text().replace(port, port + "market = { prices = { Barley = 75 } }\n", 1)
+    )
     shutil.copytree(ROOT / "playtests" / "rules" / "d20_dr-sample", folder / "rules" / "sea")
     return folder
 
@@ -410,6 +415,53 @@ def test_a_new_job_shows_on_the_jobs_button(server: str, browser: object, size: 
     expect(page.locator("#jobs-news")).to_be_hidden()
     assert watch.problems == []
     page.close()
+
+
+@pytest.mark.parametrize("size", list(SIZES))
+def test_buying_cargo_slot_by_slot(server: str, browser: object, size: str) -> None:
+    """The list a slot was bought from is open again when the drawer comes back (D-353)."""
+    path = Path(os.environ["AIGM_DATA_DIR"]) / f"trade-{size}.sqlite3"
+    CampaignSession.create(
+        path,
+        "d20_dr",
+        "Ann",
+        providers_factory=fake_providers,
+        setting_id="saltreach",
+        rules_pack="sea",
+        data_dir=path.parent,
+        start="own_ship",
+    )
+    with closing(sqlite3.connect(path)) as db, db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        for entity in state["entities"].values():
+            if entity.get("own_ship"):
+                entity["coins"] = {"silver": 500}
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    game = CampaignSession.open(path, providers_factory=fake_providers, data_dir=path.parent)
+    game.play_turn("I look around.")
+    width, height = SIZES[size]
+    page = browser.new_page(viewport={"width": width, "height": height})
+    watch = Watch(page)
+    expect = sync_api.expect
+    page.goto(f"{server}/login")
+    page.fill("input[name=password]", PASSWORD)
+    page.locator("form button[type=submit]").click()
+    page.goto(f"{server}/campaigns/trade-{size}")
+    page.locator("#open-rest").click()
+    page.locator("#rest summary", has_text="Buy").click()
+    goods = page.locator("#rest .fight-targets button", has_text="Barley")
+    expect(goods).to_contain_text("30 silver · cheap")
+    goods.click()
+    expect(page.locator("#done")).to_contain_text("Barley, 1 slot")
+    expect(page.locator("#done")).to_be_focused()
+    expect(goods).to_be_visible()  # with no second press on "Buy"
+    expect(goods).to_contain_text("40 silver")
+    _shot(page, size, "9-buy")
+    goods.click()
+    expect(page.locator("#done")).to_contain_text("Paid 40 silver")
+    page.close()
+    assert not watch.problems
 
 
 @pytest.mark.parametrize("size", list(SIZES))

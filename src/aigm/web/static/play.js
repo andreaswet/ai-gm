@@ -431,6 +431,29 @@ if (recap) {
 }
 
 const latest = document.querySelector("#latest-turn");
+// The list a press in the drawer was picked from, kept for the page that comes back.
+const pickKey = `pick ${window.location.pathname}`;
+document.querySelectorAll("#rest details.fight-pick").forEach((pick) => {
+  pick.addEventListener("submit", (event) => {
+    const pressed = event.target.querySelector('input[name="button"]')?.value;
+    try {
+      if (pressed) sessionStorage.setItem(pickKey, pressed);
+    } catch {
+      // no memory of it: the list comes back folded
+    }
+  });
+});
+function reopenPick(drawer) {
+  try {
+    const pressed = sessionStorage.getItem(pickKey);
+    sessionStorage.removeItem(pickKey);
+    const inputs = [...drawer.querySelectorAll('details.fight-pick input[name="button"]')];
+    const same = inputs.find((input) => input.value === pressed);
+    if (same) same.closest("details").open = true;
+  } catch {
+    // no memory of it: the list stays folded
+  }
+}
 // Business settled in the Port drawer comes back to it, with what it did read out first; the
 // story behind stands at that turn (D-294). A docked panel is still there, so there the focus
 // is on the turn, whose strip lands at the foot of the story (D-305).
@@ -441,6 +464,7 @@ if (settled) {
   const done = drawer?.querySelector("#done");
   if (done) {
     drawer.showModal();
+    reopenPick(drawer); // one press often follows another there, such as slot by slot (D-353)
     done.focus();
     drawer.addEventListener("close", () => latest?.focus(), { once: true });
   } else {

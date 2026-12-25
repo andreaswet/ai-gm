@@ -31,12 +31,13 @@ def duel(
     hp: int = 4,
     mate: bool = False,
     near: bool = False,
+    aboard: bool = False,
     setting: str | None = None,
     **sheet: object,
 ) -> Path:
     """A campaign in the middle of a fight on a small board: Wren, with Tam as her ``mate`` or
-    alone, against orcs, the first one beside her when ``near``, nowhere special or where the
-    ``setting`` starts. The rest goes on Wren's sheet."""
+    alone, against orcs, the first one beside her when ``near``, nowhere special, where the
+    ``setting`` starts or ``aboard`` her ship, lashed to theirs. The rest goes on Wren's sheet."""
     rs, pack = RULESETS[ruleset]
     shutil.copytree(RULES / pack, data / "rules" / pack, dirs_exist_ok=True)
     if setting:
@@ -75,6 +76,12 @@ def duel(
                 fight["fighters"].append(foe)
             else:
                 fight["foes"].append(foe)
+        if aboard:
+            for ship, other in (("gull", "raven"), ("raven", "gull")):
+                place = {"kind": "place", "name": f"The {ship.title()}", "scale": "area"}
+                state["entities"][ship] = {**place, "ship": {"type": "cog", "boarded": other}}
+            state["entities"]["raven"]["in_sight_of"] = state["scene"]["location"] = "gull"
+            hero["own_ship"] = "gull"
         if mate:
             state["entities"]["tam"] = {**hero, "name": "Tam", "hp": 20, "dead": False}
             state["party"] = ["player", "tam"]

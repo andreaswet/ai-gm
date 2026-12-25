@@ -54,6 +54,7 @@ def fights(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     duel(folder, "d20_dr-crowd", "d20_dr", foes=11, hp=40)
     duel(folder, "d20_dr-pair", "d20_dr", hp=40, mate=True)
     duel(folder, "d20_dr-near", "d20_dr", hp=40, near=True)
+    duel(folder, "d20_dr-prize", "d20_dr", hp=1, near=True, aboard=True)
     gun = {"weapon": "Hand cannon", "loaded": ["Hand cannon"], "items": {"shot": 3}}
     duel(folder, "d20_dr-range", "d20_dr", foes=13, hp=40, **gun)
     with _server(folder, fight3d.built(stand_in(folder / "view"))) as address:
@@ -308,6 +309,21 @@ def test_a_click_finds_its_foe_in_a_long_list(page: object) -> None:
     _click(page, who=foe)
     name = next(one["name"] for one in _fight(page)["figures"] if one["id"] == foe)
     assert f"Wren attacks {name}" in page.locator("#latest-turn").text_content()
+
+
+def test_a_won_boarding_fight_goes_on_to_the_prize(page: object) -> None:
+    page.goto("/campaigns/d20_dr-prize")
+    page.wait_for_function(READY)
+    for _ in range(60):
+        if not page.locator("#fight3d").count():
+            break
+        if page.locator("#waiting").count():
+            page.locator("#waiting [data-go-on]").click()
+        else:
+            page.evaluate("(on) => window.fightHost.press(JSON.stringify(on))", {"who": "orc"})
+        page.wait_for_function(IDLE)
+    page.get_by_role("heading", name="Prize").wait_for()
+    assert page.get_by_role("button", name="Capture crew").is_visible()
 
 
 def test_every_name_in_the_turn_order_is_whole_and_one_line_shows(page: object) -> None:

@@ -45,6 +45,11 @@ async function ask(url, options) {
     // The menu is outside #hud, but its Undo names the turn it takes back.
     if (hud) document.querySelector(".settings-undo")?.replaceWith(doc.querySelector(".settings-undo") ?? "");
     if (hud) return { hud, next: read(hud) };
+    // The Play page without a stage: what follows, such as a taken ship, isn't on it yet (#1152).
+    if (answer.ok && doc.querySelector("#latest-turn")) {
+      leave();
+      return new Promise(() => {}); // for as long as this page still stands
+    }
     return { error: doc.querySelector(".notice")?.textContent.trim() || FAILED };
   } catch {
     return { error: FAILED };

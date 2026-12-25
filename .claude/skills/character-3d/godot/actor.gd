@@ -138,8 +138,16 @@ func stance(ready_: bool, soon := false) -> bool:
 ## A cut at somebody, or at the air. Emits `landed` when the blade is there. parried: the other one's blade will be in the way.
 func strike(at: Vector3, heavy := false, parried := false) -> void:
 	if await stance(true) and await face(at):
-		if await _play("attack_parried" if parried and facts.has("attack_parried") else "heavy_attack" if heavy else "attack"):
+		if await _play(blow(heavy, parried)):
 			_stand()
+
+
+## The move that such a cut plays. Not everyone has them all: nobody strikes a heavy blow with a two-handed weapon yet.
+func blow(heavy := false, parried := false) -> String:
+	for what: String in (["attack_parried"] if parried else []) + (["heavy_attack"] if heavy else []):
+		if facts.has(what):
+			return what
+	return "attack"
 
 
 ## The other one's blade misses: he turns it aside. Call it so that `hit` of this move falls together with the blow.

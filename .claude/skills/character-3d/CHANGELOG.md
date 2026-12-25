@@ -10,7 +10,7 @@ New moves for every character. Andreas approved them on 25 December 2026 ("Yes, 
 - First and last steps, turns on the spot, drawing and putting up, a parry and a parried cut, all worked out from the standing poses and the gaits (`steps.py`).
 - A second set for grim settings (`grounded.py`). The setting's style file says which set its characters get (`"moves"`). A character may have a `moves.py` of its own; the captain is the example.
 - `godot/actor.gd` and `godot/pose.gd` play the moves in the game: feet stay put, also on a slope, moves run into each other, figures walk to a square and look at each other. `act_film.py` films small scenes with them.
-- Coats, cloaks, sashes and hair lie on the measured body (`cloth.py`) and swing on after a move.
+- Coats, cloaks, sashes and hair lie on the measured body (`cloth.py`) and swing on after a move. An elbow that comes back pushes a cloak away.
 - The hand closes round the hilt, measured on the finished skin (`hold.py`). The report says how long a hilt it needs, and `weapons.py hilt=0.127 sword` makes that sword.
 - The dead lie flat on any ground, whatever their build (`lying.py`). The body rests on its flesh; belly, belt, cuffs and hat give way under it. Coats and cloaks come to lie over them.
 - `rebake.py` fits the moves to a figure that is finished already, in about a minute. `cuts.py` measures where cloth cuts through a body.
@@ -21,6 +21,7 @@ New moves for every character. Andreas approved them on 25 December 2026 ("Yes, 
 - A fall in which the body hovered, a leg whipped round, and a stout man ended up in an arch over his own belt buckle (Andreas saw it, 25 December).
 
 **Not solved yet**
+- At the highest point of a run or of a stagger, an elbow can still show through a cloak from behind.
 - When the sword leans in the hand, the handle can cut the tip of the little finger, and the thumb stands off.
 - The grounded set has no shot, no spell and nothing for two hands. Those stay lively.
 

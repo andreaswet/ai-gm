@@ -23,8 +23,8 @@
    "seconds": 81,
    "worst_slide_mm": 1.0,
    "worst_sink_mm": 4.0,
-   "worst_poke_percent": 2.75,
-   "worst_tear_mm": 145,
+   "worst_poke_percent": 2.9,
+   "worst_tear_mm": 143,
    "failed": 0
   },
   "mallard": {

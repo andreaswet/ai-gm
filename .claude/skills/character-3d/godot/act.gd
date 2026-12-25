@@ -93,7 +93,7 @@ func _strike(who: Node3D, other: Node3D, heavy: bool, end: String) -> void:
 	await who.face(other.position)
 	who.strike(other.position, heavy, end == "parry")
 	if end != "":  # what the other one does begins so that both meet at the same moment
-		await create_timer(float(who.facts["heavy_attack" if heavy else "attack"].hit) - float(other.facts[end].hit)).timeout
+		await create_timer(float(who.facts[who.blow(heavy, end == "parry")].hit) - float(other.facts[end].hit)).timeout
 		var push: Vector3 = (other.position - who.position).normalized()
 		if end == "parry":
 			other.parry()

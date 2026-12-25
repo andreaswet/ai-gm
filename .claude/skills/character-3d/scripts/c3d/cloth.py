@@ -71,7 +71,7 @@ class Shell:
         past = 2.5 * np.maximum(np.maximum(self.low - x[:, 2], x[:, 2] - self.high), 0)  # round at both ends
         skin = np.sqrt(np.maximum(skin * skin - past * past, 0))
         way = (x[:, :1] * axes[:, 0] + x[:, 1:2] * axes[:, 1]) / np.maximum(far, 1e-6)[:, None]
-        return way, far, skin, axes[:, 2]
+        return way, far, skin, axes[:, 2], self.high - x[:, 2]
 
 
 def spread(points, n):
@@ -90,6 +90,7 @@ class Touch:
     """What the cloth of one figure can touch, and where. Made once per figure."""
 
     ROOM = 0.026
+    DEEP = 0.08
 
     def __init__(self, rig, fig, weights):
         self.rig, j = rig, rig.joint
@@ -178,7 +179,7 @@ class Touch:
         # as near as it was at rest, but no more than this far off
         self.room = []
         for (s, at, name), limit in zip(self.jobs, most):
-            _, far, skin, _ = s.look(q[at], j[s.bone], np.eye(3))
+            _, far, skin, *_ = s.look(q[at], j[s.bone], np.eye(3))
             self.room.append(np.where(skin > 0, np.clip(far - skin, -0.20 if name in ("Hips", "Head", "Chest") else -0.01, limit), limit))
 
     def points(self, x, turned, g, p):
@@ -195,7 +196,7 @@ class Touch:
         """How far every point has to move to lie on the body, not in it."""
         out = np.zeros_like(q)
         for (s, at, name), room in zip(self.jobs, self.room):
-            way, far, skin, axis = s.look(q[at], p[s.bone], g[s.bone])
+            way, far, skin, axis, short = s.look(q[at], p[s.bone], g[s.bone])
             room = np.maximum(room, least)
             inside = far < skin + room
             inside &= skin > 0
@@ -210,6 +211,12 @@ class Touch:
                 d = way_ * (np.sqrt(np.maximum(b * b + need * need - far * far, 0)) - b)[:, None]
             else:
                 d = way * (need - far)[:, None]
+                if name.endswith("Sleeve") or name.endswith("Palm"):  # an elbow that comes back pushes a cloak away before it, not aside
+                    trunk = g["UpperChest"] @ Z
+                    off = q[at[i]] - p["UpperChest"]
+                    behind = unit_rows(off - (off @ trunk)[:, None] * trunk) @ axis > 0.3
+                    ahead = short[i] + room[i] + 0.01
+                    d = np.where((behind & (ahead < self.DEEP))[:, None], axis * ahead[:, None], d)
             out[at[i]] = np.where((np.linalg.norm(out[at[i]], axis=1) > np.linalg.norm(d, axis=1))[:, None], out[at[i]], d)
         low = 0.010 - (q[:, 2] + out[:, 2])
         out[:, 2] += np.maximum(low, 0)

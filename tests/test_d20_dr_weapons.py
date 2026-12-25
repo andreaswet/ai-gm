@@ -12,8 +12,8 @@ from test_d20_dr_bouts import _do as _put
 from test_d20_dr_ground import _state as _field
 
 from aigm.dice import Dice
-from aigm.ruleset import Action, CardPart, Foe, IntentError
-from aigm.rulesets.d20_dr import D20DR, sheet, with_rules_pack
+from aigm.ruleset import ALLY, Action, CardPart, Foe, IntentError
+from aigm.rulesets.d20_dr import D20DR, hands, sheet, with_rules_pack
 from aigm.rulesets.d20_dr.gear import read
 from aigm.session import CampaignSession, fake_providers
 
@@ -81,17 +81,21 @@ def test_a_condition_brings_down_a_foe_before_it_strikes(rs):
 
 @pytest.mark.parametrize("first", ["pcs", "foes"])
 def test_a_hero_is_hurt_once_for_every_round_it_lasts(rs, first):
-    """Set alight by a foe for two rounds, whichever side goes first."""
+    """Set alight by a foe for two rounds, whichever side goes first, and a sailor as well."""
     state = _state(rs, weapon="Club", fight={"first": first}, hp=50, max_hp=50, agility=-20)
+    sailor = {"name": "Sailor", ALLY: True, hands.HAND_OF: "ship", "attacks": []}
+    state["entities"]["sailor"] = {**state["entities"]["pc"], **sailor}
+    state["scene"]["present"].append("sailor")
     burn = {"condition": "ablaze", "rounds": "2"}
-    state["entities"]["foe"]["attacks"] = [{"name": "Lamp", "damage": "0", "on_hit": burn}]
+    lamp = {"name": "Lamp", "damage": "0", "on_hit": burn, "area": True}
+    state["entities"]["foe"]["attacks"] = [lamp]
     told: list[str] = []
     for _ in range(5):
         for phase in ("before", "after"):
             done = _do(state, rs.resolve_attacks(WAIT, None, state, Script(), phase))
             told += [n for n in done.details.get("notes", ()) if "ablaze and loses" in n]
         state["entities"]["foe"]["attacks"] = [{"name": "Nothing", "damage": "0"}]
-    assert len(told) == 2
+    assert sorted(n.split()[0] for n in told) == ["Hero", "Hero", "Sailor", "Sailor"]
 
 
 @pytest.mark.parametrize("roll", [6, 1])

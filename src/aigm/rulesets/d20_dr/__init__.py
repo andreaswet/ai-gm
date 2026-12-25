@@ -2799,7 +2799,9 @@ class D20DR:
             if foes_act:
                 picks = _defence_picks(base, phase)
                 # The foes acting now, and after the action the party too, have had their turn.
-                changes.acted = {f.id for f in foes} | (set(here) if phase == "after" else set())
+                changes.acted = {f.id for f in foes}
+                if phase == "after":  # the party's turn is over, its allies' as well
+                    changes.acted |= {*here, *_allies(changes)}
                 ours = [*here, *hands.aboard(changes)]
                 struck, pending = self._foes_attack(
                     changes, action, foes, dice, picks, ask, ours, ground, fight_now

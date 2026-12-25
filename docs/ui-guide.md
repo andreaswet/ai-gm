@@ -236,6 +236,12 @@ characters.
   when it is so, the worst reason first and without numbers (D-295). Then come the stores,
   each in days; water and food that are gone say "none, deaths in 3 days" or "none, the crew is
   dying" (D-299).
+- On a ship the party serves on, two lines come before the hull: "Captain: Vex" and "May sail to:
+  Thorn Landing". Without an order in the captain's home port that line says "nowhere until an
+  order", and the Map tab says why the ship stays. The map offers only those ports, and its hint is
+  "Choose a port the captain allows." In port the tool row keeps "Wounds" and has no "Port", since
+  the captain sees to the ship. On the card of a beaten ship "Bring her in" and "Take command" stand
+  last, dimmed, with whose choice it is, or that the captain is dead (D-382).
 - With ships alongside and no fight they stand where a sea fight has them: along the top, and the
   party's own before her crew. The card in the story pane has "Attack", or "Board" for one that has
   given up (D-295). A ship that hunts the party says "Hunts you" under her picture; then "Break

@@ -97,6 +97,8 @@ class SeaView:
     """The ships in sight, nearest first. Empty until the GM has told of what is just met."""
     warnings: tuple[str, ...] = ()
     """What the player must know before sailing on (:attr:`aigm.ruleset.Helm.warnings`)."""
+    under: bool = False
+    """Whether somebody else is captain and says where the ship may sail (D-382)."""
 
 
 @dataclass(frozen=True)
@@ -263,6 +265,7 @@ class Sea:
                 for s in self.helm.sights
             ),
             self.helm.warnings,
+            self.under is not None,
         )
 
     def _lines(self) -> tuple[str, ...]:

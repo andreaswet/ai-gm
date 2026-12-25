@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from aigm.core.state import IN_SIGHT_OF
 from aigm.dice import Dice
 from aigm.ruleset import UNDER, Action, IntentError, Payday
-from aigm.rulesets.d20_dr import market, nations, sailing, ships, trade, yard
+from aigm.rulesets.d20_dr import market, nations, sailing, sheet, ships, trade, yard
 from aigm.rulesets.d20_dr.others import SIGHTED, forget
 from aigm.rulesets.d20_dr.pack import RulesPack
 from aigm.rulesets.d20_dr.pets import free_id
@@ -42,8 +42,22 @@ def facts(changes: Changes, ship: str) -> tuple[tuple[str, str], ...]:
     who = captain(changes, ship)
     if who is None or who not in changes:
         return ()
-    ports = [changes.name(p) for p in changes[ship][UNDER]["to"] if p in changes]
-    return (("Captain", changes.name(who)), ("May sail to", ", ".join(ports) or "nowhere yet"))
+    names = ", ".join(changes.name(p) for p in _ports(changes, ship))
+    return (("Captain", changes.name(who)), ("May sail to", names or "nowhere until an order"))
+
+
+def _ports(changes: Changes, ship: str) -> list[str]:
+    """Where the captain lets the ship sail to from where it lies."""
+    lies = changes[ship].get("inside") if yard.in_port(changes, ship) else None
+    return [p for p in changes[ship][UNDER]["to"] if p in changes and p != lies]
+
+
+def kept(changes: Changes, ship: str) -> str:
+    """Why the ship stays in port, or empty."""
+    who = captain(changes, ship)
+    if who is None or _ports(changes, ship):
+        return ""
+    return f"{changes.name(who)} has given no order, so the ship stays in port"
 
 
 def refuses(changes: Changes, action: Action) -> str:
@@ -54,9 +68,14 @@ def refuses(changes: Changes, action: Action) -> str:
     prize = action.kind == "prize" and (
         action.params.get("way") in PRIZE_WAYS or action.params.get("old") == "bring"
     )
-    if action.kind not in CAPTAINS and not prize:
-        return ""
-    return f"That is for {changes.name(who)} to decide, who is captain"
+    return decides(changes, who) if action.kind in CAPTAINS or prize else ""
+
+
+def decides(changes: Changes, who: str) -> str:
+    name = changes.name(who)
+    if sheet.is_dead(changes[who]):
+        return f"{name} is dead, and the crew only wants to reach a port"
+    return f"That is for {name} to decide, who is captain"
 
 
 def off_course(changes: Changes, ship: str, to: object) -> str:

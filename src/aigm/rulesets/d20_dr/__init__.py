@@ -1888,7 +1888,7 @@ class D20DR:
             return f"{name} is a derelict and can't sail"
         if block.get("broken"):
             return f"{name}'s crew has broken and takes no orders"
-        return pursuit.held(self.pack, changes, ship)
+        return berths.kept(changes, ship) or pursuit.held(self.pack, changes, ship)
 
     def _sail(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         if self.pack.sea is None:

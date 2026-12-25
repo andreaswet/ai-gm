@@ -39,6 +39,7 @@ from aigm.pipeline.service import (
 from aigm.ruleset import UNDER, Action
 from aigm.rulesets.d20_dr import D20DR
 from aigm.rulesets.d20_dr.berths import STORE_DAYS
+from aigm.rulesets.d20_dr.prizes import panel
 from aigm.session import CampaignSession, fake_providers
 from aigm.session.sailing import Order
 from aigm.session.settings import SettingPack
@@ -186,13 +187,23 @@ def test_the_ship_goes_where_an_order_leads_or_home(
         return rules.resolve(action, state.to_json(), Dice(seed=1))
 
     refused = steer(aboard)
-    assert not refused.success and "Vex is captain" in refused.summary
+    assert not refused.success and "Vex has given no order" in refused.summary
+    helm = rules.helm(aboard.to_json())
+    assert "given no order" in helm.refusal and not helm.remedy
+    assert dict(helm.facts)["May sail to"] == "nowhere until an order"
+    elsewhere = aboard.copy()
+    elsewhere.entities["vex"].attrs["home"] = "brine_rock"
+    elsewhere.entities["brine_rock"] = Entity(
+        "brine_rock", "place", {"name": "Brine Rock", "scale": "location"}
+    )
+    elsewhere = _lay(rules, elsewhere, bound_deltas(elsewhere))
+    assert "Vex is captain and won't sail there" in steer(elsewhere).summary
     aboard = _lay(rules, _order(aboard), bound_deltas(aboard))
     assert aboard.entities[ship].attrs[UNDER]["to"] == ["thorn_landing", "gullhaven"]
     assert bound_deltas(aboard) == []
     assert steer(aboard).success
     facts = dict(rules.helm(aboard.to_json()).facts)
-    assert facts["Captain"] == "Vex" and facts["May sail to"].count(",") == 1
+    assert facts["Captain"] == "Vex" and "," not in facts["May sail to"]  # not where she lies
     assert "has given them an order" in service_brief(aboard, LINES)
 
 
@@ -200,6 +211,21 @@ def test_the_captain_decides_about_ship_and_silver(rules: D20DR, aboard: GameSta
     for kind in ("sell_cargo", "hire_crew", "share_plunder", "take_command", "provision"):
         said = rules.resolve(Action(kind, "ann", {}), aboard.to_json(), Dice(seed=1))
         assert not said.success and "for Vex to decide" in said.summary
+
+
+def test_a_hand_neither_commands_nor_sells_a_beaten_ship(rules: D20DR, aboard: GameState) -> None:  # noqa: F811
+    ship = serving(aboard)["ship"]
+    aboard.scene.location = "prize"
+    block = {"type": "cog", "boarded": ship, "broken": True}
+    aboard.add(Entity("prize", "place", {"name": "Prize", "scale": "area", "ship": block}))
+    aboard.entities[ship].attrs["ship"]["boarded"] = "prize"
+    buttons = {b.label: b for b in panel(aboard.to_json(), "ann", rules.pack).buttons}
+    for label in ("Take command", "Bring her in"):
+        assert not buttons[label].enabled and "for Vex to decide" in buttons[label].reason
+    assert [*buttons][-1] == "Take command" and buttons["Cast off"].options == ()
+    aboard.entities["vex"].attrs["dead"] = True
+    dead = {b.label: b for b in panel(aboard.to_json(), "ann", rules.pack).buttons}
+    assert "Vex is dead" in dead["Take command"].reason
 
 
 def test_in_port_the_takings_are_shared(rules: D20DR, aboard: GameState) -> None:  # noqa: F811

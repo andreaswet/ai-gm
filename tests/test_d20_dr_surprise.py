@@ -79,6 +79,16 @@ def test_the_edge_lasts_for_the_first_round_only(tmp_path):
     assert _strike(rs, state, 3).details["test"]["dr"] == first + 2
 
 
+def test_every_attack_of_the_turn_keeps_the_edge(tmp_path):
+    rs = _pack(tmp_path)
+    state = _state(rs, "quiet knife")
+    state["entities"]["pc"]["conditions"] = ["frantic"]  # two attacks a turn
+    done = [r for seed in range(12) if (r := _strike(rs, state, seed, "pc")).details["more"]]
+    assert done
+    for r in done:
+        assert f"vs DR {r.details['test']['dr']}," in r.details["more"][0]
+
+
 def test_a_surprise_needs_a_whole_number(tmp_path):
     with pytest.raises((RulesPackError, ValueError), match="surprise"):
         _pack(tmp_path, TRICK.replace("-2", '"easy"'))

@@ -1231,6 +1231,7 @@ class D20DR:
         self._first_fight(changes, danger, dice)
         fight_now = state.get("fight") or {}
         lurking = fight_now.get("unseen", ()) if fight_now.get("round") == 1 else action.surprise
+        unseen = action.actor in lurking
         strike = fight.player_attack(
             self.pack,
             changes,
@@ -1240,10 +1241,10 @@ class D20DR:
             target_is_pc=target in self._pcs(state, action.actor),
             close=close,
             over=over,
-            unseen=action.actor in lurking,
+            unseen=unseen,
         )
         self._blow(changes, action.actor, target, strike)
-        more = self._more_attacks(state, changes, action, target, dice, strike, close)
+        more = self._more_attacks(state, changes, action, target, dice, strike, close, unseen)
         told = [  # the roll card shows the first attack and tells the others below it
             f"Next attack: d20 {s.d20} {s.modifier:+d} vs DR {s.dr}, {_struck(s)}." for s in more
         ]
@@ -1280,6 +1281,7 @@ class D20DR:
         dice: Dice,
         first: fight.Strike,
         close: bool,
+        unseen: bool,
     ) -> list[fight.Strike]:
         """The extra attacks a condition gives in a turn, at the same target while it
         stands and the weapon is ready; a fumble ends the turn."""
@@ -1303,6 +1305,7 @@ class D20DR:
                     fight.Labelled(dice, f"(attack {n})"),
                     target_is_pc=target in self._pcs(state, actor),
                     close=close,
+                    unseen=unseen,
                 )
             )
             self._blow(changes, actor, target, out[-1])

@@ -473,8 +473,8 @@ class NationView:
 
     name: str
     step: str
-    means: str
-    """What that does now, in the rules' words, or empty."""
+    means: tuple[str, ...]
+    """What that does now, in the rules' words, and what it has settled (D-376), a line each."""
 
 
 @dataclass(frozen=True)
@@ -2349,14 +2349,14 @@ class CampaignSession:
         """The setting's nations and how each stands with the party (D-256)."""
         with self._open():
             found = nations({eid: e.attrs for eid, e in self._state.entities.items()})
-        rules = self.ruleset
+        rules, names = self.ruleset, {nid: str(n["name"]) for nid, n in found.items()}
         return [
             NationView(
-                str(nation["name"]),
+                names[nid],
                 step(group_score(nation)),
-                rules.nation_means(nation) if isinstance(rules, NationRules) else "",
+                rules.nation_means(nation, names) if isinstance(rules, NationRules) else (),
             )
-            for nation in found.values()
+            for nid, nation in found.items()
         ]
 
     def summary(self) -> SessionSummary:

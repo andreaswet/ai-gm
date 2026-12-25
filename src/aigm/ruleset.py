@@ -1238,8 +1238,9 @@ class Passage:
 class NationRules(Protocol):
     """Optional: a nation's standing with the party counts in the rules (D-256)."""
 
-    def nation_means(self, nation: JSON) -> str:
-        """What its standing means for the party now, for the player, or empty."""
+    def nation_means(self, nation: JSON, names: Mapping[str, str]) -> tuple[str, ...]:
+        """What its standing means for the party now, and what it has settled about the party
+        and other nations (D-376), for the player, a line each. ``names`` are the nations'."""
         ...
 
 

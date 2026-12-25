@@ -270,6 +270,7 @@ def nations_brief(state: GameState, ruleset: object = None) -> str:
     near = [e for e in entities.values() if e.get(IN_SIGHT_OF) in chain]
     ships = [e for e in (*(entities[p] for p in chain), *near) if FLAG in e]
     lines = []
+    names = {nid: str(nation["name"]) for nid, nation in held.items()}
     for nid, nation in held.items():
         flying = [entity_title(e) or "a ship" for e in ships if e[FLAG] == nid]
         if nid != port and not flying:
@@ -279,8 +280,8 @@ def nations_brief(state: GameState, ruleset: object = None) -> str:
             line += ", holds this place"
         if flying:
             line += f"; its flag flies on: {', '.join(flying)}"
-        if isinstance(ruleset, NationRules) and (means := ruleset.nation_means(nation)):
-            line += f" ({means})"
+        if isinstance(ruleset, NationRules) and (means := ruleset.nation_means(nation, names)):
+            line += f" ({'; '.join(means)})"
         if nation.get("goal"):
             line += f"; wants: {nation['goal']}"
         if nation.get("description"):

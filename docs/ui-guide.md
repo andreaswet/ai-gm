@@ -210,7 +210,9 @@ characters.
   coming the ship stops as the day begins with a line that says so and one that names both choices: shelter in a port, or sail on.
   The arrival on the course line follows the weather while the ship sails (D-251).
 - The People page starts with the setting's nations, if it has any: name, one word for how
-  it stands with the party, and one line on what a low or high standing does (D-256). They have no portrait and
+  it stands with the party, then up to five short lines, each only when true: what its standing does (D-256), the price on
+  your head, its letter of marque, the silver it owes you, and whom it is at war with (D-376).
+  They have no portrait and
   no profile. Groups the story names are not listed. A ship's flag is part of its name.
 - The ship's hull, crew and cannons stand first, each with its most ("Hull: 14 of 30", "Crew: 9 of
   10", "Cannons: 5 of 8 · weaker broadsides"), with a few words only when a broadside is weakened. A
@@ -232,8 +234,9 @@ characters.
 - The opening text leaves the Play tab once the party has sailed; the Story tab keeps it (D-295).
 - The ship's hold stands after her stores ("Hold: 5 of 6 full · sugar 3, rum 2"), the most first.
   A ship that carries no cargo has no such line (D-264).
-- A notorious party sees its number among the ship's stores, after them and before the weather
-  ("Notoriety: 34 of 100 · draws hunters"). At 0 it is not shown (D-258).
+- A party with a price on its head sees what all nations pay together, after the ship's stores and
+  before the weather ("Price on your head: 1,150 silver · hunted"). At 0 it is not shown
+  (D-376).
 - Before the ship leaves, the course line says how far, how long and when it arrives. When people
   who don't travel with the party are in the scene, "Who sails with you?" lists them unticked, and
   the main button says "Leave them and set sail" until all are ticked.

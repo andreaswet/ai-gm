@@ -173,8 +173,7 @@ def won(changes: Changes, state: JSON, actor: str, pack: RulesPack) -> None:
         _set(changes, pair.other, broken=True)
         changes.notes.append(f"{changes.name(pair.other)} is taken.")
         if pack.sea is not None:
-            pcs = state.get("party") or [actor]
-            notoriety.beaten(pack.sea, changes, pair.other, pcs)
+            notoriety.beaten(pack.sea, changes, pair.other)
 
 
 def ship_holds(changes: Changes, state: JSON, actor: str, pack: RulesPack) -> tuple[ShipHold, ...]:

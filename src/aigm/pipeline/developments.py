@@ -55,6 +55,21 @@ from aigm.pipeline.captains import (
     seen_as,
 )
 from aigm.pipeline.companions import stays_at
+from aigm.pipeline.crowns import (
+    CROWN,
+    EARNED,
+    LETTER,
+    PEACE,
+    PRICE,
+    WAR,
+    answer,
+    crown_lines,
+    price_refs,
+    realm_deltas,
+    realm_lines,
+    realms,
+    war_or_peace,
+)
 from aigm.pipeline.deaths import dead, died_deltas, failed_jobs
 from aigm.pipeline.errands import ERRAND
 from aigm.pipeline.extraction import HOME, LAST_PLACE
@@ -68,6 +83,8 @@ from aigm.ruleset import JSON, StateDelta
 ROLE = "developments"
 CYCLE = 3
 """Days between two calls. Time that passes at once is one call, however long."""
+REALMS = "nations"
+"""The answer's field for a war begun or a peace made: one a call (D-376)."""
 MOST = 10
 """Most developments in one answer."""
 DEEDS = "deeds"
@@ -179,12 +196,32 @@ DEVELOPMENTS_SCHEMA: JSON = {
                             "properties": {"id": _TEXT, "toward": _TEXT, "by": {"type": "integer"}},
                         },
                     },
+                    CROWN: {
+                        "type": "object",
+                        "required": ["nation", "does"],
+                        "properties": {
+                            "nation": _TEXT,
+                            "does": {"enum": [PRICE, LETTER, EARNED]},
+                            "silver": {"type": "integer", "description": f"For `{PRICE}`."},
+                            "against": {**_TEXT, "description": f"For `{LETTER}`: the enemy."},
+                        },
+                        "description": "What a nation does about it, if anything.",
+                    },
                     "pays": {
                         "type": "object",
                         "required": ["work", "silver"],
                         "properties": {"work": _TEXT, "silver": {"type": "integer"}},
                     },
                 },
+            },
+        },
+        REALMS: {
+            "type": "array",
+            "maxItems": 1,
+            "items": {
+                "type": "object",
+                "required": ["does", "nations", "why"],
+                "properties": {"does": {"enum": [WAR, PEACE]}, "nations": _IDS, "why": _TEXT},
             },
         },
         "tells": {
@@ -410,6 +447,7 @@ def development_slots(
         "deeds": "\n".join(told) or "(nothing yet: these are the first)",
         "player": "\n".join(player) or "(no captain has dealt with them)",
         "world": "\n".join(world) or "(no nations)",
+        "crowns": realm_lines(state) or "(nothing: no wars, prices or letters yet)",
         "works": "\n".join(building) or "(nothing)",
         "far": str(_far(days)),
         "near": "\n".join(f"- {i}: {what}" for i, what in near(state, pcs).items()),
@@ -481,6 +519,7 @@ class _World:
     """How many may still have nothing to do with the heroes."""
     sea: bool = False
     """Whether the party has a ship on which it can be met."""
+    nations: dict[str, JSON] = field(default_factory=dict)
     paid_back: set[str] = field(default_factory=set)
     thinks: dict[str, JSON] = field(default_factory=dict)
     fates: dict[str, tuple[str, str]] = field(default_factory=dict)
@@ -536,6 +575,9 @@ class _World:
             if eid in knows:
                 self.remember(eid, deed)
         self.changes(row, cast, what, days)
+        if row.get(CROWN) is not None:
+            why_not = answer(self.nations, row[CROWN], deed, self.all, self.fates, day)
+            _need(why_not is None, str(why_not))
         self.feelings(row, {*cast, *knows})
         public = _text(row, "public", needed=False) if secret else what
         if secret:
@@ -615,9 +657,11 @@ class _World:
     def reasons(self, row: JSON, who: str, when: int) -> None:
         """``who`` can only act on what they know."""
         because = _ids(row, "because")
-        by_id = {d["id"]: d for d in self.deeds}
+        by_id, prices = {d["id"]: d for d in self.deeds}, price_refs(self.nations)
         for ref in because:
-            if ref in self.of_player:
+            if ref in prices:  # posted for all to read
+                _need(prices[ref] != who, f"{who} doesn't go after their own head")
+            elif ref in self.of_player:
                 _need(self.of_player[ref][0] == who, f"{who} doesn't remember {ref}")
             else:
                 own = any(m.get("deed") == ref for m in self.all[who].get("remembers", []))
@@ -718,10 +762,11 @@ def development_deltas(
     days: int,
     pcs: Collection[str],
     sea: bool = False,
+    lines: Mapping[str, str] | None = None,
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
     """What the answer changes, and each part code refused with why. An answer that can't be
     read changes nothing, and tomorrow asks again for all the days."""
-    record = record_of(state)
+    record, lines = record_of(state), crown_lines() if lines is None else lines
     try:
         data = json.loads(text)
     except ValueError:
@@ -762,6 +807,7 @@ def development_deltas(
         },
         entrances=copy.deepcopy(record.get(ENTRANCES, [])),
         sea=sea,
+        nations=copy.deepcopy(realms(state)),
     )
     bad: list[tuple[object, str]] = []
 
@@ -791,7 +837,14 @@ def development_deltas(
     tells = data.get("tells") if isinstance(data, dict) else None
     for row in tells[:MOST] if isinstance(tells, list) else []:
         attempt(row, tell=True)
-    return _laid(state, pcs, world, record, day, known, unknown, thinks), bad
+    turns = data.get(REALMS) if isinstance(data, dict) else None
+    for row in turns[:1] if isinstance(turns, list) else []:
+        if why := war_or_peace(world.nations, row, day, world.strangers):
+            bad.append((row, why))
+    laid = _laid(state, pcs, world, record, day, known, unknown, thinks)
+    for delta in laid:
+        state = apply_recorded_delta(state, delta)
+    return [*laid, *realm_deltas(state, world.nations, world.fates, day, lines)], bad
 
 
 def _home(state: GameState, eid: str) -> str:

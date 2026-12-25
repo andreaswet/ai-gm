@@ -1,4 +1,4 @@
-"""Beating many nations' ships brings hunters, and officials can be paid (D-258, issue #960)."""
+"""Nations put a price on the party's head, which brings hunters (D-258, D-376)."""
 
 from __future__ import annotations
 
@@ -11,9 +11,10 @@ from test_nations import _after, _in_port, _met, _world
 from test_sailing import pack, rules  # noqa: F401
 
 from aigm.core import Entity, GameState, Scene
+from aigm.core.standing import price
 from aigm.dice import Dice
 from aigm.pipeline.items import item_deltas
-from aigm.ruleset import Action, IntentError, RulesPackError, StateDelta
+from aigm.ruleset import Action, IntentError, RulesPackError
 from aigm.rulesets.d20_dr import D20DR, with_rules_pack
 
 
@@ -29,100 +30,120 @@ def _wreck(rs: D20DR, state: dict):
     return _after(rs, state, result), " ".join(result.details["notes"])
 
 
-def test_beating_a_nations_ship_makes_the_party_notorious(rs):
+def _price(state: dict, nation: str = "north") -> int:
+    return price(state["entities"][nation])
+
+
+def test_beating_a_nations_ship_puts_a_price_on_the_partys_head(rs):
     after, notes = _wreck(rs, _world(_at_sea(rs, theirs={"hp": 1})))
-    assert after["entities"]["ann"]["notoriety"] == 10
-    assert "Your notoriety rises to 10 of 100. Officials in any" in notes
-    state = _world(_at_sea(rs, theirs={"hp": 1}))
-    state["entities"]["ann"]["notoriety"] = 95
-    after, notes = _wreck(rs, state)
-    assert after["entities"]["ann"]["notoriety"] == 100 and "Officials" not in notes
+    assert _price(after) == 200 and not _price(after, "south")
+    assert "The North puts a price on your head: 200 silver. Officials in its" in notes
+    after, notes = _wreck(rs, _world(_at_sea(rs, theirs={"hp": 1}), price=1900))
+    assert _price(after) == 2000 and "Officials" not in notes
+    assert "raises the price on your head to 2,000 silver" in notes
 
 
 def test_a_ship_without_a_flag_adds_nothing(rs):
-    after, notes = _wreck(rs, _at_sea(rs, theirs={"hp": 1}))
-    assert "notoriety" not in after["entities"]["ann"] and "notoriety" not in notes
+    _, notes = _wreck(rs, _at_sea(rs, theirs={"hp": 1}))
+    assert "price" not in notes
 
 
-def test_a_friendly_nation_stands_behind_the_party_against_its_rivals(rs):
-    state = _world(_at_sea(rs, theirs={"hp": 1}))
-    state["entities"]["south"]["standing"] = {"score": 40}
+def _letter(state: dict, against: str, **more) -> dict:
+    held = {"player": {"against": against, "until": 60, "owed": 0, **more}}
+    state["entities"]["south"]["letters_of_marque"] = held
+    return state
+
+
+def test_a_letter_of_marque_pays_for_the_enemys_ships_and_the_enemy_wants_you(rs):
+    state = _letter(_world(_at_sea(rs, theirs={"hp": 1})), "north")
     after, notes = _wreck(rs, state)
-    assert "notoriety" not in after["entities"]["ann"]
-    assert "The South stands behind you" in notes
-    assert after["entities"]["north"]["standing"]["score"] == -20
+    assert after["entities"]["south"]["letters_of_marque"]["player"]["owed"] == 100
+    assert "The South owes you 100 silver, paid in its ports." in notes
+    assert _price(after) == 200  # a hero to one is a pirate to the other
 
 
-def _bribe(rs: D20DR, fame: int, purse: int, score: int = 0, **params) -> tuple:
-    state = _in_port(rs, score)
+def test_robbing_anybody_else_voids_the_letter(rs):
+    state = _letter(_world(_at_sea(rs, theirs={"hp": 1})), "west", owed=300)
+    state["entities"]["west"] = {**state["entities"]["south"], "name": "The West"}
+    del state["entities"]["west"]["letters_of_marque"]
+    after, notes = _wreck(rs, state)
+    assert after["entities"]["south"]["letters_of_marque"] == {}
+    assert "That ship was not The West's: your letter of marque from The South is void" in notes
+    ended = _letter(_world(_at_sea(rs, theirs={"hp": 1})), "west", owed=300, over=True)
+    after, notes = _wreck(rs, ended)  # what an ended letter still owes stays owed
+    assert "letter" not in notes
+    assert after["entities"]["south"]["letters_of_marque"]["player"]["owed"] == 300
+
+
+def test_a_nation_at_war_is_glad_too(rs):
+    state = _world(_at_sea(rs, theirs={"hp": 1}))
+    state["entities"]["north"]["rivals"] = []
+    state["entities"]["north"]["at_war"] = {"south": {"since": 1, "why": "sugar"}}
+    after, _ = _wreck(rs, state)
+    assert after["entities"]["south"]["standing"]["score"] == 8
+
+
+def _bribe(rs: D20DR, wanted: int, purse: int, score: int = 0, **params) -> tuple:
+    state = _in_port(rs, score, wanted)
     state["scene"]["location"] = "gullhaven"
-    state["entities"]["ann"] |= {"coins": {"silver": purse}, "notoriety": fame}
+    state["entities"]["ann"] |= {"coins": {"silver": purse}}
     result = rs.resolve(Action("pay_officials", "ann", params), state, Dice(1))
-    ann = _after(rs, state, result)["entities"]["ann"]
-    return result, ann["notoriety"], ann["coins"]["silver"]
+    after = _after(rs, state, result)
+    return result, _price(after), after["entities"]["ann"]["coins"]["silver"]
 
 
 def test_officials_take_silver_to_forget_even_in_a_shut_port(rs):
-    assert _bribe(rs, 30, 1000)[1:] == (0, 400)
-    assert _bribe(rs, 30, 1000, -90, silver=250)[1:] == (18, 760)
-    assert _bribe(rs, 3, 1000, silver=900)[1:] == (0, 940)
+    assert _bribe(rs, 600, 1000)[1:] == (0, 400)
+    assert _bribe(rs, 600, 1000, -90, silver=250)[1:] == (350, 750)
+    assert _bribe(rs, 60, 1000, silver=900)[1:] == (0, 940)
 
 
 def test_officials_refuse(rs):
-    result, *left = _bribe(rs, 10, 120)
-    assert not result.success and left == [10, 120]
+    result, *left = _bribe(rs, 200, 120)
+    assert not result.success and left == [200, 120]
     assert result.summary == "The officials want 200 silver; you have 120"
-    result, *left = _bribe(rs, 10, 120, silver=19)  # never more than was offered
-    assert result.summary == "The officials want at least 20 silver" and left == [10, 120]
-    assert _bribe(rs, 0, 120)[0].summary == "You have no notoriety to pay off"
-    state = _world(_at_sea(rs))
-    state["entities"]["ann"]["notoriety"] = 10
+    assert _bribe(rs, 0, 120)[0].summary == "The North has put no price on your head"
+    state = _world(_at_sea(rs), price=200)
     result = rs.resolve(Action("pay_officials", "ann", {}), state, Dice(1))
     assert not result.success and "only in a nation's port" in result.summary
     for silver in (0, -5, True, "all"):
         with pytest.raises(IntentError):
-            _bribe(rs, 10, 120, silver=silver)
+            _bribe(rs, 200, 120, silver=silver)
 
 
-def _hunted(pack, rules, score: int, fame: int):  # noqa: F811
+def _hunted(pack, rules, score: int, wanted: int):  # noqa: F811
     """The label, flag and mind of each ship met by a party that notorious."""
-    for after, done in _met(pack, rules, score, fame):
-        assert any(r.label == "notoriety" for r in done.rolls) == (fame >= 10)
+    for after, done in _met(pack, rules, score, wanted):
+        assert any(r.label == "notoriety" for r in done.rolls) == (wanted >= 200)
         assert after.entities["gull"].attrs["ship"]["met"] == ["patrol"]
         for ship in after.places_in_sight(after.place_chain("gull")):
             yield ship.attrs["label"], ship.attrs.get("nation_flag"), ship.attrs["sighted"]["mind"]
 
 
 def test_hunters_come_for_a_notorious_party(pack, rules):  # noqa: F811
-    met = list(_hunted(pack, rules, 0, 100))
+    met = list(_hunted(pack, rules, 0, 2000))
     assert met and {mind for *_, mind in met} == {"hunts"}
     assert {flag for _, flag, _ in met} == {None, "north"}  # a captain alone, or the coldest's
     assert ("Northern cog 2", "north", "hunts") in met
-    assert not any(label == "Cog" for label, *_ in _hunted(pack, rules, 0, 9))
-    # Nobody sends ships after a party that every nation likes.
-    assert {flag for _, flag, _ in _hunted(pack, rules, 40, 100)} == {None}
+    assert not any(label == "Cog" for label, *_ in _hunted(pack, rules, 0, 180))
+    # Being liked doesn't help while the price stands.
+    assert {flag for _, flag, _ in _hunted(pack, rules, 40, 2000)} == {None, "north"}
 
 
 def test_the_ships_panel_shows_it(rs):
-    state = _in_port(rs, 0)
-    assert "Notoriety" not in dict(rs.helm(state).facts)
-    state["entities"]["ann"]["notoriety"] = 9
-    assert dict(rs.helm(state).facts)["Notoriety"] == "9 of 100"
-    state["entities"]["ann"]["notoriety"] = 34
-    assert dict(rs.helm(state).facts)["Notoriety"] == "34 of 100 · draws hunters"
+    def shown(wanted: int) -> str | None:
+        return dict(rs.helm(_in_port(rs, 0, wanted)).facts).get("Price on your head")
 
-
-def test_only_code_sets_it(rs):
-    state = _in_port(rs, 0)
-    assert not rs.validate_delta(StateDelta("create", "ann", "notoriety", 5), state)
-    assert not rs.validate_delta(StateDelta("set", "ann", "notoriety", 101), state)
+    assert shown(0) is None
+    assert shown(180) == "180 silver"
+    assert shown(1240) == "1,240 silver · hunted"
 
 
 def test_a_pack_without_the_table_has_no_such_action(rs, tmp_path):
     def kinds(ruleset: D20DR) -> str:
         return str(ruleset.action_schema())
 
-    assert "pay_officials" in kinds(rs) and "20 silver takes one point" in kinds(rs)
+    assert "pay_officials" in kinds(rs)
     shutil.copytree(SAMPLE, tmp_path / "sea")
     file = tmp_path / "sea" / "rules.toml"
     text = file.read_text()
@@ -130,7 +151,7 @@ def test_a_pack_without_the_table_has_no_such_action(rs, tmp_path):
     plain = with_rules_pack(tmp_path / "sea")
     assert "pay_officials" not in kinds(plain)
     after, _ = _wreck(plain, _world(_at_sea(plain, theirs={"hp": 1})))
-    assert "notoriety" not in after["entities"]["ann"]
+    assert not _price(after)
     file.write_text(text.replace("bribe = 20", "bribe = 0"))
     with pytest.raises(RulesPackError, match="bribe 1 or more"):
         with_rules_pack(tmp_path / "sea")

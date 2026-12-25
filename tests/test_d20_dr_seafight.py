@@ -940,7 +940,8 @@ def test_what_others_reckon_the_party_for_is_its_ship_crew_and_name(rs):
     state = _state(rs)
     size, manned, name = rs.reckoned(state)
     assert size in (1, 2, 3) and 0 < manned <= 1 and name == 0
-    state["entities"]["bo"]["notoriety"] = 40
+    wanted = {"player": {"silver": 800}}
+    state["entities"]["north"] = {"kind": "faction", "ports": [], "prices_on_heads": wanted}
     assert rs.reckoned(state)[2] == 40
     for pc in ("ann", "bo"):
         del state["entities"][pc]["own_ship"]

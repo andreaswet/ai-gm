@@ -200,8 +200,9 @@ function fit() {
     if (size(sea.width, sea.height - above) < size(sea.width - beside, sea.height - foot)) side = beside;
     else foot = above;
   }
-  water.parentElement.style.setProperty("--foot", `${foot}px`);
-  water.parentElement.style.setProperty("--side", `${side}px`);
+  const world = water.closest(".world");
+  world.style.setProperty("--foot", `${foot}px`);
+  world.style.setProperty("--side", `${side}px`);
   water.style.setProperty("--pixel", 1 / water.getScreenCTM().a);
 }
 

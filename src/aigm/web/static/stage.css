@@ -332,8 +332,8 @@
   .world:has(.ship-state) .sea-svg { --above: 6.2rem; }
   .at-sea .turn-order { background: none; }
   .at-sea .turn-order:has(> :nth-child(4)) { inset-inline: 0 3.5rem; max-inline-size: none; }
-  .sea-svg { --above: 4.5rem; --below: calc(var(--foot, 9rem) + .8rem); inset-inline-start: .6rem; inline-size: calc(100% - 1.2rem); }
-  .sea-note { display: none; }
+  .sea-svg { --above: 4.5rem; --below: calc(var(--foot, 9rem) + 2rem); inset-inline-start: .6rem; inline-size: calc(100% - 1.2rem); }
+  .sea-note { inset: auto .6rem calc(var(--foot, 9rem) + .65rem); max-inline-size: none; text-align: center; }
   :is(#fight3d, .at-sea) .tool-plate { inline-size: 3.4rem; block-size: 3.4rem; }
   .plates { gap: .3rem; }
   .action-bar { position: static; flex-wrap: wrap; justify-content: end; gap: .5rem; margin-inline-start: auto; }

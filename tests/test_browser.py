@@ -804,6 +804,9 @@ def test_a_sea_fight_on_the_binnacle(server: str, browser: object, size: str) ->
         assert (
             world["y"] + 60 < box["y"] and box["y"] + box["height"] < world["y"] + world["height"]
         )
+    note, foot = page.locator(".sea-note"), page.locator(".world-foot").bounding_box()
+    expect(note).to_be_visible()  # the wind decides how far a ship can sail
+    assert note.bounding_box()["y"] + note.bounding_box()["height"] < foot["y"]
     aim = page.locator(".s-aim")
     assert not aim.is_visible()
     page.locator(".act-plate", has_text="Broadside").click()

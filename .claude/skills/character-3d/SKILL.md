@@ -5,7 +5,7 @@ description: Turns character illustrations into finished, animated, game-ready 3
 
 # From an illustration to a 3D character
 
-A character is a **recipe**: one Python file that reads the character's pictures and calls shared tools. Building it gives one `.glb` file with one mesh, one to four materials, a shared skeleton, up to twelve moves and face expressions. The same recipe always gives the same model, so any fault is fixed in the recipe or in the tools, never by hand in the model.
+A character is a **recipe**: one Python file that reads the character's pictures and calls shared tools. Building it gives one `.glb` file with one mesh, one to four materials, a shared skeleton, about 24 moves and face expressions. The same recipe always gives the same model, so any fault is fixed in the recipe or in the tools, never by hand in the model.
 
 **The illustration is the authority.** When a rule here and the picture disagree, follow the picture. What Andreas has said about a character beats both.
 
@@ -26,7 +26,7 @@ Ask before using any paid service. Nothing here needs one.
 | 3. Prepare | `$PY scripts/prepare.py drawing.webp pics/front.png`, then `--grid` to read points off it | `references/pictures.md` |
 | 4. Recipe | Copy the nearest one in `characters/` and change it part by part | `references/modelling.md`, `references/painting.md` |
 | 5. Build small | `$PY scripts/build.py characters/NAME PICS OUT/NAME --quick`, look, fix, repeat | `references/troubleshooting.md` |
-| 6. Moves | The twelve shared moves come by themselves. Look at them on this body. | `references/moves.md` |
+| 6. Moves | The shared moves come by themselves, in the set of its setting. Look at them on this body. | `references/moves.md` |
 | 7. Build and check | Full build, then `$PY scripts/weapons.py OUT/weapons` (painted ones by name: `cutlass pistol boarding_axe knife`) and `$PY scripts/review.py OUT/NAME --place courtyard.glb --films` | `references/quality.md` |
 | 8. Godot | `python3 scripts/godot_check.py OUT/NAME/NAME.glb` | `references/technical.md` |
 | 9. Show | Picture and model side by side, the line-up with earlier models, the moves, the numbers, what you guessed, time used | `references/quality.md` |
@@ -54,6 +54,7 @@ Which recipe to copy: **human** (one drawing, face visible), **dwarf** (one draw
 | One skeleton, one move library, sockets for gear | Outline or none, how much colour is left (`fade`) |
 | Limits in `config/budgets.json` | Size of heads and hands, size of hair clumps |
 | The checks in `scripts/review.py` | Metal, leather and wood colours of weapons, words for picture prompts |
+| | Which moves: lively or grounded (`moves`) |
 | | In the recipe: its setting (`STYLE`), how large head and hands are (`big`) |
 
 A new setting starts from `config/styles/_template.json`. Try it on a finished model first (`review.py --style`): the look can change completely without touching the model.
@@ -75,7 +76,7 @@ A fix that makes a tool do what this guide already promises is a bug fix and nee
 
 ## Files
 
-- `scripts/` commands: `setup.sh`, `prepare.py`, `build.py`, `weapons.py`, `review.py`, `lineup.py`, `compare.py`, `look.py`, `godot_check.py`, `fight_film.py`; `scripts/c3d/` the shared tools; `scripts/tools/` rarely needed
-- `characters/` recipes · `config/` limits and styles · `godot/` shader, import script and photo studio · `assets/people.npz` base bodies (MakeHuman, CC0)
+- `scripts/` commands: `setup.sh`, `prepare.py`, `build.py`, `weapons.py`, `review.py`, `lineup.py`, `compare.py`, `look.py`, `godot_check.py`, `fight_film.py`, `act_film.py`, `cuts.py`, `rebake.py`; `scripts/c3d/` the shared tools; `scripts/tools/` rarely needed
+- `characters/` recipes · `config/` limits and styles · `godot/` shader, import script, photo studio, and `actor.gd` with `pose.gd`, which play the moves in the game · `assets/people.npz` base bodies (MakeHuman, CC0)
 - `references/` guides · `prompts/` picture prompts · `benchmarks/` the test set and its numbers · `evals/` tasks to try the skill on
 - `CHANGELOG.md` versions, and what each one changed

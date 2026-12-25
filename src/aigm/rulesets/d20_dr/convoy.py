@@ -196,9 +196,8 @@ def mended(
 def cargo(sea: Sea, block: JSON, theirs: JSON) -> tuple[int, int]:
     """The slots aboard her that have a price, and what they sell for. ``block`` is the
     party's own ship, whose specialists do the selling."""
-    prices = {what: trade.price(sea, block, what) for what in hold.goods(theirs)}
-    priced = {what: n for what, n in hold.goods(theirs).items() if prices[what]}
-    return sum(priced.values()), sum(prices[what] * n for what, n in priced.items())
+    priced = {w: n for w, n in hold.goods(theirs).items() if trade.price(sea, block, w)}
+    return sum(priced.values()), sum(trade.worth(sea, block, w, n) for w, n in priced.items())
 
 
 def worth(sea: Sea, types: Mapping[str, ShipType], block: JSON, theirs: JSON) -> int:
@@ -229,6 +228,8 @@ def sell(
     eid, theirs = prize
     silver, lost = worth(sea, types, block, theirs), homeless(block, prize)
     back = part(changes, mine, types, sold=True)
+    for what, slots in hold.goods(theirs).items():
+        trade.traded(sea, changes, what, slots)
     _set(changes, eid, **hold.filled({}))
     purse.earn(silver)
     changes.notes.append(

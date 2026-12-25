@@ -12,6 +12,7 @@ from itertools import combinations
 from pathlib import Path
 from threading import Lock
 
+from aigm.core import market
 from aigm.core.board import MAP_FIELDS, Board, BoardError, parse_board
 from aigm.core.decks import Decks, parse_decks
 from aigm.core.delta import DeltaError, validate_place
@@ -1805,6 +1806,11 @@ def _place(index: int, row: dict[str, object], errors: list[str]) -> Entity | No
             errors.append(f"{label}: law must be at most {LAW_LIMIT} words")
         elif law is not None:
             attrs["law"] = " ".join(law.split())
+    if market.MARKET in row:  # what is cheap and dear in this port (D-352)
+        if why := market.problem(row[market.MARKET]):
+            errors.append(f"{label}: {why}")
+        else:
+            attrs[market.MARKET] = row[market.MARKET]
     if "tasks" in row:  # hard tasks with steps, counted by code (D-145)
         tasks = _tasks(row["tasks"], label, errors)
         if tasks:

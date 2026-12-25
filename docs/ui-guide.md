@@ -263,8 +263,12 @@ characters.
   "Cast off", "Take command" or "Scuttle", says what is in it, and the looting folds above it.
 - While the party's ship lies in port the tool row has "Port" instead of "Wounds" (D-292). Its
   drawer opens with one line, "Silver: 1,240", and a button for each thing the ship can use
-  now, six at most: "Sell cargo" ("Sell prize", or "Sell" when there are both; D-293), "Mend ship" (hull, armor and cleaning), "Take on stores",
-  "Upgrade ship", "Crew" and "Wounds". "Crew" ("8 of 10 · low spirits") holds "Let prisoners join",
+  now, six at most: "Sell cargo" ("Sell prize", or "Sell" when there are both; D-293), "Buy" ("Take
+  on stores" or "Buy cargo" when there is only one; D-355), "Mend ship" (hull, armor and cleaning),
+  "Upgrade ship", "Crew" and "Wounds". "Buy" ("Stores for 12 days · 1 of 2 slots free") has the
+  stores and a row for a slot of each good on sale, "Sugar" with "200 silver · cheap"
+  while the port still has it cheap. A press buys one slot at once, with no pop-up, and the list it
+  was picked from is open again when the drawer comes back. "Crew" ("8 of 10 · low spirits") holds "Let prisoners join",
   "Hire hands", "Shore leave", "Take hands ashore" ("4 fight beside you") or "Send hands back",
   and the two ways to share the silver, only those of use now (D-297, D-340). Hands
   ashore count as crew: "9 of 10 · 4 ashore". A button with nothing to do is not there; one that costs too much
@@ -304,6 +308,9 @@ characters.
   A card's name keeps one line and may end in "…": the full name is in the
   note above the tool row once picked, the Sheet and the fight panel. Both are exceptions to "Cut-off
   content".
+- A port with its own prices has two short lines under its description on the Map tab, "Cheap:
+  Barley" and "Pays well for: Beeswax" (D-352). An island with one such port says the same; one with
+  several leaves it to each port. They name goods only; silver shows in the Port drawer.
 
 ## 7. Light and dark
 
@@ -320,7 +327,8 @@ characters.
   scrolls. Brass marks only the chosen thing, the focus and the main button; red only harm and
   foes. IM Fell English is for names and headings, Source Serif 4 for the story and every
   number. Only icons and buttons have outlines. A screen not yet rebuilt keeps the rules above,
-  and so do the other settings.
+  and so do the other settings. The play screen gets two looks of its own instead, The
+  Binnacle and Black Ink (D-354); until they are finished, Play opens as the book.
 - Shape as well as colour tells who is who on the 3D board: a double ring for the hero who
   acts, a single one for friends, a broken one for foes (D-322).
 - Check every changed screen in both themes.

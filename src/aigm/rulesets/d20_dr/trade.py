@@ -1,9 +1,10 @@
 """Silver in port: selling cargo and paying for what the ship needs (D-292, #1004).
 
-Prices are fixed and come from the rules pack: ``[sea.goods]`` for a slot of cargo,
-``[sea.repair]`` and ``[sea.upgrades]`` for the shipwright, and ``[sea.stores]`` (silver a day
-for every ten of the crew, by store). A specialist with ``cargo`` makes goods sell for that much
-more, in percent. Code takes and pays the silver, so the GM never sets a price for these.
+Prices come from the rules pack, and a port may have its own for goods (see ``market``):
+``[sea.goods]`` for a slot of cargo, ``[sea.repair]`` and ``[sea.upgrades]`` for the shipwright,
+and ``[sea.stores]`` (silver a day for every ten of the crew, by store). A specialist with
+``cargo`` makes goods sell for that much more, in percent. Code takes and pays the silver, so the
+GM never sets a price for these.
 ``ransom`` in ``[sea]`` is no price: it is the most silver the GM may let anyone pay for each
 prisoner handed over.
 """
@@ -18,12 +19,13 @@ from aigm.ruleset import JSON, IntentError
 from aigm.rulesets.d20_dr import hold
 from aigm.rulesets.d20_dr.purse import Purse
 from aigm.rulesets.d20_dr.sea import STORES, Sea
+from aigm.rulesets.d20_dr.sheet import Changes
 
 # --- cargo ---
 
 
 def price(sea: Sea, block: JSON, what: str) -> int:
-    """What a slot of these goods sells for, or 0 when the rules pack doesn't say."""
+    """What a slot of these goods usually brings, or 0 when the rules pack doesn't say."""
     name = hold.find(dict.fromkeys(sea.goods, 0), what)
     if name is None:
         return 0
@@ -31,10 +33,22 @@ def price(sea: Sea, block: JSON, what: str) -> int:
     return sea.goods[name].price * (100 + more) // 100
 
 
+def worth(sea: Sea, block: JSON, what: str, slots: int, *, buying: bool = False) -> int:
+    """What so many slots of these goods sell for here, or cost."""
+    name = hold.find(dict.fromkeys(sea.goods, 0), what) or what
+    return sea.market.cost(price(sea, block, what), name, slots, buying=buying)
+
+
+def traded(sea: Sea, changes: Changes, what: str, slots: int, *, buying: bool = False) -> None:
+    """Count goods that changed hands against what the port trades at its own price."""
+    name = hold.find(dict.fromkeys(sea.goods, 0), what) or what
+    sea.market.trade(changes, name, slots, buying=buying)
+
+
 def for_sale(sea: Sea, block: JSON) -> dict[str, int]:
     """The slots of each goods aboard that has a price, the dearest first."""
     held = {what: n for what, n in hold.goods(block).items() if price(sea, block, what)}
-    return dict(sorted(held.items(), key=lambda row: -price(sea, block, row[0])))
+    return dict(sorted(held.items(), key=lambda row: -worth(sea, block, row[0], 1)))
 
 
 def sell(sea: Sea, block: JSON, what: object, slots: object, purse: Purse) -> str:
@@ -53,11 +67,11 @@ def sell(sea: Sea, block: JSON, what: object, slots: object, purse: Purse) -> st
         if type(slots) is not int or not 1 <= slots <= sum(stock.values()) or len(stock) > 1:
             raise IntentError(f"name one of the goods and at most its slots: {hold.words(stock)}")
         stock = dict.fromkeys(stock, slots)
-    silver = sum(price(sea, block, name) * n for name, n in stock.items())
-    left = hold.goods(block)
+    silver = sum(worth(sea, block, name, n) for name, n in stock.items())
+    changes, ship, left = purse.changes, purse.ship, hold.goods(block)
     for name, n in stock.items():
         hold.take(left, name, n)
-    changes, ship = purse.changes, purse.ship
+        traded(sea, changes, name, n)
     changes.set(ship, "ship", {**changes[ship]["ship"], **hold.filled(left)})
     purse.earn(silver)
     changes.notes.append(
@@ -67,16 +81,31 @@ def sell(sea: Sea, block: JSON, what: object, slots: object, purse: Purse) -> st
     return f"{next(iter(stock))}, {sold}" if len(stock) == 1 else sold
 
 
+def on_sale(sea: Sea, block: JSON) -> dict[str, tuple[int, bool]]:
+    """What a slot of each goods costs that this port has on open sale, and whether it still has
+    it cheap: the cheapest for their kind first. What it pays well for it doesn't sell."""
+    have = {what: percent for what, percent in sea.market.percent.items() if percent <= 100}
+    found = {
+        what: (
+            worth(sea, block, what, 1, buying=True),
+            percent < 100 and sea.market.left.get(what, 0) > 0,
+        )
+        for what, percent in have.items()
+    }
+    return dict(sorted(found.items(), key=lambda row: row[1][0]))
+
+
 def buy(sea: Sea, block: JSON, what: str, slots: int, purse: Purse, port: bool) -> None:
-    """Goods with a price come aboard only against silver, at what they would sell for."""
-    cost = price(sea, block, what) * slots
-    if not cost:
+    """Goods with a price come aboard only against silver, never for less than they would sell
+    for here."""
+    if not price(sea, block, what):
         return
     if not port:
         raise IntentError(
             f"{what} is bought in port. Goods carried for someone else are called freight"
         )
-    purse.pay(cost, f"{hold.slots(slots)} of {what}")
+    purse.pay(cost := worth(sea, block, what, slots, buying=True), f"{hold.slots(slots)} of {what}")
+    traded(sea, purse.changes, what, slots, buying=True)
     purse.changes.notes.append(f"Bought for {cost} silver, paid in full.")
 
 

@@ -364,6 +364,12 @@ always = true
   crime is wanted there, the law comes; code sets the fine or the time in the
   cells from the rules pack, and what the player can't pay is owed for a week
   (D-143). Without a keeper anywhere, crimes are only remembered (D-083).
+- **A market** is optional on a port: `[places.market]` with `prices`, the trade goods of the
+  rules pack that cost more or less there, in percent of the usual price (50 to 200), such as
+  `prices = { Barley = 75, Beeswax = 120 }`, and `slots`, how many cargo slots of each it trades
+  at that price in a month (1 when left out). Past that the usual price holds. Everyone knows
+  which goods a port has cheap and pays well for, so its panel on the Map tab says so. A running
+  campaign takes the pack's prices each time it is opened (D-352).
 - **Nations** are optional: one `[[nations]]` block for each power of the setting (D-256),
   with an `id`, a `name` ("The Northern Crown"), the `adjective` its ships carry
   ("Northern"), the `ports` it holds (place IDs; whatever lies inside one is its too), its

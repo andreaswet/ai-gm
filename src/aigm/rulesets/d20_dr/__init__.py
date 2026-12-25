@@ -71,6 +71,7 @@ from aigm.rulesets.d20_dr import (
     hands,
     hold,
     loot,
+    market,
     nations,
     notoriety,
     others,
@@ -681,7 +682,21 @@ class D20DR:
                 },
                 *self._bribe_schema(),
                 {
-                    "description": "Sell cargo in port at the rules' fixed price (what: one "
+                    "description": "Buy trade goods in port at the port's price (slots: how "
+                    "many, 1 when left out). Code takes the silver.",
+                    "properties": {
+                        "kind": {"const": "buy_cargo"},
+                        "params": {
+                            "properties": {
+                                "what": {"type": "string"},
+                                "slots": {"type": "integer"},
+                                "paid": paid,
+                            },
+                        },
+                    },
+                },
+                {
+                    "description": "Sell cargo in port at the port's price (what: one "
                     "of the goods, or left out for all; slots: how many, or left out for all of "
                     "it). Code pays the party.",
                     "properties": {
@@ -1018,6 +1033,7 @@ class D20DR:
             "upgrade_ship": self._upgrade_ship,
             "pay_officials": self._pay_officials,
             "stow_cargo": self._stow_cargo,
+            "buy_cargo": self._buy_cargo,
             "sell_cargo": self._sell_cargo,
             "sell_prize": self._sell_prize,
             "cannons": self._cannons,
@@ -1706,6 +1722,7 @@ class D20DR:
         if yard.in_port(changes, ship):  # however it got there: the story may bring it in
             spot = None
         course = sailing.held_course(changes, ship, block)
+        sea = market.at(self.pack.sea, changes, ship)  # a prize sells at this port's prices
         aboard = ships.ship_place(state, (state.get("scene") or {}).get("location")) == ship
         return Helm(
             ship,
@@ -1714,7 +1731,7 @@ class D20DR:
             course,
             sailing.ahead(course),
             (
-                *sailing.ship_facts(self.pack.sea, self.pack.ships, block, changes),
+                *sailing.ship_facts(sea, self.pack.ships, block, changes),
                 *notoriety.facts(self.pack.sea, changes),
             ),
             f"{name} can't sail mid-fight"
@@ -1887,8 +1904,29 @@ class D20DR:
         if state.get("fight"):
             raise IntentError("no one shifts cargo mid-fight")
         purse = self._purse(action, state, changes, here)
-        yard.stow(changes, here, block, action.params, self.pack.sea or Sea(), purse)
+        sea = market.at(self.pack.sea or Sea(), changes, here)
+        slots, what = action.params.get("slots"), str(action.params.get("what"))
+        if type(slots) is int and slots > 0 and trade.price(sea, block, what):
+            if why := nations.refuses(changes, here, "sells nothing to"):
+                return Resolution(False, why)
+        yard.stow(changes, here, block, action.params, sea, purse)
         return self._done(here, "cargo", changes)
+
+    def _buy_cargo(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+        here, block, sea = self._at_rest(action, state, changes)
+        if why := nations.refuses(changes, here, "sells nothing to"):
+            return Resolution(False, why)
+        what, slots = action.params.get("what"), action.params.get("slots", 1)
+        name = hold.find(dict.fromkeys(sea.goods, 0), str(what))
+        if name is None:
+            raise IntentError(f"trade goods with a price: {', '.join(sea.goods) or 'none'}")
+        if type(slots) is not int or slots < 1:
+            raise IntentError("slots is a whole number of 1 or more")
+        purse = self._purse(action, state, changes, here)
+        had, sea = purse.silver(), market.at(sea, changes, here)
+        yard.stow(changes, here, block, {"what": name, "slots": slots}, sea, purse)
+        got = ("Bought", f"{name}, {hold.slots(slots)}")
+        return self._paid(f"{changes.name(action.actor)} buys cargo", changes, purse, had, got)
 
     def _sell_cargo(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         here, block, sea = self._at_rest(action, state, changes)
@@ -1897,6 +1935,7 @@ class D20DR:
         if why := nations.refuses(changes, here, "buys nothing from"):
             return Resolution(False, why)
         purse, what = self._purse(action, state, changes, here), action.params.get("what")
+        sea = market.at(sea, changes, here)
         sold = trade.sell(sea, block, what, action.params.get("slots"), purse)
         told = {**SETTLED, "pays_most": 0, "notes": changes.notes, "slip": [["Sold", sold]]}
         summary = f"{changes.name(action.actor)} sells cargo"
@@ -1910,7 +1949,7 @@ class D20DR:
         why = nations.refuses(changes, here, "buys nothing from")
         if why := why or (port.refuses(changes, here, prize[0]) if prize else ""):
             return Resolution(False, why)
-        purse = self._purse(action, state, changes, here)
+        purse, sea = self._purse(action, state, changes, here), market.at(sea, changes, here)
         eid, silver, back, lost = convoy.sell(sea, changes, here, self.pack.ships, purse)
         name = convoy.title(changes, eid)
         crew = f"{back} back aboard" + (f", {lost} left" if lost else "")

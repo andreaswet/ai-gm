@@ -57,6 +57,12 @@ A feature's words are the pack's; code only reads what it changes. ``[features.<
   one roll of that fight (D-366).
 - ``bayonet``: ``{damage, again}``: a blade on their gun, to strike with in the turn they
   reload it, and its dice once the feature was taken twice.
+- ``gain``: ability ids with what each goes up by when the feature is first taken, and
+  ``hp``, dice added to their max HP each time it is (D-367).
+- ``immune``: conditions that never take hold of them.
+- ``soak``: dice taken off each hit that armor would lessen, on top of any armor.
+- ``night_pace``: the feet they walk in a round of a fight from dusk to dawn.
+- ``avenged``: what befalls whoever kills them, in the pack's words; the killer dies.
 
 A character's ``features`` list names them; a name listed twice counts twice.
 """
@@ -93,8 +99,9 @@ _NUMBERS = (
     "armor",
     "morale",
     "attacks",
+    "night_pace",
 )
-_DICE = ("unarmed", "shot_before_damage", "inspire")
+_DICE = ("unarmed", "shot_before_damage", "inspire", "soak")
 
 
 @dataclass(frozen=True)
@@ -138,6 +145,12 @@ class Feature:
     inspire: Roll | None = None
     bayonet: Roll | None = None
     bayonet_again: Roll | None = None
+    gain: dict[str, int] = field(default_factory=dict)
+    gain_hp: Roll | None = None
+    immune: tuple[str, ...] = ()
+    soak: Roll | None = None
+    night_pace: int = 0
+    avenged: str = ""
 
     @property
     def draws(self) -> bool:
@@ -254,6 +267,12 @@ def _skills(row: JSON, where: str) -> JSON:
         out["bayonet_again"] = roll_of(
             blade.get("again", blade["damage"]), f"{where}.bayonet.again"
         )
+    if gain := dict(_part(row, where, "gain", (), False)):
+        if "hp" in gain:
+            out["gain_hp"] = roll_of(gain.pop("hp"), f"{where}.gain.hp")
+        if any(k not in ABILITY_IDS or type(v) is not int for k, v in gain.items()):
+            raise ValueError(f"{where}.gain takes hp and whole numbers for abilities")
+        out["gain"] = gain
     if deck := _part(row, where, "cards", ("black",), False):
         out["black"] = deck["black"]
         out["red"] = tuple(roll_of(d, f"{where}.cards.red") for d in deck.get("red", ()))
@@ -288,6 +307,9 @@ def read(
         if not 0 <= plain["crit_from"] <= 20 or not 0 <= plain["armor"] <= 3:
             raise ValueError(f"{where}: crit_from is a d20's number and armor a tier")
         dice = {k: roll_of(row[k], f"{where}.{k}") for k in _DICE if k in row}
+        immune = tuple(row.get("immune", ()))
+        if unknown := [c for c in immune if c not in conditions]:
+            raise ValueError(f"{where}.immune: unknown condition {unknown}")
         out[name] = Feature(
             name,
             str(row.get("text", "")),
@@ -308,6 +330,8 @@ def read(
             unseen.get("dr", 0),
             roll_of(unseen["damage"], f"{where}.surprise.damage") if "damage" in unseen else None,
             follow_up=row.get("follow_up") is True,
+            immune=immune,
+            avenged=str(row.get("avenged", "")),
             **_skills(row, where),
             **plain,
             **dice,
@@ -363,11 +387,12 @@ def by_surprise(
 
 def about(known: dict[str, Feature], char: JSON, subject: object) -> list[tuple[str, int]]:
     """The DR shifts to a test on ``subject``."""
-    return [
+    shifts = [
         (f.name, f.about.dr + f.about.again * (times - 1))
         for f, times in held(known, char)
         if f.about and subject in f.about.subjects
     ]
+    return [(name, shift) for name, shift in shifts if shift]
 
 
 def subjects(known: dict[str, Feature]) -> list[str]:
@@ -502,6 +527,22 @@ def unarmed(known: dict[str, Feature], char: JSON) -> Roll | None:
 
 def armor(known: dict[str, Feature], char: JSON) -> int:
     return max([0, *(f.armor for f, _ in held(known, char))])
+
+
+def soaks(known: dict[str, Feature], char: JSON) -> list[tuple[str, Roll]]:
+    return [(f.name, f.soak) for f, _ in held(known, char) if f.soak is not None]
+
+
+def immune(known: dict[str, Feature], char: JSON, condition: str) -> bool:
+    return any(condition in f.immune for f, _ in held(known, char))
+
+
+def night_pace(known: dict[str, Feature], char: JSON) -> int:
+    return max([0, *(f.night_pace for f, _ in held(known, char))])
+
+
+def avenged(known: dict[str, Feature], char: JSON) -> Feature | None:
+    return next((f for f, _ in held(known, char) if f.avenged), None)
 
 
 def morale(known: dict[str, Feature], char: JSON) -> int:

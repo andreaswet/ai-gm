@@ -87,12 +87,18 @@ class Ground:
     """The board of a fight and who stands where. Moves change it; :meth:`into` saves it.
 
     ``party`` are those on the player's side, and ``up`` says who still stands: the others
-    neither bar the way nor take up a square."""
+    neither bar the way nor take up a square. ``pace`` has the feet of those who walk faster
+    than the rest in a round."""
 
     def __init__(
-        self, move: Movement, fight: JSON, party: Collection[str], up: Callable[[str], bool]
+        self,
+        move: Movement,
+        fight: JSON,
+        party: Collection[str],
+        up: Callable[[str], bool],
+        pace: dict[str, int] | None = None,
     ) -> None:
-        self.move, self.party, self._up = move, party, up
+        self.move, self.party, self._up, self._pace = move, party, up, pace or {}
         self.board = Board.from_json(fight["board"])
         self.at: dict[str, Square] = {e: tuple(sq) for e, sq in fight["board"]["at"].items()}
         self.moved: dict[str, int] = dict(fight.get("moved") or {})
@@ -153,7 +159,8 @@ class Ground:
 
     def left(self, eid: str) -> int:
         """Squares of open ground ``eid`` can still walk this round."""
-        return max(0, self.move.steps - self.moved.get(eid, 0))
+        steps = max(self.move.steps, self._pace.get(eid, 0) // self.move.square)
+        return max(0, steps - self.moved.get(eid, 0))
 
     def spots(self, eid: str, steps: int) -> dict[Square, int]:
         """The squares ``eid`` can stop on within ``steps``, nearest first, with the steps to

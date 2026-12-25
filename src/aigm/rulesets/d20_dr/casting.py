@@ -243,6 +243,9 @@ def _on_target(
         gained = sheet.heal(changes, eid, amount)
         notes.append(f"{name} regains {gained} HP.")
     elif effect.effect == "condition":
+        if features.immune(pack.features, changes[eid], effect.condition):
+            notes.append(f"{name} can't be {effect.condition}.")
+            return
         if effect.roll is None:
             fight.give_condition(changes, eid, effect.condition, None, dice)
             return

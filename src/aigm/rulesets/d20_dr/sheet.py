@@ -140,6 +140,11 @@ def bleeding_dr(char: JSON, clock: int) -> int:
     return value if type(value) is int else 0
 
 
+def is_night(clock: int) -> bool:
+    """A day starts at dawn, and its second half is dark (D-335)."""
+    return clock % DAY >= DAY // 2
+
+
 def dies_at(char: JSON) -> int | None:
     """When someone bleeding out dies, if no one stops it."""
     bleeding = char.get("bleeding") if isinstance(char, dict) and not is_dead(char) else None

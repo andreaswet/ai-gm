@@ -11,11 +11,12 @@
   many attacks they make in a turn), ``no_move`` (they can't walk on a fight board),
   ``hurts`` (dice of HP lost at the start of each of their turns in a fight, armor or not),
   ``armor`` (added to their armor tier), ``melee_dr`` (added to the DR of their attacks in
-  melee) and ``fight_only`` (it ends with the fight). A
-  negative ``dr`` makes every test easier.
+  melee), ``fight_only`` (it ends with the fight) and ``kills`` (whoever still has it when
+  its rounds are over dies). A negative ``dr`` makes every test easier.
 - An ``on_hit`` row on a weapon or a foe's attack: the one hit tests ``ability`` against
   ``dr`` (a creature rolls a plain d20) or suffers ``condition`` (for ``rounds``, or until
-  cured) and/or extra ``damage``. ``text`` is the book's wording.
+  cured) and/or extra ``damage``. ``one_in`` makes it happen only that often. ``text`` is
+  the book's wording.
 - A foe may ``rise`` again when brought down (``chance`` in ``sides``, back with ``hp``),
   and may ``terrify`` (each player character tests ``ability`` against ``dr`` when the
   fight starts, or suffers ``condition``).
@@ -53,6 +54,7 @@ class Condition:
     hurts: Roll | None = None
     armor: int = 0
     melee_dr: int = 0
+    kills: bool = False
 
 
 @dataclass(frozen=True)
@@ -65,6 +67,7 @@ class OnHit:
     rounds: Roll | None = None
     damage: Roll | None = None
     text: str = ""
+    one_in: int = 1
 
 
 @dataclass(frozen=True)
@@ -102,6 +105,7 @@ def read_conditions(data: dict[str, Any]) -> dict[str, Condition]:
             fragile=row.get("fragile") is True,
             fight_only=row.get("fight_only") is True,
             no_move=row.get("no_move") is True,
+            kills=row.get("kills") is True,
             hurts=roll_of(row["hurts"], f"conditions.{name}.hurts") if "hurts" in row else None,
             **numbers,
         )
@@ -122,6 +126,9 @@ def read_on_hit(row: object, where: str, conditions: dict[str, Condition]) -> On
     dr = row.get("dr", 0)
     if ability and (type(dr) is not int or dr < 1):
         raise ValueError(f"{where}.on_hit needs a dr with its ability")
+    one_in = row.get("one_in", 1)
+    if type(one_in) is not int or one_in < 1:
+        raise ValueError(f"{where}.on_hit: one_in must be a whole number >= 1")
     return OnHit(
         ability=ability,
         dr=dr if type(dr) is int else 0,
@@ -129,6 +136,7 @@ def read_on_hit(row: object, where: str, conditions: dict[str, Condition]) -> On
         rounds=roll_of(row["rounds"], f"{where}.on_hit.rounds") if "rounds" in row else None,
         damage=roll_of(row["damage"], f"{where}.on_hit.damage") if "damage" in row else None,
         text=str(row.get("text", "")),
+        one_in=one_in,
     )
 
 
@@ -156,6 +164,8 @@ def on_hit_json(hit: OnHit | None) -> JSON | None:
     for key in ("ability", "dr", "condition", "text"):
         if getattr(hit, key):
             out[key] = getattr(hit, key)
+    if hit.one_in > 1:
+        out["one_in"] = hit.one_in
     if hit.rounds is not None:
         out["rounds"] = str(hit.rounds)
     if hit.damage is not None:

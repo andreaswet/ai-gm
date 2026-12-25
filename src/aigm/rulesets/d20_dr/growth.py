@@ -7,7 +7,7 @@ from dataclasses import replace
 
 from aigm.dice import Dice
 from aigm.ruleset import IntentError
-from aigm.rulesets.d20_dr import cards, casting, fight, sheet
+from aigm.rulesets.d20_dr import cards, casting, effects, fight, sheet
 from aigm.rulesets.d20_dr.creation import (
     ABILITY_IDS,
     CALLING,
@@ -17,6 +17,7 @@ from aigm.rulesets.d20_dr.creation import (
     next_spell,
     random_prayer,
 )
+from aigm.rulesets.d20_dr.features import Feature
 from aigm.rulesets.d20_dr.levels import Levels
 from aigm.rulesets.d20_dr.pack import RulesPack
 from aigm.rulesets.d20_dr.rolls import roll_of
@@ -105,8 +106,10 @@ def _new_feature(
     if feature is None or feature.name not in have:  # what comes with it, the first time
         for item, spec in row.items.items():
             _give(changes, eid, item, max(0, sheet.roll(dice, spec, item)))
+    more = ""
     if feature is not None:
         changes.set(eid, "features", [*have, feature.name])
+        more = _gain(pack, changes, eid, feature, feature.name not in have, dice)
         if feature.draws and feature.name in have:
             card = cards.draw(dice, who)
             changes.set(eid, cards.DRAWN, cards.add(changes[eid], feature.name, card))
@@ -114,9 +117,31 @@ def _new_feature(
         if feature.text:
             text = {**(changes[eid].get("feature_text") or {}), feature.name: feature.text}
             changes.set(eid, "feature_text", text)
-    gained = row.text or row.feature
+    gained = (row.text or row.feature) + more
     changes.notes.append(f"{who} gains: {gained}.")
     return [gained]
+
+
+def _gain(
+    pack: RulesPack, changes: Changes, eid: str, feature: Feature, first: bool, dice: Dice
+) -> str:
+    """What taking a feature does to their numbers (D-367), in words for the slip. What it
+    keeps away for good is over at once."""
+    low, high = pack.ability_range
+    said = []
+    for ability, up in feature.gain.items() if first else ():
+        now = sheet.ability({ability: changes[eid].get(ability)}, ability, 0)
+        changes.set(eid, ability, max(low, min(high, now + up)))
+        said.append(f"{pack.abilities[ability].name} up to {changes[eid][ability]:+d}")
+    if feature.gain_hp is not None:
+        up = max(0, sheet.roll(dice, feature.gain_hp, f"{changes.name(eid)} {feature.name} HP"))
+        changes.set(eid, "max_hp", (sheet.max_hp(changes[eid]) or 0) + up)
+        said.append(f"max HP {changes[eid]['max_hp']}")
+    for condition in effects.active(changes[eid], changes.clock):
+        if condition in feature.immune:
+            sheet.lift_condition(changes, eid, condition)
+            changes.notes.append(f"{changes.name(eid)} is no longer {condition}.")
+    return f" ({', '.join(said)})" if said else ""
 
 
 def find(pack: RulesPack, levels: Levels, changes: Changes, eid: str, dice: Dice) -> list[str]:

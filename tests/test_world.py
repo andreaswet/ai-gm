@@ -7,6 +7,7 @@ from pathlib import Path
 from aigm import registry
 from aigm.core import GameState, Scene
 from aigm.pipeline.world import HasWorld, World, world_of
+from aigm.ruleset import Action
 
 RULES = Path(__file__).resolve().parents[1] / "playtests" / "rules"
 ENGINE = Path(__file__).resolve().parents[1] / "src" / "aigm"
@@ -24,7 +25,12 @@ def test_a_game_without_a_world_of_its_own_plays_without_one() -> None:
     assert world.settles(state, at, {}, "pc", True) == (state, "", {})
     assert world.tells(state, at, []) == (state, "")
     assert world.shows(state, "") == "" and not world.reported(state)
-    assert world.waits_at_sea(state, [], 1, 1) is None
+    act = Action("wait", "pc")
+    assert world.way(act, state, ruleset, None) is act is world.ground(act, state, ruleset, None)
+    assert not world.hunting(state, ruleset) and world.between(None) == ((), "")
+    assert world.carries(state, ruleset, []) == world.sky(state, ruleset, None, 1) == ""
+    assert world.reports(state, ruleset) == ("", {}) and world.told(state, at, {}) is state
+    assert world.sea(ruleset, state, None, [], None, "", 1) is None
 
 
 def test_the_games_name_the_fields_of_their_own_in_a_setting_pack() -> None:

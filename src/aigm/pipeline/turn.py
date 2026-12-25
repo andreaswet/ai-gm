@@ -100,7 +100,7 @@ from aigm.pipeline.bonds import (
     bonds_brief,
 )
 from aigm.pipeline.changes import change_deltas, ending_brief, return_brief
-from aigm.pipeline.charts import here_on_map, map_brief, spot_names
+from aigm.pipeline.charts import here_on_map, map_brief, spot_names, with_route
 from aigm.pipeline.companions import bond, companion_deltas, travelling_companions
 from aigm.pipeline.crimes import crime_deltas, crimes_brief
 from aigm.pipeline.curses import Curse, curse_deltas, curse_told, death_notes
@@ -182,7 +182,6 @@ from aigm.pipeline.free_secrets import (
 )
 from aigm.pipeline.groups import deed_deltas, goal_upkeep, stale_days
 from aigm.pipeline.habits import habit_brief, latest_events
-from aigm.pipeline.holds import CARGO, CARGO_SCHEMA, cargo_deltas, holds_brief, holds_report
 from aigm.pipeline.intent import (
     FREEFORM,
     LEAVES,
@@ -219,12 +218,6 @@ from aigm.pipeline.items import (
     told_refusals,
 )
 from aigm.pipeline.jobs import job_deltas, jobs_brief
-from aigm.pipeline.keepsakes import (
-    KEEPSAKES,
-    KEEPSAKES_SCHEMA,
-    keepsake_deltas,
-    keepsakes_text,
-)
 from aigm.pipeline.law import (
     LAW_SCHEMA,
     YIELD_SCHEMA,
@@ -265,13 +258,6 @@ from aigm.pipeline.orders import (
     unmarked,
 )
 from aigm.pipeline.pace import pace_upkeep
-from aigm.pipeline.passages import (
-    passage_lines,
-    passages_brief,
-    ship_weather,
-    with_waters,
-    with_way,
-)
 from aigm.pipeline.pasts import past_deltas, pasts_brief
 from aigm.pipeline.paths import Waypoint, path_brief, path_refusal, trail_deltas
 from aigm.pipeline.people import (
@@ -328,7 +314,6 @@ from aigm.pipeline.prepared import (
     rumors_heard_schema,
 )
 from aigm.pipeline.promises import intent_deltas, promise_deltas, with_acts
-from aigm.pipeline.pursuers import LET_GO, LET_GO_SCHEMA, hunting, let_go_deltas, pursuers_text
 from aigm.pipeline.questions import RECENT_ASKED, Shown, question_slots
 from aigm.pipeline.relations import (
     group_deltas,
@@ -704,7 +689,6 @@ class TurnPrompts:
     """What the hour changed after last turn's story (D-341)."""
     weeks: str = field(default_factory=lambda: load_fragment("weeks", 1))
     refused: str = field(default_factory=lambda: load_fragment("refused", 1))
-    sailed: str = field(default_factory=lambda: load_fragment("sailed", 4))
     ruled: str = field(default_factory=lambda: load_fragment("ruled", 1))
     """What code stopped this turn before the narrator told it (D-222)."""
     """What code refused last turn that the story may have shown (#867)."""
@@ -732,23 +716,6 @@ class TurnPrompts:
     """A special find here still waiting for its name and history (D-134)."""
     named: str = field(default_factory=lambda: load_fragment("named", 1))
     """The extractor's part on naming special finds, added while one waits (D-134)."""
-    hold: str = field(default_factory=lambda: load_fragment("hold", 2))
-    """A captured ship whose cargo nobody has seen yet, for the narrator (D-264)."""
-    hold_seen: str = field(default_factory=lambda: load_fragment("hold_seen", 1))
-    hold_aboard: str = field(default_factory=lambda: load_fragment("hold_aboard", 1))
-    """A ship in sight, and a captured one whose cargo is known (D-268)."""
-    papers: str = field(default_factory=lambda: load_fragment("papers", 1))
-    """What the narrator does with a captain's cabin just searched (D-268)."""
-    captured: str = field(default_factory=lambda: load_fragment("captured", 1))
-    """What the narrator does with a crew just taken prisoner (D-290)."""
-    hold_report: str = field(default_factory=lambda: load_fragment("hold_report", 2))
-    """How to report that cargo, for the extractor (D-264)."""
-    keepsakes: str = field(default_factory=lambda: load_fragment("keepsakes", 1))
-    """Beaten people with a personal item nobody has named, for the narrator (D-291)."""
-    keepsakes_report: str = field(default_factory=lambda: load_fragment("keepsakes_report", 1))
-    """How to report it, for the extractor (D-291)."""
-    let_go: str = field(default_factory=lambda: load_fragment("let_go", 1))
-    """How to report that a ship that hunts the party lets it go, for the extractor (D-298)."""
     clue: str = field(default_factory=lambda: load_fragment("clue", 1))
     """A clue the party holds and where it leads, added to the narrator's brief (D-138)."""
     grimoire: str = field(default_factory=lambda: load_fragment("grimoire", 1))
@@ -1103,7 +1070,7 @@ class TurnPipeline:
             world,
             self._board_text(state),
             opening=turn == 1,
-            hunting=hunting(state, self.ruleset),
+            hunting=self.world.hunting(state, self.ruleset),
         )
         recent, untold = told_and_untold(self.memory, RECENT_TURNS)
 
@@ -1119,11 +1086,15 @@ class TurnPipeline:
                 entities=_render_intent_entities(world, known),
                 recent="\n".join(
                     [
-                        *(line for e in recent[-1:] for line in (_turn_line(e), *passage_lines(e))),
+                        *(
+                            line
+                            for e in recent[-1:]
+                            for line in (_turn_line(e), *self.world.between(e)[0])
+                        ),
                         *(_settled_line(e) for e in untold),
                     ]
                 )
-                or "\n".join(passage_lines(self.memory.opening()))
+                or "\n".join(self.world.between(self.memory.opening())[0])
                 or "(none)",
                 people=people_brief(
                     state, pcs, logged_minds(recent[-1] if recent else None, state, pcs)
@@ -1243,9 +1214,9 @@ class TurnPipeline:
         if action is not None and board is not None:
             action = replace(action, board=board)
         if action is not None and not self._under_way(state):  # the way there by map (D-217)
-            action = with_way(action, state, self.atlas, self.ruleset)
+            action = self._routed(action, state)
         if action is not None:
-            action = with_waters(action, state, self.atlas, self.ruleset)
+            action = self.world.ground(action, state, self.ruleset, self.atlas)
 
         who = action.actor if action is not None else acting
         plan = _Plan(actor, pressed, pcs, data, action, foes, acting, surprise, board)
@@ -1745,7 +1716,7 @@ class TurnPipeline:
         try:
             prompt = (
                 self.prompts.foe_choice.render(
-                    scene=_render_scene(state, hunting=hunting(state, self.ruleset)),
+                    scene=_render_scene(state, hunting=self.world.hunting(state, self.ruleset)),
                     question=turn.question,
                     foe=turn.name,
                     options=options,
@@ -1753,7 +1724,7 @@ class TurnPipeline:
                 )
                 if turn.question
                 else self.prompts.foe.render(
-                    scene=_render_scene(state, hunting=hunting(state, self.ruleset)),
+                    scene=_render_scene(state, hunting=self.world.hunting(state, self.ruleset)),
                     foe=turn.name,
                     targets=options,
                     waits="\n".join(f"wait:{eid}: {name}" for eid, name in turn.waits)
@@ -2410,8 +2381,7 @@ class TurnPipeline:
         brief += later_brief(recent[-1] if recent else None, self.prompts.later)
         if units := self.ruleset.clock_units():
             brief += weeks_brief(upkept - state.clock, units, self.prompts.weeks)
-        sailed = recent[-1] if recent else self.memory.opening()
-        brief += passages_brief(sailed, self.prompts.sailed)
+        brief += self.world.between(recent[-1] if recent else self.memory.opening())[1]
         # 3c. An encounter the ruleset rolled: from the setting's table or made up (D-128).
         met: list[str] = []
         if any(r is not None and r.details.get("encounter") is True for r in (resolution, *parts)):
@@ -2612,14 +2582,8 @@ class TurnPipeline:
         leads = list(dict.fromkeys([*lead_sites(new_state, self.rumors), *open_leads(new_state)]))
         brief += leads_brief(new_state, leads, self.prompts.leads)
         brief += false_brief(new_state, false_leads(new_state), self.prompts.false_leads)
-        looks = (self.prompts.hold_seen, self.prompts.hold_aboard, self.prompts.hold)
-        brief += holds_brief(new_state, self.ruleset, *looks)
-        told_now = [r.details for r in (*presses, resolution) if r is not None]
-        if any(d.get("papers") is True for d in told_now):  # D-268
-            brief += f"\n{self.prompts.papers}"
-        if any(d.get("captured") is True for d in told_now):  # D-290
-            brief += f"\n{self.prompts.captured}"
-        brief += keepsakes_text(new_state, self.ruleset, self.prompts.keepsakes)
+        done = [r.details for r in (*presses, resolution) if r is not None]
+        brief += self.world.carries(new_state, self.ruleset, done)
         if torn := map_lines(new_state):
             brief += f"\n{self.prompts.torn_maps}\n{torn}"
         if not self._under_way(new_state):  # part way along, the scene is where they set out
@@ -2778,8 +2742,8 @@ class TurnPipeline:
         brief += voices
         if isinstance(self.ruleset, Company) and (helpers := self.ruleset.company(now_json)):
             brief += "\n\n" + Template(self.prompts.company).safe_substitute(who=helpers)
-        # The weather: the ship's own when the party has one at sea, else the land's (D-285).
-        words = ship_weather(self.ruleset, new_state, self.atlas, self.campaign_seed)
+        # The weather: the rules' own where they give one, else the land's (D-285).
+        words = self.world.sky(new_state, self.ruleset, self.atlas, self.campaign_seed)
         if not words:
             turned = sky_deltas(new_state, clock_units, dice)
             new_state = _apply_scene(self.ruleset, new_state, turned, turn, laid, dropped)
@@ -2814,7 +2778,7 @@ class TurnPipeline:
                 world,
                 self._board_text(new_state),
                 opening=new_state.turn == 1,
-                hunting=hunting(new_state, self.ruleset),
+                hunting=self.world.hunting(new_state, self.ruleset),
             ),
             "brief": brief,
             "people": people_brief(new_state, pcs_now, minds, sheets=not apart) or "(none)",
@@ -2842,7 +2806,7 @@ class TurnPipeline:
             scene=_render_scene(
                 new_state,
                 opening=new_state.turn == 1,
-                hunting=hunting(new_state, self.ruleset),
+                hunting=self.world.hunting(new_state, self.ruleset),
             ),
             clock=clock_text(new_state.clock, self.ruleset.clock_units()),
             entities=json.dumps(
@@ -2861,19 +2825,11 @@ class TurnPipeline:
             offered["named_finds"] = NAMED_SCHEMA
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + naming}
-        # What a ship in sight or a captured one carries, until someone has said (D-268).
-        if cargo := holds_report(new_state, self.ruleset, self.prompts.hold_report):
-            offered[CARGO] = CARGO_SCHEMA
+        own_text, own_fields = self.world.reports(new_state, self.ruleset)
+        if own_text:  # what the game's own world has to hear (D-383)
+            offered.update(own_fields)
             last = extractor_messages[-1]
-            extractor_messages[-1] = {**last, "content": last["content"] + cargo}
-        if own := keepsakes_text(new_state, self.ruleset, self.prompts.keepsakes_report):
-            offered[KEEPSAKES] = KEEPSAKES_SCHEMA
-            last = extractor_messages[-1]
-            extractor_messages[-1] = {**last, "content": last["content"] + own}
-        if hunted := pursuers_text(new_state, self.ruleset, self.prompts.let_go):
-            offered[LET_GO] = LET_GO_SCHEMA
-            last = extractor_messages[-1]
-            extractor_messages[-1] = {**last, "content": last["content"] + hunted}
+            extractor_messages[-1] = {**last, "content": last["content"] + own_text}
         if law_open(new_state, self.ruleset):  # the law is here, or a fine is owed (D-143)
             offered["law"] = LAW_SCHEMA
             last = extractor_messages[-1]
@@ -2933,12 +2889,17 @@ class TurnPipeline:
         # The tool schema is the same every turn so the cached prompt holds (D-150); the
         # message says which optional fields are open, and code drops the rest.
         last = extractor_messages[-1]
-        extractor_messages[-1] = {**last, "content": last["content"] + _open_fields(offered)}
-        schema = EXTRACTOR_TOOL
+        extractor_messages[-1] = {
+            **last,
+            "content": last["content"] + _open_fields(offered, self.world.fields),
+        }
+        schema = extractor_tool(self.world.fields)
         extraction = self._call("extractor", extractor_messages, calls, json_schema=schema)
         extracted: list[StateDelta] = laid
         past_goals: list[StateDelta] = []  # a group's replaced goals (D-080)
-        output = _only_offered(_extractor_output(extraction.text, dropped), offered)
+        output = _only_offered(
+            _extractor_output(extraction.text, dropped), offered, self.world.fields
+        )
         facts_saved = 0
         proposals = _proposals(output, dropped)
         # Overused names become rarer, in the record and the narration alike (#232).
@@ -3105,12 +3066,9 @@ class TurnPipeline:
         standing = group_deltas(acted, new_state, belonged, start)
         # Companions join by agreement and walk the reaction ladder (D-067).
         bonds, bad_bonds = companion_deltas(output, apply_deltas(new_state, felt), pcs)
-        # What the beaten had on them, named before anyone takes it (D-291).
-        own, bad_own = keepsake_deltas(output, new_state, self.ruleset)
-        # Ships that hunted the party and gave up on it in the story (D-298).
-        freed, bad_freed = let_go_deltas(output, new_state, self.ruleset)
-        dropped += [DroppedDelta(row, reason) for row, reason in [*bad_own, *bad_freed]]
-        new_state = _apply_scene(self.ruleset, new_state, [*own, *freed], turn, extracted, dropped)
+        # What the game's own world heard, before anyone takes a thing (D-291, D-383).
+        at = self._moment(turn, dice, calls, extracted, dropped)
+        new_state = self.world.told(new_state, at, output)
         # Items change hands only through code (D-055, issue #271).
         units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
         spent = spent_by_rules(start, new_state, self._gear(start), self._gear(new_state))
@@ -3259,10 +3217,6 @@ class TurnPipeline:
         named, bad_named = named_deltas(output, new_state, pcs, self.ruleset, seen)
         dropped += [DroppedDelta(row, reason) for row, reason in bad_named]
         new_state = _apply_scene(self.ruleset, new_state, named, turn, extracted, dropped)
-
-        laden, bad_cargo = cargo_deltas(output, new_state, self.ruleset)  # D-264
-        dropped += [DroppedDelta(row, reason) for row, reason in bad_cargo]
-        new_state = _apply_scene(self.ruleset, new_state, laden, turn, extracted, dropped)
 
         # What places say about the player, after this turn's crimes are saved (D-090).
         said, bad_said = talk_deltas(output, new_state)
@@ -3897,7 +3851,14 @@ class TurnPipeline:
             return None
         if not isinstance(meant.params.get("to"), str):
             return None  # another try at getting away, not a trip
-        return with_way(replace(meant, actor=action.actor), state, self.atlas, self.ruleset)
+        return self._routed(replace(meant, actor=action.actor), state)
+
+    def _routed(self, action: Action, state: GameState) -> Action | None:
+        """``action`` with its way over the map, by the game's own means of travel too."""
+        routed = with_route(action, state, self.atlas)
+        if routed is None:
+            return None
+        return self.world.way(routed, state, self.ruleset, self.atlas)
 
     def _dark(self, state: GameState) -> bool | None:
         return is_dark(state.clock, self.ruleset.clock_units())
@@ -4068,7 +4029,6 @@ _RUMOR_ROWS: JSON = {
 OPTIONAL_FIELDS: JSON = {
     "bond_acts": BOND_ACTS_SCHEMA,
     "named_finds": NAMED_SCHEMA,
-    CARGO: CARGO_SCHEMA,
     "law": LAW_SCHEMA,
     "plan_shown": _ID_LIST,
     "plan_heard": _ID_LIST,
@@ -4087,32 +4047,39 @@ OPTIONAL_FIELDS: JSON = {
     REPAID: REPAID_SCHEMA,
     TOLD: STAYS_SCHEMA,
 }
-EXTRACTOR_TOOL: JSON = {
-    **EXTRACTOR_OUTPUT,
-    "properties": {
-        **EXTRACTOR_OUTPUT["properties"],
-        **{name: _open_only(spec) for name, spec in OPTIONAL_FIELDS.items()},
-    },
-}
-"""The extractor's schema on every turn: one fixed tool keeps the cached system prompt valid,
-since a changed tool resets the provider's prompt cache (D-150)."""
 
 
-def _open_fields(offered: JSON) -> str:
+def extractor_tool(own: Mapping[str, JSON]) -> JSON:
+    """The extractor's schema on every turn, with the game's ``own`` fields: one fixed tool
+    keeps the cached system prompt valid, since a changed tool resets the provider's prompt
+    cache (D-150)."""
+    optional = {**OPTIONAL_FIELDS, **own}
+    return {
+        **EXTRACTOR_OUTPUT,
+        "properties": {
+            **EXTRACTOR_OUTPUT["properties"],
+            **{name: _open_only(spec) for name, spec in optional.items()},
+        },
+    }
+
+
+def _open_fields(offered: JSON, own: Mapping[str, JSON]) -> str:
     """The message's list of optional fields open this turn. A field whose schema this turn
     is narrower than the fixed tool's (allowed IDs, the rumor's text) is given in full."""
+    fixed = {**OPTIONAL_FIELDS, **own}
     lines = [
-        f"- {name}" if spec is OPTIONAL_FIELDS.get(name) else f"- {name}: {json.dumps(spec)}"
+        f"- {name}" if spec is fixed.get(name) else f"- {name}: {json.dumps(spec)}"
         for name, spec in offered.items()
     ]
     return "\n\n" + _OPEN_FIELDS.substitute(fields="\n".join(lines) or "- none")
 
 
-def _only_offered(output: Any, offered: JSON) -> Any:
+def _only_offered(output: Any, offered: JSON, own: Mapping[str, JSON]) -> Any:
     """The extractor's output without optional fields that weren't open this turn."""
     if not isinstance(output, dict):
         return output
-    return {k: v for k, v in output.items() if k not in OPTIONAL_FIELDS or k in offered}
+    fixed = {**OPTIONAL_FIELDS, **own}
+    return {k: v for k, v in output.items() if k not in fixed or k in offered}
 
 
 def replay(

@@ -15,9 +15,9 @@ from fastapi.testclient import TestClient
 from aigm.core import Entity, Event, GameState, Leg, apply_delta
 from aigm.dice import Dice
 from aigm.pipeline.items import item_deltas
-from aigm.pipeline.passages import passage_lines
 from aigm.ruleset import ITEM_WEAR, GearItem, GearPage, IntentError, Resolution, StateDelta
 from aigm.rulesets.d20_dr import D20DR, with_rules_pack
+from aigm.rulesets.d20_dr.world.passages import passage_lines
 from aigm.session import CampaignSession, TurnWaitingError, fake_providers
 from aigm.session.inventory import HeroGear, sentence_with
 from aigm.web import create_app

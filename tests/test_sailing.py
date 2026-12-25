@@ -19,13 +19,21 @@ from aigm.core import Entity, Event, GameState, apply_delta
 from aigm.core.state import Scene
 from aigm.core.terrain import Terrain, distance
 from aigm.dice import Dice
+from aigm.llm import load_fragment as engine_fragment
 from aigm.llm.fake import FakeProvider
-from aigm.llm.prompts import load_fragment
 from aigm.memory import MemoryStore
 from aigm.pipeline.apply import _apply_checked
-from aigm.pipeline.charts import here_on_map, map_brief
+from aigm.pipeline.charts import here_on_map, map_brief, with_route
 from aigm.pipeline.pace import held_days
-from aigm.pipeline.passages import (
+from aigm.pipeline.render import _render_scene
+from aigm.pipeline.stays import held_deltas
+from aigm.pipeline.turn import Providers, TurnPipeline, TurnPrompts, replay
+from aigm.ruleset import Action, IntentError, Resolution, StateDelta
+from aigm.rulesets.d20_dr import D20DR, weather, with_rules_pack
+from aigm.rulesets.d20_dr.prompts import load_fragment
+from aigm.rulesets.d20_dr.sea import _meetings
+from aigm.rulesets.d20_dr.sheet import DAY, HOUR
+from aigm.rulesets.d20_dr.world.passages import (
     berth,
     chase,
     course,
@@ -35,13 +43,6 @@ from aigm.pipeline.passages import (
     with_waters,
     with_way,
 )
-from aigm.pipeline.render import _render_scene
-from aigm.pipeline.stays import held_deltas
-from aigm.pipeline.turn import Providers, TurnPipeline, TurnPrompts, replay
-from aigm.ruleset import Action, IntentError, Resolution, StateDelta
-from aigm.rulesets.d20_dr import D20DR, weather, with_rules_pack
-from aigm.rulesets.d20_dr.sea import _meetings
-from aigm.rulesets.d20_dr.sheet import DAY, HOUR
 from aigm.session import CampaignSession, fake_providers
 from aigm.session.campaign import use_setting
 from aigm.session.sailing import Order
@@ -773,7 +774,7 @@ def test_a_ship_at_sea_has_its_spot_in_the_narrators_brief(pack: SettingPack, ru
     assert pack.atlas is not None
     found = here_on_map(state, pack.atlas)
     assert found is not None and found[2] == "gull"
-    brief = map_brief(state, pack.atlas, load_fragment("map", 1))
+    brief = map_brief(state, pack.atlas, engine_fragment("map", 1))
     assert "The party is at The Gull on The Saltreach (at sea" in brief
     assert "- Gullhaven: " in brief and "- Thorn Landing: " in brief
 
@@ -801,7 +802,7 @@ def test_a_ship_the_story_brought_into_port_lies_there(pack: SettingPack, rules:
 def test_words_set_the_course_and_no_time_passes(pack: SettingPack, rules: D20DR) -> None:
     state = _state(pack, rules)
     said = Action("sail", "ann", {"to": "Thorn Landing"})
-    action = with_way(said, state, pack.atlas, rules)
+    action = with_way(with_route(said, state, pack.atlas), state, pack.atlas, rules)
     assert action is not None and action.route is not None
     result = rules.resolve(action, state.to_json(), Dice(1))
     assert result.success and result.summary == "The Gull's course is set for Thorn Landing"
@@ -821,7 +822,7 @@ def test_a_map_without_a_chart_keeps_the_sailing_day(rules: D20DR) -> None:
     state = _state(plain, rules)
     assert helm_of(rules, state, plain.atlas) is None
     said = Action("sail", "ann", {"to": "Thorn Landing"})
-    action = with_way(said, state, plain.atlas, rules)
+    action = with_way(with_route(said, state, plain.atlas), state, plain.atlas, rules)
     assert action is not None and action.route is not None and "course" not in action.route
     result = rules.resolve(action, state.to_json(), Dice(1))
     assert result.summary == "The Gull sails for a day"

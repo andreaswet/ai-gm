@@ -11,8 +11,8 @@ from aigm.core import GameState
 from aigm.core.clock import daylight
 from aigm.core.names import entity_title
 from aigm.core.worldmap import Atlas
-from aigm.pipeline.passages import ship_weather
 from aigm.pipeline.skies import sky_now
+from aigm.pipeline.world import world_of
 from aigm.ruleset import JSON, Ruleset
 
 
@@ -22,7 +22,7 @@ def surroundings(
     """The places the party is in, the smallest first, with the light and the weather
     outdoors. ``weather`` is empty until the campaign has any."""
     units = ruleset.clock_units()
-    weather = ship_weather(ruleset, state, atlas, seed).lower()
+    weather = world_of(ruleset).sky(state, ruleset, atlas, seed).lower()
     return {
         "places": [
             {"id": place.id, "name": entity_title(place.attrs) or place.id, "scale": place.scale}

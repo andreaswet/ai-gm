@@ -17,7 +17,7 @@ prompts/            # the engine's versioned prompt templates; a game keeps its 
 ```
 
 Dependency direction: a game may import the engine, and the engine never imports or names a game; it goes through `registry` and `ruleset.py`. Games never import each other (D-383).
-Some code that only the pirate game uses still sits in the engine: holds, pursuers and passages in `pipeline/`, `session/sailing.py` and `core/decks.py`. It moves to that game step by step. Add no more of it.
+Some code that only the pirate game uses still sits in the engine: `core/decks.py` and the ship interfaces in `ruleset.py`, with the Map tab's sailing screen in `web/`. It moves to that game step by step. Add no more of it.
 A game may act at a few fixed moments of the turn, through the `World` it offers (`pipeline/world.py`): the pirate game's is `rulesets/d20_dr/world/turns.py`. Add a moment only when a game needs it. Fields that only one game reads in a setting pack are listed in that game's `PACK_FIELDS`.
 Front ends (`cli/`, later the web app) depend on `session/` and hold no game logic; `session/` never imports a front end.
 

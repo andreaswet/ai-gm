@@ -9,13 +9,16 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
-from aigm.core import GameState
+from aigm.core import Event, GameState, Leg
 from aigm.core.worldmap import Atlas
 from aigm.dice import Dice
 from aigm.llm import PromptTemplate
-from aigm.ruleset import JSON, Coming, Ruleset, StateDelta
+from aigm.ruleset import JSON, Action, Ruleset, StateDelta
+
+if TYPE_CHECKING:
+    from aigm.session.sailing import Sea
 
 
 @dataclass(frozen=True)
@@ -43,6 +46,8 @@ class World:
     built: Mapping[str, tuple[str, str]] = {}
     """Lists on a place whose rows close like a task's: the key, then what names a row and the
     word for one that is done."""
+    fields: Mapping[str, JSON] = {}
+    """The fields of :meth:`reports` that stand in the extractor's schema on every turn."""
 
     def asks(self, state: GameState, at: Moment) -> tuple[str, JSON]:
         """What the intent model is told and may answer beyond the ruleset's actions."""
@@ -75,17 +80,57 @@ class World:
         """What follows from the changes the extractor reported."""
         return []
 
-    def waits_at_sea(
-        self, state: GameState, pcs: Collection[str], day: int, day_size: int
-    ) -> tuple[JSON, Coming] | None:
-        """Who waits for the party at sea: a record for ``met_at_sea``, and what the ruleset
-        needs. It leaves the engine with the rest of sailing (issue #1230)."""
-        return None
+    def way(
+        self, action: Action, state: GameState, ruleset: Ruleset, atlas: Atlas | None
+    ) -> Action:
+        """``action``, whose route over the map is laid, by the party's own means of travel."""
+        return action
 
-    def met_at_sea(
-        self, state: GameState, found: JSON, ship: str, day: int, day_size: int, clock: int
-    ) -> list[StateDelta]:
-        return []
+    def ground(
+        self, action: Action, state: GameState, ruleset: Ruleset, atlas: Atlas | None
+    ) -> Action:
+        """``action`` with what the rules must know of the map round the party."""
+        return action
+
+    def hunting(self, state: GameState, ruleset: Ruleset) -> Collection[str]:
+        """The IDs of the places in sight that won't let the party go."""
+        return ()
+
+    def between(self, last: Event | None) -> tuple[Sequence[str], str]:
+        """What the party did between two turns: lines for the intent, and the narrator's."""
+        return (), ""
+
+    def carries(self, state: GameState, ruleset: Ruleset, done: Sequence[JSON]) -> str:
+        """What others here have on them, for the narrator. ``done`` has the details of what
+        was resolved this turn."""
+        return ""
+
+    def sky(self, state: GameState, ruleset: Ruleset, atlas: Atlas | None, seed: int) -> str:
+        """The weather where the party is, when the rules give it instead of the setting."""
+        return ""
+
+    def reports(self, state: GameState, ruleset: Ruleset) -> tuple[str, JSON]:
+        """What the extractor is asked this turn, and the fields it may answer in."""
+        return "", {}
+
+    def told(self, state: GameState, at: Moment, output: object) -> GameState:
+        """What the extractor answered to :meth:`reports`."""
+        return state
+
+    def sea(
+        self,
+        ruleset: Ruleset,
+        state: GameState,
+        atlas: Atlas | None,
+        pcs: Collection[str],
+        last: Leg | None,
+        refusal: str,
+        seed: int,
+    ) -> Sea | None:
+        """The party's ship, to sail between two turns, or ``None`` without one on a chart.
+        ``last`` is the last stretch sailed since the latest turn, and ``refusal`` a reason of
+        the session's own why it can't sail now."""
+        return None
 
 
 @runtime_checkable

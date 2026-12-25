@@ -1527,6 +1527,9 @@ class D20DR:
                 if key in changes[near]:
                     changes.set(here, key, changes[near][key])
             others.forget(changes, here, IN_SIGHT_OF, SIGHTED)
+        taken = changes[here].get("ship") or {}
+        if taken.get("broken") and changes[action.actor].get("own_ship") != here:
+            changes.set(here, "ship", {**taken, "broken": False})  # a prize has a new crew
         self._own(changes, here, self._pcs(state, action.actor), action.actor)
         name = changes.name(here)
         return Resolution(True, f"{who} takes command of {name}", deltas=changes.deltas)
@@ -1596,9 +1599,6 @@ class D20DR:
         return changes.deltas, refused
 
     def _own(self, changes: Changes, ship: str, pcs: list[str], captain: str) -> None:
-        block = changes[ship].get("ship") or {}
-        if block.get("broken") and changes[captain].get("own_ship") != ship:
-            changes.set(ship, "ship", {**block, "broken": False})  # a prize has a new crew
         for pc in pcs:
             if pc in changes:
                 changes.set(pc, "own_ship", ship)

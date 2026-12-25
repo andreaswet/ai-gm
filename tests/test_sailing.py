@@ -1066,6 +1066,8 @@ def test_whoever_plays_on_has_the_ship(game: CampaignSession, tmp_path: Path, he
     pc = game._pcs()[0]
     mara = {"kind": "character", "name": "Mara", "hp": 5, "max_hp": 5, "companion": True}
     fallen = [StateDelta("set", pc, "hp", 0), StateDelta("set", pc, "dead", True)]
+    gull = {**game._state.entities["gull"].attrs["ship"], "broken": True}
+    fallen.append(StateDelta("set", "gull", "ship", gull))
     if heir == "mara":
         fallen += [
             StateDelta("create", "mara", "", mara),
@@ -1084,6 +1086,7 @@ def test_whoever_plays_on_has_the_ship(game: CampaignSession, tmp_path: Path, he
         game.create_step(heir, "finish")
     sheet = game._state.entities[heir].attrs
     assert sheet["own_ship"] == "gull" and sheet["captain"] is True
+    assert game._state.entities["gull"].attrs["ship"] == gull  # as she was, her crew too
     assert game.history()[-1].narration.endswith(" is now captain of The Gull.")
     assert game.history()[0].actor_name == "Ann"  # her turns keep her name
     panel = game.panel()  # the ship's buttons are theirs, not only the Map tab

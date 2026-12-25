@@ -5,7 +5,7 @@
 **Builds on:** D-055 (playing on after the party has died) and D-238 (the party's own ship). For issue #1125.
 
 **Decision:** when every player character is dead, the one who plays on becomes captain of the ship the party had. This holds for a companion who takes up the tale and for a new hero.
-- **She is as she was:** where she lies, her damage, crew, cargo, prisoners and a prize in tow all stay.
+- **She is as she was:** where she lies, her damage, crew and their mood, cargo, prisoners and a prize in tow all stay.
 - **A ship on the sea bed is gone.** A party without a ship gets none.
 - **Only the ship.** What the fallen carried stays with them, and a new hero starts with their own silver and gear.
 - The story's line for the new hero says so, and undoing that turn takes the ship back too. Turns of the fallen keep their name in the story.

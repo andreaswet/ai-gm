@@ -176,7 +176,9 @@ def open_deed(
     return oldest and (oldest[1], oldest[2])
 
 
-def _ago(days: int) -> str:
+def ago(days: int) -> str:
+    if days < 2:
+        return "yesterday" if days == 1 else "today"
     if days >= 2 * 365:
         return f"about {round(days / 365)} years ago"
     return f"about {round(days / 30)} months ago" if days >= 60 else f"{days} days ago"
@@ -243,7 +245,7 @@ def return_deltas(
             else f"{entity_title(state.entities[whose].attrs) or whose}, who is dead and was "
             "close to them",
             what=memory["what"],
-            ago=_ago((state.clock - memory["at"]) // size),
+            ago=ago((state.clock - memory["at"]) // size),
         )
     elif kind != "grudge":
         why = shared_back(state, eid, dice, shared_line)

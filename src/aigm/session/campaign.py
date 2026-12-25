@@ -176,6 +176,7 @@ HIDDEN = (
     "relationship",
     "remembers",
     "shared",
+    "item_pasts",
     "knows_player",
     "companionship",
     "stays",

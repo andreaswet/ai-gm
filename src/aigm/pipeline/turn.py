@@ -231,6 +231,7 @@ from aigm.pipeline.items import (
     ITEMS,
     Beaten,
     Gear,
+    Move,
     Told,
     bookkeeping,
     carried,
@@ -298,6 +299,7 @@ from aigm.pipeline.passages import (
     with_waters,
     with_way,
 )
+from aigm.pipeline.pasts import past_deltas, pasts_brief
 from aigm.pipeline.paths import Waypoint, path_brief, path_refusal, trail_deltas
 from aigm.pipeline.people import (
     MORE_SCHEMA,
@@ -2308,6 +2310,12 @@ class TurnPipeline:
         # (D-253, D-294).
         pressed = not telling and not any(call.role == "intent" for call in calls)
         if pressed and settles(self.ruleset, state, resolution):
+            moved: list[StateDelta] = []  # where what changed hands came from (D-380)
+            pcs = new_state.pcs(self.player_id)
+            traced = past_deltas(self.ruleset, state, new_state, pcs)
+            new_state = _apply_scene(self.ruleset, new_state, traced, turn, moved, dropped)
+            if resolution is not None:
+                resolution = replace(resolution, deltas=[*resolution.deltas, *moved])
             event = Event(
                 turn=turn,
                 seed=seed,
@@ -2689,6 +2697,7 @@ class TurnPipeline:
         brief += items_brief(
             new_state, pcs_now, self._beaten(new_state), units, self._gear(new_state)
         )
+        brief += pasts_brief(new_state, pcs_now, clock_units)
         brief += finds_brief(new_state, pcs_now, self.ruleset, self.prompts.find)
         brief += clues_brief(new_state, pcs_now, self.prompts.clue)
         brief += grimoires_brief(new_state, pcs_now, self.prompts.grimoire)
@@ -3229,9 +3238,10 @@ class TurnPipeline:
         special = used_up(new_state, self.ruleset)
         seen = new_state  # where finds lay before items moved, for naming them below
         limits = [r.details["pays_most"] for r in done_now if "pays_most" in r.details]
+        hands: list[Move] = []  # each thing that changed hands, in order (D-380)
         moved, bad_items = item_deltas(
             *(output, new_state, pcs, units, spent, earned),
-            *(beaten, gear, bodies, special, got, sum(limits) if limits else None, paid_in),
+            *(beaten, gear, bodies, special, got, sum(limits) if limits else None, paid_in, hands),
         )
         unseen += [why for why in told_refusals(bad_items) if why not in stopped]
         found = found_delta(new_state, claims, bad_items)  # only pieces the party got
@@ -3395,11 +3405,12 @@ class TurnPipeline:
         )
 
         # What those who were there went through with the heroes, if it was big (D-375).
-        lived = shared_deltas(
-            *(start, told_scene, new_state, pcs, fact_in(output, extracted)),
-            (*presses, resolution, *parts),
-        )
+        fact, outcomes = fact_in(output, extracted), (*presses, resolution, *parts)
+        lived = shared_deltas(start, told_scene, new_state, pcs, fact, outcomes)
         new_state = _apply_scene(self.ruleset, new_state, lived, turn, extracted, dropped)
+        # Where the things that changed hands came from (D-380).
+        traced = past_deltas(self.ruleset, state, new_state, pcs, hands, fact)
+        new_state = _apply_scene(self.ruleset, new_state, traced, turn, extracted, dropped)
 
         # 7. Persist: entities from the validated state only, then the event
         event = Event(

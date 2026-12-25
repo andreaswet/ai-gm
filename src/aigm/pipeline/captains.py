@@ -22,7 +22,7 @@ from aigm.core import CAMPAIGN_TARGET, Entity, GameState
 from aigm.core.names import entity_title
 from aigm.dice import BACKGROUND, Dice
 from aigm.llm import load_fragment
-from aigm.pipeline.deaths import dead, died_deltas
+from aigm.pipeline.deaths import dead, died_deltas, failed_jobs
 from aigm.pipeline.errands import ERRAND
 from aigm.pipeline.extraction import HOME
 from aigm.pipeline.returns import local
@@ -381,6 +381,9 @@ def live(
         for c, r in free.items()
         if r != state.entities[c].attrs[CAPTAIN]
     ]
+    for who, captain in free.items():
+        if captain.get("gone"):
+            deltas += failed_jobs(state, who, "The giver left for good")
     for who, cause in life.died.items():
         deltas += died_deltas(state, who, cause, None)
     news = [n for n in [*record["news"], *life.news] if day - n["day"] <= NEWS_DAYS]

@@ -13,6 +13,7 @@ from aigm.dice import BACKGROUND, Dice
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, replay
+from aigm.pipeline.arrivals import arrival_deltas
 from aigm.pipeline.captains import (
     CAPTAIN,
     CAPTAINS,
@@ -25,6 +26,8 @@ from aigm.pipeline.captains import (
     new_captain,
     risen_deltas,
 )
+from aigm.pipeline.extraction import usual_here
+from aigm.pipeline.returns import LAST_DAY, candidates
 
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
 RS = registry.load("d20", SAMPLE)
@@ -262,6 +265,23 @@ def test_a_turn_lives_the_months_invents_a_newcomer_and_replays() -> None:
             player_id="pc",
         )  # fmt: skip
     assert again.state.to_json() == result.state.to_json()
+
+
+def test_a_captain_who_retires_is_met_no_more() -> None:
+    state = _years(_state(ann=_captain(ambition="rich", silver=20_000)), 0, 1)
+    ann = state.entities["ann"].attrs
+    ann |= {"knows_player": True, LAST_DAY: 0}
+    state.add(Entity("job", "job", {"title": "Oars", "giver": "ann", "status": "accepted"}))
+    state.clock = 400 * DAY
+    units = RS.clock_units()
+    row = {"arrivals": [{"label": "Ann", "id": "ann"}]}
+    assert usual_here(state, ["pc"]) == ["ann"] == candidates(state, ["pc"], units)
+    assert arrival_deltas(row, state, ["pc"])[0]
+    state = _apply(state, live(state, MONTH, (), Dice(1), LINES)[0])
+    assert state.entities["ann"].attrs[CAPTAIN]["gone"] == "retired"
+    assert usual_here(state, ["pc"]) == [] == candidates(state, ["pc"], units)
+    assert not arrival_deltas(row, state, ["pc"])[0]
+    assert state.entities["job"].attrs["status"] == "failed"
 
 
 def test_a_captain_the_story_kills_leaves_the_sea() -> None:

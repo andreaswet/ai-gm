@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Collection
 
 from aigm.core import SCENE_TARGET, GameState
-from aigm.pipeline.extraction import DroppedDelta
+from aigm.pipeline.extraction import DroppedDelta, retired
 from aigm.ruleset import StateDelta
 
 SENT_AWAY = "sent_away"
@@ -39,8 +39,11 @@ def sent_away_deltas(before: GameState, after: GameState, pcs: Collection[str]) 
 
 
 def kept_away(state: GameState, eid: str) -> bool:
-    """Whether ``eid`` was sent away by the rules from where the party now is."""
+    """Whether ``eid`` was sent away by the rules from where the party now is, or has left
+    for good."""
     entity = state.entities.get(eid)
+    if entity is not None and retired(entity.attrs):
+        return True
     place = entity.attrs.get(SENT_AWAY) if entity is not None else None
     return place is not None and place == (state.scene.location or "")
 

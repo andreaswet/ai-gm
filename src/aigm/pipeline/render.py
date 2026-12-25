@@ -23,6 +23,7 @@ from aigm.core import (
 from aigm.core.state import IN_SIGHT_OF, KIND_KEY, LOOK_ID, SIGHTED
 from aigm.llm import Message
 from aigm.memory import EntityRecord, EventRecord, RetrievedMemory
+from aigm.pipeline.extraction import retired
 from aigm.pipeline.story import capped
 from aigm.pipeline.tasks import TASKS
 from aigm.ruleset import JSON
@@ -140,6 +141,7 @@ def _render_intent_entities(state: GameState, memory: RetrievedMemory) -> str:
         and e.kind == "character"
         and e.attrs.get("home") == scene.location
         and e.attrs.get("dead") is not True
+        and not retired(e.attrs)
     ]
     ids += [r.entity.id for r in memory.scene_entities]
     ids += [h.entity.id for h in memory.hits if isinstance(h, EntityRecord)]

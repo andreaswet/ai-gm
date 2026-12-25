@@ -21,7 +21,7 @@ from collections.abc import Collection, Mapping, Sequence
 from aigm.core import CAMPAIGN_TARGET, GameState, entity_title
 from aigm.pipeline.changes import changes_text
 from aigm.pipeline.details import facts_text
-from aigm.pipeline.extraction import goal_history
+from aigm.pipeline.extraction import goal_history, retired
 from aigm.pipeline.groups import GOAL_DAY, groups, groups_text, new_group
 from aigm.pipeline.pace import OFF, pace
 from aigm.pipeline.plan import (
@@ -278,6 +278,7 @@ def _people(state: GameState, pcs: Collection[str]) -> list[str]:
         if e.kind == "character"
         and e.id not in pcs
         and e.attrs.get("dead") is not True
+        and not retired(e.attrs)
         and e.attrs.get("name")
     ][:LISTED]
 

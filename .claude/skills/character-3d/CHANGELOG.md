@@ -2,6 +2,11 @@
 
 Versions follow `major.minor.patch`: major when old recipes stop working, minor for a new method, look or limit (Andreas approves these first), patch for bug fixes. One pull request per version. To go back, revert that pull request; the approved models of every version stay in the project files under `3d-characters/benchmark/`.
 
+## 1.1.1 · 2026-12-25
+
+- Fixed: pictures closer than about half a metre showed stair-shaped dark specks where hairs or layers of cloth lie on each other. The model was fine. The studio's camera looked four kilometres deep, so its depth steps were a quarter of a millimetre. It now ends just behind the figure.
+- Labels on sheets can be read on dark pictures too.
+
 ## 1.1.0 · 2026-12-25
 
 A second way of building, for settings with painted surfaces and real light. Andreas approved it on 24 December 2026 ("Yes, use it"). The guide is `references/painted.md`, the example is the pirate captain in `characters/captain/`, and D-348 has the limits.

@@ -70,7 +70,7 @@ def sheet(rows, out, gap=6, back=(38, 40, 44), labels=None, width=None):
             if labels and labels[n][m]:
                 d = ImageDraw.Draw(page)
                 font = ImageFont.load_default(size=max(16, full // 60))
-                d.text((x + 12, y + 10), labels[n][m], fill=(20, 22, 26), font=font)
+                d.text((x + 12, y + 10), labels[n][m], fill=(20, 22, 26), font=font, stroke_width=2, stroke_fill=(225, 230, 235))
             x += i.width + gap
         y += max(i.height for i in r) + gap
     if width:

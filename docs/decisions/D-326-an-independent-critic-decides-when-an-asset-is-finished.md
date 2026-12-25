@@ -21,4 +21,4 @@ How a round goes:
 
 **Why:** A builder sees what they meant to make, and reviewers who know the earlier findings only check those. Fresh eyes on pictures the builder didn't choose find what is really there. This rules out an asset being called done by its own thread, reviews from the builder's best angle, and passing a piece because it has already been through many rounds.
 
-**Status:** accepted
+**Status:** accepted; amended by D-387 (at most three rounds for small objects)

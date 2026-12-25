@@ -359,6 +359,11 @@ def months_due(state: GameState, day: int) -> int:
     return max(0, min(MONTHS_A_TURN, day // MONTH - record["month"]))
 
 
+def busy_captains(state: GameState, with_party: Collection[str]) -> set[str]:
+    """The captains with no month of their own: with the player, on an errand or held on one."""
+    return {c for c in captains(state) if c in with_party or ERRAND in state.entities[c].attrs}
+
+
 def live(
     state: GameState, day: int, with_party: Collection[str], dice: Dice, lines: Mapping[str, str]
 ) -> tuple[list[StateDelta], bool]:
@@ -374,7 +379,7 @@ def live(
     due = months_due(state, day)
     if not due:
         return [], False
-    busy = {c for c in everyone if c in with_party or ERRAND in state.entities[c].attrs}
+    busy = busy_captains(state, with_party)
     free = {c: copy.deepcopy(r) for c, r in everyone.items() if c not in busy}
     life = _Life(free, {c: captains_name(state, c) for c in everyone}, lines, dice)
     rose, wanted = record.get("rose", record["month"] - RISE_REST), False

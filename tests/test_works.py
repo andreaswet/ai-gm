@@ -15,6 +15,7 @@ from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, replay
 from aigm.pipeline.captains import CAPTAIN, CAPTAINS, new_captain
+from aigm.pipeline.errands import ERRAND
 from aigm.pipeline.extraction import check_extracted
 from aigm.pipeline.items import item_deltas
 from aigm.pipeline.works import (
@@ -145,12 +146,15 @@ def test_paid_for_it_changes_the_place_once_and_is_news() -> None:
 def test_captains_it_suits_pay_by_themselves_once_it_has_begun() -> None:
     state = _state(purse=1)
     state.scene.present = ["pc"]
-    assert works_upkeep(state, 12, Dice(1)) == []
+    assert works_upkeep(state, 12, ["pc"], Dice(1)) == []
     state.entities["town"].attrs[WORKS][0]["gave"] = {"ann": 100}
     dice = Dice(1)
-    deltas = works_upkeep(state, 60, dice)
-    assert deltas == works_upkeep(state, 60, Dice(1))
+    deltas = works_upkeep(state, 60, ["pc"], dice)
+    assert deltas == works_upkeep(state, 60, ["pc"], Dice(1))
     assert all(r.label.startswith(BACKGROUND) for r in dice.log)
+    assert works_upkeep(state, 60, ["pc", "ann"], Dice(1)) == []
+    held = apply_delta(state, StateDelta("set", "ann", ERRAND, {"held": True}))
+    assert works_upkeep(held, 60, ["pc"], Dice(1)) == []
     after = state
     for delta in deltas:
         after = apply_delta(after, delta)

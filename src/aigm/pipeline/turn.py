@@ -3494,7 +3494,7 @@ class TurnPipeline:
         months = months_due(state, day)
         lived, wanted = live(state, day, with_party, dice, self.prompts.captains)
         state = _apply_scene(self.ruleset, state, lived, turn, laid, dropped)
-        helped = works_upkeep(state, months, dice)
+        helped = works_upkeep(state, months, with_party, dice)
         state = _apply_scene(self.ruleset, state, helped, turn, laid, dropped)
         if not wanted or self.providers.prep is None:
             return state

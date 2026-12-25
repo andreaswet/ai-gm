@@ -26,6 +26,7 @@ from aigm.pipeline.captains import (
     CAPTAINS,
     MONTH,
     TEMPERS,
+    busy_captains,
     captains,
     captains_name,
     news_delta,
@@ -247,10 +248,13 @@ def coins_moved(
     return moved
 
 
-def works_upkeep(state: GameState, months: int, dice: Dice) -> list[StateDelta]:
-    """The ``months`` the captains just lived: those a begun work suits may add silver to it."""
+def works_upkeep(
+    state: GameState, months: int, with_party: Collection[str], dice: Dice
+) -> list[StateDelta]:
+    """The ``months`` the captains just lived: those a begun work suits may add silver to it.
+    As in those months, ``with_party`` and anyone on an errand do nothing."""
     out: list[StateDelta] = []
-    last = _month(state)
+    last, busy = _month(state), busy_captains(state, with_party)
     for month in range(last - months + 1, last + 1):
         for who, captain in captains(state).items():
             home = state.entities[who].attrs.get("home")
@@ -265,7 +269,7 @@ def works_upkeep(state: GameState, months: int, dice: Dice) -> list[StateDelta]:
                 ),
                 None,
             )
-            if work is None or who in state.scene.present or captain["silver"] < 2 * LEAST:
+            if work is None or who in busy or captain["silver"] < 2 * LEAST:
                 continue
             if dice.roll(1, 6, f"{BACKGROUND}captains: paying for the town")[0] > 1:
                 continue

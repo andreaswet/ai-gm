@@ -2761,7 +2761,7 @@ class D20DR:
                 changes.notes.append(f"By surprise: {names}.")
             if ours and phase == "before":  # the party's first turn starts with the fight
                 here = panel.party_here(state, action.actor)
-                self._party_suffers(changes, here, dice, changes.clock)
+                self._party_suffers(changes, here, dice)
         attacks: list[JSON] = []
         here = panel.party_here(state, action.actor)
         ground = self.ground(changes, fight_now, here)
@@ -2811,7 +2811,7 @@ class D20DR:
                 fight_now = bouts.set_on(fight_now, changes.blows)
                 fight_now = targets.tried(fight_now, changes.tries)
                 if phase == "before":  # now it is the party's turn
-                    self._party_suffers(changes, here, dice, changes.clock)
+                    self._party_suffers(changes, here, dice)
                 if ground is not None:
                     fight_now = {**fight_now, "foes_done": True}
         if ground is not None:
@@ -2819,7 +2819,7 @@ class D20DR:
         if phase == "after" and fight_now:
             standing = [f for f in foes if self._standing(changes, f.id)]
             if standing and not going and fight_now["first"] != "foes":  # their next turn
-                self._party_suffers(changes, here, dice, changes.clock + 1)
+                self._party_suffers(changes, here, dice, later=1)
             if not standing or not going:
                 fought = [f.id for f in _roster(fight_now, foes, changes)]
                 fight_now = prizes.losses(
@@ -2866,11 +2866,14 @@ class D20DR:
         self._see(changes, ground)  # what the end of the round brings is in it too
         return changes, attacks, []
 
-    def _party_suffers(self, changes: Changes, here: list[str], dice: Dice, clock: int) -> None:
-        """The party's turn starts for all of them at once, whoever acts in it."""
+    def _party_suffers(self, changes: Changes, here: list[str], dice: Dice, later: int = 0) -> None:
+        """The party's turn starts for all of them at once, whoever acts in it. When that is
+        the next round's (``later``), what follows, such as passing out, counts from there."""
+        changes.clock += later
         for eid in dict.fromkeys((*here, *_allies(changes))):
             if eid in changes:
-                fight.suffer(self.pack, changes, eid, dice, clock, pc=eid in here)
+                fight.suffer(self.pack, changes, eid, dice, pc=eid in here)
+        changes.clock -= later
 
     def _terrify(self, changes: Changes, foes: list[Foe], here: list[str], dice: Dice) -> None:
         """Foes that terrify make every player character present test as the fight starts."""
@@ -3080,7 +3083,7 @@ class D20DR:
             options = fight.foe_attacks(changes[foe.id], self.pack)
             up = self._standing(changes, foe.id)
             if up:
-                fight.suffer(self.pack, changes, foe.id, dice, changes.clock, pc=False)
+                fight.suffer(self.pack, changes, foe.id, dice, pc=False)
                 self._see(changes, ground)
                 up = self._standing(changes, foe.id)
             if up and not self._skipping(changes[foe.id], changes.clock):

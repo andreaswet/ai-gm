@@ -11,8 +11,9 @@ from test_d20_dr_bouts import SAMPLE, Script, _attack, _state
 from test_d20_dr_bouts import _do as _put
 from test_d20_dr_ground import _state as _field
 
+from aigm.dice import Dice
 from aigm.ruleset import Action, CardPart, Foe, IntentError
-from aigm.rulesets.d20_dr import D20DR, with_rules_pack
+from aigm.rulesets.d20_dr import D20DR, sheet, with_rules_pack
 from aigm.rulesets.d20_dr.gear import read
 from aigm.session import CampaignSession, fake_providers
 
@@ -102,6 +103,26 @@ def test_an_old_wound_costs_hp_from_the_first_turn_of_a_new_fight(rs, roll):
     done = _do(state, rs.resolve_attacks(start, None, state, Script(roll), "before"))
     assert state["fight"]["first"] == ("pcs" if roll == 6 else "foes")
     assert sum("festering and loses" in n for n in done.details["notes"]) == 1
+
+
+def test_a_hero_knocked_out_as_their_turn_starts_loses_that_turn(rs):
+    """The harm comes at the end of a round but counts from the next one, which is theirs."""
+    state = _state(rs, weapon="Club", effects={"festering": 9}, hp=3, agility=20)
+    state["entities"]["mate"] = {**state["entities"]["pc"], "name": "Mate", "effects": {}}
+    state["party"], state["clock"] = ["pc", "mate"], 0
+    state["scene"]["present"].append("mate")
+    state["entities"]["foe"]["attacks"] = [{"name": "Nothing", "damage": "0"}]
+
+    class Knock(Dice):
+        """The wound takes the last 3 HP; the hero is out for a single round."""
+
+        def roll(self, count: int, sides: int, label: str = "") -> tuple[int, ...]:
+            return (3 if "festering" in label else 5 if "at 0 HP" in label else 1,) * count
+
+    done = _do(state, rs.resolve_attacks(WAIT, None, state, Knock(0)))
+    clock = sum(d.value for d in done.deltas if d.target == "@clock")
+    assert clock == 1 and sheet.is_out(state["entities"]["pc"], clock)
+    assert not sheet.is_out(state["entities"]["pc"], clock + 1)
 
 
 def test_a_burning_foe_counts_its_armor_a_tier_lower(rs):

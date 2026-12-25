@@ -263,11 +263,9 @@ def skipping(pack: RulesPack, char: JSON, clock: int) -> str | None:
     return None
 
 
-def suffer(
-    pack: RulesPack, changes: Changes, eid: str, dice: Dice, clock: int, *, pc: bool
-) -> None:
+def suffer(pack: RulesPack, changes: Changes, eid: str, dice: Dice, *, pc: bool) -> None:
     """The start of a turn: conditions that hurt take their HP (D-363)."""
-    for condition in _now(pack, changes[eid], clock):
+    for condition in _now(pack, changes[eid], changes.clock):
         if condition.hurts is None or sheet.is_dead(changes[eid]):
             continue
         name = changes.name(eid)

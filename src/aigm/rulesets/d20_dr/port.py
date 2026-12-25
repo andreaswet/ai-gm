@@ -10,7 +10,18 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from aigm.ruleset import JSON, Action, Button, IntentError, Panel
-from aigm.rulesets.d20_dr import captives, convoy, hands, hold, market, nations, ships, trade, yard
+from aigm.rulesets.d20_dr import (
+    berths,
+    captives,
+    convoy,
+    hands,
+    hold,
+    market,
+    nations,
+    ships,
+    trade,
+    yard,
+)
 from aigm.rulesets.d20_dr.pack import RulesPack
 from aigm.rulesets.d20_dr.purse import UNSHARED, Purse, purse
 from aigm.rulesets.d20_dr.sea import STORES, Sea, Upgrade
@@ -49,6 +60,8 @@ def panel(state: JSON, actor: str, pack: RulesPack) -> Panel | None:
     ship, changes = ship_here(state, actor), Changes(state)
     if ship is None or pack.sea is None or state.get("fight") or not yard.in_port(changes, ship):
         return None
+    if berths.captain(changes, ship) is not None:
+        return None  # her captain sees to all of it (D-382)
     block = ships.block(changes[ship], pack.ships)
     if block is None or block.get("sunk") or block.get("boarded"):
         return None

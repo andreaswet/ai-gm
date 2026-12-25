@@ -17,7 +17,12 @@ from test_sailing import CHARTS, _calm, _course, _sail, _state
 from aigm.core import Entity, GameState
 from aigm.core.state import IN_SIGHT_OF
 from aigm.pipeline.apply import _apply_checked
-from aigm.pipeline.captains import (
+from aigm.pipeline.deeds import REMEMBERS
+from aigm.pipeline.turn import Providers
+from aigm.rulesets.d20_dr import D20DR, with_rules_pack
+from aigm.rulesets.d20_dr.sheet import DAY
+from aigm.rulesets.d20_dr.ships import of_size
+from aigm.rulesets.d20_dr.world.captains import (
     CAPTAIN,
     CAPTAINS,
     CREW,
@@ -31,19 +36,14 @@ from aigm.pipeline.captains import (
     light,
     new_captain,
 )
-from aigm.pipeline.deeds import REMEMBERS
-from aigm.pipeline.developments import (
+from aigm.rulesets.d20_dr.world.developments import (
     AT_SEA,
     days_due,
     development_deltas,
     development_slots,
     entrance_deltas,
 )
-from aigm.pipeline.meetings import met_deltas, vessel_deltas, waiting
-from aigm.pipeline.turn import Providers
-from aigm.rulesets.d20_dr import D20DR, with_rules_pack
-from aigm.rulesets.d20_dr.sheet import DAY
-from aigm.rulesets.d20_dr.ships import of_size
+from aigm.rulesets.d20_dr.world.meetings import met_deltas, vessel_deltas, waiting
 from aigm.session import CampaignSession, fake_providers
 from aigm.session.sailing import Order
 from aigm.session.settings import SettingPack

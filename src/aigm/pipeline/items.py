@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Collection, Mapping
-from typing import Any
+from typing import Any, NamedTuple
 
 from aigm.coins import COINS, purse
 from aigm.coins import pay as _pay
@@ -226,6 +226,18 @@ def earned_by_rules(
     return out
 
 
+class Move(NamedTuple):
+    """One thing that changed hands: its name in lower case, who or what had it, who or what
+    got it, whether it was taken from the beaten, and whether it is new: not on the sheet of
+    who gave it."""
+
+    name: str
+    source: str
+    target: str
+    taken: bool = False
+    new: bool = False
+
+
 def item_deltas(
     report: object,
     state: GameState,
@@ -240,6 +252,7 @@ def item_deltas(
     got: Mapping[str, Mapping[str, int]] | None = None,
     pays_most: int | None = None,
     paid_in: Mapping[str, int] | None = None,
+    moves: list[Move] | None = None,
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
     """Code's changes from the extractor's ``items`` report, and the rejected rows with why.
 
@@ -266,7 +279,9 @@ def item_deltas(
     turn, never coins; anything else lies at a place, on a beaten foe or comes from the
     rules. ``pays_most`` limits the coins others pay on top of what the rules paid (D-292).
     ``paid_in`` is the worth of the coins someone already paid by code, whatever coins they
-    were (D-364): the same payment told in any coin counts that first."""
+    were (D-364): the same payment told in any coin counts that first.
+
+    ``moves`` gets each thing that went from one hand or place to another, in order (D-380)."""
     rows = report.get(ITEMS) if isinstance(report, dict) else None
     if rows is None:
         return [], []
@@ -307,7 +322,13 @@ def item_deltas(
     def move(source: str, target: str | None, name: str, count: int) -> str:
         """Moves ``count`` of ``name``; returns the key it had at ``source``."""
         to = None if target is None else things(target)
-        return hand_over(things(source), to, name, count)
+        key = hand_over(things(source), to, name, count)
+        went(key, source, target)
+        return key
+
+    def went(name: str, source: str, target: str | None, new: bool = False) -> None:
+        if moves is not None and target is not None:
+            moves.append(Move(name.lower(), source, target, change == "taken", new))
 
     def loot(holder: object, eid: object) -> str | None:
         """Why nothing can be taken from ``holder``, or ``None``."""
@@ -488,6 +509,8 @@ def item_deltas(
             mine = held(eid)
             key = _key(mine, name)
             mine[key] = mine.get(key, 0) + count
+            if source is not None:
+                went(key, source, eid, new=True)
         elif change == "picked up":
             if place is None or held(place).get(_key(held(place), name), 0) < count:
                 bad.append((row, Told(f"there is no {name} here to pick up")))
@@ -510,6 +533,7 @@ def item_deltas(
                     mine = held(eid)
                     key = _key(mine, key)
                     mine[key] = mine.get(key, 0) + worn_count
+                    went(key, source, eid)
                     for off in offs[:worn_count]:
                         if isinstance(off, TakenOff):
                             stripped += off.also

@@ -23,10 +23,11 @@ from aigm.core import (
 from aigm.core.state import IN_SIGHT_OF, KIND_KEY, LOOK_ID, SIGHTED
 from aigm.llm import Message
 from aigm.memory import EntityRecord, EventRecord, RetrievedMemory
+from aigm.pipeline.deeds import REMEMBERS, SHOWN
 from aigm.pipeline.extraction import retired
 from aigm.pipeline.story import capped
 from aigm.pipeline.tasks import TASKS
-from aigm.ruleset import JSON
+from aigm.ruleset import JSON, StateDelta
 
 
 def _overlay(memory: RetrievedMemory, before: GameState, after: GameState) -> RetrievedMemory:
@@ -247,10 +248,15 @@ def fact_of(event: Event) -> str | None:
         data = json.loads(text) if text is not None else None
     except (json.JSONDecodeError, RecursionError):
         return None
+    return fact_in(data, event.extracted)
+
+
+def fact_in(data: object, extracted: Sequence[StateDelta]) -> str | None:
+    """The same line from what the extractor answered, before the turn is an event."""
     line = data.get("happened") if isinstance(data, dict) else None
     if not isinstance(line, str):
         return None
-    for old, new in _renamed(data, event).items():
+    for old, new in _renamed(data, extracted).items():
         line = re.sub(rf"\b{re.escape(old)}\b", new, line)
     return capped(line, FACT_WORDS) or None
 
@@ -260,10 +266,10 @@ def _name(path: object, value: object) -> str | None:
     return name if isinstance(name, str) else None
 
 
-def _renamed(data: JSON, event: Event) -> dict[str, str]:
+def _renamed(data: JSON, extracted: Sequence[StateDelta]) -> dict[str, str]:
     """The names code swapped after the extractor wrote them (rarer names, #232): each word
     of a name the extractor proposed that the saved record holds differently."""
-    saved = {d.target: n for d in event.extracted if (n := _name(d.path, d.value))}
+    saved = {d.target: n for d in extracted if (n := _name(d.path, d.value))}
     swaps: dict[str, str] = {}
     rows = data.get("deltas")
     for row in rows if isinstance(rows, list) else []:
@@ -376,8 +382,10 @@ def _entity_line(record: EntityRecord, *, describe: bool = False) -> str:
     marked = (NAME_KEY, LABEL_KEY) if name or label else ()
     # A person's sheet is listed under them in the people brief, never here (D-070), and a
     # place's crimes only as far as who knows them (D-083).
-    hidden = (*marked, "sheet", "crimes", "fight_maps", LOOK_ID, "works")
+    hidden = (*marked, "sheet", "crimes", "fight_maps", LOOK_ID, "works", "shared", "item_pasts")
     attrs = {k: v for k, v in entity.attrs.items() if k not in hidden}
+    if isinstance(rows := attrs.get(REMEMBERS), list):
+        attrs[REMEMBERS] = rows[-SHOWN:]  # all are kept, so the list grows (D-375)
     if entity.kind == "place":
         if tasks := attrs.get(TASKS):  # what lies behind a lock is told once it is open (D-338)
             attrs[TASKS] = [{k: v for k, v in task.items() if k != "opens"} for task in tasks]

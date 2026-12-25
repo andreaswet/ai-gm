@@ -5,18 +5,20 @@ Codex reads it directly; Claude Code reads it through `CLAUDE.md`.
 
 ## What we are building
 An AI game master that runs long, coherent tabletop-style campaigns.
-The engine is **rules-agnostic**: game systems plug in as *rulesets*.
+One shared engine carries **standalone games**, each with its own rules, world, look and voice (D-383).
+All new work is for the pirate game (`d20_dr`). Dragonbane (`d20`) sleeps: it keeps working and gets bug fixes only.
 Read `docs/design/00-vision.md` and `docs/design/01-architecture.md` before your first task.
 
 ## Golden rules
 1. **Rules live in code, never in prompts.** Dice, tests, damage and stats are resolved by a ruleset in Python. The LLM narrates outcomes; it never decides them. What captains do offstage is world-building, which is the GM's: the LLM decides it, and code checks it and keeps the facts (D-372).
-2. **The core never imports a ruleset or a setting.** `src/aigm/core`, `memory`, `llm` and `pipeline` know only the `Ruleset` protocol in `src/aigm/ruleset.py` and general formats for setting content. Anything system-specific goes in `src/aigm/rulesets/<id>/`; setting names and content go in packs, never in code.
+2. **A game may use the engine; the engine never imports or names a game.** The engine is everything in `src/aigm` outside `rulesets/`. A game's home is `src/aigm/rulesets/<id>/`. There it may build whatever makes it better, its own world systems and prompts included, without a general version, and it never imports another game (D-383). Pirate-only code that is still in the engine moves out step by step; add no more of it.
 3. **All randomness is seeded and logged** through `aigm.dice.Dice`. A turn must be replayable from its seed.
 4. **The narrator cannot change state.** State changes come from ruleset resolutions or validated state deltas only.
-5. **No published material in the repo.** Rules, maps, place lists and lore from published games stay off GitHub, in packs under `AIGM_DATA_DIR`. Implement mechanics in code with your own wording. Exception (D-069): text from the Voyage add-on and the Voyage world file's prompts may be copied, with a credit line; published game content inside those files still stays in packs.
+5. **No published material in the repo.** Names and content we invent ourselves may live in a game's own code (D-383). Rules, maps, place lists and lore from published games stay off GitHub, in packs under `AIGM_DATA_DIR`. Implement mechanics in code with your own wording. Exception (D-069): text from the Voyage add-on and the Voyage world file's prompts may be copied, with a credit line; published game content inside those files still stays in packs.
 6. **LLM calls go through `aigm.llm` providers.** Never call a vendor SDK directly from game code. Tests use the fake provider — no network in tests.
 7. **Game state is kept in code.** Where the player is, who is present, names, stats and items are tracked and changed by code. A model may *propose* a change, and code checks and applies it. When a model keeps getting something wrong, fix it with a code rule or a required field, not another sentence in a prompt.
-8. **Keep the code small.** Solve today's problem, not imagined future ones. Prefer changing or deleting code to adding new layers. No new dependency, setting or module unless the issue needs it, and say why in the PR. If a PR adds more than about 500 lines of non-test code, explain why it can't be smaller.
+8. **Keep the code small.** Solve today's problem, not imagined future ones. Prefer changing or deleting code to adding new layers. No new dependency, setting or module unless the issue needs it, and say why in the PR. If a PR adds more than about 500 lines of non-test code, explain why it can't be smaller. Build a thing in the game first. Move it to the engine only when a second game being worked on needs the same thing and the move makes both simpler (D-383).
+9. **The game comes before the engine.** When the best choice for the game and the general choice differ, take the game's (D-383).
 
 ## How we collaborate (see `docs/workflow.md` for detail)
 - **Claude Code writes all code; Codex only reviews (D-061).** New issues get `agent:claude`. Open `agent:codex` issues and fixes on open Codex PRs move to Claude.
@@ -48,10 +50,12 @@ The human is not a programmer. Don't ask them to approve technical fixes.
 - Claude runs the `ui-ux` agent (`.claude/agents/ui-ux.md`) in plan mode before building a new or changed screen, and in check mode before opening a PR that changes `src/aigm/web/` or text a ruleset shows the player. The PR's "How I tested it" gives the verdict. No PR opens while it says FIX FIRST.
 - Codex reviews screen changes against the same guide.
 
-## Major 3D assets (D-324)
-- Study real references before building a major asset for the pirate game, and compare the result with them. The library, its study sheets and the list of concept art requests are in `reference-library/` in the project files.
-- Record each picture's source and licence when you add it. Never wait for a concept picture.
-- Never call your own 3D asset finished. An independent reviewer decides that (D-326).
+## 3D assets (D-324, D-386)
+- Look at real photographs or 3D scans before you design any 3D asset, plants, animals, people, clothes, hair and creatures included, and compare the result with them. Name them in the asset's notes. The library, its study sheets and the list of concept art requests are in `reference-library/` in the project files.
+- Look for textures at Poly Haven (CC0) first, and work them into the setting's own look (D-386).
+- Record the source and licence of each picture or scan when you add it. Never copy a real private person's face. Never wait for a concept picture.
+- Never call your own 3D asset finished. An independent reviewer decides that (D-326). Small props get at most three review rounds, then the builder finishes the last list alone (D-387).
+- The pirate game must run well on an affordable PC (D-384), but its graphics never get worse for that. Any change for speed or memory that could be seen needs pictures before and after, and Andreas's yes, before it is merged (D-385).
 
 ## Commands
 ```bash

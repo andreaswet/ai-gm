@@ -27,6 +27,7 @@ from aigm.pipeline.deeds import memory_lines
 from aigm.pipeline.extraction import EXTRACTOR_SCHEMA, LAST_PLACE
 from aigm.pipeline.items import ITEMS_SCHEMA
 from aigm.pipeline.jobs import JOB_SCHEMAS
+from aigm.pipeline.moments import shared_lines
 from aigm.pipeline.people import PUBLIC, SHEET, STEP, WRITTEN
 from aigm.pipeline.promises import PROMISE_SCHEMAS, promise_lines
 from aigm.pipeline.relations import ACTS_SCHEMA, FIRST_MEETINGS, relationship, step
@@ -233,6 +234,7 @@ def people_brief(
         if (rel := relationship(state, eid)) is not None:
             lines.append(f"  - feels toward the player: {step(rel['score'])}")
         lines += [f"  - {line}" for line in memory_lines(state, eid)]
+        lines += [f"  - {line}" for line in shared_lines(state, eid)]
         if (line := companion_line(state, eid)) is not None:
             lines.append(f"  - {line}")
         if (line := stay_line(state, eid)) is not None:

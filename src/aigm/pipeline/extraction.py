@@ -80,6 +80,7 @@ CODE_ONLY = (
     "knows_player",
     "relationship",
     "remembers",
+    "shared",  # what they went through with the heroes (D-375)
     "companion",
     "companionship",
     "stays",
@@ -88,6 +89,7 @@ CODE_ONLY = (
     "past_goals",
     "crimes",
     "borrowed",
+    "item_pasts",  # where things came from (D-380)
     "believes",
     "past_wants",
     "talk",
@@ -693,7 +695,9 @@ EXTRACTOR_SHEET = ("wants", "secret", "step")
 
 
 def _for_extractor(record: JSON) -> JSON:
-    shown = {k: v for k, v in record.items() if k not in ("position", LOOK_ID, "works", "captain")}
+    # Memories grow with the campaign, and the extractor has no use for them (D-375).
+    left_out = ("position", LOOK_ID, "works", "captain", "remembers", "shared", "item_pasts")
+    shown = {k: v for k, v in record.items() if k not in left_out}
     sheet = shown.get("sheet")
     if isinstance(sheet, dict):
         shown["sheet"] = {k: sheet[k] for k in EXTRACTOR_SHEET if k in sheet}

@@ -12,11 +12,13 @@ src/aigm/
   pipeline/         # the turn loop
   session/          # game API for front ends: open/create, play turns, history (D-012)
   cli/              # terminal front end over session/
-  rulesets/<id>/    # one package per game system
-prompts/            # versioned prompt templates
+  rulesets/<id>/    # the home of one game: its rules, world systems and prompts (D-383)
+prompts/            # the engine's versioned prompt templates; a game keeps its own in its folder
 ```
 
-Dependency direction: `rulesets → ruleset.py ← core/memory/llm/pipeline`. Nothing outside `rulesets/` imports a specific ruleset; it goes through `registry`.
+Dependency direction: a game may import the engine, and the engine never imports or names a game; it goes through `registry` and `ruleset.py`. Games never import each other (D-383).
+The engine still holds a little that only the pirate game uses: the interfaces a campaign needs for the party's ship (`Sails`, `CargoHolds`), the nations in `core/standing.py`, the attribute names the extractor must not see, and the pirate screens in `web/`. It moves when work touches it anyway. Add no more of it; `tests/test_world.py` fails when the engine's Python, the web screens aside, imports or names a game.
+A game may act at a few fixed moments of the turn, through the `World` it offers (`pipeline/world.py`): the pirate game's is `rulesets/d20_dr/world/turns.py`. Add a moment only when a game needs it. Fields that only one game reads in a setting pack are listed in that game's `PACK_FIELDS`.
 Front ends (`cli/`, later the web app) depend on `session/` and hold no game logic; `session/` never imports a front end.
 
 ## The turn pipeline

@@ -13,10 +13,11 @@ from aigm.core import Entity, GameState, Scene, apply_delta
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, replay
-from aigm.pipeline.captains import CAPTAIN, CAPTAINS, new_captain
 from aigm.pipeline.extraction import check_extracted
 from aigm.pipeline.items import item_deltas
-from aigm.pipeline.works import (
+from aigm.ruleset import StateDelta
+from aigm.rulesets.d20_dr.world.captains import CAPTAIN, CAPTAINS, new_captain
+from aigm.rulesets.d20_dr.world.works import (
     PLAYER,
     WORKS,
     open_works,
@@ -27,7 +28,6 @@ from aigm.pipeline.works import (
     works_lines,
     works_problem,
 )
-from aigm.ruleset import StateDelta
 
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "d20_dr-sample"
 RS = registry.load("d20_dr", SAMPLE)
@@ -152,19 +152,10 @@ def test_a_pack_s_works_are_checked() -> None:
     assert works_problem([QUAY, QUAY]) and works_problem([]) and works_problem("no")
 
 
-@pytest.mark.parametrize(
-    ("ruleset", "coins", "coin", "give"),
-    [
-        (RS, {"silver": 2000}, "silver", 100),
-        (D20, {"crown": 20}, "penny", 100),
-        (D20, {"crown": 20}, "penny", 101),  # crowns are broken, and small change comes back
-    ],
-)
-def test_a_turn_pays_once_and_replays(ruleset, coins: dict, coin: str, give: int) -> None:
-    units = ruleset.coin_units()
+def test_a_turn_pays_once_and_replays() -> None:
+    units, coin, give = UNITS, "silver", 100
     state = _state()
-    state.entities["pc"].attrs["coins"] = coins
-    state.clock = 5 * 30 * ruleset.clock_units()[-1].size
+    state.clock = 5 * 30 * RS.clock_units()[-1].size
     before = GameState.from_json(json.loads(json.dumps(state.to_json())))
     intent = {"kind": "freeform", "work": {"id": "quay", "give": give, "ask": "ann"}}
     # The extractor sees the same silver change hands; it isn't taken twice. What Ann gives
@@ -180,14 +171,14 @@ def test_a_turn_pays_once_and_replays(ruleset, coins: dict, coin: str, give: int
             narrator,
             FakeProvider([Completion(json.dumps({"deltas": [], "items": rows}), USAGE)]),
         )
-        pipeline = TurnPipeline(ruleset, providers, memory, TurnPrompts.load(), "pc")
+        pipeline = TurnPipeline(RS, providers, memory, TurnPrompts.load(), "pc")
         result = pipeline.run("I pay 100 silver for the quay and ask Ann to help.", state, 1)
     assert worth(result.state.entities["pc"].attrs["coins"], units) == 2000 - give + 9
     assert _work(result.state)["gave"] == {PLAYER: give, "ann": 200}
     assert "Ann agrees to pay" in str(narrator.calls)
     with MemoryStore(":memory:") as scratch:
         again = replay(
-            result.event, before, ruleset=ruleset, memory=scratch, prompts=TurnPrompts.load(),
+            result.event, before, ruleset=RS, memory=scratch, prompts=TurnPrompts.load(),
             player_id="pc",
         )  # fmt: skip
     assert again.state.to_json() == result.state.to_json()

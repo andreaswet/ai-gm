@@ -12,6 +12,9 @@ The first standalone `---` line divides the Markdown into system instructions
 and the user message. Use `$slot` for substitutions in the user message and
 `$$` for a literal dollar sign in the user message.
 
+A game keeps the prompts that only it uses beside its code, such as
+`src/aigm/rulesets/d20_dr/prompts/` (D-383).
+
 Only the version each role loads is kept; git has the history of earlier ones
 (D-034). Add a new version instead of editing a prompt in place (D-009).
 
@@ -39,20 +42,10 @@ Only the version each role loads is kept; git has the history of earlier ones
 | `spark_examples` v1 | `rows` (a few rows sampled from the pack's `[sparks]` example tables). Follows `sparks` when the pack names examples; never rolled (D-225). |
 | `false_leads` v1 | none. A fragment: code adds it to the narrator's brief with the made sites whose promise code rolled false, in secret, one time in six (D-217). |
 | `torn_maps` v1 | none. A fragment: code adds it to the narrator's brief before one line for each treasure map with pieces missing: the place and the pieces the party holds (D-257). |
-| `hold` v2 | `name`, `kind`, `slots` (the captured ship, its type and how many of its cargo slots are full). A fragment: code adds it to the narrator's brief while a captured ship lies at the party's side and nobody has said what it carries (D-264). v2: code may know how full she is (D-268). |
-| `hold_seen` v1 | `name`, `kind`, `rides` (how deep she lies), `goods` (what she carries, once picked). A fragment: code adds it to the narrator's brief for each ship in sight with a hold; the goods stay a secret that may be hinted at (D-268). |
-| `hold_aboard` v1 | `name`, `kind`, `goods`. A fragment: code adds it to the narrator's brief while a captured ship whose cargo is known lies at the party's side (D-268). |
-| `hold_report` v2 | `ships` (each ship whose goods are still to pick, with its slots and what its kind tends to carry). A fragment: code adds it to the extractor's message, with a `cargo_found` field and the ruleset's list of trade goods; the ruleset checks the goods against the list and the ship's slots and refuses people as goods (D-264, D-268). v2: ships in sight too, and several at once. |
-| `papers` v1 | none. A fragment: code adds it to the narrator's brief on the turn a captain's cabin is searched; it asks for what the document there says (D-268). |
-| `captured` v1 | none. A fragment: code adds it to the narrator's brief on the turn the party takes a beaten ship's crew prisoner (D-290). |
-| `keepsakes` v1 | `who` (each beaten person here with a personal item that has no name yet). A fragment: code adds it to the narrator's brief once the fight is over (D-291). |
-| `keepsakes_report` v1 | `who`. A fragment: code adds it to the extractor's message for the same people, with a `keepsakes` field; the ruleset refuses money, gear, relics, powers and people (D-291). |
-| `let_go` v1 | `ships`. A fragment: code adds it to the extractor's message while ships that hunt the party lie alongside, with a `let_go` field; the ruleset takes only those (D-298). |
 | `piece` v1 | `count`, `item` (the goal's piece). A fragment, not a template: code fills it and adds it to the narrator's resolution brief when the party is at a site where code hid a piece not yet taken (D-127). |
 | `find` v1 | `item` (the special find's name in the items list), `what` (its category and what code knows of it). A fragment: code adds it to the narrator's brief while a special find the party can see has no name yet (D-134). |
 | `named` v1 | `finds` (each special find here without a name, with what is still open). A fragment: code adds it to the extractor's message, with the `named_finds` field, while such a find is here (D-134). |
 | `shut` v1 | `places` (each gated place the party can't enter yet, with what opens it). A fragment, not a template: code adds it to the narrator's resolution brief while any gated place is shut (D-127). |
-| `sailed` v3 | `lines` (what the party sailed since the last turn, one line a passage, with what was met). A fragment: code adds it to the narrator's brief when the ship sailed on the Map tab between two turns (D-238). |
 | `repay` v1 | `name`, `id`, `what` (the deed they remember), `how` (a good turn or a wrong). A fragment: code adds it to the narrator's brief while someone present has an unpaid memory at least five turns old; the extractor's `repaid` closes it (D-273). |
 | `voices` v1 | `name`, `other` (companions present). One line for each case: `asked` (the player turned to them), `turn` (whose turn it is to speak) and the small moments `joke`, `complaint`, `mind` and `squabble`. A fragment: code picks one line for the narrator's brief (D-274). |
 | `undone` v1 | `quote` (the story's words that show a failed roll achieved, quoted by the extractor and checked by code). A fragment: it stands among what code refused last turn (`refused`), so the narrator sets it right once (D-272). |
@@ -77,6 +70,7 @@ Only the version each role loads is kept; git has the history of earlier ones
 | `task` v1 | none. A fragment: code adds it to the intent message, with the open tasks at the party's place and a `task` field, while a setting place has an open task; the ruleset then rolls the task's own roll and code counts the try and charges its cost (D-145). |
 | `tell` v1 | `what` (what the trap lies on). A fragment: code adds it to the narrator's brief on the turn a trap's tell is first shown; the trap springs only on a later turn (D-196). |
 | `threat_sign` v1 | none. A fragment: code adds it to a threat's line in the narrator's brief on the turn the threat stands one step from striking (D-196). |
+| `shared_back` v1 | `what` (what they went through together). A fragment: added to the line about an old acquaintance who comes back without a deed to settle (D-375). |
 | `foes_near` v1 | `places` (the places where foes wait). A fragment: code adds it to the narrator's brief while a setting's foes wait unmet in a place next to the party's or inside it (D-196). |
 | `risen` v1 | `names` (who got up). A fragment: code adds it to the narrator's brief when the dead of a cursed region rise before the party (D-336). |
 | `dead_here` v1 | `names` (who died). A fragment: code adds it to the narrator's brief while the party is at the home of someone dead (D-343). |

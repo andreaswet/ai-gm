@@ -15,7 +15,6 @@ from test_d20_dr_seafight import _state as _at_sea
 from aigm import registry
 from aigm.core import GameState
 from aigm.core.board import Board, BoardError, floor_of, parse_board, path, square_name
-from aigm.core.decks import PLANK, Decks, Lashed, Ship, lash, man, on_theirs, parse_decks
 from aigm.core.delta import apply_delta
 from aigm.core.hexes import hex_name, neighbour
 from aigm.core.mapmaker import squares, walked
@@ -26,6 +25,7 @@ from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, TurnResult
 from aigm.pipeline.battlefields import FIGHT_MAPS, kept_maps
 from aigm.ruleset import Action, Foe
 from aigm.rulesets.d20_dr import defeat, hands, prizes, seafight
+from aigm.rulesets.d20_dr.decks import PLANK, Decks, Lashed, Ship, lash, man, on_theirs, parse_decks
 from aigm.rulesets.d20_dr.sheet import Changes
 from aigm.session.settings import SettingPackError, load_setting_pack
 
@@ -43,7 +43,7 @@ def _pair(ours: str = "cog", theirs: str = "warship", worn: int = 0, **lies: boo
 
 
 def _map(pair: Lashed, seed: int = 1, sides: tuple[int, int] = (2, 5)) -> Board:
-    board = lash(PACK.decks, pair, sides, WAYS, Dice(seed))
+    board = lash(PACK.own["decks"], pair, sides, WAYS, Dice(seed))
     assert board is not None
     return board
 
@@ -242,7 +242,7 @@ def _play(state: GameState, intent: dict, seed: int, decks: bool = True) -> Turn
     )
     with MemoryStore(":memory:") as memory:
         pipeline = TurnPipeline(RS, providers, memory, TurnPrompts.load(), "ann")
-        pipeline.decks = PACK.decks if decks else None
+        pipeline.own = PACK.own if decks else {}
         result = pipeline.run("At them!", state, seed)
     assert isinstance(result, TurnResult)
     return result
@@ -269,7 +269,7 @@ def test_a_ship_without_a_plan_borrows_the_deck_of_the_likest():
     held = prizes.lashed(changes, before, "ann", boats)
     assert held is not None
     boat = prizes.ships_of(held, changes, before, boats).theirs
-    assert boat.like == () and PACK.decks.plan(boat) is None
+    assert boat.like == () and PACK.own["decks"].plan(boat) is None
 
 
 def test_a_boarding_starts_on_the_joined_map():
@@ -280,7 +280,7 @@ def test_a_boarding_starts_on_the_joined_map():
     board, pair = Board.from_json(fight["board"]), RS.lashed_ships(before.to_json(), "ann")
     assert board.place == "raven" and board.name == "The Gull and The Raven, lashed together"
     assert pair.theirs.worn == 75
-    assert any(t.name in PACK.decks.debris for t in board.objects.values())
+    assert any(t.name in PACK.own["decks"].debris for t in board.objects.values())
     for pc in ("ann", "bo"):
         spot = tuple(fight["board"]["at"][pc])
         assert on_theirs(board, spot, pair) is False, square_name(spot)

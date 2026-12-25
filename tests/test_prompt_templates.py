@@ -5,6 +5,7 @@ import pytest
 
 from aigm.llm import load_prompt
 from aigm.pipeline import TurnPrompts
+from aigm.rulesets.d20_dr import prompts as pirate
 
 SNAPSHOTS = Path(__file__).with_name("snapshots")
 SCENE = "Mira stands at the toll gate."
@@ -123,6 +124,8 @@ SNAPSHOT_CASES = [
             "player_facts": "- wren (Wren): Wren's father drowned in the mill race.",
         },
     ),
+]
+PIRATE_CASES = [
     (
         "captain",
         2,
@@ -156,6 +159,7 @@ SNAPSHOT_CASES = [
         },
     ),
 ]
+"""The pirate game's own prompts (D-383)."""
 
 
 def test_only_the_loaded_prompt_versions_are_kept() -> None:
@@ -171,13 +175,6 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "sheet_more.v3.md",
         "summary.v1.md",
         "prep.v8.md",
-        "captain.v2.md",
-        "captains.v1.md",
-        "developments.v1.md",
-        "crown.v1.md",
-        "crowns.v1.md",
-        "work.v1.md",
-        "works.v1.md",
         "changed.v1.md",
         "round.v2.md",
         "business.v1.md",
@@ -200,15 +197,6 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "false_leads.v1.md",
         "sparks.v2.md",
         "torn_maps.v1.md",
-        "hold.v2.md",
-        "hold_seen.v1.md",
-        "hold_aboard.v1.md",
-        "hold_report.v2.md",
-        "papers.v1.md",
-        "captured.v1.md",
-        "keepsakes.v1.md",
-        "keepsakes_report.v1.md",
-        "let_go.v1.md",
         "spark_examples.v1.md",
         "piece.v1.md",
         "shut.v1.md",
@@ -253,13 +241,13 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "later.v1.md",
         "weeks.v1.md",
         "refused.v1.md",
-        "sailed.v4.md",
         "ruled.v1.md",
         "habit.v1.md",
         "errand_twists.v1.md",
         "unread.v1.md",
         "repay.v1.md",
         "deed_back.v1.md",
+        "shared_back.v1.md",
         "voices.v1.md",
         "undone.v1.md",
         "undone_report.v1.md",
@@ -271,9 +259,38 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
     )
 
 
-@pytest.mark.parametrize(("name", "version", "slots"), SNAPSHOT_CASES)
-def test_rendered_prompt_snapshot(name: str, version: int, slots: dict[str, str]) -> None:
-    system, *users = load_prompt(name, version).render(**slots)
+def test_only_the_pirate_prompt_versions_that_are_loaded_are_kept() -> None:
+    kept = {path.name for path in Path(pirate.__file__).parent.glob("*.v*.md")}
+    assert kept == {
+        "captain.v2.md",
+        "captains.v1.md",
+        "developments.v1.md",
+        "crown.v1.md",
+        "crowns.v1.md",
+        "serve.v1.md",
+        "service.v1.md",
+        "work.v1.md",
+        "works.v1.md",
+        "sailed.v4.md",
+        "hold.v2.md",
+        "hold_seen.v1.md",
+        "hold_aboard.v1.md",
+        "hold_report.v2.md",
+        "papers.v1.md",
+        "captured.v1.md",
+        "keepsakes.v1.md",
+        "keepsakes_report.v1.md",
+        "let_go.v1.md",
+    }
+
+
+@pytest.mark.parametrize(
+    ("load", "name", "version", "slots"),
+    [(load_prompt, *case) for case in SNAPSHOT_CASES]
+    + [(pirate.load_prompt, *case) for case in PIRATE_CASES],
+)
+def test_rendered_prompt_snapshot(load, name: str, version: int, slots: dict[str, str]) -> None:
+    system, *users = load(name, version).render(**slots)
     assert [m["role"] for m in (system, *users)] == ["system"] + ["user"] * len(users)
     user = "\n\n=== cache ===\n\n".join(m["content"] for m in users)
     rendered = f"{system['content']}\n\n---\n\n{user}\n"

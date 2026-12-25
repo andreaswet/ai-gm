@@ -14,7 +14,6 @@ from aigm.dice import Dice, Roll
 
 if TYPE_CHECKING:
     from aigm.core.board import Square, Ways
-    from aigm.core.decks import Lashed
     from aigm.core.terrain import Terrain
 
 JSON = dict[str, Any]
@@ -823,16 +822,6 @@ class FightBoards(Protocol):
 
 
 @runtime_checkable
-class Boardings(Protocol):
-    """Optional: two ships lashed together, so that a fight that begins now goes on across
-    both their decks (D-261)."""
-
-    def lashed_ships(self, state: JSON, actor: str) -> Lashed | None:
-        """The two ships when ``actor`` is aboard one of them, else ``None``."""
-        ...
-
-
-@runtime_checkable
 class ItemHints(Protocol):
     """Optional: an example of how a player would use an item, for the inventory (#229)."""
 
@@ -959,20 +948,6 @@ class Loot(Protocol):
         """What ``holder`` has in hand or on, kept in the ruleset's own fields rather than
         in ``items``: each item's name with one delta per copy, each taking one off them. A
         copy that isn't as new is a :class:`TakenOff`."""
-        ...
-
-
-@runtime_checkable
-class Keepsakes(Protocol):
-    """Optional: beaten foes who now and then carry one personal thing the GM names (D-291)."""
-
-    def keepsakes(self, state: JSON) -> tuple[str, ...]:
-        """The beaten in the scene whose personal thing has no name yet."""
-        ...
-
-    def name_keepsake(self, holder: object, item: object, state: JSON) -> list[StateDelta]:
-        """Lay the thing the GM named on ``holder``. Raises :class:`IntentError` with the
-        reason when it isn't an ordinary thing, or not theirs to have."""
         ...
 
 
@@ -1251,16 +1226,6 @@ class NationRules(Protocol):
 
 
 @runtime_checkable
-class Reckoned(Protocol):
-    """Optional: what others at sea see of the party, for how captains weigh it (D-369)."""
-
-    def reckoned(self, state: JSON) -> tuple[int, float, int]:
-        """The size of the party's ship (0 for none, to 3 for a great one), how well it is
-        manned from 0 to 1, and the party's name at sea from 0 to 100."""
-        ...
-
-
-@runtime_checkable
 class Pets(Protocol):
     """Optional: characters may start with a living pet (D-243)."""
 
@@ -1269,48 +1234,9 @@ class Pets(Protocol):
         ...
 
 
-@dataclass(frozen=True)
-class Coming:
-    """Somebody with a ship of their own who meets the party at sea (D-374)."""
-
-    text: str
-    """Who and why, for the GM."""
-    size: int
-    """The size of their ship, 1 to 3, as :meth:`Reckoned.reckoned` counts it."""
-    manned: float
-    """How well it is manned, from 0 to 1."""
-    fights: bool
-    """Whether they hunt the party, or only come up with it to talk."""
-    ship: str | None = None
-    """The place ID of the ship they had when last met, or ``None``."""
-
-
-@dataclass(frozen=True)
-class Vessel:
-    """What has become of a ship met at sea, once the party is done with it (D-374)."""
-
-    manned: float
-    """How well it is manned, from 0 to 1."""
-    beaten: bool = False
-    """Whether its crew has given up."""
-    lost: str = ""
-    """``sunk``, ``taken`` (by the party) or empty."""
-
-
-@runtime_checkable
-class CaptainShips(Protocol):
-    """Optional: captains of the campaign can be met at sea in ships of their own (D-374). For
-    rules that are also :class:`Sails`."""
-
-    def sail_to(self, state: JSON, course: JSON, chart: Terrain, seed: int, until: int | None,
-                coming: Coming) -> Passage:  # fmt: skip
-        """:meth:`Sails.sail`, on which ``coming`` is what the party meets on the first day
-        that has room for it. The resolution's ``came`` is then their ship's place ID."""
-        ...
-
-    def vessel(self, state: JSON, ship: str) -> Vessel | None:
-        """That ship now, or ``None`` when there is no such ship."""
-        ...
+UNDER = "under"
+"""On a ship's place that the party sails but doesn't command: ``{"captain", "to"}``, who does
+and the place IDs they let it sail to (D-382)."""
 
 
 @dataclass(frozen=True)
@@ -1334,19 +1260,6 @@ class ShipHold:
     """Whether exactly so many are full, or at most."""
     tends: str = ""
     """What a ship like her tends to carry, for the GM."""
-
-
-@runtime_checkable
-class Pursuers(Protocol):
-    """Optional: ships that won't let the party's sail on (D-298)."""
-
-    def pursuers(self, state: JSON) -> tuple[str, ...]:
-        """The place IDs of those alongside, outside a fight."""
-        ...
-
-    def let_go(self, ship: str, state: JSON) -> list[StateDelta]:
-        """One of them gives up on the party."""
-        ...
 
 
 @runtime_checkable

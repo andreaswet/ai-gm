@@ -13,7 +13,8 @@ and away long enough, comes back, and how:
   forgotten. No fight unless the player starts one.
 
 A big deed they still remember (D-273) is why they come, however long ago it was, and it then
-counts as repaid. When the one it was done to is dead, somebody close to them takes it up.
+counts as repaid. Otherwise what they went through together may come up (D-375). When the one
+a deed was done to is dead, somebody close to them takes it up.
 
 Code moves them into the scene for a meeting, a visit or a grudge; word moves nobody. The
 narrator gets one line and only tells it.
@@ -32,6 +33,7 @@ from aigm.pipeline.deaths import dead
 from aigm.pipeline.deeds import REMEMBERS, hero_name, memories
 from aigm.pipeline.errands import ERRAND
 from aigm.pipeline.extraction import HOME, LAST_PLACE, SHEET, retired
+from aigm.pipeline.moments import shared_back
 from aigm.pipeline.promises import promises
 from aigm.pipeline.relations import relationship, step
 from aigm.ruleset import JSON, ClockUnit, StateDelta
@@ -174,7 +176,9 @@ def open_deed(
     return oldest and (oldest[1], oldest[2])
 
 
-def _ago(days: int) -> str:
+def ago(days: int) -> str:
+    if days < 2:
+        return "yesterday" if days == 1 else "today"
     if days >= 2 * 365:
         return f"about {round(days / 365)} years ago"
     return f"about {round(days / 30)} months ago" if days >= 60 else f"{days} days ago"
@@ -187,6 +191,7 @@ def return_deltas(
     dice: Dice,
     quiet: bool,
     deed_line: str,
+    shared_line: str,
 ) -> tuple[list[StateDelta], str]:
     """Today's roll for someone to come back, and the brief's line. A quiet turn waits."""
     if quiet or not return_open(state, units):
@@ -240,8 +245,10 @@ def return_deltas(
             else f"{entity_title(state.entities[whose].attrs) or whose}, who is dead and was "
             "close to them",
             what=memory["what"],
-            ago=_ago((state.clock - memory["at"]) // size),
+            ago=ago((state.clock - memory["at"]) // size),
         )
+    elif kind != "grudge":
+        why = shared_back(state, eid, dice, shared_line)
     return deltas, (
         f"\nAn old acquaintance returns (code chose this; tell it): {name}, last with the party "
         f"{apart} days ago{where}, {lines[kind]}.{why}"

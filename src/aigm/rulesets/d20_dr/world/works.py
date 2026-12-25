@@ -18,8 +18,9 @@ from string import Template
 from aigm.coins import COINS, pay, purse, worth
 from aigm.core import GameState, apply_delta
 from aigm.core.standing import NEUTRAL, standing
-from aigm.llm import load_fragment
-from aigm.pipeline.captains import (
+from aigm.ruleset import JSON, StateDelta
+from aigm.rulesets.d20_dr.prompts import load_fragment
+from aigm.rulesets.d20_dr.world.captains import (
     AMBITIONS,
     CAPTAIN,
     CAPTAINS,
@@ -27,7 +28,6 @@ from aigm.pipeline.captains import (
     captains_name,
     news_delta,
 )
-from aigm.ruleset import JSON, StateDelta
 
 WORKS = "works"
 """A place's works; code adds ``gave``, who gave how much, ``asked``, the day each captain
@@ -71,6 +71,12 @@ def works_problem(value: object) -> str | None:
     if len({row["id"] for row in value}) < len(value):
         return "two works have the same id"
     return None
+
+
+def new_works(value: object) -> tuple[list[JSON], str | None]:
+    """A pack's ``works`` as the campaign keeps them, and why they can't be used."""
+    why = works_problem(value)
+    return ([], why) if why or not isinstance(value, list) else ([dict(w) for w in value], None)
 
 
 def open_works(state: GameState) -> list[tuple[str, JSON]]:

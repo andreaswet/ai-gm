@@ -15,11 +15,11 @@ from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
-from aigm.pipeline.pursuers import hunting, let_go_deltas, pursuers_text
 from aigm.pipeline.render import _render_scene
 from aigm.ruleset import Action, IntentError
 from aigm.rulesets.d20_dr import D20DR, pursuit, with_rules_pack
 from aigm.rulesets.d20_dr.sheet import Changes
+from aigm.rulesets.d20_dr.world.pursuers import hunting, let_go_deltas, pursuers_text
 
 
 @pytest.fixture

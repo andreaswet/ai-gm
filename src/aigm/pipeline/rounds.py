@@ -13,11 +13,17 @@ from typing import Protocol
 
 from aigm.core import Event, GameState
 from aigm.core.names import display_name, entity_title
-from aigm.ruleset import FightTelling, Resolution, Ruleset
+from aigm.ruleset import JSON, FightTelling, Resolution, Ruleset
 
 
 class _Events(Protocol):
     def recent_events(self, limit: int, offset: int = 0) -> list[Event]: ...
+
+
+def fighters(fight: JSON | None) -> list[str]:
+    """Everyone in ``fight``, joiners too. Rules without a card for each fighter keep only
+    the ``foes``."""
+    return [eid for key in ("fighters", "joining", "foes") for eid in (fight or {}).get(key) or ()]
 
 
 def was_told(event: Event) -> bool:

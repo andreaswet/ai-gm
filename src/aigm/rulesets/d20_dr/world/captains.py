@@ -24,12 +24,20 @@ from aigm.core import CAMPAIGN_TARGET, GameState
 from aigm.core.names import entity_title
 from aigm.core.standing import ADJECTIVE, LETTERS, PORTS, RELATIONSHIP, WANTED, kept, nations
 from aigm.dice import BACKGROUND, Dice
-from aigm.llm import load_fragment
 from aigm.pipeline.deaths import dead
 from aigm.pipeline.errands import ERRAND
 from aigm.pipeline.extraction import HOME
 from aigm.pipeline.returns import local
-from aigm.ruleset import JSON, Coins, Reckoned, Ruleset, StateDelta
+from aigm.ruleset import (
+    JSON,
+    Coins,
+    Ruleset,
+    StateDelta,
+)
+from aigm.rulesets.d20_dr.offers import (
+    Reckoned,
+)
+from aigm.rulesets.d20_dr.prompts import load_fragment
 
 CAPTAIN = "captain"
 """The person's record, and the prompt that invents one."""
@@ -56,6 +64,8 @@ ENTRANCES = "entrances"
 VESSEL = "vessel"
 """On the captain's record: the ship the party met them in, ``{"id", "size"}``, and until the
 party is done with it ``at``, the clock when they met (D-374)."""
+SERVICE = "service"
+"""On the campaign's record: whom the party serves (D-382), see ``service``."""
 TRUSTED, HATED = 45, -35
 NEWS_KEPT = 8
 NEWS_DAYS = 20
@@ -209,10 +219,12 @@ def party_weight(state: GameState, ruleset: Ruleset, pcs: Collection[str]) -> in
 
 
 def busy_captains(state: GameState, with_party: Collection[str]) -> set[str]:
-    """The captains with no days of their own: with the player, on an errand or held on one, or
-    met at sea just now."""
+    """The captains with no days of their own: with the player, on an errand or held on one,
+    met at sea just now, or the party's own captain."""
     away = {c for c in captains(state) if ERRAND in state.entities[c].attrs}
     met = {c for c, r in captains(state).items() if "at" in r.get(VESSEL, {})}
+    served = record_of(state).get(SERVICE) or {}
+    met |= {served["captain"]} if served else set()
     return away | met | {c for c in captains(state) if c in with_party}
 
 
@@ -342,14 +354,14 @@ def in_port_deltas(state: GameState) -> list[StateDelta]:
     """A light captain of the port the player is in becomes a person who usually is there, so
     that they can be met: one at a time. Whoever is behind something the player can run into
     comes first, then whoever has most to do with those already met."""
-    here, known = state.scene.location, captains(state)
-    sea = {c: r for c, r in light(state).items() if r[HOME] == here}
+    here, known = {p.id for p in state.place_chain(state.scene.location)}, captains(state)
+    sea = {c: r for c, r in light(state).items() if r[HOME] in here}
     unmet = [
         c
         for c in known
         if "vision" not in known[c]  # the setting's own wait for nobody
         and not state.entities[c].attrs.get("knows_player")
-        and state.entities[c].attrs.get(HOME) == here
+        and state.entities[c].attrs.get(HOME) in here
     ]
     if not sea or unmet or state.fight:
         return []

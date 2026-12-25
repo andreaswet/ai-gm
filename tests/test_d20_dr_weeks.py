@@ -13,10 +13,10 @@ from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, replay
-from aigm.pipeline.captains import CAPTAIN, CAPTAINS, new_captain
 from aigm.ruleset import Action, IntentError
 from aigm.rulesets.d20_dr import yard
 from aigm.rulesets.d20_dr.sheet import DAY
+from aigm.rulesets.d20_dr.world.captains import CAPTAIN, CAPTAINS, new_captain
 
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "d20_dr-sample"
 RS = registry.load("d20_dr", SAMPLE)
@@ -127,7 +127,7 @@ def test_those_with_needs_of_their_own_see_to_them(feature: str) -> None:
 
 
 def test_a_whole_turn_lives_the_days_and_replays(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("aigm.pipeline.captains.MANY", 1)  # nobody new is wanted
+    monkeypatch.setattr("aigm.rulesets.d20_dr.world.captains.MANY", 1)  # nobody new is wanted
     state = _state()
     record, _ = new_captain({"temper": "bold", "ambition": "rich", "vision": "a market"})
     bo = {"name": "Bo", "home": "rot", "hp": 5, "max_hp": 5, CAPTAIN: record}

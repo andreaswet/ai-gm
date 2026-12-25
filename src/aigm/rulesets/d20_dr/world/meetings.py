@@ -14,7 +14,16 @@ from aigm.core import GameState
 from aigm.core.delta import apply_recorded_delta
 from aigm.core.state import IN_SIGHT_OF
 from aigm.pipeline import deeds
-from aigm.pipeline.captains import (
+from aigm.ruleset import (
+    JSON,
+    Ruleset,
+    StateDelta,
+)
+from aigm.rulesets.d20_dr.offers import (
+    CaptainShips,
+    Coming,
+)
+from aigm.rulesets.d20_dr.world.captains import (
     CAPTAIN,
     CREW,
     ENTRANCES,
@@ -26,8 +35,7 @@ from aigm.pipeline.captains import (
     lived,
     record_of,
 )
-from aigm.pipeline.developments import AT_SEA, FIGHT, come_deltas, stale
-from aigm.ruleset import JSON, CaptainShips, Coming, Ruleset, StateDelta
+from aigm.rulesets.d20_dr.world.developments import AT_SEA, FIGHT, come_deltas, stale
 
 
 def waiting(
@@ -91,7 +99,7 @@ def vessel_deltas(
             if not any(not m.get("good") and m.get("at", -1) >= vessel["at"] for m in rows):
                 new = {"what": lines[f"{lost}_deed"], "good": False}
                 new |= {"at": state.clock, "turn": state.turn}
-                out.append(StateDelta("set", eid, deeds.REMEMBERS, deeds.with_memory(rows, new)))
+                out.append(StateDelta("set", eid, deeds.REMEMBERS, [*rows, new]))
         else:
             captain["crew"] = round(now.manned * CREW[vessel["size"]])
             captain[VESSEL] = {k: v for k, v in vessel.items() if k != "at"}

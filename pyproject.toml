@@ -32,6 +32,7 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.package-data]
 "aigm.llm._prompt_data" = ["*.v*.md"]
+"aigm.rulesets.d20_dr.prompts" = ["*.v*.md"]
 "aigm.web" = ["templates/*.html", "static/**/*", "fight3d/*.gz"]
 
 [tool.ruff]

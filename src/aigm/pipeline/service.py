@@ -145,9 +145,7 @@ def _feels(state: GameState, who: str, act: str, what: str, good: bool) -> list[
     memory = {"what": what, "good": good, "at": state.clock, "turn": state.turn}
     return [
         StateDelta("set", who, RELATIONSHIP, price(rel, act, "seen")[1]),
-        StateDelta(
-            "set", who, deeds.REMEMBERS, deeds.with_memory(deeds.memories(state, who), memory)
-        ),
+        StateDelta("set", who, deeds.REMEMBERS, [*deeds.memories(state, who), memory]),
     ]
 
 

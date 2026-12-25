@@ -277,7 +277,17 @@ def test_leaving_with_nothing_open_is_a_parting(rules: D20DR, aboard: GameState)
     # They can sign on again, and it is the same ship. What is settled is not counted again.
     again, text = _do(rules, _order(after, "done"), JOIN)
     assert "takes the party on" in text and serving(again)["ship"] == ship
-    assert _kept_up(rules, again)[0].to_json() == again.to_json()
+    kept = _kept_up(rules, again)[0]
+    assert serving(kept) == serving(again) and serving(kept)["done"] == 0
+    assert REMEMBERS not in kept.entities["vex"].attrs
+
+
+def test_the_captain_forgets_nothing_of_the_heroes(rules: D20DR, aboard: GameState) -> None:  # noqa: F811
+    rows = [{"what": f"Deed {n}", "good": True, "at": 0, "turn": n} for n in range(9)]
+    aboard.entities["vex"].attrs[REMEMBERS] = rows
+    after = _kept_up(rules, _order(aboard, "done"))[0]
+    kept = after.entities["vex"].attrs[REMEMBERS]
+    assert kept[:9] == rows and "Fetch the chest" in kept[9]["what"]
 
 
 def test_walking_out_on_an_order_is_desertion(rules: D20DR, aboard: GameState) -> None:  # noqa: F811

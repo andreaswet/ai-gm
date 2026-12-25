@@ -3,7 +3,7 @@
 A place in a setting pack may list ``works``: a harbour to clear, a wall to raise. Each has a
 price in silver, the ambitions it suits and what the place looks like once it is done. The
 player may pay all of it, a part or nothing, and may ask any captain here to pay. Once someone
-has paid, the captains it suits add some by themselves over the weeks.
+has paid, captains may add some by themselves offstage (``developments``).
 The intent model only names what the player does; code moves the silver, decides each answer
 from what the captain wants, has and thinks, and gives the narrator the reason. An answer is
 never rolled, so asking twice changes nothing.
@@ -18,15 +18,11 @@ from string import Template
 from aigm.coins import COINS, pay, purse, worth
 from aigm.core import GameState, apply_delta
 from aigm.core.standing import NEUTRAL, standing
-from aigm.dice import BACKGROUND, Dice
 from aigm.llm import load_fragment
 from aigm.pipeline.captains import (
     AMBITIONS,
     CAPTAIN,
     CAPTAINS,
-    ROUND,
-    TEMPERS,
-    busy_captains,
     captains,
     captains_name,
     news_delta,
@@ -34,13 +30,13 @@ from aigm.pipeline.captains import (
 from aigm.ruleset import JSON, StateDelta
 
 WORKS = "works"
-"""A place's works; code adds ``gave``, who gave how much, ``asked``, the round each captain
+"""A place's works; code adds ``gave``, who gave how much, ``asked``, the day each captain
 last gave when asked, and the ``status``."""
 WORK = "work"
 """The intent's field."""
 PLAYER = "player"
-AGAIN = 6
-"""Rounds of days before a captain who gave can be asked again."""
+AGAIN = 18
+"""Days before a captain who gave can be asked again."""
 LEAST = 200
 """Silver below which a captain has nothing to spare."""
 WARM = 20
@@ -87,6 +83,16 @@ def open_works(state: GameState) -> list[tuple[str, JSON]]:
     ]
 
 
+def unfinished(state: GameState) -> list[tuple[str, JSON]]:
+    """Every place's works that are still to be paid for."""
+    return [
+        (e.id, w)
+        for e in sorted(state.entities.values(), key=lambda e: e.id)
+        for w in e.attrs.get(WORKS) or []
+        if w.get("status") != "done"
+    ]
+
+
 def paid(work: JSON) -> int:
     return sum(work.get("gave", {}).values())
 
@@ -129,7 +135,7 @@ def _answer(state: GameState, work: JSON, who: str) -> tuple[str, dict[str, obje
     """The line that tells what captain ``who`` says to paying for ``work``, and its words."""
     captain, score = captains(state)[who], standing(state.entities[who].attrs) or 0
     gave, mine = work.get("gave", {}), work.get("gave", {}).get(PLAYER, 0)
-    now = _lived(state)
+    now = _day(state)
     if score < NEUTRAL:
         return "distrust", {}
     if now - work.get("asked", {}).get(who, now - AGAIN) < AGAIN:
@@ -147,16 +153,16 @@ def _answer(state: GameState, work: JSON, who: str) -> tuple[str, dict[str, obje
     # A tenth of what they have, more for a cause that suits them and for a friend.
     share = 10 + 10 * (captain["ambition"] in work["suits"]) + max(0, score) // 5
     silver = min(captain["silver"] * share // 100, work["price"] - paid(work))
-    if TEMPERS[captain["temper"]][1] >= 4 and score < WARM and mine < silver:
+    if captain["temper"] in ("greedy", "cruel") and score < WARM and mine < silver:
         return "match", {"silver": silver}  # the greedy want to see the player pay as much
     return "yes", {"silver": silver}
 
 
-def _lived(state: GameState) -> int:
-    return ((state.campaign or {}).get(CAPTAINS) or {}).get("lived", 0)
+def _day(state: GameState) -> int:
+    return ((state.campaign or {}).get(CAPTAINS) or {}).get("day", 0)
 
 
-def _paid_in(
+def paid_in(
     state: GameState, place: str, wid: str, who: str, silver: int, day: int, asked: bool = False
 ) -> tuple[list[StateDelta], bool]:
     """``silver`` from ``who`` added, and the works finished once they are paid for."""
@@ -165,7 +171,7 @@ def _paid_in(
     gave = work.setdefault("gave", {})
     gave[who] = gave.get(who, 0) + silver
     if asked:
-        work.setdefault("asked", {})[who] = _lived(state)
+        work.setdefault("asked", {})[who] = _day(state)
     done = paid(work) >= work["price"]
     if done:
         work["status"] = "done"
@@ -221,7 +227,7 @@ def work_deltas(
                 if part and pay(held, unit, part, units):
                     left -= part
                     lay([StateDelta("set", eid, COINS, held)])
-            new, done = _paid_in(state, place, wid, PLAYER, give, day)
+            new, done = paid_in(state, place, wid, PLAYER, give, day)
             lay(new)
             tell("paid", silver=give)
     who = row.get("ask")
@@ -232,7 +238,7 @@ def work_deltas(
             captain = copy.deepcopy(state.entities[who].attrs[CAPTAIN])
             captain["silver"] -= words["silver"]
             lay([StateDelta("set", who, CAPTAIN, captain)])
-            new, done = _paid_in(state, place, wid, who, int(str(words["silver"])), day, True)
+            new, done = paid_in(state, place, wid, who, int(str(words["silver"])), day, True)
             lay(new)
         tell(line, name=captains_name(state, who), **words)
     if done:
@@ -251,37 +257,3 @@ def coins_moved(
         if had != has:
             moved[pc] = {u: has.get(u, 0) - had.get(u, 0) for u in units}
     return moved
-
-
-def works_upkeep(
-    state: GameState, rounds: int, with_party: Collection[str], dice: Dice
-) -> list[StateDelta]:
-    """The ``rounds`` the captains just lived: those a begun work suits may add silver to it.
-    As in those, ``with_party`` and anyone on an errand do nothing."""
-    out: list[StateDelta] = []
-    last, busy = _lived(state), busy_captains(state, with_party)
-    for count in range(last - rounds + 1, last + 1):
-        for who, captain in captains(state).items():
-            home = state.entities[who].attrs.get("home")
-            place = state.entities.get(home) if isinstance(home, str) else None
-            work = next(
-                (
-                    w
-                    for w in (place.attrs.get(WORKS) or [] if place else [])
-                    if w.get("status") != "done"
-                    and w.get("gave")
-                    and captain["ambition"] in w["suits"]
-                ),
-                None,
-            )
-            if work is None or who in busy or captain["silver"] < 2 * LEAST:
-                continue
-            if dice.roll(1, 6, f"{BACKGROUND}captains: paying for the town")[0] > 1:
-                continue
-            silver = min(captain["silver"] // 10, work["price"] - paid(work))
-            after = {**captain, "silver": captain["silver"] - silver}
-            new, _ = _paid_in(state, str(home), work["id"], who, silver, count * ROUND)
-            for delta in [StateDelta("set", who, CAPTAIN, after), *new]:
-                state = apply_delta(state, delta)
-                out.append(delta)
-    return out

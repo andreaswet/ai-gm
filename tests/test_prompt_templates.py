@@ -133,6 +133,26 @@ SNAPSHOT_CASES = [
             "story": "(just begun)",
         },
     ),
+    (
+        "developments",
+        1,
+        {
+            "days": "3",
+            "most": "3",
+            "far": "1",
+            "story": "They came by sea.",
+            "near": "- beach: Beach, a place they use",
+            "places": "beach, hills",
+            "mood": "- They are in beach.",
+            "faces": "- cook: Hob, the cook",
+            "coming": "(nobody)",
+            "world": "(no nations)",
+            "works": "(nothing)",
+            "player": '- p1: cook remembers Wren for a wrong, 100 days ago: "You burned my boat."',
+            "deeds": "(nothing yet: these are the first)",
+            "captains": "- cat: Cat, of hills",
+        },
+    ),
 ]
 
 
@@ -151,6 +171,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "prep.v8.md",
         "captain.v2.md",
         "captains.v1.md",
+        "developments.v1.md",
         "work.v1.md",
         "works.v1.md",
         "changed.v1.md",

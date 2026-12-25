@@ -451,11 +451,10 @@ description = "A stooped ferryman with tar-black hands."
 home = "east_landing"
 ```
 
-- **Captains** are people with a `[people.captain]` table (D-364, D-371). Every
-  three days of game time each does something of their own: raids, makes friends,
-  cheats, settles scores or goes under. Code rolls it, and people in their home
-  waters or in a port with a `market` pass on news of those the player has dealt
-  with. A setting with captains gets about 40 more: the AI game master names
+- **Captains** are people with a `[people.captain]` table (D-364, D-371, D-372).
+  Every three days of game time the AI game master decides what a few of them do
+  offstage, and code checks it and keeps the facts. The player meets it as a sign
+  in a place or as a captain who comes in person. A setting with captains gets about 40 more: the AI game master names
   them and gives each a home in one of the nations' ports, the places with a
   `market` or the homes of the captains here. `temper` is bold, careful,
   greedy, honourable, sly or cruel; `ambition` is first, rich, rule, free, fame
@@ -476,7 +475,7 @@ feels = { a_rival = -45 }
   the place they change (D-364). The player may pay all of the `price` in silver,
   a part or nothing, and may ask any captain who is there; code decides from
   what they want, have and think. `suits` lists the ambitions it serves, and
-  once someone has paid, those captains also pay by themselves over the weeks. When it is paid for, `done`
+  once someone has paid, captains at home there may pay by themselves. When it is paid for, `done`
   becomes the place's description and `news` is what people pass on.
 
 ```toml

@@ -101,14 +101,14 @@ from aigm.pipeline.bonds import (
 )
 from aigm.pipeline.captains import (
     CAPTAIN_SCHEMA,
+    CAPTAINS,
     captain_lines,
     captain_slots,
     captains_brief,
     in_port_deltas,
-    live,
     party_weight,
     risen_deltas,
-    rounds_due,
+    start_deltas,
 )
 from aigm.pipeline.changes import change_deltas, ending_brief, return_brief
 from aigm.pipeline.charts import here_on_map, map_brief, spot_names
@@ -133,6 +133,13 @@ from aigm.pipeline.details import (
     open_about,
     question_due,
     subject,
+)
+from aigm.pipeline.developments import (
+    DEVELOPMENTS_SCHEMA,
+    days_due,
+    development_deltas,
+    development_slots,
+    entrance_deltas,
 )
 from aigm.pipeline.endings import Ending, ending_deltas, side_story_brief, side_story_deltas
 from aigm.pipeline.errands import (
@@ -502,7 +509,6 @@ from aigm.pipeline.works import (
     work_lines,
     work_schema,
     works_lines,
-    works_upkeep,
 )
 from aigm.ruleset import (
     JSON,
@@ -670,10 +676,12 @@ class TurnPrompts:
     """Writes the next adventure (D-195)."""
     captain: PromptTemplate = field(default_factory=lambda: load_prompt("captain", 2))
     """Thinks up the light captains at sea (D-371)."""
+    developments: PromptTemplate = field(default_factory=lambda: load_prompt("developments", 1))
+    """Decides what the captains do offstage (D-372)."""
     captains: Mapping[str, str] = field(default_factory=captain_lines)
+    """What the narrator is told of captains, a line each (D-364)."""
     works: Mapping[str, str] = field(default_factory=work_lines)
     """What is said of silver paid for something built together, a line each (D-364)."""
-    """What the captains did, a line each (D-364)."""
     question: PromptTemplate = field(default_factory=lambda: load_prompt("question", 1))
     """Answers a question to the GM, outside the story (D-223)."""
     secrets: str = field(default_factory=lambda: load_fragment("secrets", 1))
@@ -2450,9 +2458,19 @@ class TurnPipeline:
             and not (foes or start.fight or new_state.fight)
         )
         stall_count, move_due = stall_counted(state, calm)
-        came_back, return_text = return_deltas(
-            new_state, new_state.pcs(self.player_id), units, dice, quiet, self.prompts.deed_back
-        )
+        came_back: list[StateDelta] = []
+        return_text = ""
+        if units and not quiet:  # a captain who set out to meet the heroes walks in (D-372)
+            now, size = plan_day(new_state, units), units[-1].size
+            enters = self.prompts.captains["enters"]
+            came_back, return_text = entrance_deltas(
+                new_state, new_state.pcs(self.player_id), now, size, enters
+            )
+        if not return_text:
+            new_state = _apply_scene(self.ruleset, new_state, came_back, turn, laid, dropped)
+            came_back, return_text = return_deltas(
+                new_state, new_state.pcs(self.player_id), units, dice, quiet, self.prompts.deed_back
+            )
         new_state = _apply_scene(self.ruleset, new_state, came_back, turn, laid, dropped)
         # A try at a task here, counted and paid by code (D-145).
         task_text = ""
@@ -3504,36 +3522,54 @@ class TurnPipeline:
         laid: list[StateDelta],
         dropped: list[DroppedDelta],
     ) -> GameState:
-        """The captains' days, and new ones the game master thinks up when many are missing
-        (D-364, D-371). A failed call is logged with no text, and the next day tries again."""
-        day = plan_day(state, self.ruleset.clock_units())
-        with_party = {*state.scene.present, *state.pcs(self.player_id)}
-        rounds = rounds_due(state, day)
-        lived, wanted = live(
-            *(state, day, with_party, dice, self.prompts.captains),
-            party=party_weight(state, self.ruleset, state.pcs(self.player_id)),
-            day_size=self.ruleset.clock_units()[-1].size,
-        )
-        state = _apply_scene(self.ruleset, state, lived, turn, laid, dropped)
-        helped = works_upkeep(state, rounds, with_party, dice)
-        state = _apply_scene(self.ruleset, state, helped, turn, laid, dropped)
+        """New captains when many are missing, or else what they did in the days that passed: at
+        most one call a turn, both by the game master (D-371, D-372). A failed call is logged
+        with no text, and the next day tries again."""
+        day, pcs = plan_day(state, self.ruleset.clock_units()), state.pcs(self.player_id)
+        begun, wanted = start_deltas(state, day)
+        deltas: list[StateDelta] = []
+        bad: list[tuple[object, str]] = []
+        if self.providers.prep is None:
+            pass
+        elif wanted:
+            state = _apply_scene(self.ruleset, state, begun, turn, laid, dropped)
+            slots = captain_slots(state, story_and_turn(self.memory, turn - 1)[0])
+            text = self._prep_text(self.prompts.captain, slots, CAPTAIN_SCHEMA, turn, calls)
+            deltas, bad = risen_deltas(text, state, day, dice)
+        elif days := days_due(state, day):
+            party = party_weight(state, self.ruleset, pcs)
+            size = self.ruleset.clock_units()[-1].size
+            story = story_and_turn(self.memory, turn - 1)[0]
+            mix = play_mix(self.memory.recent_events(MIX_TURNS))
+            slots = development_slots(state, day, days, pcs, party, size, story, mix)
+            template = self.prompts.developments
+            text = self._prep_text(template, slots, DEVELOPMENTS_SCHEMA, turn, calls)
+            deltas, bad = development_deltas(text, state, day, days, pcs)
+        else:
+            deltas = begun
+        dropped += [DroppedDelta(row, why) for row, why in bad]
+        state = _apply_scene(self.ruleset, state, deltas, turn, laid, dropped)
         in_port = in_port_deltas(state)  # somebody new to meet (D-371)
-        state = _apply_scene(self.ruleset, state, in_port, turn, laid, dropped)
-        if not wanted or self.providers.prep is None:
-            return state
-        slots = captain_slots(state, story_and_turn(self.memory, turn - 1)[0])
+        return _apply_scene(self.ruleset, state, in_port, turn, laid, dropped)
+
+    def _prep_text(
+        self,
+        template: PromptTemplate,
+        slots: Mapping[str, str],
+        schema: JSON,
+        turn: int,
+        calls: list[LLMCall],
+    ) -> str:
+        """What the prep model answers, logged; empty when the call failed."""
+        assert self.providers.prep is not None
         try:
-            completion = self.providers.prep.complete(
-                self.prompts.captain.render(**slots), json_schema=CAPTAIN_SCHEMA
-            )
+            completion = self.providers.prep.complete(template.render(**slots), json_schema=schema)
             text, u = completion.text, completion.usage
         except Exception as exc:
-            log.warning("turn %d: no new captains were written: %s", turn, exc)
+            log.warning("turn %d: nothing was written about the captains: %s", turn, exc)
             text, u = "", Usage(0, 0, 0.0)
-        calls.append(LLMCall(PREP, text, u.input_tokens, u.output_tokens, u.cost_usd))
-        risen, bad = risen_deltas(text, state, day, dice, self.prompts.captains)
-        dropped += [DroppedDelta(row, why) for row, why in bad]
-        return _apply_scene(self.ruleset, state, risen, turn, laid, dropped)
+        calls.append(LLMCall(CAPTAINS, text, u.input_tokens, u.output_tokens, u.cost_usd))
+        return text
 
     def _story(
         self, story: str, since: int, turn: int, narration: str, calls: list[LLMCall]
@@ -4202,7 +4238,10 @@ def _felt(state: GameState, eid: str) -> str | None:
 
 
 def _provider_role(role: str) -> str:
-    """The provider a role's call goes to: the GM roles use the intent model (D-045)."""
+    """The provider a role's call goes to: the GM roles use the intent model (D-045),
+    and the captains the one that prepares the plot."""
+    if role == CAPTAINS:
+        return PREP
     return "intent" if role in GM_ROLES else role
 
 

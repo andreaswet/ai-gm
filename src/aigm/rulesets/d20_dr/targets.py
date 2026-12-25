@@ -54,7 +54,7 @@ def remember(
     out = {k: v for k, v in fight.items() if k != "cast"}
     lead = {"actor": action.actor, "kind": action.kind, "success": base.success}
     lead[HURT_NOW] = base.details.get(HURT_NOW, ())
-    casts, now, felled = [], {}, {}
+    casts, blows, now, felled = [], [], {}, {}
     for done in (lead, *base.details.get("also", ())):  # in the order they acted
         if done["actor"] not in pcs:
             continue
@@ -62,8 +62,11 @@ def remember(
             casts.append(done["actor"])
         now |= {eid: done["actor"] for eid in done.get(HURT_NOW, ()) if eid in foes}
         felled |= {eid: done["actor"] for eid in done.get(HURT_NOW, ()) if eid in down}
+        if done["kind"] in MAGIC:  # an attack with a weapon is written down as it is made
+            blows += [(done["actor"], eid, False) for eid in done.get(HURT_NOW, ())]
     for foe, who in felled.items():
         out = bouts.killed(out, who, foe)
+    out = bouts.set_on(out, blows)
     if casts:
         out["cast"] = casts
     if now:

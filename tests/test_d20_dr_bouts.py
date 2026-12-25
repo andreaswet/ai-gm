@@ -121,6 +121,16 @@ def test_a_foe_an_ally_struck_is_easier_to_hit_for_one_turn(rs):
     assert _attack(rs, state, 15, 1).details["test"]["dr"] == 12
 
 
+def test_a_free_attack_in_defence_uses_up_an_allys_blow(rs):
+    helped = {"set_on": {"foe": {"mate": {"round": 2, "seen": []}}}, "first": "foes"}
+    state = _state(rs, weapon="Club", features=["jackal"], fight=helped)
+    assert _attack(rs, state, 15, 1).details["test"]["dr"] == 10
+    wait = Action("test", "pc", {}, (Foe("foe"),))
+    _do(state, rs.resolve_attacks(wait, None, state, Script(20, 11, 3), "before"))
+    assert state["entities"]["foe"]["hp"] == 27  # 11 is a hit at DR 10 only
+    assert _attack(rs, state, 15, 1).details["test"]["dr"] == 12
+
+
 def test_a_mark_shot_at_before_is_easier_and_later_hurts_more(rs):
     state = _state(rs, "other", weapon="Throwing stars", features=["patient shot"])
     first = _do(state, _attack(rs, state, 2))
@@ -164,6 +174,17 @@ def test_a_foe_brought_down_by_magic_counts_too(rs):
     assert state["entities"]["foe"]["hp"] == 0
     _do(state, rs.resolve_attacks(cast, done, state, Dice(6)))
     assert _attack(rs, state, 15, 1, target="other").player_attack.damage == 3
+
+
+def test_harmful_magic_sets_an_ally_on_too(rs):
+    state = _state(rs, weapon="Club", features=["jackal"])
+    mage = {**state["entities"]["pc"], "name": "Mage", "features": [], "spirit": 3}
+    state["entities"]["mage"] = {**mage, "class": "hexer", "_spells": {"Bone bolt": 1}}
+    state["party"] = ["pc", "mage"]
+    cast = Action("cast_spell", "mage", {"spell": "Bone bolt", "targets": ["foe"]})
+    done = _do(state, rs.resolve(cast, state, Script(6, 15, 4, 4)))
+    _do(state, rs.resolve_attacks(cast, done, state, Dice(6)))
+    assert _attack(rs, state, 15, 1).details["test"]["dr"] == 10
 
 
 def test_one_shot_loads_one_gun(rs):

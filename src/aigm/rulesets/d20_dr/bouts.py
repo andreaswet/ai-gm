@@ -63,19 +63,19 @@ def killed(fight: JSON, actor: str, foe: str) -> JSON:
 
 
 def set_on(fight: JSON, blows: Iterable[tuple[str, str, bool]]) -> JSON:
-    """The fight after ``blows``: who struck, at whom, and whether it was a shot."""
+    """The fight after ``blows``, in order: who struck, at whom, and whether it was a shot.
+    Whoever strikes has made use of the blows before it. Told again with more blows, the
+    same ones change nothing."""
     struck, now = dict(fight.get("set_on") or {}), fight.get("round", 1)
     for who, target, flew in blows:
         if flew:
             fight = shot(fight, who, target)
+        struck = {
+            foe: {
+                ally: {**s, "seen": list(dict.fromkeys([*s["seen"], who]))}
+                for ally, s in by.items()
+            }
+            for foe, by in struck.items()
+        }
         struck[target] = {**struck.get(target, {}), who: {"round": now, "seen": []}}
-    return {**fight, "set_on": struck} if struck else fight
-
-
-def seen(fight: JSON, actor: str) -> JSON:
-    """The fight once ``actor`` has attacked: the blows before it don't help them again."""
-    struck = {
-        target: {who: {**s, "seen": [*s["seen"], actor]} for who, s in blows.items()}
-        for target, blows in (fight.get("set_on") or {}).items()
-    }
     return {**fight, "set_on": struck} if struck else fight

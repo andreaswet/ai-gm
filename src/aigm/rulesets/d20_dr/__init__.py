@@ -1363,7 +1363,7 @@ class D20DR:
         if before is None:
             return
         now = ground.into(before) if ground is not None else before
-        after = bouts.set_on(bouts.seen(now, actor), [(actor, target, shot)])
+        after = bouts.set_on(now, [(actor, target, shot)])
         if felled:
             after = bouts.killed(after, actor, target)
         changes.deltas.append(StateDelta("set", "@fight", "", after))

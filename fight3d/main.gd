@@ -7,6 +7,7 @@ const Builder := preload("res://builder.gd")
 const Ground := preload("res://ground.gd")
 const Figure := preload("res://figure.gd")
 const Marks := preload("res://marks.gd")
+const Place := preload("res://place.gd")
 const PlanningCamera := preload("res://camera.gd")
 const Light := preload("res://light/light.gd")
 const Before := preload("res://light/before.gd")
@@ -22,6 +23,7 @@ var fight := {}
 var figures := {}
 var ground := Ground.new()
 var marks := Marks.new()
+var place := Place.new()
 var camera := PlanningCamera.new()
 var light: Node3D
 
@@ -51,6 +53,7 @@ var _rated := 0  # when the last speed reading was given, in milliseconds
 
 
 func _ready() -> void:
+	add_child(place)
 	add_child(ground)
 	add_child(marks)
 	add_child(camera)
@@ -186,7 +189,7 @@ func _build(now: Dictionary) -> void:
 	var text := JSON.stringify(now.map)
 	if text != _drawn:
 		_drawn = text
-		ground.build(now.map, str(now.get("setting", "")))
+		ground.build(now.map, str(now.get("setting", "")), place.show_board(now.map.id, Ground.corners(now.map)))
 
 
 ## The figure for a row of the fight data, made when it is new.

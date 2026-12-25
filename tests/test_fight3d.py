@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from fights3d import duel, stand_in
+from fights3d import duel, finished_place, stand_in
 from test_fight_data import BORG, DRAGONS, Faces, _data, _press, _state
 
 from aigm.core.board import parse_board, parse_square
@@ -322,6 +322,30 @@ def test_no_fight_no_board(site: Site) -> None:
     answer = site.send("duel", "press", page, button=WALK_TO, option="B1", shown="")
     assert str(answer.url).split("#")[0].endswith("/campaigns/duel")
     assert site.client.get("/campaigns/none/fight/3d").status_code == 404
+
+
+# --- a finished place ----------------------------------------------------------------------
+
+
+def test_a_fight_is_offered_the_smallest_place_that_has_a_model(site: Site) -> None:
+    duel(site.data, "duel", "d20", setting="forest-road")
+    assert "model" not in fight_of(site.page("/campaigns/duel/fight/3d"))
+    finished_place(site.data, "forest-road", "beech_hollow")  # the party isn't there
+    assert "model" not in fight_of(site.page("/campaigns/duel/fight/3d"))
+    wood = finished_place(site.data, "forest-road", "greenwood")
+    model = fight_of(site.page("/campaigns/duel/fight/3d"))["model"]
+    assert "/greenwood/" in model
+    road = finished_place(site.data, "forest-road", "forest_road")
+    model = fight_of(site.page("/campaigns/duel/fight/3d"))["model"]
+    assert "/forest_road/" in model
+    answer = site.client.get(model)
+    assert answer.content == road.read_bytes() and "max-age" in answer.headers["cache-control"]
+    # Another version is never answered with this one.
+    wood.write_bytes(road.read_bytes())
+    road.write_bytes(b"newer")
+    assert site.client.get(model).status_code == 404
+    assert fight_of(site.page("/campaigns/duel/fight/3d"))["model"] != model
+    assert site.client.get("/fight3d/places/../forest_road/1.zip").status_code == 404
 
 
 # --- the scene that measures the view ------------------------------------------------------

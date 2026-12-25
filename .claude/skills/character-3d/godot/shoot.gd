@@ -5,6 +5,7 @@ extends SceneTree
 const Look := preload("res://look.gd")
 
 var world: SubViewport
+var sun: DirectionalLight3D
 var cache := {}
 
 
@@ -36,7 +37,8 @@ func _load(path: String) -> Node3D:
 	return cache[path].duplicate()
 
 
-func _scene(job: Dictionary) -> void:
+## The empty stage: sky, light, floor and the place around it.
+func _stage(job: Dictionary) -> void:
 	world = SubViewport.new()
 	world.own_world_3d = true
 	world.msaa_3d = Viewport.MSAA_4X
@@ -52,13 +54,13 @@ func _scene(job: Dictionary) -> void:
 	var we := WorldEnvironment.new()
 	we.environment = env
 	world.add_child(we)
-	var sun := DirectionalLight3D.new()
+	sun = DirectionalLight3D.new()
 	world.add_child(sun)
 	sun.look_at_from_position(v3(job.get("sun"), Vector3(-2.2, 3.4, 3.0)), Vector3.ZERO)
 	sun.light_color = col(job.get("sun_colour"), Color(1.0, 0.985, 0.955))
 	sun.light_energy = job.get("sun_energy", 1.0)
 	if job.has("mood"):
-		_mood(job["mood"], sun)
+		_mood(job["mood"])
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = job.get("shadow_distance", 14.0)
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
@@ -96,6 +98,10 @@ func _scene(job: Dictionary) -> void:
 					mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 					mat.albedo_texture = mat.emission_texture
 					mat.albedo_color = Color.WHITE if mat.emission_texture else Color(1.0, 0.62, 0.2)
+
+
+func _scene(job: Dictionary) -> void:
+	_stage(job)
 	var actors := []
 	for m in job["models"]:
 		var n := _load(m["path"])
@@ -157,7 +163,7 @@ func _scene(job: Dictionary) -> void:
 
 
 ## The game's own light (light.gdshaderinc, the same file as in the game). The names are those of its moods.
-func _mood(m: Dictionary, sun: DirectionalLight3D) -> void:
+func _mood(m: Dictionary) -> void:
 	if m.has("from"):  # degrees from the front to his left, and above the horizon; otherwise the sun of the scene
 		sun.rotation = Vector3(-deg_to_rad(m["height"]), deg_to_rad(m["from"]), 0)
 	sun.light_color = col(m.get("sun"), Color.WHITE)

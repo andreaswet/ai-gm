@@ -133,6 +133,7 @@ func _scene(job: Dictionary) -> void:
 			var far := v3(c["pos"]).distance_to(v3(c["look"]))
 			var close: bool = c["ortho"] < 0.7 and far > 2.0
 			cam.near = far - 1.3 if close else 0.05
+			cam.far = far + 60.0  # the depth is cut into equal steps: over the usual four kilometres they are a quarter of a millimetre, and hairs that lie on each other flicker
 			sun.directional_shadow_max_distance = far + 1.3 if close else job.get("shadow_distance", 14.0)
 		else:
 			cam.projection = Camera3D.PROJECTION_PERSPECTIVE

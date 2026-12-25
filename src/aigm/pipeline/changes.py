@@ -22,6 +22,7 @@ from aigm.pipeline.extraction import LAST_PLACE, PAST_GOALS
 from aigm.pipeline.groups import groups
 from aigm.pipeline.plan import Plan, ended, finished, settled_moves
 from aigm.pipeline.tasks import TASKS
+from aigm.pipeline.works import WORKS
 from aigm.ruleset import StateDelta
 
 CHANGES = "changes"
@@ -67,7 +68,7 @@ def _cleared(before: GameState, after: GameState) -> list[tuple[str, str]]:
         old = before.entities.get(pid)
         if place.kind != "place" or old is None:
             continue
-        for key, label in ((TASKS, "name"), (BARRIERS, "what")):
+        for key, label in ((TASKS, "name"), (BARRIERS, "what"), (WORKS, "name")):
             was = {
                 r.get("id"): r.get("status", "open")
                 for r in old.attrs.get(key) or []
@@ -80,6 +81,7 @@ def _cleared(before: GameState, after: GameState) -> list[tuple[str, str]]:
                     and was.get(row.get("id")) == "open"
                 ):
                     word = "failed" if row.get("status") == "failed" else "cleared"
+                    word = "built" if key == WORKS else word
                     rows.append((pid, f"{word}: {row.get(label) or row.get('id')}"))
     return rows
 

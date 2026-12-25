@@ -73,6 +73,7 @@ CODE_ONLY = (
     FOE_AIM,
     "founder",
     "captain",  # a captain with a life of their own (D-364)
+    "works",  # what is being built together at a place (D-364)
     "sheet",
     "sheet_tries",
     "more_tries",
@@ -688,7 +689,7 @@ EXTRACTOR_SHEET = ("wants", "secret", "step")
 
 
 def _for_extractor(record: JSON) -> JSON:
-    shown = {k: v for k, v in record.items() if k not in ("position", LOOK_ID)}
+    shown = {k: v for k, v in record.items() if k not in ("position", LOOK_ID, "works")}
     sheet = shown.get("sheet")
     if isinstance(sheet, dict):
         shown["sheet"] = {k: sheet[k] for k in EXTRACTOR_SHEET if k in sheet}

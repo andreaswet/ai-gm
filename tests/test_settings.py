@@ -330,6 +330,19 @@ def test_a_person_may_be_a_captain(pack: Path) -> None:
         load_setting_pack(pack)
 
 
+def test_a_place_may_have_works(pack: Path) -> None:
+    manifest = pack / "setting.toml"
+    text = manifest.read_text() + '\n[[places]]\nid = "cove"\nname = "Cove"\nscale = "location"\n'
+    text += 'description = "Mud."\n[[places.works]]\nid = "quay"\nname = "a quay"\nsuits = []\n'
+    text += 'done = "Stone."\nnews = "a quay"\n'
+    manifest.write_text(text + "price = 500\n")
+    (cove,) = [p for p in load_setting_pack(pack).places if p.id == "cove"]
+    assert cove.attrs["works"][0]["price"] == 500
+    manifest.write_text(text + "price = 0\n")
+    with pytest.raises(SettingPackError, match="price"):
+        load_setting_pack(pack)
+
+
 def test_a_grown_pack_skips_places_under_a_made_up_place_with_the_same_id() -> None:
     region = Entity("saltmarch", "place", {"scale": "region"})
     town = Entity("saltgate", "place", {"scale": "location", "inside": "saltmarch"})

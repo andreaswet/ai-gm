@@ -376,7 +376,7 @@ def _entity_line(record: EntityRecord, *, describe: bool = False) -> str:
     marked = (NAME_KEY, LABEL_KEY) if name or label else ()
     # A person's sheet is listed under them in the people brief, never here (D-070), and a
     # place's crimes only as far as who knows them (D-083).
-    hidden = (*marked, "sheet", "crimes", "fight_maps", LOOK_ID)
+    hidden = (*marked, "sheet", "crimes", "fight_maps", LOOK_ID, "works")
     attrs = {k: v for k, v in entity.attrs.items() if k not in hidden}
     if entity.kind == "place":
         if tasks := attrs.get(TASKS):  # what lies behind a lock is told once it is open (D-338)

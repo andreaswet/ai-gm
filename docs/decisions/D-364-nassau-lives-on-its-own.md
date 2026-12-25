@@ -8,7 +8,7 @@
 - **No fixed plot and no required ending.** What the player does can reshape the world, also months or years later, and the GM weaves that in.
 - **The major captains live their own lives.** They follow their ambitions, get rich, make allies and settle rivalries without the player.
 - **The player starts without the wealth, name or influence** to deal with them as an equal. Standing among the pirates comes from deeds, allegiances and growing power. A close alliance with a nation risks turning most of them against the player.
-- **Rebuilding Nassau, and perhaps founding the Pirate Republic, is a shared, long undertaking.** The player invests plunder and persuades other captains to pay too. Each answers from their own interests, what they think of the player and what they want Nassau to become.
+- **Rebuilding Nassau, and perhaps founding the Pirate Republic, is a shared, long undertaking.** The player invests plunder and persuades other captains to pay too. Each answers from their own interests, what they think of the player and what they want Nassau to become. How much the player pays is up to them: all of it, a part or nothing (Andreas, the same day, about the harbour).
 - **Play may leave history at any point,** as long as it stays true to the spirit of the time. The King's pardon, a royal governor and raids are what tends to happen, not fixed dates.
 - **Three captains are there from the start:** Benjamin Hornigold, Henry Jennings and Thomas Barrow. The other four Andreas had picked (#1141) come later.
 - **The Brethren of the Coast exist** (Andreas, the same day). They are the rulebook's own; what we add to them is shown to Andreas like everything else we invent.

@@ -50,6 +50,7 @@ from aigm.pipeline.threats import Threat
 from aigm.pipeline.treasure import amount
 from aigm.pipeline.walks import BY_BOAT, SIZE_MILES
 from aigm.pipeline.when import When
+from aigm.pipeline.works import WORKS, works_problem
 from aigm.ruleset import (
     BREAK_POINTS,
     DAY_OR_NIGHT,
@@ -1836,6 +1837,11 @@ def _place(index: int, row: dict[str, object], errors: list[str]) -> Entity | No
         tasks = _tasks(row["tasks"], label, errors)
         if tasks:
             attrs["tasks"] = tasks
+    if WORKS in row:  # what the player and the captains may build together (D-364)
+        if why := works_problem(row[WORKS]):
+            errors.append(f"{label}: {why}")
+        else:
+            attrs[WORKS] = [dict(w) for w in row[WORKS]]
     if "treasure" in row:  # cards drawn from the rules pack's deck on first entry (D-134)
         if type(row["treasure"]) is not int or not 1 <= row["treasure"] <= 10:
             errors.append(f"{label}: treasure needs a whole number of cards from 1 to 10")

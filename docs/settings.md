@@ -470,6 +470,23 @@ vision = "a safe harbour under one flag"
 feels = { a_rival = -45 }
 ```
 
+- **Works** are things the player and the captains build together, listed under
+  the place they change (D-364). The player may pay all of the `price` in silver,
+  a part or nothing, and may ask any captain who is there; code decides from
+  what they want, have and think. `suits` lists the ambitions it serves, and
+  once someone has paid, those captains also pay by themselves over the months. When it is paid for, `done`
+  becomes the place's description and `news` is what people pass on.
+
+```toml
+[[places.works]]
+id = "quay"
+name = "a stone quay"
+price = 3000
+suits = ["rich", "first"]
+done = "A harbour town with a stone quay, loud with trade."
+news = "ships tie up at a stone quay again"
+```
+
 - **Rarer names** are optional: a `[rarer_names]` table maps a first name
   that AI models overuse to a list of replacements. When a new person gets a
   listed first name, the game swaps it for a replacement about three times in

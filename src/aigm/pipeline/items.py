@@ -204,18 +204,23 @@ def _moved_by_rules(
 
 
 def earned_by_rules(
-    before: GameState, after: GameState, units: Mapping[str, int] | None
+    before: GameState,
+    after: GameState,
+    units: Mapping[str, int] | None,
+    apart: Mapping[str, Mapping[str, int]] | None = None,
 ) -> dict[str, dict[str, int]]:
     """How many of each coin each character gained from the rules' own deltas between
-    ``before`` and ``after``, such as a share of plunder."""
+    ``before`` and ``after``, such as a share of plunder. Of the change in each coin,
+    ``apart`` is what a payment counted apart made, its small change included (D-364)."""
     out: dict[str, dict[str, int]] = {}
     for eid, entity in before.entities.items():
         now = after.entities.get(eid)
         if now is None or not units:
             continue
         had, has = purse(entity.attrs, units), purse(now.attrs, units)
-        for unit, count in has.items():
-            more = count - had.get(unit, 0)
+        for unit in units:
+            aside = (apart or {}).get(eid, {}).get(unit, 0)
+            more = has.get(unit, 0) - had.get(unit, 0) - aside
             if more > 0:
                 out.setdefault(eid, {})[unit] = more
     return out
@@ -234,6 +239,7 @@ def item_deltas(
     finds: Mapping[str, bool] | None = None,
     got: Mapping[str, Mapping[str, int]] | None = None,
     pays_most: int | None = None,
+    paid_in: Mapping[str, int] | None = None,
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
     """Code's changes from the extractor's ``items`` report, and the rejected rows with why.
 
@@ -258,7 +264,9 @@ def item_deltas(
     giver in ``from``: someone present who isn't a player character, paying from what they
     carry when they carry enough. Without a giver a character may gain one ordinary item a
     turn, never coins; anything else lies at a place, on a beaten foe or comes from the
-    rules. ``pays_most`` limits the coins others pay on top of what the rules paid (D-292)."""
+    rules. ``pays_most`` limits the coins others pay on top of what the rules paid (D-292).
+    ``paid_in`` is the worth of the coins someone already paid by code, whatever coins they
+    were (D-364): the same payment told in any coin counts that first."""
     rows = report.get(ITEMS) if isinstance(report, dict) else None
     if rows is None:
         return [], []
@@ -275,6 +283,7 @@ def item_deltas(
     worn: dict[str, dict[str, list[StateDelta]]] = {}
     stripped: list[StateDelta] = []
     unspent = {eid: dict(items) for eid, items in (spent or {}).items()}
+    credit = dict(paid_in or {})
     unpaid = {eid: dict(coins) for eid, coins in (earned or {}).items()}
     ungiven = {eid: dict(items) for eid, items in (got or {}).items()}
     found_alone: set[str] = set()  # who gained an item with no giver this turn
@@ -392,6 +401,16 @@ def item_deltas(
                 bad.append((row, "the rules already used it up"))
                 continue
             count -= taken
+        if gone and money and isinstance(eid, str) and credit.get(eid) and type(count) is int:
+            told = count * units[money]
+            used = min(told, credit[eid])
+            credit[eid] -= used
+            if used == told:
+                bad.append((row, "the rules already used it up"))
+                continue
+            if (told - used) % units[money]:  # the rest, in the smallest coin
+                money = name = min(units, key=lambda u: units[u])
+            count = (told - used) // units[money]
         given = ungiven.get(eid, {}).get(name.lower(), 0) if isinstance(eid, str) else 0
         if change == "gained" and given and type(count) is int and count >= 1:
             ungiven[eid][name.lower()] = max(0, given - count)

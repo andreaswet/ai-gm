@@ -102,7 +102,9 @@ notes = "Goblins sleep in the loft by day. A loose stone by the wheel hides a si
   opens three. While someone other than the party is present, the narrator is
   offered one open rumor to tell if it fits; once told it shows on the Jobs tab.
   When every open rumor is heard, or its site already reached, the next three
-  open (D-127).
+  open (D-127). With `told_in`, a place ID, a rumor is the talk of that place: it is told only
+  there and comes before the others, in the pack's order, also in a campaign that began before
+  the pack had it (D-356).
 - **Rumors in order** is optional: `rumors_in_order = true`, near the top before
   the first `[[places]]` block, keeps the rumors in the order listed, for a
   series of missions handed out one after another. Code doesn't shuffle them;

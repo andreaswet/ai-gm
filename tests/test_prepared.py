@@ -223,6 +223,31 @@ def test_the_next_rumors_open_once_the_open_ones_are_heard_or_reached() -> None:
     assert offered_rumor(apply_delta(state, delta), RUMORS, ["pc"]).id == "r4"
 
 
+def test_a_place_tells_its_own_rumors_first_and_nowhere_else() -> None:
+    """D-356: told_in keeps a rumor out of the shuffled order, also in an older campaign."""
+    own = Rumor("t1", "The mill turns at night.", "reedcross", "alderbank")
+    rumors = (*RUMORS, own)
+    assert "t1" not in start_rumors(rumors, Dice(5))["order"]
+    record = {"order": ["r3", "r1", "r2", "r4", "r5"], "open": 3, "heard": [], "reached": []}
+    report = {"rumors_heard": [{"rumor": "t1", "teller": "osk"}]}
+
+    away = _talk("mereward", record)
+    assert offered_rumor(away, rumors, ["pc"]).id == "r3"
+    assert len(rumor_deltas(report, away, rumors, ["pc"])[1]) == 1  # refused there
+    left = rumor_deltas(report, away, rumors, ["pc"], ["osk"], "alderbank")
+    assert left[0][0].value["rumors"]["heard"] == ["t1"]  # told before the party left
+
+    there = _talk("alderbank", record)
+    assert offered_rumor(there, rumors, ["pc"]).id == "t1"
+    (delta,), bad = rumor_deltas(report, there, rumors, ["pc"])
+    after = apply_delta(there, delta)
+    assert not bad and after.campaign["rumors"]["heard"] == ["t1"]
+    assert after.campaign["rumors"]["open"] == 3
+    assert offered_rumor(after, rumors, ["pc"]).id == "r3"  # then what anyone may tell
+    there.campaign["rumors"]["reached"] = ["reedcross"]
+    assert offered_rumor(there, rumors, ["pc"]).id == "r1"  # its site was found already
+
+
 def test_a_quiet_turn_changes_nothing() -> None:
     record = {"order": ["r3", "r1"], "open": 2, "heard": [], "reached": ["mereward", "reedcross"]}
     assert rumor_deltas({}, _talk("reedcross", record), RUMORS, ["pc"]) == ([], [])
@@ -248,6 +273,24 @@ def test_bad_rumors_are_refused(tmp_path: Path) -> None:
     with pytest.raises(SettingPackError, match="site must name a place") as caught:
         load_setting_pack(pack)
     assert "rumor IDs must be unique" in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    ("place", "head", "why"),
+    [
+        ("nowhere", "", "told_in must name a place"),
+        ("reedcross", "rumors_in_order = true\n", "r1: "),
+    ],
+)
+def test_a_rumor_told_in_one_place_must_name_it_and_have_no_order(
+    tmp_path: Path, place: str, head: str, why: str
+) -> None:
+    pack = _pack(tmp_path, head=head, notes={})
+    with (pack / "setting.toml").open("a") as file:
+        file.write('\n[[rumors]]\nid = "r1"\ntext = "Odd lights."\nsite = "reedcross"\n')
+        file.write(f'told_in = "{place}"\n')
+    with pytest.raises(SettingPackError, match=why):
+        load_setting_pack(pack)
 
 
 def test_a_told_rumor_shows_on_the_jobs_tab_and_replays_the_same(tmp_path: Path) -> None:

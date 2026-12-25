@@ -611,6 +611,9 @@ def load_setting_pack(folder: Path) -> SettingPack:
     if not isinstance(in_order, bool):
         errors.append("rumors_in_order must be true or false")
     rumor_ids = {r.id for r in rumors}
+    ordered = rumor_ids if in_order else {rid for s in starts for rid in s.rumors}
+    if late := [r.id for r in rumors if r.told_in is not None and r.id in ordered]:
+        errors.append(f"{', '.join(late)}: rumors told in order can't have told_in")
     for chosen in starts:
         if unknown := [rid for rid in chosen.rumors if rid not in rumor_ids]:
             errors.append(f"{chosen.id}: rumors names no rumor {', '.join(unknown)}")
@@ -1373,7 +1376,7 @@ def _rumors(rows: object, state: GameState, errors: list[str]) -> tuple[Rumor, .
     rumors: list[Rumor] = []
     for index, row in enumerate(rows, 1):
         label = str(row.get("id") or f"rumor {index}")
-        unknown = row.keys() - {"id", "text", "site"}
+        unknown = row.keys() - {"id", "text", "site", "told_in"}
         if unknown:
             errors.append(f"{label}: unknown fields {', '.join(sorted(unknown))}")
         rumor_id = _text(row.get("id"), f"{label} id", errors)
@@ -1383,10 +1386,13 @@ def _rumors(rows: object, state: GameState, errors: list[str]) -> tuple[Rumor, .
         site = row.get("site")
         if getattr(state.entities.get(str(site)), "kind", None) != "place":
             errors.append(f"{label}: site must name a place in the pack")
+        told_in = row.get("told_in")
+        if told_in and getattr(state.entities.get(str(told_in)), "kind", None) != "place":
+            errors.append(f"{label}: told_in must name a place in the pack")
         if rumor_id is not None and any(r.id == rumor_id for r in rumors):
             errors.append(f"{label}: rumor IDs must be unique")
         elif rumor_id is not None and text is not None and isinstance(site, str):
-            rumors.append(Rumor(rumor_id, " ".join(text.split()), site))
+            rumors.append(Rumor(rumor_id, " ".join(text.split()), site, told_in))
     return tuple(rumors)
 
 

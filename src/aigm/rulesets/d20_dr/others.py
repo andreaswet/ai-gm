@@ -17,7 +17,7 @@ from aigm.core.standing import FLAG, friendly
 from aigm.core.state import HUNTING, IN_SIGHT_OF, SIGHTED
 from aigm.core.terrain import Point, Terrain, along, bearing, distance
 from aigm.ruleset import JSON, StateDelta
-from aigm.rulesets.d20_dr import ships
+from aigm.rulesets.d20_dr import ships, yard
 from aigm.rulesets.d20_dr.sea import HEADINGS, Sea
 from aigm.rulesets.d20_dr.sheet import DAY, HOUR, Changes
 from aigm.rulesets.d20_dr.ships import ShipType
@@ -46,6 +46,7 @@ class Other:
     """Hexes a day."""
     sails: bool = True
     """Whether it needs the wind."""
+    block: JSON = field(default_factory=dict)
     marks: list[tuple[int, int, int]] = field(default_factory=list)
     """(clock, x, y) at each turn of its way, for the player to see it move."""
 
@@ -62,7 +63,7 @@ class Other:
         if mind == "hunts" and flag in changes and friendly(changes[flag]):
             mind = "holds"  # its nation has become a friend since (D-256)
         ship = (eid, changes.name(eid), mind, held["heading"], way, held["since"])
-        return cls(*ship, unit, speed, types[block["type"]].wind != "none")
+        return cls(*ship, unit, speed, types[block["type"]].wind != "none", block)
 
     def to_json(self, clock: int, here: Point) -> JSON:
         return {
@@ -110,7 +111,8 @@ class Other:
 
         def run(heading: str) -> int:
             slow = sea.slow if heading in sea.slow_headings else 0
-            hexes = max(1, self.speed - slow) if self.speed else 0
+            speed = self.speed + yard.boon(self.block, "speed", clock)
+            hexes = max(1, speed - slow) if self.speed else 0
             hexes = sky.hexes(hexes) if hexes and self.sails else hexes
             return round(hexes * sea.hex * self.unit[1] * (self.due - clock) / DAY)
 

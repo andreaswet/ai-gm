@@ -1160,9 +1160,15 @@ class CampaignSession:
         for eid in state.scene.present:
             entity = state.entities.get(eid)
             attrs = entity.attrs if entity is not None else {}
-            if attrs.get(COMPANION) is True and not attrs.get("dead"):
+            if attrs.get(COMPANION) is not True or attrs.get("dead"):
+                continue
+            if self._as_hero(attrs) is not None:
                 out.append((eid, entity_title(attrs) or eid))
         return tuple(out)
+
+    def _as_hero(self, attrs: JSON) -> JSON | None:
+        ruleset = self.ruleset
+        return ruleset.play_on(attrs) if isinstance(ruleset, CharacterCreation) else attrs
 
     def take_over(self, eid: str) -> None:
         """Play on as a living companion once every player character is dead (D-055): they
@@ -1174,7 +1180,9 @@ class CampaignSession:
             if name is None:
                 raise LookupError(f"{eid} can't take up the tale")
             attrs = self._state.entities[eid].attrs
-            deltas = [StateDelta("remove", eid, key) for key in (COMPANION, BOND) if key in attrs]
+            hero = self._as_hero(attrs) or {}
+            deltas = [StateDelta("set", eid, k, v) for k, v in hero.items() if attrs.get(k) != v]
+            deltas += [StateDelta("remove", eid, key) for key in (COMPANION, BOND) if key in attrs]
             self._join(store, eid, f"I play on as {name}.", f"{name} takes up the tale.", deltas)
 
     def start_new_character(self, name: str) -> str:

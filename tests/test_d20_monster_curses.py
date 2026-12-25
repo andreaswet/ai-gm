@@ -94,6 +94,8 @@ def test_a_returning_foe_is_banished_and_comes_back() -> None:
     wisp = changes["foe"]
     assert not wisp.get("dead") and wisp["hp"] == 0 and wisp["banished_until"] == SHIFT
     assert harm == [{"name": "Hollow-Wisp", "what": "is banished for a shift"}]
+    (line,) = RS._death_lines({"harm": harm})  # what the narrator is told
+    assert "isn't dead and will return" in line
     assert monsters.returning(state, changes, SHIFT - 1) == []
     (line,) = monsters.returning(state, changes, SHIFT)
     assert "returns" in line and changes["foe"]["hp"] == 10

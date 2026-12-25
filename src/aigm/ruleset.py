@@ -1401,6 +1401,12 @@ class CharacterCreation(Protocol):
         (D-055, issue #406), caught up with the others, and lines saying what changed."""
         ...
 
+    def play_on(self, sheet: JSON) -> JSON | None:
+        """A companion's record as the player's own character once the party fell, with what
+        it leaves out filled in (D-349), or ``None`` for one who can't be played, such as a
+        pet."""
+        ...
+
 
 @runtime_checkable
 class Ruleset(Protocol):

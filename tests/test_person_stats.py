@@ -53,6 +53,6 @@ def test_a_named_person_gets_stats_that_their_rolls_use(tmp_path: Path) -> None:
     assert "stats" in schema["required"]
     smith = session._state.entities["brannoc"].attrs
     assert smith["profession"] == "innkeeper" and smith["skills"]["Pleading"] == 12
-    assert RS._target(smith, "Pleading", "Brannoc", npc=True) == ("PRE", 12)
+    assert RS._target(smith, "Pleading", "Brannoc") == ("PRE", 12)
     tova = session._state.entities["tova"].attrs  # a bad pick: the sheet stays, no stats
     assert SHEET in tova and "profession" not in tova

@@ -174,7 +174,7 @@ def _resist(rules: D20, state: JSON, eid: str, dice: Dice, bane: str | None = No
 
     char = state["entities"][eid]
     wp = rules.pack.wp_attribute
-    _, chance = rules._target(char, wp, _name(state, eid), npc=True)
+    _, chance = rules._target(char, wp, _name(state, eid))
     banes = rules._condition_banes(char, wp)
     if bane:
         banes.append(bane)
@@ -595,7 +595,7 @@ def _rage(
     scratch = {**state, "fight": fights.with_distance(view, source, reach)}
     weapon = rules._wielded(char)
     if npc and weapon:
-        _, chance = rules._target(char, weapon.skill, name, npc=True)
+        _, chance = rules._target(char, weapon.skill, name)
         char = {**char, "skills": {**char.get("skills", {}), weapon.skill: chance}}
         scratch["entities"] = {**state["entities"], eid: char}
     try:
@@ -640,6 +640,12 @@ def _rage(
                 "slip": strike.details["slip"],
             },
         )
+    if "attack" not in strike.details:  # no blow: too laden, a fall, or blinded and missing
+        if fight and strike.details.get("fell"):  # on the real fight, not the strike's own
+            down = fights.with_prone(fight, eid, True)
+            deltas.append(StateDelta("set", FIGHT_TARGET, "", down))
+        slip = strike.details.get("slip", [])
+        return Resolution(False, f"In a rage, {strike.summary}", deltas, {"slip": slip})
     hit = strike.details["attack"]
     harm: list[JSON] = []
     changes = _Changes(state)
@@ -670,7 +676,11 @@ def _flight(rules: D20, state: JSON, eid: str, dice: Dice, *, npc: bool) -> Reso
             True, f"{name} runs {meters} m in panic", [StateDelta("set", FIGHT_TARGET, "", away)]
         )
     scratch = {**state, "fight": stood}
-    moved = rules._move(Action("move", eid, {"dash": True}), scratch, dice)
+    try:
+        moved = rules._move(Action("move", eid, {"dash": True}), scratch, dice)
+    except IntentError as exc:  # no movement left, or no way out: the turn is spent all the same
+        up = [StateDelta("set", FIGHT_TARGET, "", stood)] if stood != fight else []
+        return Resolution(False, f"{name} panics but can't run: {exc}", up)
     if stood != fight and not any(delta.target == FIGHT_TARGET for delta in moved.deltas):
         moved.deltas.insert(0, StateDelta("set", FIGHT_TARGET, "", stood))
     return replace(moved, summary=f"{name} runs in panic. {moved.summary}")

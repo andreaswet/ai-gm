@@ -315,7 +315,7 @@ def _cold(rules: D20, changes: _Changes, eid: str, end: int, dice: Dice) -> list
         if lasting.spared(char, "cold"):  # kept warm by a spell for now (issue #439)
             changes.set(eid, "cold", nxt)
             continue
-        attribute, chance = rules._target(char, cold.skill, name, npc=True)
+        attribute, chance = rules._target(char, cold.skill, name)
         banes = rules._condition_banes(char, attribute, cold.skill)
         boons = []
         if cold.blanket and not _carried(changes, eid, (cold.blanket,)):

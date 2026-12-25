@@ -113,6 +113,15 @@ def test_heavy_armor_rolls_each_turn_with_a_bane_and_breath_then_drowning() -> N
     assert state["entities"]["pc"]["hp"] == 6
 
 
+def test_someone_who_never_fought_can_drown() -> None:
+    state = _state()
+    wet = {"under": True, "drowning": True, "fresh": False}
+    state["entities"]["maid"] = {"kind": "character", "name": "Elsa", "in_water": wet}
+    state = _apply(state, RULES.upkeep(state, Scripted(3)))
+    maid = state["entities"]["maid"]
+    assert (maid["hp"], maid["max_hp"]) == (6, 9)  # the sample pack's ordinary attribute
+
+
 def test_at_0_hp_while_drowning_only_failed_death_rolls_count() -> None:
     wet = {"under": True, "drowning": True, "fresh": False}
     state = _state(hp=0, death={"ok": 0, "fail": 0, "fresh": False}, in_water=wet)

@@ -147,7 +147,7 @@ def apply(
             continue
         if spell.effect == "test_harm":
             skill = spell.skill or ""
-            _, chance = rules._target(char, skill, name, npc=eid not in party)
+            _, chance = rules._target(char, skill, name)
             banes = rules._condition_banes(char, rules.pack.skills.get(skill, ""), skill)
             from aigm.rulesets.d20 import roll_under
 

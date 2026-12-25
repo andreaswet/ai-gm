@@ -371,6 +371,17 @@ def test_a_ram_needs_a_run_on_a_trained_mount(rules: D20) -> None:
     assert result.details["free_ability"] and result.details["variant"] == "Trample"
 
 
+def test_no_attack_ability_works_outside_a_fight(rules: D20) -> None:
+    for name in ("Trample", "Double cut"):
+        state = {**_state(rules, weapon="Sword", riding="War pony"), "fight": None}
+        state["entities"]["pc"]["abilities"] = [name]
+        with pytest.raises(IntentError):
+            _attack(rules, state, Dice(1), name, also="orc")
+        del state["fight"]  # as a state without one is written
+        with pytest.raises(IntentError):
+            _attack(rules, state, Dice(1), name, also="orc")
+
+
 def test_spurs_give_the_mount_another_run(rules: D20) -> None:
     state = _state(rules, riding="War pony")
     result = rules.resolve(Action("ability", "pc", {"name": "Spurs"}), state, Dice(1))

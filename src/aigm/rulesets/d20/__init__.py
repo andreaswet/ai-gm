@@ -861,7 +861,7 @@ class D20:
         chance = self.pack.npc_skill
         if skill is not None:
             try:
-                chance = self._target(char, skill, entity_title(char) or person, npc=True)[1]
+                chance = self._target(char, skill, entity_title(char) or person)[1]
             except (IntentError, ValueError):  # a school they have no rank in (D-101)
                 chance = self.pack.npc_skill
         (roll,) = dice.roll(1, SIDES, label=f"errand: {kind}")
@@ -1013,6 +1013,22 @@ class D20:
     def join_late(self, sheet: JSON, state: JSON, dice: Dice) -> tuple[JSON, list[str]]:
         return experience.join_late(self, sheet, state, dice)
 
+    def play_on(self, sheet: JSON) -> JSON | None:
+        if sheet.get("creature", "humanoid") != "humanoid":
+            return None
+        pack, values = self.pack, {}
+        for name in pack.attributes:
+            own = sheet.get(name)
+            values[name] = own if _whole(own, 1) else self._npc_attribute(sheet, name)
+        skills = {
+            skill: min(pack.max_attribute, pack.base(values[attribute]))
+            for skill, attribute in pack.skills.items()
+            if skill not in pack.schools  # no base chance in a school (D-101)
+        }
+        hp, wp = values[pack.hp_attribute], values[pack.wp_attribute]
+        plain = {"hp": hp, "max_hp": hp, "wp": wp, "max_wp": wp, "conditions": []}
+        return {**plain, **sheet, **values, "skills": {**skills, **(sheet.get("skills") or {})}}
+
     def new_character(self, spec: JSON) -> JSON:
         """The pack's starting character with the given name (D-024)."""
         pack = self.pack
@@ -1049,12 +1065,12 @@ class D20:
     def action_schema(self) -> JSON:
         return schema.action_schema(self)
 
-    def _target(self, char: JSON, skill: str, name: str, npc: bool = False) -> tuple[str, int]:
+    def _target(self, char: JSON, skill: str, name: str) -> tuple[str, int]:
         """The attribute a roll uses and the chance to roll under.
 
-        With ``npc``, a character without the skill or its attribute uses the
-        pack's ``npc_skill`` instead of failing, and a roll of an attribute the sheet
-        doesn't list uses the pack's ``[npc]`` rule when it has one (issue #201).
+        A character without the skill or its attribute, such as a companion with a foe's
+        sheet, uses the pack's ``npc_skill``, and a roll of an attribute the sheet doesn't
+        list uses the pack's ``[npc]`` rule when it has one (issue #201, D-349).
         """
         pack = self.pack
         if skill in pack.attributes:
@@ -1070,11 +1086,9 @@ class D20:
             raise IntentError(f"unknown skill {skill!r}")
         value = char.get(attribute)
         if not _whole(value, 1):
-            if npc and skill == attribute and pack.npc is not None:
+            if skill == attribute and pack.npc is not None:
                 return attribute, self._npc_attribute(char, attribute)
-            if npc:
-                return attribute, pack.npc_skill
-            raise ValueError(f"{name} has no {attribute}")
+            return attribute, pack.npc_skill
         return attribute, value if skill == attribute else min(pack.base(value), pack.max_attribute)
 
     def _npc_attribute(self, char: JSON, attribute: str) -> int:
@@ -1082,13 +1096,12 @@ class D20:
         its max HP, the WP attribute from its max WP, a damage-bonus attribute from its
         ``damage_bonus`` die (none listed is no bonus), anything else the pack's default."""
         pack, rules = self.pack, self.pack.npc
-        assert rules is not None
-        value = rules.attribute
+        value = pack.npc_skill if rules is None else rules.attribute
         if attribute == pack.hp_attribute and _whole(char.get("max_hp"), 1):
             value = char["max_hp"]
         elif attribute == pack.wp_attribute and _whole(char.get("max_wp"), 1):
             value = char["max_wp"]
-        elif attribute in pack.bonus_attributes and rules.from_bonus:
+        elif rules and attribute in pack.bonus_attributes and rules.from_bonus:
             die = char.get("damage_bonus", 0)
             value = next((v for sides, v in rules.from_bonus if sides == die), value)
         return min(value, pack.max_attribute)
@@ -1800,7 +1813,7 @@ class D20:
             raise IntentError("the opponent needs a skill or attribute")
         char = entities[oid]
         oname = entity_title(char) or oid
-        attribute, target = self._target(char, oskill, oname, npc=True)
+        attribute, target = self._target(char, oskill, oname)
         target = target if chance is None else chance
         banes = self._condition_banes(char, attribute, oskill)
         is_open = opponent.get("open") is True
@@ -3057,9 +3070,10 @@ class D20:
                         continue
                 if shot is not None:
                     apart = fights.distance(fight, foe.id, target)
-                    shot_banes = self._shot_banes(
-                        surroundings.shot_params(fight), char, self._weapon(char), apart, name
-                    )
+                    # Whoever shoots in darkness sees in the dark (D-116).
+                    dark = surroundings.level(fight, "light") == "dark"
+                    light = {} if dark else surroundings.shot_params(fight)
+                    shot_banes = self._shot_banes(light, char, self._weapon(char), apart, name)
                     seen_by = fights.sight(fight, foe.id, target)  # D-120
                     if seen_by.state == "partly":
                         shot_banes.append(f"{target_name} is partly hidden behind {seen_by.by}")
@@ -4265,7 +4279,7 @@ class D20:
         weapon = self._wielded(char)
         if weapon is None or equipment.unusable(char, weapon, char.get("weapon")):
             return _rolled(0, NATURAL_FAILURE)
-        attribute, chance = self._target(char, weapon.skill, name, npc=True)
+        attribute, chance = self._target(char, weapon.skill, name)
         banes = self._condition_banes(char, attribute, weapon.skill)
         banes += self._weapon_banes(char, weapon) + (extra or [])
         banes += perils.melee_banes(char)
@@ -4656,9 +4670,12 @@ class D20:
         outright. ``fresh`` says the first death roll is not due until next turn. A ``brawl``
         blow knocks out at 0 HP instead: no death rolls, no instant death (issue #226)."""
         char, rules, name = changes[eid], self.pack.death, changes.name(eid)
-        hp = _hp(char, name)
         if not damage or char.get("dead"):
             return
+        if "hp" not in char:  # someone who never fought has ordinary HP (D-349)
+            for path in ("hp", "max_hp"):
+                changes.set(eid, path, self._npc_attribute({}, self.pack.hp_attribute))
+        hp = _hp(char, name)
         if hp - damage <= 0 and monsters.banish(changes, eid, harm):
             return  # it returns after a shift (D-113)
         if char.get("flock_hp"):  # a blow fells one of a flock at most (D-109)
@@ -5282,7 +5299,7 @@ class D20:
         evade = self.pack.evade_skill
         attribute = self.pack.skills.get(evade or "")
         if attribute is not None:
-            _, chance = self._target(foe, attribute, foe_name, npc=attribute not in foe)
+            _, chance = self._target(foe, attribute, foe_name)
             if not roll_under(chance, [], [], dice, f"{foe_name} keeps their feet").success:
                 down = fights.with_prone(fight, target, True)
                 deltas.append(StateDelta("set", FIGHT_TARGET, "", down))
@@ -5330,7 +5347,7 @@ class D20:
         foe_name = entity_title(foe) or target
         hp = self.pack.hp_attribute
         mine = roll_under(max(0, total), [], [], dice, "stun")
-        _, chance = self._target(foe, hp, foe_name, npc=hp not in foe)
+        _, chance = self._target(foe, hp, foe_name)
         theirs = roll_under(chance, [], [], dice, f"{foe_name} {hp}")
         # One readable line: who rolls what, and how it ends (issue #622).
         rolls = (
@@ -5354,7 +5371,7 @@ class D20:
         foe_name = entity_title(foe) or target
         hp = self.pack.hp_attribute
         mine = roll_under(max(0, total), [], [], dice, "knock out")
-        _, chance = self._target(foe, hp, foe_name, npc=hp not in foe)
+        _, chance = self._target(foe, hp, foe_name)
         theirs = roll_under(chance, [], [], dice, f"{foe_name} {hp}")
         slip.append(
             ["Knock out", f"{mine.kept} against {total}; {foe_name} {theirs.kept} against {chance}"]
@@ -5395,7 +5412,7 @@ class D20:
             deltas.append(StateDelta("set", target, equipment.BLEEDING, rounds))
             slip.append(["Wound", f"{foe_name} bleeds for {rounds} rounds (1 damage each round)"])
         if weapon.heavy is not None and not foe.get("dead"):
-            _, chance = self._target(foe, weapon.heavy, foe_name, npc=weapon.heavy not in foe)
+            _, chance = self._target(foe, weapon.heavy, foe_name)
             kept = roll_under(chance, [], [], dice, f"{foe_name} keeps their feet")
             if not kept.success:
                 prone = fights.with_prone(fight, target, True)
@@ -5681,7 +5698,7 @@ class D20:
             skill = self._shield_skill(char, name, npc) or skill
         if skill is None:
             return None
-        attribute, chance = self._target(char, skill, name, npc=npc)
+        attribute, chance = self._target(char, skill, name)
         boons = [*(boons or []), *treasure.item_boons(char, skill, found or {})]
         banes = self._condition_banes(char, attribute, skill) + list(banes or [])
         banes += riding.banes(self, char) if skill == riding.skill(self, char) else []
@@ -5815,7 +5832,7 @@ class D20:
         look = self.pack.awareness_skill
         if look is None:
             return True
-        attribute, chance = self._target(char, look, name, npc=True)
+        attribute, chance = self._target(char, look, name)
         banes = self._condition_banes(char, attribute, look)
         boons = treasure.item_boons(char, look, found)  # D-137
         return roll_under(chance, boons, banes, dice, f"{name} {look} in the dark").success
@@ -5858,7 +5875,7 @@ class D20:
         skill = (footing and self.pack.footing_skill) or self.pack.evade_skill
         if skill is None:
             return True
-        attribute, chance = self._target(char, skill, name, npc=True)
+        attribute, chance = self._target(char, skill, name)
         boons = treasure.item_boons(char, skill, found or {})  # D-137
         roll = roll_under(chance, boons, self._condition_banes(char, attribute, skill), dice, name)
         log.append(f"{name} {'keeps their feet' if roll.success else 'slips and falls'}")
@@ -5869,7 +5886,7 @@ class D20:
         pack = self.pack
         melee = {w.skill for w in pack.weapons.values() if w.range is None and not w.improvised}
         fits = sorted(s for s in melee if pack.skills.get(s) == pack.strength)
-        return max(fits, key=lambda s: self._target(char, s, name, npc=npc)[1], default=None)
+        return max(fits, key=lambda s: self._target(char, s, name)[1], default=None)
 
     def _counter_effects(
         self,
@@ -6090,7 +6107,7 @@ class D20:
             return weapon.range
         if weapon.thrown is None or not self.pack.strength:
             return None
-        return weapon.thrown * self._target(char, self.pack.strength, name, npc=True)[1]
+        return weapon.thrown * self._target(char, self.pack.strength, name)[1]
 
     def _shot_banes(
         self,
@@ -7049,7 +7066,9 @@ class D20:
         char = state["entities"][action.actor]
         name = entity_title(char) or action.actor
         animal, skill = riding.mount(self, char), riding.skill(self, char)
-        fight = state["fight"]
+        fight = state.get("fight")
+        if not fight:
+            raise IntentError("there is no fight to attack in")
         need = self.pack.movement or 10
         if animal is None or not animal.trained or skill is None or ability.dice is None:
             raise IntentError(f"{ability.name} needs a combat-trained mount")
@@ -7143,7 +7162,7 @@ class D20:
         if attribute is None or foe.get("creature") == "monster":
             return []
         foe_name = entity_title(foe) or target
-        _, chance = self._target(foe, attribute, foe_name, npc=attribute not in foe)
+        _, chance = self._target(foe, attribute, foe_name)
         if roll_under(chance, [], [], dice, f"{foe_name} keeps their feet").success:
             slip.append([why, f"{foe_name} keeps their feet"])
             return []
@@ -7280,9 +7299,7 @@ class D20:
         )
         if opposed is None:
             raise IntentError(f"this rules pack has no {move}")
-        attribute, chance = self._target(
-            char, weapon.skill, name, npc=action.actor not in state["fight"]["pcs"]
-        )
+        attribute, chance = self._target(char, weapon.skill, name)
         banes = self._condition_banes(char, attribute, weapon.skill) + self._weapon_banes(
             char, weapon
         )
@@ -7824,7 +7841,7 @@ class D20:
 
     def _foes_up(self, state: JSON) -> list[str]:
         """The foes of the fight in progress who can still fight."""
-        fight = state["fight"]
+        fight = state.get("fight") or {"fighters": []}
         chars = state["entities"]
         here = state["scene"]["present"]  # someone left behind is no longer in the fight
         return [
@@ -8384,7 +8401,7 @@ class D20:
         if char.get("dead") or not _whole(char.get("hp"), 1):
             raise IntentError(f"{name} cannot tend someone now")
         skill = rules.heal_skill
-        attribute, chance = self._target(char, skill, name, npc=True)
+        attribute, chance = self._target(char, skill, name)
         banes = self._condition_banes(char, attribute, skill)
         boons = treasure.item_boons(char, skill, records(state))
         roll = roll_under(chance, boons, banes, dice, f"{name} {skill} care")
@@ -8598,6 +8615,7 @@ class D20:
             "dies": "is dead",
             "dies instantly": "is killed outright and is dead",
             "is knocked out": "is knocked out, not dead",
+            "is banished for a shift": "is beaten and vanishes, but it isn't dead and will return",
         }
         lines += [f"{h['name']} {what[h['what']]}." for h in details.get("harm", [])]
         if who := details.get("came_to"):

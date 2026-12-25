@@ -290,6 +290,13 @@ class D20DR:
         """Nothing to catch up on until getting better is built (issue #487)."""
         return sheet, []
 
+    def play_on(self, sheet: JSON) -> JSON | None:
+        if sheet.get("pet_of") or sheet.get("creature", "humanoid") != "humanoid":
+            return None
+        plain = self.new_character({})
+        del plain["name"]  # one known by a label stays so until the story names them
+        return {**plain, **sheet}
+
     def coin_units(self) -> dict[str, int]:
         return {"silver": 1}
 

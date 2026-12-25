@@ -158,7 +158,7 @@ def fall(
         return {**out, "line": f"{name} lands unhurt"}
     if spell := lasting.spared(char, "fall"):  # issue #439
         return {**out, "line": f"{name} drifts down gently ({spell}) and lands unhurt"}
-    attribute, chance = rules._target(char, falling.skill, name, npc=True)
+    attribute, chance = rules._target(char, falling.skill, name)
     banes = rules._condition_banes(char, attribute, falling.skill)
     boons = treasure.item_boons(char, falling.skill, changes.found)
     roll = roll_under(chance, boons, banes, dice, f"{name} {falling.skill} to land well")
@@ -213,7 +213,7 @@ def _swim(rules: D20, changes: _Changes, eid: str, dice: Dice) -> bool:
     water = rules.pack.water
     assert water is not None
     char, name = changes[eid], changes.name(eid)
-    attribute, chance = rules._target(char, water.skill, name, npc=True)
+    attribute, chance = rules._target(char, water.skill, name)
     banes = rules._condition_banes(char, attribute, water.skill)
     if _heavy(rules, char):
         banes.append("heavy armor")
@@ -248,7 +248,7 @@ def upkeep(rules: D20, state: JSON, changes: _Changes, dice: Dice, harm: list[JS
                 lines.append(f"{name} is dragged under by their armor")
             continue
         if not wet.get("drowning"):
-            attribute, chance = rules._target(char, rules.pack.hp_attribute, name, npc=True)
+            attribute, chance = rules._target(char, rules.pack.hp_attribute, name)
             banes = rules._condition_banes(char, attribute)
             if roll_under(chance, [], banes, dice, f"{name} holds their breath").success:
                 continue

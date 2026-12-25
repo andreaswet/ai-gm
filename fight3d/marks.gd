@@ -110,17 +110,23 @@ func _tile(ground: Ground, square: Vector3i, points: PackedVector3Array) -> void
 	_patch(ground, square, [0.06, 0.94, 0.06, 0.94], points)
 
 
-## A part of a square, from west to east and from north to south, each from 0 to 1.
+## A part of a square, from west to east and from north to south, each from 0 to 1. It is cut where
+## the ground's own mesh is, or it would run through a slope.
 func _patch(ground: Ground, square: Vector3i, part: Array, points: PackedVector3Array) -> void:
-	var at := func(across: float, down: float) -> Vector3:
-		var u := lerpf(part[0], part[1], across / 4)
-		var v := lerpf(part[2], part[3], down / 4)
+	var at := func(u: float, v: float) -> Vector3:
 		var x := (square.x + u) * Ground.SIDE
 		var z := (square.y + v) * Ground.SIDE
 		return Vector3(x, ground.top(square) if square.z else ground.height_at(x, z), z)
-	for u in 4:
-		for v in 4:
-			_quad(points, at.call(u, v), at.call(u + 1, v), at.call(u + 1, v + 1), at.call(u, v + 1))
+	var across := _cuts(part[0], part[1])
+	var down := _cuts(part[2], part[3])
+	for u in across.size() - 1:
+		for v in down.size() - 1:
+			_quad(points, at.call(across[u], down[v]), at.call(across[u + 1], down[v]), at.call(across[u + 1], down[v + 1]), at.call(across[u], down[v + 1]))
+
+
+func _cuts(from: float, to: float) -> Array:
+	var between := range(1, Ground.CELLS).map(func(cell: int) -> float: return float(cell) / Ground.CELLS)
+	return [from] + between.filter(func(cut: float) -> bool: return cut > from and cut < to) + [to]
 
 
 func _quad(points: PackedVector3Array, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:

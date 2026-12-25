@@ -65,7 +65,8 @@ def shared_deltas(
         eid
         for fight in fights
         for eid in fighters(fight)
-        if not any(
+        if eid not in pcs
+        and not any(
             eid in s.entities and s.entities[eid].attrs.get(mark) is True
             for s in (before, state)
             for mark in (ALLY, "companion")

@@ -199,6 +199,14 @@ def test_a_fight_won_in_its_first_round_counts_and_any_rules_foes_are_left_out()
     assert [d.target for d in deltas] == ["tova"]
     after.fight = fight  # still going on
     assert shared_deltas(before, after, *rest, [begun]) == []
+    # A hero who falls while another fights on is a loss they share, and no foe.
+    for state in (before, after):
+        state.add(Entity("kit", "character", {"name": "Kit"}))
+        state.scene.present.append("kit")
+    before.fight = after.fight = {**fight, "fighters": [*fight["fighters"], "kit"]}
+    after.entities["kit"].attrs["dead"] = True
+    lost = shared_deltas(before, after, ["pc", "kit"], "Kit died.")
+    assert [d.target for d in lost] == ["tova"]
 
 
 def test_an_ordinary_turn_a_stranger_or_no_words_leaves_nothing() -> None:

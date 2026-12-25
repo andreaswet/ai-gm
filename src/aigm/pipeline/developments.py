@@ -83,7 +83,8 @@ FACES = 12
 WORD_DAYS = 6
 """Days until everybody has heard of a deed that is no secret."""
 PRIZE = 600
-"""Most silver from raids and trade, for each size of ship and each cycle that passed."""
+"""Most silver one development brings in from outside, for each size of ship and each cycle that
+passed, up to five."""
 FEEL, FEEL_PLAYER = 60, 15
 """How far one development moves a feeling, toward a captain and toward the player."""
 LIMITS = {"what": 40, "why": 25, "public": 30, "sign": 25, "comes": 25, AIM: 20}
@@ -368,10 +369,13 @@ def development_slots(
             who = f"known so far to {', '.join(d['knows'])}"
         told.append(f"- {d['id']} ({day - d['day']} days ago, {who}): {d['what']}")
     player = []
-    for c in known:
-        if (rel := relationship(state, c)) is not None:
-            player.append(f"- {c} is {step(rel['score'])} toward them and takes them for "
-                          f"{seen_as(party, known[c])}")  # fmt: skip
+    thinks = {c: relationship(state, c) for c in (*known, *faces(state, pcs, day))}
+    thinks |= {c: r.get(RELATIONSHIP) for c, r in unknown.items()}
+    for c, rel in thinks.items():
+        if rel is not None:
+            captain = known.get(c) or unknown.get(c)
+            seen = f" and takes them for {seen_as(party, captain)}" if captain else ""
+            player.append(f"- {c} is {step(rel['score'])} toward them{seen}")
     player += [
         f"- {p}: {c} remembers {deeds.hero_name(state, m)} for "
         f"{'a good turn' if m.get('good') else 'a wrong'}, "
@@ -460,8 +464,8 @@ class _World:
     of_player: Mapping[str, tuple[str, JSON]]
     near: Collection[str]
     places: Collection[str]
-    works: dict[str, tuple[str, int]]
-    """What is being built, by ID: where, and the silver still missing."""
+    works: dict[tuple[str, str], int]
+    """The silver still missing for what is being built, by place and ID."""
     strangers: Collection[str]
     """The names the player has no reason to know."""
     far: int
@@ -648,15 +652,17 @@ class _World:
             _need(0 < silver <= giver["silver"], f"{cast[0]} can't pay that")
             giver["silver"] -= silver
             wid = str(pays.get("work"))
-            _need(wid in self.works, f"nothing called {wid} is being built")
-            place, missing = self.works[wid]
-            _need(giver[HOME] == place and silver <= missing, "that is not theirs to pay for")
-            self.works[wid] = (place, missing - silver)
+            place = str(giver[HOME])
+            _need((place, wid) in self.works, f"no {wid} is being built in {place}")
+            _need(silver <= self.works[place, wid], f"{wid} needs less silver than that")
+            self.works[place, wid] -= silver
             self.pays.append((cast[0], place, wid, silver))
 
     def feelings(self, row: JSON, touched: Collection[str]) -> None:
         rows = row.get("feels") or []
         _need(isinstance(rows, list) and all(isinstance(r, dict) for r in rows), "feels is a list")
+        pairs = {(str(f.get("id")), str(f.get("toward"))) for f in rows}
+        _need(len(pairs) == len(rows), "one change of feeling for each pair")
         for feeling in rows:
             eid, toward, by = feeling.get("id"), feeling.get("toward"), _number(feeling, "by")
             _need(eid in touched, "only those who know of a development feel anything about it")
@@ -723,7 +729,7 @@ def development_deltas(
         _of_player(state, pcs, day),
         set(near(state, pcs)),
         places(state, pcs),
-        {w["id"]: (p, w["price"] - paid(w)) for p, w in unfinished(state) if w.get("gave")},
+        {(p, w["id"]): w["price"] - paid(w) for p, w in unfinished(state) if w.get("gave")},
         [r["name"] for c, r in everyone.items() if c not in _met(state)],
         # The first ones tell of the time before the heroes came.
         far=MOST if not record.get("count") else _far(days),

@@ -40,6 +40,7 @@ from aigm.pipeline.developments import (
 )
 from aigm.pipeline.errands import ERRAND
 from aigm.pipeline.extraction import _apply_scene, usual_here
+from aigm.pipeline.relations import step
 from aigm.pipeline.works import WORKS, works_lines
 
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
@@ -173,7 +174,8 @@ def test_a_development_is_kept_as_a_deed_a_memory_and_a_life() -> None:
         ({"changes": [{"id": "ann", "fate": "king"}]}, "fate"),
         ({"feels": [{"id": "bob", "toward": "ann", "by": 9}]}, "know of a development"),
         ({"feels": [{"id": "ann", "toward": "pc", "by": 9}]}, "no living captain"),
-        ({"pays": {"work": "quay", "silver": 5}}, "being built"),
+        ({"pays": {"work": "quay", "silver": 5}}, "is being built"),
+        ({"feels": [{"id": "ann", "toward": "player", "by": 9}] * 2}, "each pair"),
         ({"touches": "atlantis"}, "nothing in the heroes' world"),
         ({"touches": "cook"}, "leaves or brings"),
         ({"leaves": {"place": "atlantis", "sign": "Smoke."}}, "listed place"),
@@ -344,7 +346,9 @@ def test_a_captain_pays_by_themselves_for_what_is_begun_at_home() -> None:
     pays = {"work": "quay", "silver": 200}
     leaves = {"place": "beach", "sign": "Masons sing on the new wall."}
     row = _row(others=[], pays=pays, touches="quay", leaves=leaves)
-    assert "not theirs" in _told(state, {**row, "who": "cat"})[1][0]
+    assert "no quay is being built in hills" in _told(state, {**row, "who": "cat"})[1][0]
+    # Two ports may each have works called the same.
+    state.entities["hills"].attrs[WORKS] = [{**state.entities["beach"].attrs[WORKS][0]}]
     state, bad = _told(state, row)
     assert not bad and captains(state)["ann"]["silver"] == 300
     assert state.entities["beach"].attrs["description"] == "A stone quay."
@@ -355,6 +359,8 @@ def test_what_they_think_of_the_player_moves_and_waits_for_the_day_they_meet() -
     state, bad = _told(_state(), _row(feels=feels))
     held = light(state)["cat"]["relationship"]
     assert not bad and held["score"] < 0
+    slots = development_slots(state, NOW + 3, 3, state.party, 20, DAY, "", "")
+    assert f"- cat is {step(held['score'])} toward them and takes them for" in slots["player"]
     state.scene.location = "hills"
     person = _apply(state, in_port_deltas(state)).entities["cat"].attrs
     assert person["relationship"] == held and "relationship" not in person[CAPTAIN]

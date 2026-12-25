@@ -186,6 +186,21 @@ def test_who_stood_there_when_a_fight_ended_keeps_it_and_the_foe_does_not() -> N
     assert 'was there when: "You and Tova beat Ulf."' in people_brief(state, ["pc"], {})
 
 
+def test_a_fight_won_in_its_first_round_counts_and_any_rules_foes_are_left_out() -> None:
+    before, after = _fought(companion=True)
+    # Dragonbane's fights list everybody with a card, friend and foe.
+    fight = {"round": 1, "fighters": ["pc", "tova", "ulf"], "joining": [], "cards": {}}
+    before.fight = None
+    begun, over = (
+        Resolution(True, "", [StateDelta("set", "@fight", "", f)]) for f in (fight, None)
+    )
+    rest = (["pc"], "Ulf gave up.")
+    deltas = shared_deltas(before, after, *rest, [begun, None, over])
+    assert [d.target for d in deltas] == ["tova"]
+    after.fight = fight  # still going on
+    assert shared_deltas(before, after, *rest, [begun]) == []
+
+
 def test_an_ordinary_turn_a_stranger_or_no_words_leaves_nothing() -> None:
     before, after = _fought()
     assert shared_deltas(before, after, ["pc"], None) == []

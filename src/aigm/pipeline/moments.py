@@ -7,16 +7,18 @@ turn's own plain line of what happened. Nothing is forgotten; a prompt gets what
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from string import Template
 
 from aigm.core import GameState
+from aigm.core.delta import FIGHT_TARGET
 from aigm.core.names import entity_name
 from aigm.dice import Dice
 from aigm.pipeline.deaths import dead
 from aigm.pipeline.deeds import fitting
 from aigm.pipeline.extraction import JOB
-from aigm.ruleset import JSON, StateDelta
+from aigm.pipeline.rounds import fighters
+from aigm.ruleset import ALLY, JSON, Resolution, StateDelta
 
 SHARED = "shared"
 """What a person went through with the heroes: ``{"what", "at", "turn", "place"}`` rows."""
@@ -27,29 +29,50 @@ def shared(state: GameState, eid: str) -> list[JSON]:
     return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
 
 
+def _fights(before: GameState, results: Iterable[Resolution | None]) -> list[JSON]:
+    """The fight as it stood before and after each step, one won in its first round too."""
+    deltas = (d for done in results if done is not None for d in done.deltas)
+    seen = (before.fight, *(d.value for d in deltas if d.target == FIGHT_TARGET))
+    return [fight for fight in seen if isinstance(fight, dict)]
+
+
 def _big(before: GameState, state: GameState, foes: Collection[str]) -> bool:
     lost = any(
         e.kind == "character" and entity_name(e.attrs) and not dead(before, eid)
         for eid in before.scene.present
         if eid not in foes and (e := state.entities.get(eid)) is not None and dead(state, eid)
     )
-    finished = any(
+    return lost or any(
         e.kind == JOB
         and e.attrs.get("status") == "done"
         and (old := before.entities.get(eid)) is not None
         and old.attrs.get("status") != "done"
         for eid, e in state.entities.items()
     )
-    return lost or finished or bool(before.fight and not state.fight)
 
 
 def shared_deltas(
-    before: GameState, state: GameState, pcs: Collection[str], happened: str | None
+    before: GameState,
+    state: GameState,
+    pcs: Collection[str],
+    happened: str | None,
+    results: Iterable[Resolution | None] = (),
 ) -> list[StateDelta]:
     """The turn ``happened`` tells of, kept with everybody who went through it, when it was
-    one to remember."""
-    foes = (before.fight or {}).get("foes") or ()
-    if not happened or not _big(before, state, foes):
+    one to remember. ``results`` are what the rules did between ``before`` and ``state``."""
+    fights = _fights(before, results)
+    foes = {
+        eid
+        for fight in fights
+        for eid in fighters(fight)
+        if not any(
+            eid in s.entities and s.entities[eid].attrs.get(mark) is True
+            for s in (before, state)
+            for mark in (ALLY, "companion")
+        )
+    }
+    over = bool(fights) and not state.fight
+    if not happened or not (over or _big(before, state, foes)):
         return []
     row: JSON = {"what": happened, "at": state.clock, "turn": state.turn}
     if state.scene.location in state.entities:

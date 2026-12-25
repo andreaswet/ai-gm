@@ -3332,7 +3332,10 @@ class TurnPipeline:
         )
 
         # What those who were there went through with the heroes, if it was big (D-375).
-        lived = shared_deltas(start, new_state, pcs, fact_in(output, extracted))
+        lived = shared_deltas(
+            *(start, new_state, pcs, fact_in(output, extracted)),
+            (*presses, resolution, *parts),
+        )
         new_state = _apply_scene(self.ruleset, new_state, lived, turn, extracted, dropped)
 
         # 7. Persist: entities from the validated state only, then the event

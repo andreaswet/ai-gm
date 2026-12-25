@@ -81,6 +81,7 @@ from aigm.pipeline.plan import today
 from aigm.pipeline.prepared import heard_rumors, start_goal, start_rumors
 from aigm.pipeline.rooms import RoomPlan, room_plan, site_of
 from aigm.pipeline.rounds import (
+    fighters,
     is_telling,
     round_starts,
     tells_now,
@@ -1895,7 +1896,7 @@ class CampaignSession:
         pcs = state.party or [self._player_id]
         extra = self.ruleset if isinstance(self.ruleset, ExtraBars) else None
 
-        fighters = _fighters(state)
+        fighting = fighters(state.fight)
         fight = state.fight if isinstance(state.fight, dict) else {}
 
         def view(eid: str) -> EntityView:
@@ -1920,7 +1921,7 @@ class CampaignSession:
             if entity is not None and entity.attrs.get(START_JOINS):
                 if eid in fight.get("late", {}) or (state.turn == 0 and not fight):
                     return False
-            return eid in pcs or eid in fighters or not dead(state, eid)
+            return eid in pcs or eid in fighting or not dead(state, eid)
 
         return SceneSnapshot(
             turn=state.turn,
@@ -2906,19 +2907,12 @@ def _cost_by_role(event: Event) -> tuple[RoleCost, ...]:
     return tuple(totals.values())
 
 
-def _fighters(state: GameState) -> list[str]:
-    """Everyone in the fight, joiners too; empty outside a fight. Rules without a card for
-    each fighter keep only the ``foes``."""
-    fight = state.fight if isinstance(state.fight, dict) else {}
-    return [eid for key in ("fighters", "joining", "foes") for eid in fight.get(key) or ()]
-
-
 def _foe(state: GameState, eid: str, pcs: Collection[str]) -> bool:
     """Fighting the party now, or waiting to as a start's foe (issues #537, #453)."""
     entity = state.entities.get(eid)
     if entity is None or eid in pcs or entity.attrs.get(COMPANION) is True:
         return False
-    return START_FOE in entity.attrs or eid in _fighters(state)
+    return START_FOE in entity.attrs or eid in fighters(state.fight)
 
 
 def _entity_view(state: GameState, entity_id: str) -> EntityView:

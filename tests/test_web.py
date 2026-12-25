@@ -3449,6 +3449,25 @@ def test_last_time_recap_is_ready_after_a_story_so_far(web_config: Path) -> None
     assert page.index('<aside class="recap"') < page.index('id="latest-turn"')
 
 
+def test_ships_alongside_stand_on_the_worlds_edges(client: TestClient, tmp_path: Path) -> None:
+    """D-354: as in a sea fight, with the choices on a card above the text field."""
+    sea_fight(tmp_path / "campaigns", "sea", foes=2, peace=True, broken=True, hp=9)
+    token = login(client)
+    client.post("/campaigns/sea/turn", data={"action": "I look at them.", "csrf": token})
+    page = unescape(client.get("/campaigns/sea").text)
+    strip = page.split('aria-label="2 ships alongside"')[1].split("</ol>")[0]
+    raven, heron = strip.split("The Raven")[0], strip.split("The Raven")[1]
+    assert "Surrendered</span>" in raven and "brigantine-down-" in raven
+    assert "brigantine-up-" in heron and "ship-mark" not in strip
+    assert "40/40 hull" in page.split('aria-label="Your party"')[1].split("</ul>")[0]
+    card = page.split('<section class="dock"', 1)[1].split("</section>", 1)[0]
+    assert "2 ships alongside" in card and "hull" not in card
+    assert re.findall(r'<input type="hidden" name="option" value="(\w+)">', card) == [
+        "heron",  # to attack
+        "raven",  # to board
+    ]
+
+
 def test_a_captured_ship_waits_beside_the_story_for_a_choice(
     client: TestClient, tmp_path: Path
 ) -> None:
@@ -3468,12 +3487,15 @@ def test_a_captured_ship_waits_beside_the_story_for_a_choice(
     token = login(client)
     client.post("/campaigns/sea/turn", data={"action": "I look at her.", "csrf": token})
     page = client.get("/campaigns/sea").text
-    assert '<details class="fight-panel docked" open>' in page and 'id="open-rest"' not in page
-    assert "Still aboard: " in page and "Yes, sink raven" in page
+    card = page.split('<section class="dock"', 1)[1].split("</section>", 1)[0]
+    assert "Still aboard: " in card and "Yes, sink raven" in card
+    can, cannot = card.split(' aria-disabled="true"', 1)  # what can't be done comes last
+    assert "Capture crew" in can and "Nobody has seen her hold yet" in cannot
+    assert 'id="open-rest"' not in page and "Ships alongside" not in page
     form = {"button": "prize:command", "option": "adrift", "after": "1", "csrf": token}
     client.post("/campaigns/sea/press", data=form)
     page = client.get("/campaigns/sea").text
-    assert "fight-panel" not in page and "Turn 2" in page
+    assert '<section class="dock"' not in page and "Turn 2" in page
 
 
 def test_a_line_with_several_acts_is_asked_about_once_before_it_is_played(

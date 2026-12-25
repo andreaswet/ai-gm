@@ -352,7 +352,8 @@ def panel(rules: D20DR, actor: str, state: JSON) -> Panel | None:
     treat = _treat_button(rules, actor, state)
     prize = prizes.panel(state, actor, rules.pack)
     if prize is not None:  # the wounded are still treated here, but no one rests
-        return replace(prize, buttons=(*prize.buttons, treat)) if treat else prize
+        able = (treat,) if treat and treat.enabled else ()
+        return replace(prize, buttons=(*prize.buttons, *able))
     rest = tuple(Button(f"rest_{kind}", f"{kind.capitalize()} rest") for kind in ("short", "long"))
     harbour = port.panel(state, actor, rules.pack)
     if harbour is not None:
@@ -361,7 +362,8 @@ def panel(rules: D20DR, actor: str, state: JSON) -> Panel | None:
     if beside is not None:
         changes = Changes(state)  # no one rests while a ship hunts them (D-298)
         hunted = pursuit.hunters(rules.pack, changes, changes[actor]["own_ship"])
-        return replace(beside, buttons=(*beside.buttons, *_wounds(treat, () if hunted else rest)))
+        care = [b for b in _wounds(treat, () if hunted else rest) if b.enabled]
+        return replace(beside, buttons=(*beside.buttons, *care))
     if treat is None:
         return None
     return Panel("Wounds", rows, (treat, *rest))

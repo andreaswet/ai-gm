@@ -371,6 +371,9 @@ class PanelRow:
     """A pool to show as a bar instead of ``hp``, such as a ship's hull (D-295)."""
     state: str = ""
     """A word that always shows, such as "surrendered"; ``detail`` may wait for a look."""
+    look: str = ""
+    """What to draw for a ship, as in ``HexBoards``, with "-down" for one whose sails are
+    down; empty for a fighter."""
 
 
 @dataclass(frozen=True)

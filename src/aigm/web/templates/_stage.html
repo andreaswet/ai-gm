@@ -2,7 +2,7 @@
    here at the top left, the party at the bottom left and the tools beside it. In a land fight
    the turn order stands at the top and the action bar in the tools' place; the 3D view behind it
    is drawn on play.html's canvas. In a sea fight the enemy ships stand at the top and the party's
-   ship before its crew, over a picture of the water (D-295). #}
+   ship before its crew, over a picture of the water (D-295), and so do ships that lie alongside. #}
 {% from "_line_icon.html" import line_icon %}
 {% from "_room_plan.html" import room_plan %}
 {% from "_stage_fight.html" import action_bar with context %}
@@ -18,7 +18,7 @@
   {% set ails = [] %}
   {% for sheet in summary.sheets if sheet.id == entity.id %}{% for line in sheet.view.conditions %}{% set _ = ails.append(line.split(": ")[0]) %}{% endfor %}{% endfor %}
   <li class="party-hero{% if entity.dead or (entity.health and entity.health[0] == 0) %} down{% endif %}">
-    {% if in_fight and acts %}
+    {% if (in_fight or docked) and acts %}
     {% if turn_of or entity.id == actor or summary.party|length < 2 %}<span class="acts-pick"{% if entity.id == actor %} aria-current="true"{% endif %}>{{ oval(entity) }}</span>
     {% else %}<a class="acts-pick" data-hero="{{ entity.id }}" href="{{ url_for('play', name=name).path }}?actor={{ entity.id|urlencode }}" aria-label="{{ entity.title }} acts">{{ oval(entity) }}</a>{% endif %}
     {% elif acts %}<button class="acts-pick" type="button" data-acts="{{ entity.id }}" aria-pressed="false" aria-label="{{ entity.title }} acts">{{ oval(entity) }}</button>
@@ -54,8 +54,7 @@
 {% endmacro %}
 {# A ship as she lies on the water; a fort has no picture but its letter. #}
 {% macro ship_oval(row, facing) %}
-{% set look = sea.markers|selectattr("id", "equalto", row.id)|map(attribute="look")|first %}
-<span class="face">{% if look != "fort" %}<img src="{{ ship_picture(url_for('static', path='').path.rstrip('/'), look, facing, row.state) }}" alt="">{% endif %}</span>
+<span class="face">{% if row.look != "fort" %}<img src="{{ ship_picture(url_for('static', path='').path.rstrip('/'), row.look, facing) }}" alt="">{% endif %}</span>
 {% endmacro %}
 {# The party's ship: her hull, and all at once what makes her fight worse. #}
 {% macro flagship(row) %}
@@ -68,11 +67,11 @@
   </li>
 {% endmacro %}
 {% macro enemy_ships(rows) %}
-  <ol class="turn-order" aria-label="Enemy ships">
+  <ol class="turn-order" aria-label="{{ 'Enemy ships' if sea else panel.heading }}">
     {% for row in rows %}
     <li class="foe{% if row.bar.current == 0 %} down{% endif %}" tabindex="0">
       {{ ship_oval(row, 4) }}
-      <span class="ship-mark" aria-hidden="true">{{ sea.markers|selectattr("id", "equalto", row.id)|map(attribute="mark")|first }}</span>
+      {% if sea %}<span class="ship-mark" aria-hidden="true">{{ sea.markers|selectattr("id", "equalto", row.id)|map(attribute="mark")|first }}</span>{% endif %}
       <meter min="0" max="{{ row.bar.maximum }}" value="{{ row.bar.current }}" aria-hidden="true"></meter>
       {% if row.state %}<span class="ship-state">{{ row.state|capitalize }}</span>{% endif %}
       <span class="edge-name">{{ row.name }}<span class="edge-role">{{ row.bar.current }} / {{ row.bar.maximum }} {{ row.bar.label }}{% if row.state %}<span class="told-state">, {{ row.state }}</span>{% endif %}{% if row.detail %}, {{ row.detail }}{% endif %}</span></span>
@@ -80,11 +79,12 @@
     {% endfor %}
   </ol>
 {% endmacro %}
+{# The party's ship comes first. #}
+{% set ships = panel.rows if sea_svg or docked else [] %}
 <section class="world" aria-label="{{ 'The fight' if in_fight else 'Where you are' }}">
   {% if sea_svg %}
   <div class="world-sea" data-round="{{ summary.turn }}">{{ sea_svg }}</div>
   {% if sea.note %}<p class="sea-note">{{ sea.note }}</p>{% endif %}
-  {{ enemy_ships(panel.rows[1:]) }}
   {% elif fight and board_floors %}<div class="world-board">{{ board_figure() }}</div>
   {% elif world and world.plan %}
   <div class="world-plan">{{ room_plan(world.plan, world.name, url_for("campaign_map", name=name).path) }}</div>
@@ -97,6 +97,7 @@
     {% if spot %}<span class="map-marker" aria-hidden="true"><span class="map-pin"></span></span>{% endif %}
   </div>
   {% endif %}
+  {% if ships %}{{ enemy_ships(ships[1:]) }}{% endif %}
   {% set party_ids = summary.party|map(attribute=0)|list if summary else [] %}
   {% set heroes, others = [], [] %}
   {% if scene and scene.player and scene.player.health is not none %}{% set _ = heroes.append(scene.player) %}{% endif %}
@@ -114,10 +115,10 @@
   </div>
   {% endif %}
   {# On a touchscreen: what the label of the ship or fighter tapped says. #}
-  {% if in_fight %}<p class="edge-told" aria-hidden="true"></p>{% endif %}
+  {% if in_fight or ships %}<p class="edge-told" aria-hidden="true"></p>{% endif %}
   <div class="world-foot">
-    {% if heroes or sea_svg %}
-    <ul class="party-row" aria-label="Your party">{% if sea_svg %}{{ flagship(panel.rows[0]) }}{% endif %}{% for entity in heroes %}{{ hero(entity, entity.id in party_ids) }}{% endfor %}</ul>
+    {% if heroes or ships %}
+    <ul class="party-row" aria-label="Your party">{% if ships %}{{ flagship(ships[0]) }}{% endif %}{% for entity in heroes %}{{ hero(entity, entity.id in party_ids) }}{% endfor %}</ul>
     {% endif %}
     {% set open = not waiting and not ended %}
     {% if in_fight %}{% if open and panel %}{{ action_bar() }}{% endif %}{% else %}

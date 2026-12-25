@@ -100,7 +100,7 @@
 .plate-key, .action-bar .tool-name { background: var(--glass-edge); color: var(--ink); }
 :is(.f3-pick[open] > .act-plate, .act-plate:focus-visible) > .tool-plate::before { background: var(--lit); }
 .f3-pick[open] > .act-plate img { filter: brightness(1.18); }
-.f3-pick[open]::after { content: ""; display: block; block-size: 4px; margin: 6px auto -10px; inline-size: 2.1rem; background: var(--lit); box-shadow: 0 0 12px 2px var(--lit-glow); }
+.plates .f3-pick[open]::after { content: ""; display: block; block-size: 4px; margin: 6px auto -10px; inline-size: 2.1rem; background: var(--lit); box-shadow: 0 0 12px 2px var(--lit-glow); }
 .act-plate[aria-disabled="true"] { color: var(--muted); cursor: default; }
 .act-plate[aria-disabled="true"] > .tool-plate { color: var(--muted); }
 .act-plate[aria-disabled="true"] > .tool-plate::before { background: var(--paper-edge); }
@@ -234,6 +234,18 @@
 .stage .dice-link { display: grid; place-items: center; flex: none; min-inline-size: 2.75rem; min-block-size: 2.75rem; margin: 0 -.35rem 0 -.35rem; padding: 0; color: var(--red); }
 .die-face { display: grid; place-items: center; inline-size: 2rem; block-size: 2.15rem; background: var(--red); color: var(--on-red); clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); font: 400 1.3rem/1 var(--display); }
 .dice-link:hover .die-face { background: var(--lit); }
+
+/* A decision that waits, as dark glass like what opens over the action bar. */
+.dock { background: var(--glass-edge); box-shadow: inset 0 0 0 1px var(--rule); font: 500 1rem/1.4 var(--serif); }
+.dock h2 { color: var(--red); font: 400 1.4rem/1.1 var(--display); }
+.dock > .button { min-block-size: 2.75rem; padding: 0 .2rem; border: 0; background: none; color: var(--red); }
+.dock > .button:hover { text-decoration: underline; }
+.dock-grid .button.secondary { border-color: var(--rule); background: var(--card); color: var(--ink); line-height: 1.25; }
+.dock-grid .button.secondary:hover { border-color: var(--lit); }
+.dock-grid .button.secondary[aria-disabled] { border-color: var(--paper-edge); background: none; color: var(--muted); cursor: default; }
+.dock-grid [open] > summary.button.secondary { border-color: transparent; background: none; color: var(--red); font-size: 1.1rem; }
+.dock-back { font-size: 1rem; text-decoration: underline; }
+.dock-why { color: var(--muted); font-size: .94rem; }
 
 /* The field to write in: a brass frame with cut corners, clearly the one place to type. */
 .stage .say-box, .pane-last { --cut: polygon(9px 0, calc(100% - 9px) 0, 100% 9px, 100% calc(100% - 9px), calc(100% - 9px) 100%, 9px 100%, 0 calc(100% - 9px), 0 9px); }

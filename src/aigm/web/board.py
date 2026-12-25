@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 
 from markupsafe import Markup, escape
@@ -526,10 +526,11 @@ BEYOND = 12
 """How many hexes a coast runs on past the edge of the board."""
 
 
-def ship_picture(static: str, look: str, facing: int, struck: bool = False) -> str:
-    """The address of a ship's picture; ``struck`` for one with its sails down."""
-    kind = SHIPS.get(look, SHIPS["small"])[0]
-    sails = "" if kind == "beast" else "-down" if struck else "-up"
+def ship_picture(static: str, look: str, facing: int) -> str:
+    """The address of a ship's picture; ``look`` ends in "-down" when her sails are down."""
+    size, _, down = look.partition("-")
+    kind = SHIPS.get(size, SHIPS["small"])[0]
+    sails = "" if kind == "beast" else "-down" if down else "-up"
     return f"{static}/ships/{kind}{sails}-{facing % 6}.webp"
 
 
@@ -560,10 +561,10 @@ def _listed(name: str, view: HexView, near: tuple[int, int]) -> str:
     )
 
 
-def hex_svg(view: HexView, static: str, struck: Collection[str] = ()) -> Markup:
+def hex_svg(view: HexView, static: str, looks: Mapping[str, str] | None = None) -> Markup:
     """A sea fight seen aslant from above (D-123, D-354), framed on its ships; the rest of the
-    board runs on past the frame. ``static`` is where the pictures lie. The ships in ``struck``
-    go nowhere, so their sails are down."""
+    board runs on past the frame. ``static`` is where the pictures lie. ``looks`` says what to
+    draw for a ship when it is more than its marker knows, such as sails that are down."""
     ours = next((m.hex for m in view.markers if m.party), (0, 0))
     grounds = {at: _ground(view, at) for at in view.board.hexes()}
     where = "; ".join(
@@ -625,7 +626,7 @@ def hex_svg(view: HexView, static: str, struck: Collection[str] = ()) -> Markup:
             bow = '<path class="s-bow" d="M-5-20L0-26L5-20Z"/>'
             wide = SHIPS.get(m.look, SHIPS["small"])[1]
             picture = (
-                f'<image href="{ship_picture(static, m.look, facing, m.id in struck)}" '
+                f'<image href="{ship_picture(static, (looks or {}).get(m.id, m.look), facing)}" '
                 f'x="{-wide / 2}" y="{-wide * 0.625}" width="{wide}" height="{wide}"/>'
             )
         parts.append(

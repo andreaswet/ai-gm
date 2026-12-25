@@ -434,7 +434,7 @@ function show() {
   // Read the plotted course out, but not the miles that tick by.
   find(".sea-says").textContent = voyage ? "" : now.plan || "";
   if (moved) problem = "";
-  const news = [...(problem ? [problem] : []), ...(now.news || [])];
+  const news = [...(problem ? [problem] : []), ...(voyage ? [] : sea.warnings), ...(now.news || [])];
   const told = find(".sea-news");
   if (told.dataset.shown !== news.join("\n")) {
     told.dataset.shown = news.join("\n");

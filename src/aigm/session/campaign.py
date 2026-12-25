@@ -1044,6 +1044,7 @@ class CampaignSession:
         self._latest: Event | None = None
         self._round_start: GameState | None = None  # before the first press still to be told
         self._locations: dict[int, tuple[EntityView, ...]] = {}
+        self._leads: dict[int, str] = {}  # the party's first character, by turn
         self._record_location(state)  # where the party starts, so turn 1 can show a move
         self._item_changes: dict[int, tuple[ItemChange, ...]] = {}
         self._providers_factory = providers_factory
@@ -1209,6 +1210,14 @@ class CampaignSession:
             deltas.append(StateDelta("set", FIGHT_TARGET, "", None))
         if pc not in state.scene.present:
             deltas.append(StateDelta("add", SCENE_TARGET, "present", pc))
+        ruleset = self.ruleset
+        if isinstance(ruleset, Sails) and (helm := ruleset.helm(state.to_json())) is not None:
+            joined = state.copy()  # the fallen party's ship is theirs now (D-346)
+            for delta in deltas:
+                apply_recorded_in_place(joined, delta)
+            deltas += ruleset.give_ship(joined.to_json(), helm.ship)
+            ship, name = joined.entities[helm.ship], joined.entities[pc]
+            line += f" {entity_title(name.attrs)} is now captain of {entity_title(ship.attrs)}."
         turn = state.turn + 1
         event = Event(
             turn,
@@ -2368,6 +2377,7 @@ class CampaignSession:
         self._latest = None
         self._round_start = None
         self._locations.clear()
+        self._leads.clear()
         self._record_location(self._state)
         self._item_changes.clear()
         self._undos = _undos.get(self.path.resolve(), 0)
@@ -2545,6 +2555,7 @@ class CampaignSession:
             self._state = state
 
     def _record_location(self, state: GameState) -> None:
+        self._leads[state.turn] = state.pcs(self._player_id)[0]
         if state.scene.location is not None:
             self._locations[state.turn] = _place_views(state)
 
@@ -2586,6 +2597,9 @@ class CampaignSession:
         moved = bool(chain and before and chain[0].id != before[0].id)
         actor = event.action.actor if event.action is not None else None
         actor = (resolution.details.get("actor") if resolution else None) or actor
+        lead = self._leads.get(event.turn)
+        if actor is None and lead not in self._pcs():  # a hero who has fallen since (D-055)
+            actor = lead
         known = self._state.entities.get(actor) if isinstance(actor, str) else None
         results = [resolution] if resolution else []  # then a trip after a getaway (D-227)
         for row in resolution.details.get(ONWARD, []) if resolution else []:

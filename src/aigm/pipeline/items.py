@@ -204,18 +204,23 @@ def _moved_by_rules(
 
 
 def earned_by_rules(
-    before: GameState, after: GameState, units: Mapping[str, int] | None
+    before: GameState,
+    after: GameState,
+    units: Mapping[str, int] | None,
+    apart: Mapping[str, Mapping[str, int]] | None = None,
 ) -> dict[str, dict[str, int]]:
     """How many of each coin each character gained from the rules' own deltas between
-    ``before`` and ``after``, such as a share of plunder."""
+    ``before`` and ``after``, such as a share of plunder. Of the change in each coin,
+    ``apart`` is what a payment counted apart made, its small change included (D-364)."""
     out: dict[str, dict[str, int]] = {}
     for eid, entity in before.entities.items():
         now = after.entities.get(eid)
         if now is None or not units:
             continue
         had, has = purse(entity.attrs, units), purse(now.attrs, units)
-        for unit, count in has.items():
-            more = count - had.get(unit, 0)
+        for unit in units:
+            aside = (apart or {}).get(eid, {}).get(unit, 0)
+            more = has.get(unit, 0) - had.get(unit, 0) - aside
             if more > 0:
                 out.setdefault(eid, {})[unit] = more
     return out

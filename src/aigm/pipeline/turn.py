@@ -494,8 +494,8 @@ from aigm.pipeline.walks import walk_brief, walk_deltas, walk_time
 from aigm.pipeline.wants import want_deltas
 from aigm.pipeline.watch import watch_deltas, watch_leaves
 from aigm.pipeline.works import (
+    coins_moved,
     open_works,
-    paid_into_works,
     work_deltas,
     work_lines,
     work_schema,
@@ -2473,16 +2473,19 @@ class TurnPipeline:
                     brief, mechanics = brief.replace(mechanics, redone, 1), redone
         # Silver for what is built together here, and what a captain answers (D-364).
         works_text = ""
+        works_coins: dict[str, dict[str, int]] = {}
         if units and (
             self.ruleset.cannot_act(Action(FREEFORM, acting), (acting_state or state).to_json())
             is None
         ):
             coins = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else {}
-            paid_in, works_text = work_deltas(
+            laid_in, works_text = work_deltas(
                 intent_out, new_state, acting, new_state.pcs(self.player_id), coins,
                 plan_day(new_state, units), self.prompts.works,
             )  # fmt: skip
-            new_state = _apply_scene(self.ruleset, new_state, paid_in, turn, laid, dropped)
+            unpaid = new_state
+            new_state = _apply_scene(self.ruleset, new_state, laid_in, turn, laid, dropped)
+            works_coins = coins_moved(unpaid, new_state, new_state.pcs(self.player_id), coins)
         # A place's threat grows with time spent there, a task's time too (D-160), and
         # with a failed roll (D-187).
         brief += cost_text
@@ -3105,11 +3108,13 @@ class TurnPipeline:
         # Items change hands only through code (D-055, issue #271).
         units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
         spent = spent_by_rules(start, new_state, self._gear(start), self._gear(new_state))
-        earned = earned_by_rules(start, new_state, units)  # nor paid twice
-        paid_in = paid_into_works(start, new_state, pcs, units)
-        for eid, paid in earned_by_rules(new_state, start, units).items():  # coins they took
-            if eid not in paid_in:  # counted by worth instead, in whatever coin it is told
-                spent.setdefault(eid, {}).update(paid)
+        earned = earned_by_rules(start, new_state, units, works_coins)  # nor paid twice
+        taken = {eid: {u: -n for u, n in m.items()} for eid, m in works_coins.items()}
+        for eid, paid in earned_by_rules(new_state, start, units, taken).items():  # they took
+            spent.setdefault(eid, {}).update(paid)
+        paid_in = {  # by worth, in whatever coin it is told
+            eid: sum(n * (units or {}).get(u, 0) for u, n in m.items()) for eid, m in taken.items()
+        }
         got = got_by_rules(start, new_state, self._gear(start), self._gear(new_state))
         beaten, gear = self._beaten(new_state), self._gear(new_state)
         # Here at the start of the turn: died since, or left behind as the party moved on.

@@ -171,21 +171,26 @@ def test_a_pack_s_works_are_checked() -> None:
 
 
 @pytest.mark.parametrize(
-    ("ruleset", "coins", "coin", "left"),
+    ("ruleset", "coins", "coin", "give"),
     [
-        (RS, {"silver": 2000}, "silver", 1900),
-        (D20, {"crown": 20}, "penny", 1900),  # a crown is broken to pay it
+        (RS, {"silver": 2000}, "silver", 100),
+        (D20, {"crown": 20}, "penny", 100),
+        (D20, {"crown": 20}, "penny", 101),  # crowns are broken, and small change comes back
     ],
 )
-def test_a_turn_pays_once_and_replays(ruleset, coins: dict, coin: str, left: int) -> None:
+def test_a_turn_pays_once_and_replays(ruleset, coins: dict, coin: str, give: int) -> None:
     units = ruleset.coin_units()
     state = _state()
     state.entities["pc"].attrs["coins"] = coins
     state.clock = 5 * 30 * ruleset.clock_units()[-1].size
     before = GameState.from_json(json.loads(json.dumps(state.to_json())))
-    intent = {"kind": "freeform", "work": {"id": "quay", "give": 100, "ask": "ann"}}
-    # The extractor sees the same silver change hands; it isn't taken twice.
-    rows = [{"id": "pc", "item": coin, "change": "given", "count": 100, "to": "ann"}]
+    intent = {"kind": "freeform", "work": {"id": "quay", "give": give, "ask": "ann"}}
+    # The extractor sees the same silver change hands; it isn't taken twice. What Ann gives
+    # is a gift of its own, not the change.
+    rows = [
+        {"id": "pc", "item": coin, "change": "given", "count": give, "to": "ann"},
+        {"id": "pc", "item": coin, "change": "gained", "count": 9, "from": "ann"},
+    ]
     narrator = FakeProvider([Completion("Silver on the table.", USAGE)])
     with MemoryStore(":memory:") as memory:
         providers = Providers(
@@ -195,8 +200,8 @@ def test_a_turn_pays_once_and_replays(ruleset, coins: dict, coin: str, left: int
         )
         pipeline = TurnPipeline(ruleset, providers, memory, TurnPrompts.load(), "pc")
         result = pipeline.run("I pay 100 silver for the quay and ask Ann to help.", state, 1)
-    assert worth(result.state.entities["pc"].attrs["coins"], units) == left
-    assert _work(result.state)["gave"] == {PLAYER: 100, "ann": 200}
+    assert worth(result.state.entities["pc"].attrs["coins"], units) == 2000 - give + 9
+    assert _work(result.state)["gave"] == {PLAYER: give, "ann": 200}
     assert "Ann agrees to pay" in str(narrator.calls)
     with MemoryStore(":memory:") as scratch:
         again = replay(

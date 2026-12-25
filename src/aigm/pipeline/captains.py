@@ -347,7 +347,7 @@ def months_due(state: GameState, day: int) -> int:
     """How many months the captains have still to live, at most a turn's worth. The first turn
     only starts their count."""
     record = _record(state)
-    if not record or not captains(state):
+    if not record:
         return 0
     return max(0, min(MONTHS_A_TURN, day // MONTH - record["month"]))
 
@@ -356,11 +356,11 @@ def live(
     state: GameState, day: int, with_party: Collection[str], dice: Dice, lines: Mapping[str, str]
 ) -> tuple[list[StateDelta], bool]:
     """The months that have passed, and whether a newcomer steps up. ``with_party`` are busy with
-    the player: they neither act nor are acted on. So is anyone sent on an errand."""
-    everyone = captains(state)
-    if not everyone:
+    the player: they neither act nor are acted on. So is anyone sent on an errand. Once the count
+    has started, newcomers can come even when every captain is gone."""
+    everyone, record = captains(state), _record(state)
+    if not everyone and not record:
         return [], False
-    record = _record(state)
     if not record:
         start = {"month": day // MONTH, "news": [], "rose": day // MONTH + RISE_FIRST - RISE_REST}
         return [_keep(state, start)], False

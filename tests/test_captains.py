@@ -121,6 +121,19 @@ def test_a_captain_with_the_party_neither_acts_nor_is_acted_on() -> None:
         assert after.entities["bob"].attrs == _state(**foes).entities["bob"].attrs
 
 
+def test_somebody_new_can_still_come_when_every_captain_is_gone() -> None:
+    state = _years(_state(ann=_captain()), 0, 1)
+    state.entities["ann"].attrs[CAPTAIN]["gone"] = "left"
+    wanted = False
+    for year in range(1, 11):
+        deltas, more = live(state, year * 12 * MONTH, (), Dice(year), LINES)
+        state, wanted = _apply(state, deltas), wanted or more
+    assert wanted and not captains(state)
+    assert state.campaign[CAPTAINS]["month"] == 120
+    risen, why = risen_deltas(json.dumps(NEWCOMER), state, 3600, Dice(1))
+    assert why is None and len(captains(_apply(state, risen))) == 1
+
+
 def test_the_dead_stay_dead_and_only_captains_change() -> None:
     fell = False
     for seed in range(30):

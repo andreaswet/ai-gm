@@ -12,11 +12,13 @@ src/aigm/
   pipeline/         # the turn loop
   session/          # game API for front ends: open/create, play turns, history (D-012)
   cli/              # terminal front end over session/
-  rulesets/<id>/    # one package per game system
+  rulesets/<id>/    # the home of one game: its rules, world systems and prompts (D-383)
 prompts/            # versioned prompt templates
 ```
 
-Dependency direction: `rulesets → ruleset.py ← core/memory/llm/pipeline`. Nothing outside `rulesets/` imports a specific ruleset; it goes through `registry`.
+Dependency direction: a game may import the engine, and the engine never imports or names a game; it goes through `registry` and `ruleset.py`. Games never import each other (D-383).
+Some code that only the pirate game uses still sits in the engine: captains, developments, crowns, meetings, holds, pursuers and passages in `pipeline/`, `session/sailing.py` and `core/decks.py`. It moves to that game step by step. Add no more of it.
+A game may add steps of its own to the turn at a few fixed moments. They are added when the first pirate step moves, and only the moments it needs.
 Front ends (`cli/`, later the web app) depend on `session/` and hold no game logic; `session/` never imports a front end.
 
 ## The turn pipeline

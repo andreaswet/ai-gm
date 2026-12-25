@@ -29,64 +29,63 @@
 }
 
 :root {
-  color-scheme: light;
-  --canvas: #e6d9bd;
-  --paper: #f4e9cf;
-  --facing-paper: #ead9b4;
-  --card: #f9f0dc;
-  --paper-edge: #c9b184;
-  --rule: #a08a62;
-  --ink: #2b1f15;
-  --muted: #54422f;
-  --binding: #3b2116;
-  --on-binding: #f4e6c4;
-  --shadow: #3a221040;
-  --red: #8a2119;
-  --red-dark: #6b1812;
+  color-scheme: dark;
+  --canvas: #15100c;
+  --paper: #2a2119;
+  --facing-paper: #221a13;
+  --card: #31271d;
+  --paper-edge: #4c3b28;
+  --rule: #6b5840;
+  --ink: #eadcc0;
+  --muted: #c4b294;
+  --binding: #1d120c;
+  --on-binding: #eadcc0;
+  --shadow: #000000a0;
+  --red: #e5876c;
+  --red-dark: #efa088;
   /* The plain soft ground a look from the library stands on (D-358). */
-  --look-tile: radial-gradient(ellipse at 50% 35%, #e9eeea, #c3cfca);
+  --look-tile: radial-gradient(ellipse at 50% 35%, #a9b5b0, #75837e);
   --on-look-tile: #6b1812;
   --look-turn: #fffc;
   --look-turn-hover: #fff;
   --on-look-turn: #2b1f15;
-  --on-red: #fbf2dc;
-  --gold: #a87e2e;
-  --gold-hi: #e2c06e;
-  --pool: #2b4f86;
+  --on-red: #1b120c;
+  --gold: #c9a04c;
+  --gold-hi: #f0d28a;
+  --pool: #8fb0e6;
   /* The play page lies on a leather cover; its pages have grain (D-190). */
-  --leather: #4a2a1c;
-  --leather-2: #2e1810;
-  --leather-grain: #ffffff06;
-  --leather-shade: #00000055;
+  --leather: #1d120c;
+  --leather-2: #0b0705;
+  --leather-grain: #ffffff05;
+  --leather-shade: #00000080;
   --on-leather: #e9cf8a;
-  --spine: #3a22104d;
+  --spine: #00000066;
   --paper-grain:
-    radial-gradient(circle at 12% 8%, #a0742e1f 0 3rem, transparent 7rem),
-    radial-gradient(circle at 90% 96%, #a0742e1a 0 4rem, transparent 10rem),
-    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/><feColorMatrix values='0 0 0 0 .35 0 0 0 0 .25 0 0 0 0 .12 0 0 0 .14 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+    radial-gradient(circle at 12% 8%, #c9a04c0d 0 3rem, transparent 7rem),
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 .9 0 0 0 0 .7 0 0 0 .05 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
   /* The Inventory page is a ship's wall with a sail hung over it (D-250). */
-  --wall: url("items/wall-light.webp");
-  --wall-shade: linear-gradient(#e6eeeef2, #e6eeee00 9rem 55%, #16262a8c);
-  --wall-text: 0 0 .6rem #eef4f4, 0 0 .2rem #eef4f4;
-  --on-wall: #14242a;
-  --sail: #e9dfc8;
-  --sail-light: #fffaf0b0;
-  --sail-shade: #8a78552e;
+  --wall: url("items/wall-dark.webp");
+  --wall-shade: linear-gradient(#0a0603c8, #0a060300 11rem 55%, #0a0603b8);
+  --wall-text: 0 0 .6rem #0a0603;
+  --on-wall: #f6e7c8;
+  --sail: #322a21;
+  --sail-light: #ffc98024;
+  --sail-shade: #00000066;
   --sail-hang: 0 1.2rem 2.6rem #0007, 0 .1rem .3rem #0006;
-  --stitch: #94815e;
-  --on-sail: #2b2118;
-  --on-sail-2: #5b4b38;
-  --brass: #7a5518;
-  --brass-soft: #7a55183d;
-  --chosen: #fff8e6;
-  --more: #2c5f49;
-  --less: #8f2a1d;
-  --plate: #f0e7d2f2;
-  --item-light: none;
-  --marker-party: #34567a; /* fight-board markers keep these colours in both themes */
+  --stitch: #86704f;
+  --on-sail: #f0e3cb;
+  --on-sail-2: #cbb999;
+  --brass: #d9a850;
+  --brass-soft: #d9a85038;
+  --chosen: #4b3a26;
+  --more: #8fcfab;
+  --less: #f0917d;
+  --plate: #1c1510e8;
+  --item-light: brightness(1.18);
+  --marker-party: #34567a; /* on every fight board */
   --marker-foe: #7b2c2d;
-  --bad: var(--red);
-  --good: #33644d;
+  --bad: #ef8577;
+  --good: #8cc7a6;
   --radius: .5rem;
   --radius-lg: .75rem;
   --lift: 0 1px 2px var(--shadow), 0 .5rem 1.5rem var(--shadow);
@@ -105,57 +104,6 @@
   --measure: 64ch;
   --stroke: 1px;
   --double-rule: var(--stroke) solid var(--paper-edge);
-}
-
-/* The dark look: theme.js sets data-theme from the saved choice or the device setting. */
-[data-theme="dark"] {
-  color-scheme: dark;
-  --look-tile: radial-gradient(ellipse at 50% 35%, #a9b5b0, #75837e);
-  --canvas: #15100c;
-  --paper: #2a2119;
-  --facing-paper: #221a13;
-  --card: #31271d;
-  --paper-edge: #4c3b28;
-  --rule: #6b5840;
-  --ink: #eadcc0;
-  --muted: #c4b294;
-  --binding: #1d120c;
-  --on-binding: #eadcc0;
-  --shadow: #000000a0;
-  --red: #e5876c;
-  --red-dark: #efa088;
-  --on-red: #1b120c;
-  --gold: #c9a04c;
-  --gold-hi: #f0d28a;
-  --pool: #8fb0e6;
-  --bad: #ef8577;
-  --good: #8cc7a6;
-  --wall: url("items/wall-dark.webp");
-  --wall-shade: linear-gradient(#0a0603c8, #0a060300 11rem 55%, #0a0603b8);
-  --wall-text: 0 0 .6rem #0a0603;
-  --on-wall: #f6e7c8;
-  --sail: #322a21;
-  --sail-light: #ffc98024;
-  --sail-shade: #00000066;
-  --stitch: #86704f;
-  --on-sail: #f0e3cb;
-  --on-sail-2: #cbb999;
-  --brass: #d9a850;
-  --brass-soft: #d9a85038;
-  --chosen: #4b3a26;
-  --more: #8fcfab;
-  --less: #f0917d;
-  --plate: #1c1510e8;
-  --item-light: brightness(1.18);
-  --leather: #1d120c;
-  --leather-2: #0b0705;
-  --leather-grain: #ffffff05;
-  --leather-shade: #00000080;
-  --on-leather: #e9cf8a;
-  --spine: #00000066;
-  --paper-grain:
-    radial-gradient(circle at 12% 8%, #c9a04c0d 0 3rem, transparent 7rem),
-    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 .9 0 0 0 0 .7 0 0 0 .05 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -281,7 +229,6 @@ summary { color: var(--red); }
 .screen-pick { display: flex; align-items: center; gap: var(--space-3); white-space: nowrap; }
 .screen-pick .chip { min-block-size: 2.75rem; }
 .settings a.button { display: flex; justify-content: center; text-decoration: none; }
-[data-theme="dark"] .when-light, :root:not([data-theme="dark"]) .when-dark { display: none; }
 
 .single-page { --measure: 70ch; }
 
@@ -2179,19 +2126,6 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .check-label { display: flex; align-items: center; gap: var(--space-2); min-block-size: 2.75rem; margin-block-start: var(--space-4); }
 .check-label input { inline-size: auto; flex: none; margin: 0; padding: 0; }
 .creator-page {
-  --desk: #2c1311;
-  --on-desk: #ecdcb8;
-  --paper: #f1e5c8;
-  --facing-paper: #eddfbf;
-  --card: #e6d4a9;
-  --paper-edge: #cfbb90;
-  --rule: #9c8559;
-  --muted: #5d4c38;
-  --seam: #5a3a1a38;
-  --tab: #d9c497;
-  background: var(--desk);
-}
-[data-theme="dark"] .creator-page {
   --desk: #0f0c0a;
   --on-desk: #ece3d0;
   --paper: #1f1a16;
@@ -2202,6 +2136,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   --muted: #b3a48f;
   --seam: #0009;
   --tab: #2f2720;
+  background: var(--desk);
 }
 .creator-page .masthead { background: none; border-block-end-color: transparent; }
 .creator-page .masthead-inner, .creator { max-inline-size: 100rem; margin-inline: auto; }

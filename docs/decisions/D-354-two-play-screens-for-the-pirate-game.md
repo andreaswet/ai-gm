@@ -25,4 +25,4 @@
 
 **Why:** Andreas compared three proposals (The Slate, The Binnacle and Black Ink) and was shown one that joined the last two. On 25 December 2026 Andreas wrote "I think I like The Binnacle as is, actually.", then "I want you to add both The Binnacle and Black Ink." and "Old Black Ink." That the player picks between them in the settings, that The Binnacle is the default, and what fills the world until then is Claude's reading, and easy to change. This rules out Lookout's compass and tags, the joined version ("The Black Binnacle"), and two pages that are kept up apart.
 
-**Status:** accepted
+**Status:** accepted; amended by D-361

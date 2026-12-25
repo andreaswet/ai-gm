@@ -1,9 +1,9 @@
 """The fight board as an SVG picture for the play page (D-120).
 
 Each floor is its own picture, the highest on top of the page (#933). The grid comes from the
-board's text; colours come from the page's theme through CSS
-classes, so the light and dark themes both work. With artwork, the picture is drawn under
-the squares and only walls' outlines, the reachable squares and the markers go on top.
+board's text; colours come from the page's theme through CSS classes. With artwork, the
+picture is drawn under the squares and only walls' outlines, the reachable squares and the
+markers go on top.
 """
 
 from __future__ import annotations

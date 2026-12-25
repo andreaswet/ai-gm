@@ -2599,7 +2599,7 @@ class CampaignSession:
 
     @property
     def play_screens(self) -> tuple[str, ...]:
-        """The play screens the player may switch to beside the book (D-354)."""
+        """The play screens the player may switch to, the first by default (D-354)."""
         return self.ruleset.play_screens() if isinstance(self.ruleset, PlayScreens) else ()
 
     def inventory(self) -> InventoryView | None:

@@ -172,12 +172,11 @@ def test_login_loads_the_shared_theme_before_authentication(client: TestClient) 
     # A version in the address makes browsers fetch a changed file despite the day-long cache.
     version = re.search(r'href="/static/theme\.css\?v=([0-9a-f]{8})"', page.text)
     assert version
-    # The theme script sits in the head, so the saved look applies before the page paints.
+    # The script sits in the head: it listens for page changes before the page shows (D-200).
     head = page.text.split("</head>", 1)[0]
     assert f'<script src="/static/theme.js?v={version[1]}"></script>' in head
     script = client.get("/static/theme.js", follow_redirects=False)
-    assert script.status_code == 200 and "data-theme-switch" in script.text
-    assert "data-theme-switch" not in page.text  # Settings need a signed-in player.
+    assert script.status_code == 200
     stylesheet = client.get("/static/theme.css")
     assert stylesheet.status_code == 200
     fonts = re.findall(r'url\("(fonts/[^"]+\.woff2)"\)', stylesheet.text)
@@ -2149,16 +2148,15 @@ def test_the_start_screen_lists_starts_and_checks_the_setting(
     assert made.status_code == 303
 
 
-def test_settings_offer_the_theme_switch_and_sign_out_on_every_signed_in_page(
-    client: TestClient,
-) -> None:
+def test_settings_offer_sign_out_on_every_signed_in_page(client: TestClient) -> None:
     token = login(client)
     create_campaign(client, token)
 
     for url in ("/", "/campaigns/first", "/campaigns/first/people", "/campaigns/first/story"):
         page = client.get(url).text
         settings = page.split('<details class="settings">', 1)[1].split("</details>", 1)[0]
-        assert "data-theme-switch" in settings and 'action="/logout"' in settings
+        assert 'action="/logout"' in settings
+        assert "dark mode" not in settings and "light mode" not in settings  # dark only (D-361)
         assert ("Testing mode" in settings) == (url == "/campaigns/first")
 
 
@@ -3575,7 +3573,9 @@ def test_a_look_from_the_library_outlives_its_campaign(client: TestClient, tmp_p
     assert client.get(f"/looks/{look}/picture").status_code == 404
 
 
-def test_the_pirate_game_has_a_play_screen_to_pick(client: TestClient, tmp_path: Path) -> None:
+def test_the_pirate_game_opens_on_its_own_play_screen(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     path = _sea_campaign(tmp_path)
     token = login(client)
     create_campaign(client, token)
@@ -3584,41 +3584,43 @@ def test_the_pirate_game_has_a_play_screen_to_pick(client: TestClient, tmp_path:
         data = {"csrf": token, "name": name, "screen": screen}
         return client.post("/screen", data=data, follow_redirects=False)
 
-    # The book until the player picks another; the menu offers it only where the rules have one.
-    book = client.get("/campaigns/sea").text
-    assert "data-look" not in book and "binnacle.css" not in book
-    assert 'value="" aria-pressed="true">Book' in book
-    assert 'value="binnacle" aria-pressed="false">The Binnacle' in book
-    assert "The Binnacle" not in client.get("/campaigns/first").text
+    # The Binnacle from the start (D-361). With one screen there is nothing to choose.
+    page = client.get("/campaigns/sea").text
+    assert 'data-look="binnacle"' in page and "binnacle.css" in page
+    assert 'class="pane-fold"' in page and "scene-overview" not in page
+    assert 'aria-label="Screen"' not in page
+    # Everything the tabs and tool row open is still on the page.
+    for part in ("data-open-sheet", "/people", "/story", 'id="open-help"', "/inventory"):
+        assert part in page, part
+    # Another game keeps the old page, and so does a fight until its own screen is made (#1152).
+    assert "data-look" not in client.get("/campaigns/first").text
+    with sqlite3.connect(path) as db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        fight = json.loads(raw)
+        fight["entities"]["rat"] = {"kind": "character", "name": "Rat", "hp": 2, "max_hp": 2}
+        fight["scene"]["present"].append("rat")
+        fight["fight"] = {"round": 1, "foes": ["rat"], "acted": []}
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(fight),))
+    assert "data-look" not in client.get("/campaigns/sea").text
+    with sqlite3.connect(path) as db:
+        db.execute("UPDATE campaign SET initial_state = ?", (raw,))
 
-    # The pick needs the form token and changes nothing but a browser cookie.
-    assert client.post("/screen", data={"screen": "binnacle"}).status_code == 403
-    picked = pick("binnacle")
+    # A second screen puts the choice in the menu; the pick is only a browser cookie.
+    monkeypatch.setitem(web.SCREENS, "other", "The Other")
+    monkeypatch.setattr(CampaignSession, "play_screens", ("binnacle", "other"))
+    page = client.get("/campaigns/sea").text
+    assert 'value="binnacle" aria-pressed="true">The Binnacle' in page
+    assert 'value="other" aria-pressed="false">The Other' in page
+    assert client.post("/screen", data={"screen": "other"}).status_code == 403
+    picked = pick("other")
     assert picked.status_code == 303 and picked.headers["location"] == "/campaigns/sea"
     cookie = picked.headers["set-cookie"].lower()
     assert all(flag in cookie for flag in ("httponly", "secure", "samesite=lax", "max-age"))
     page = client.get("/campaigns/sea").text
-    assert 'data-look="binnacle"' in page and "binnacle.css" in page
-    assert 'value="binnacle" aria-pressed="true">The Binnacle' in page
-    assert 'class="pane-fold"' in page and "scene-overview" not in page
-    # Everything the book's tabs and tool row open is still on the page.
-    for part in ("data-open-sheet", "/people", "/story", 'id="open-help"', "/inventory"):
-        assert part in page, part
-    # Another game stays the book, and so does a fight until its own screen is made (#1152).
-    assert "data-look" not in client.get("/campaigns/first").text
-    with sqlite3.connect(path) as db:
-        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
-        state = json.loads(raw)
-        state["entities"]["rat"] = {"kind": "character", "name": "Rat", "hp": 2, "max_hp": 2}
-        state["scene"]["present"].append("rat")
-        state["fight"] = {"round": 1, "foes": ["rat"], "acted": []}
-        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
-    fight = client.get("/campaigns/sea").text
-    assert "data-look" not in fight
-    assert 'value="binnacle" aria-pressed="true">The Binnacle' in fight
+    assert 'data-look="other"' in page
+    assert 'value="other" aria-pressed="true">The Other' in page
 
-    # Back to the book; a screen the game does not have is no pick.
-    assert "max-age=0" in pick("").headers["set-cookie"].lower()
+    # A screen the game does not have is no pick.
     assert "max-age=0" in pick("no-such-screen").headers["set-cookie"].lower()
-    assert "data-look" not in client.get("/campaigns/sea").text
+    assert 'data-look="binnacle"' in client.get("/campaigns/sea").text
     assert pick("binnacle", "../x").headers["location"] == "/"

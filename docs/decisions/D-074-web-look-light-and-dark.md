@@ -6,4 +6,4 @@
 
 **Why:** A hard-coded colour in a new rule would look right in one version and wrong in the other, so new styles must use the tokens. The theme is kept on the device, not on the server, because it is a display choice like Testing mode (D-020) and must never touch a campaign's state. The fight panel still docks without covering the story (D-035, D-040) and the dice stay on the right-edge tab (D-065).
 
-**Status:** accepted
+**Status:** accepted; amended by D-361

@@ -42,10 +42,10 @@ The main agent gives you a branch with a screen change.
    never published content.
 2. Reach every state the change touches, including the worst case from the
    guide (many foes, many actions, long names).
-3. Take screenshots of each state at 1440 × 900, light and dark, and one of the
+3. Take screenshots of each state at 1440 × 900 and one of the
    main state at 390 × 844 for the quick phone look (guide §6).
    Save them under `/tmp/ui-check/<branch>/` with names like
-   `fight-desktop-dark.png`. Look at every one.
+   `fight-desktop.png`. Look at every one.
 4. Check the guide's section 9 list. Measure what you can in the page
    (heights, contrast of new colours, tap sizes, font sizes) instead of
    guessing.
@@ -54,7 +54,7 @@ Answer in this shape, under 40 lines:
 
 ```
 Verdict: PASS | FIX FIRST
-Screens checked: <state> at desktop, light/dark; phone quick look: <state>
+Screens checked: <state> at desktop; phone quick look: <state>
 Findings (most important first):
 1. [guide §N] What is wrong, where (file:line or screenshot), the fix.
 Screenshots: /tmp/ui-check/<branch>/

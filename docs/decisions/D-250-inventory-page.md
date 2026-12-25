@@ -16,4 +16,4 @@
 
 **Why:** A hero's things were a list behind a sheet tab: hard to scan, with nothing to compare and no way to hand a thing over except by writing it. This rules out: a grid of unnamed icons, slots the rules don't have, moving things in the browser and telling the server afterwards, and pictures copied from other games.
 
-**Status:** accepted
+**Status:** accepted; amended by D-361

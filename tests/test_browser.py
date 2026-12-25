@@ -419,7 +419,7 @@ def test_a_new_job_shows_on_the_jobs_button(server: str, browser: object, size: 
 
 @pytest.mark.parametrize("size", list(SIZES))
 def test_buying_cargo_slot_by_slot(server: str, browser: object, size: str) -> None:
-    """The list a slot was bought from is open again when the drawer comes back (D-353)."""
+    """The list a slot was bought from is open again when the drawer comes back (D-355)."""
     path = Path(os.environ["AIGM_DATA_DIR"]) / f"trade-{size}.sqlite3"
     CampaignSession.create(
         path,

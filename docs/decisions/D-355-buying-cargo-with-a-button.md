@@ -1,4 +1,4 @@
-# D-353 · Cargo is bought with a button, a slot at a time
+# D-355 · Cargo is bought with a button, a slot at a time
 
 **Date:** 2026-12-25
 

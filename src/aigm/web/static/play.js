@@ -465,7 +465,7 @@ if (settled) {
   const done = drawer?.querySelector("#done");
   if (done) {
     drawer.showModal();
-    reopenPick(drawer); // one press often follows another there, such as slot by slot (D-353)
+    reopenPick(drawer); // one press often follows another there, such as slot by slot (D-355)
     done.focus();
     drawer.addEventListener("close", () => latest?.focus(), { once: true });
   } else {

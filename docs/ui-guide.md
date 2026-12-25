@@ -264,7 +264,7 @@ characters.
 - While the party's ship lies in port the tool row has "Port" instead of "Wounds" (D-292). Its
   drawer opens with one line, "Silver: 1,240", and a button for each thing the ship can use
   now, six at most: "Sell cargo" ("Sell prize", or "Sell" when there are both; D-293), "Buy" ("Take
-  on stores" or "Buy cargo" when there is only one; D-353), "Mend ship" (hull, armor and cleaning),
+  on stores" or "Buy cargo" when there is only one; D-355), "Mend ship" (hull, armor and cleaning),
   "Upgrade ship", "Crew" and "Wounds". "Buy" ("Stores for 12 days · 1 of 2 slots free") has the
   stores and a row for a slot of each good on sale, "Sugar" with "200 silver · cheap"
   while the port still has it cheap. A press buys one slot at once, with no pop-up, and the list it

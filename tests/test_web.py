@@ -3578,11 +3578,13 @@ def test_a_look_from_the_library_outlives_its_campaign(client: TestClient, tmp_p
     client.post("/campaigns", data={**form, "name": "one"})
     url = "/campaigns/one/create/player"
     assert "?step=library_look" not in client.get(url).text  # an empty library shows no page
-    assert add("", png).status_code == 400
+    refused = add("", png)
+    assert refused.status_code == 400 and "autofocus" in refused.text
+    assert 'value="Women"' in refused.text  # what was typed stays
     assert add("Red coat", png).status_code == 303 and add("Blue coat", png + b"2").is_redirect
     assert client.post("/looks/remove", data={"look": "x"}).status_code == 403
     page = client.get(f"{url}?step=library_look").text
-    assert "No look" in page and "Look 1: Red coat" in page and "Use this look" in page
+    assert "No figure" in page and "Figure 1: Red coat" in page and "Use this figure" in page
     look = re.search(r"look=([0-9a-f]{12})", page)[1]
     pick = {"csrf": token, "action": "library_look", "look": look}
     assert client.post(url, data={**pick, "look": "0" * 12}).status_code == 400
@@ -3603,6 +3605,6 @@ def test_a_look_from_the_library_outlives_its_campaign(client: TestClient, tmp_p
     client.post("/campaigns/delete", data={"csrf": token, "name": "one", "confirmation": "one"})
     assert client.get(f"/looks/{look}/picture").content.startswith(png)
     client.post("/campaigns", data={**form, "name": "two"})
-    assert "Look 1: Red coat" in client.get("/campaigns/two/create/player?step=library_look").text
+    assert "Figure 1: Red coat" in client.get("/campaigns/two/create/player?step=library_look").text
     client.post("/looks/remove", data={"csrf": token, "look": look})
     assert client.get(f"/looks/{look}/picture").status_code == 404

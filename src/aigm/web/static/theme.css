@@ -45,6 +45,10 @@
   --red-dark: #6b1812;
   /* The plain soft ground a look from the library stands on (D-358). */
   --look-tile: radial-gradient(ellipse at 50% 35%, #e9eeea, #c3cfca);
+  --on-look-tile: #6b1812;
+  --look-turn: #fffc;
+  --look-turn-hover: #fff;
+  --on-look-turn: #2b1f15;
   --on-red: #fbf2dc;
   --gold: #a87e2e;
   --gold-hi: #e2c06e;
@@ -2313,15 +2317,16 @@ details[open] > summary.group-head::after { content: "–"; }
 .look-tile, .look-frame { display: grid; place-items: center; overflow: hidden; aspect-ratio: 2 / 3; border-radius: calc(var(--radius) * 2); background: var(--look-tile); }
 .look-tile { inline-size: 100%; }
 :is(.look-tile, .look-frame) img { display: block; inline-size: 100%; block-size: 100%; min-block-size: 0; object-fit: contain; }
-.look-initial { color: #6b1812; font: 600 3.4rem/1 var(--display); }
+.look-initial { color: var(--on-look-tile); font: 600 3.4rem/1 var(--display); }
 .option.look { block-size: auto; padding: var(--space-1) var(--space-1) var(--space-2); }
 .look-grid.few { grid-template-columns: repeat(var(--cards), minmax(0, 16rem)); }
 .look-large { display: grid; justify-items: center; gap: var(--space-3); }
 .look-frame { position: relative; inline-size: min(100%, 20rem); }
 .look-frame.small { inline-size: 100%; }
 .look-frame.small + .plate { display: none; }
-.look-turn { position: absolute; inset-block-start: 50%; display: grid; place-items: center; inline-size: 2.75rem; block-size: 2.75rem; border-radius: 50%; background: #fffc; color: #2b1f15; font: 600 1.8rem/1 var(--serif); text-decoration: none; transform: translateY(-50%); }
-.look-turn:hover { background: #fff; }
+.look-turn { position: absolute; inset-block-start: 50%; display: grid; place-items: center; inline-size: 2.75rem; block-size: 2.75rem; border-radius: 50%; background: var(--look-turn); color: var(--on-look-turn); font: 600 1.8rem/1 var(--serif); text-decoration: none; transform: translateY(-50%); }
+.look-turn:hover { background: var(--look-turn-hover); }
+.look-chips .chip { min-inline-size: 2.75rem; min-block-size: 2.75rem; }
 .look-turn.previous { inset-inline-start: var(--space-2); }
 .look-turn.next { inset-inline-end: var(--space-2); }
 .look-choose { display: grid; place-items: center; min-block-size: 2.75rem; }

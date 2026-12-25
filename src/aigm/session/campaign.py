@@ -1170,7 +1170,7 @@ class CampaignSession:
             steps = tuple(self.ruleset.creation_steps(record["draft"]))
             past = () if successor else tuple(record.get(PAST, ()))
             if looks:
-                steps += (CreationStep(LOOK, "Look"),)
+                steps += (CreationStep(LOOK, "Figure"),)
             if not successor:  # an optional last page, whatever the ruleset (D-276)
                 named = tuple(person["name"] for person in past)
                 steps += (CreationStep(PAST, "Your past", picked=named),)

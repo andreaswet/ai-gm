@@ -6,9 +6,9 @@ import os
 import re
 import secrets
 import sqlite3
-from collections.abc import Awaitable, Callable, Iterator, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from datetime import datetime
 from functools import partial
 from hashlib import sha256
@@ -96,6 +96,7 @@ from aigm.session import (
     save_portrait,
 )
 from aigm.web.board import (
+    Face,
     board_floors,
     board_legend,
     board_list,
@@ -159,15 +160,6 @@ NOTE_WAIT = 2.0
 """Seconds a developer note waits for a busy campaign before it goes without its state."""
 CAMPAIGN_PAGE = re.compile(r"/campaigns/([^/]+)")
 BAD_PICK_MESSAGE = "Pick one of the options, or write the short answer asked for, then try again."
-
-
-@dataclass(frozen=True)
-class Face:
-    """The picture that stands for a character."""
-
-    url: str
-    own: bool
-    """Uploaded for this campaign (D-066), not a look from the library (D-358)."""
 
 
 def _look_seen(looks: Sequence[Look], picked: str, asked: str | None) -> int:
@@ -362,6 +354,7 @@ def create_app(
         *,
         upload_errors: tuple[str, ...] = (),
         upload_kind: str = "setting",
+        look_typed: Mapping[str, str] | None = None,
         status_code: int = 200,
     ) -> Response:
         """Setting and rules pack uploads and server storage, away from the players' list."""
@@ -377,6 +370,7 @@ def create_app(
             upload_errors=upload_errors,
             upload_kind=upload_kind,
             looks=list_looks(data_dir),
+            look_typed=look_typed or {},
             games=games(),
             status_code=status_code,
         )
@@ -479,12 +473,19 @@ def create_app(
     async def upload_look(request: Request) -> Response:
         """Put a look in the library (D-358)."""
 
+        typed: dict[str, str] = {}
+
         def refuse(problem: str, status_code: int = 400) -> Response:
             return admin_page(
-                request, upload_errors=(problem,), upload_kind="look", status_code=status_code
+                request,
+                upload_errors=(problem,),
+                upload_kind="look",
+                look_typed=typed,
+                status_code=status_code,
             )
 
-        def save(ruleset: str, words: str, group: str, picture: bytes) -> Response:
+        def save(picture: bytes) -> Response:
+            ruleset = typed["ruleset"]
             if ruleset not in games():
                 return refuse("Choose a game.")
             try:
@@ -492,7 +493,7 @@ def create_app(
                     room = upload_room()
                     if room is None or room < len(picture):
                         return refuse("Server storage is too full to keep this picture.", 507)
-                    add_look(data_dir, ruleset, words, group, picture)
+                    add_look(data_dir, ruleset, typed["words"], typed["group"], picture)
             except PortraitError as exc:
                 return refuse(str(exc))
             except OSError:
@@ -506,15 +507,13 @@ def create_app(
             problem = "The picture must be 2 MB or smaller." if form else "Invalid upload form."
             return await run_in_threadpool(refuse, problem, 413 if form else 400)
         try:
-            typed = {k: v if isinstance(v := form.get(k), str) else "" for k in LOOK_FIELDS}
+            typed |= {k: v if isinstance(v := form.get(k), str) else "" for k in LOOK_FIELDS}
             verify_form(request, typed["csrf"])
             upload = form.get("picture")
             if not isinstance(upload, UploadFile) or not upload.filename:
                 return await run_in_threadpool(refuse, "Choose a picture.")
             data = await upload.read()
-            return await run_in_threadpool(
-                save, typed["ruleset"], typed["words"], typed["group"], data
-            )
+            return await run_in_threadpool(save, data)
         finally:
             await form.close()
 
@@ -703,12 +702,11 @@ def create_app(
             else None
         )
         portraits = faces(request, name, session)
-        markers = {eid: face.url for eid, face in portraits.items()}
         return render(
             request,
             "play.html",
             board=board,
-            board_floors=board_floors(board, art, markers) if board is not None else [],
+            board_floors=board_floors(board, art, portraits) if board is not None else [],
             hex_svg=hex_svg(sea) if sea is not None else None,
             hex_grounds=hex_grounds(sea) if sea is not None else (),
             hex_note=sea.note if sea is not None else "",
@@ -942,7 +940,7 @@ def create_app(
                 if action == LOOK:
                     kept = {x.id: x for x in list_looks(data_dir, session.ruleset.id)}
                     if look and look not in kept:
-                        raise CreationError("That look is no longer in the library.")
+                        raise CreationError("That figure is no longer in the library.")
                     session.set_look(pc, kept.get(look))
                 elif action != "past":
                     session.create_step(pc, action, step, choice)

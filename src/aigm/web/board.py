@@ -61,8 +61,17 @@ class _Frame:
     """The height most squares of an upper floor have; the others show their number."""
 
 
+@dataclass(frozen=True)
+class Face:
+    """The picture that stands for a character."""
+
+    url: str
+    own: bool
+    """Uploaded for this campaign (D-066), not a look from the library (D-358)."""
+
+
 def board_floors(
-    view: BoardView, picture_url: str | None = None, portraits: Mapping[str, str] | None = None
+    view: BoardView, picture_url: str | None = None, portraits: Mapping[str, Face] | None = None
 ) -> list[FloorView]:
     """The board's floors, the highest first, as they lie above each other (#933)."""
     out = []
@@ -105,13 +114,13 @@ def _frame(board: Board, floor: int) -> _Frame:
 def board_svg(
     view: BoardView,
     picture_url: str | None = None,
-    portraits: Mapping[str, str] | None = None,
+    portraits: Mapping[str, Face] | None = None,
     frame: _Frame | None = None,
 ) -> Markup:
     """One floor of the board with its markers, the current actor ringed and reachable
     squares shaded.
 
-    ``portraits`` maps a marker's id to its uploaded portrait's URL (D-153): that marker
+    ``portraits`` maps a marker's id to its picture (D-153): that marker
     shows the picture, with its mark as a small badge so look-alikes stay apart."""
     portraits = portraits or {}
     board = view.board
@@ -426,7 +435,7 @@ def _marker(
     party: bool,
     current: bool,
     name: str,
-    portrait: str | None = None,
+    portrait: Face | None = None,
     index: int = 0,
 ) -> str:
     cx, cy = square[0] * CELL + CELL / 2, square[1] * CELL + CELL / 2
@@ -450,10 +459,15 @@ def _marker(
     # mark sits on a badge in the role's colour across the shape's bottom edge.
     clip = f"b-clip-{index}"
     half = CELL / 2 - 7
+    left, top, wide, high = cx - half, cy - half, half * 2, half * 2
+    if not portrait.own:  # a whole figure: only its head fills the shape, as in theme.css
+        wide = round(half * 2 / 0.48)
+        high = round(wide * 1.5)
+        left, top = round(left - 0.26 * wide), round(top - 0.01 * high)
     picture = (
         f'<clipPath id="{clip}"><{tag} {outline}/></clipPath>'
-        f'<image href="{escape(portrait)}" x="{cx - half}" y="{cy - half}" width="{half * 2}" '
-        f'height="{half * 2}" preserveAspectRatio="xMidYMid slice" clip-path="url(#{clip})"/>'
+        f'<image href="{escape(portrait.url)}" x="{left}" y="{top}" width="{wide}" '
+        f'height="{high}" preserveAspectRatio="xMidYMid slice" clip-path="url(#{clip})"/>'
         f'<{tag} class="{role} b-outline" {outline}/><{tag} class="b-edge" {outline}/>'
     )
     width = 14 + 10 * len(mark)

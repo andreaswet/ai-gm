@@ -803,6 +803,21 @@ def dawn(
             _bring_ritual(pack, changes, eid, dice)
 
 
+def looked_after(pack: RulesPack, changes: Changes, eid: str) -> None:
+    """Weeks passed in which the character saw to their own needs: they fed, bathed in the sea
+    and cast what the spirits brought. Only the last dawn is still to come."""
+    today, char = changes.clock // DAY, changes[eid]
+    held = [f for f, _ in features.held(pack.features, char)]
+    if type(char.get(DAWN)) is int:
+        changes.set(eid, DAWN, today - 1)
+    if any(f.hunger for f in held):
+        changes.set(eid, FED, [today - 1, today])
+    if any(f.dries_out for f in held):
+        changes.set(eid, SOAKED, today)
+    if char.get(GIFT):
+        changes.set(eid, GIFT, None)
+
+
 def dry_days(char: JSON) -> int:
     """The most whole days one who dries out may go without seawater: 1 + Toughness."""
     toughness = char.get("toughness", 0)

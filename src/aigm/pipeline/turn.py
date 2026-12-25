@@ -42,7 +42,7 @@ from aigm.core import (
     hexes,
 )
 from aigm.core.board import Board, board_for_place, describe, generic_board
-from aigm.core.clock import hour_words, is_dark
+from aigm.core.clock import hour_words, is_dark, span
 from aigm.core.decks import Decks, Lashed, lash, man
 from aigm.core.mapmaker import Kind, ask_schema, make_map, read_ask, start_again
 from aigm.core.names import entity_title
@@ -578,6 +578,13 @@ def later_brief(last: Event | None, template: str) -> str:
     return "\n" + Template(template).safe_substitute(lines=" ".join(lines)) if lines else ""
 
 
+def weeks_brief(passed: int, units: Sequence[ClockUnit], template: str) -> str:
+    """The narrator's line when a week or more went by in one turn (D-364)."""
+    if passed < 7 * units[-1].size:
+        return ""
+    return "\n" + Template(template).safe_substitute(time=span(passed, units).capitalize())
+
+
 def ruled_brief(lines: Sequence[str], template: str) -> str:
     """The narrator's line for what code stopped this turn before the telling (D-222)."""
     if not lines:
@@ -714,6 +721,7 @@ class TurnPrompts:
     shut: str = field(default_factory=lambda: load_fragment("shut", 1))
     later: str = field(default_factory=lambda: load_fragment("later", 1))
     """What the hour changed after last turn's story (D-341)."""
+    weeks: str = field(default_factory=lambda: load_fragment("weeks", 1))
     refused: str = field(default_factory=lambda: load_fragment("refused", 1))
     sailed: str = field(default_factory=lambda: load_fragment("sailed", 4))
     ruled: str = field(default_factory=lambda: load_fragment("ruled", 1))
@@ -2408,6 +2416,8 @@ class TurnPipeline:
                 brief += _acting_pcs(new_state, names)
         brief += refused_brief(recent[-1] if recent else None, self.prompts.refused)
         brief += later_brief(recent[-1] if recent else None, self.prompts.later)
+        if units := self.ruleset.clock_units():
+            brief += weeks_brief(upkept - state.clock, units, self.prompts.weeks)
         sailed = recent[-1] if recent else self.memory.opening()
         brief += passages_brief(sailed, self.prompts.sailed)
         # 3c. An encounter the ruleset rolled: from the setting's table or made up (D-128).

@@ -12,7 +12,6 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from aigm.core import decks
 from aigm.core.delta import SCENE_TARGET
 from aigm.core.names import entity_title
 from aigm.core.state import IN_SIGHT_OF, LAST_PLACE, SIGHTED
@@ -21,6 +20,7 @@ from aigm.rulesets.d20_dr import (
     berths,
     captives,
     convoy,
+    decks,
     hold,
     loot,
     notoriety,

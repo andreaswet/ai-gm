@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from aigm.core import Event, GameState, Leg
+from aigm.core.board import Board, Ways
 from aigm.core.worldmap import Atlas
 from aigm.dice import Dice
 from aigm.llm import PromptTemplate
@@ -19,6 +20,11 @@ from aigm.ruleset import JSON, Action, Ruleset, StateDelta
 
 if TYPE_CHECKING:
     from aigm.session.sailing import Sea
+
+
+BoardMaker = Callable[[tuple[int, int], Ways, Dice], Board | None]
+"""``make(sides, ways, dice)``: the board for so many heroes and foes, or ``None`` when they
+don't fit on it."""
 
 
 @dataclass(frozen=True)
@@ -91,6 +97,13 @@ class World:
     ) -> Action:
         """``action`` with what the rules must know of the map round the party."""
         return action
+
+    def board(
+        self, state: GameState, ruleset: Ruleset, own: Mapping[str, object], player_id: str
+    ) -> BoardMaker | None:
+        """What a fight that begins here is fought on, when the game has a ground of its own for
+        it. ``own`` is the setting's content that only this game reads."""
+        return None
 
     def hunting(self, state: GameState, ruleset: Ruleset) -> Collection[str]:
         """The IDs of the places in sight that won't let the party go."""

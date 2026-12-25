@@ -7,13 +7,28 @@ holds (D-264), ships that hunt the party (D-298), keepsakes (D-291) and sailing 
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 
 from aigm.core import Event, GameState, Leg
+from aigm.core.board import Board, Ways
 from aigm.core.worldmap import Atlas
+from aigm.dice import Dice
+from aigm.pipeline.battlefields import kept_maps
 from aigm.pipeline.plan import plan_day
-from aigm.pipeline.world import Moment, World
-from aigm.ruleset import JSON, Action, CaptainShips, Coins, Reckoned, Ruleset, StateDelta
+from aigm.pipeline.world import BoardMaker, Moment, World
+from aigm.ruleset import (
+    JSON,
+    Action,
+    Coins,
+    Ruleset,
+    StateDelta,
+)
+from aigm.rulesets.d20_dr.decks import Decks, lash, man
+from aigm.rulesets.d20_dr.offers import (
+    Boardings,
+    CaptainShips,
+    Reckoned,
+)
 from aigm.rulesets.d20_dr.prompts import load_fragment, load_prompt
 from aigm.rulesets.d20_dr.world.captains import (
     CAPTAIN_SCHEMA,
@@ -88,6 +103,9 @@ from aigm.rulesets.d20_dr.world.works import (
     work_schema,
     works_lines,
 )
+
+DECKS = "decks"
+"""The setting pack's field that names the file of the ships' deck plans (D-261)."""
 
 
 class PirateWorld(World):
@@ -217,6 +235,25 @@ class PirateWorld(World):
         self, action: Action, state: GameState, ruleset: Ruleset, atlas: Atlas | None
     ) -> Action:
         return with_waters(action, state, atlas, ruleset)
+
+    def board(
+        self, state: GameState, ruleset: Ruleset, own: Mapping[str, object], player_id: str
+    ) -> BoardMaker | None:
+        """Two ships lashed together, when both have a deck plan (D-261). A pair that was fought
+        on keeps its map (D-249)."""
+        decks = own.get(DECKS)
+        if not isinstance(decks, Decks) or not isinstance(ruleset, Boardings):
+            return None
+        pair = ruleset.lashed_ships(state.to_json(), state.pcs(player_id)[0])
+        if pair is None or not all(map(decks.plan, (pair.ours, pair.theirs))):
+            return None
+
+        def make(sides: tuple[int, int], ways: Ways, dice: Dice) -> Board | None:
+            known = kept_maps(state, pair.theirs.place).get(pair.map_id)
+            board = man(known, pair, sides, ways) if known is not None else None
+            return board or lash(decks, pair, sides, ways, dice)
+
+        return make
 
     def hunting(self, state: GameState, ruleset: Ruleset) -> Collection[str]:
         return hunting(state, ruleset)

@@ -15,7 +15,6 @@ from threading import Lock
 from aigm import registry
 from aigm.core import market
 from aigm.core.board import MAP_FIELDS, Board, BoardError, parse_board
-from aigm.core.decks import Decks, parse_decks
 from aigm.core.delta import DeltaError, validate_place
 from aigm.core.mapmaker import COAST, Kind, parse_kind
 from aigm.core.standing import ADJECTIVE, PORTS, RIVALS, STANDING
@@ -263,8 +262,8 @@ class SettingPack:
     """The powers that hold its ports, as groups in the world (D-256)."""
     place_kinds: tuple[Kind, ...] = ()
     """The kinds of place code makes fight maps of, each from its own file (D-245)."""
-    decks: Decks | None = None
-    """The ships' deck plans, for boarding fights (D-261)."""
+    own: Mapping[str, object] = field(default_factory=dict)
+    """What the files that only one game reads hold, by the field that names them (D-383)."""
     climate: str | None = None
     """How warm its land is, for the seasons (D-285); ``None`` leaves them out."""
     curse: Curse | None = None
@@ -621,7 +620,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
     lore = load_lore(folder, errors)
     atlas = _atlas(folder, data.get("maps", []), [p.id for p in places], errors)
     place_kinds = _place_kinds(folder, data.get("place_kinds", []), places, atlas, errors)
-    decks = _decks(folder, data["decks"], errors) if "decks" in data else None
+    own = _own_content(folder, data, errors)
     if errors:
         raise SettingPackError(f"Setting {folder.name!r}", tuple(errors))
     assert name is not None
@@ -663,7 +662,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
         atlas=atlas,
         sparks=sparks,
         place_kinds=place_kinds,
-        decks=decks,
+        own=own,
         nations=nations,
         climate=climate,
         curse=curse,
@@ -741,19 +740,16 @@ def _place_kind(kind_id: str, text: str) -> Kind:
     return parse_kind(kind_id, tomllib.loads(text))
 
 
-def _decks(folder: Path, name: object, errors: list[str]) -> Decks | None:
-    """Optional ``decks``: the file of the ships' deck plans, see :mod:`aigm.core.decks`."""
-    for text in _own_files(folder, "decks", [name], errors).values():
-        try:
-            return _deck_plans(text)
-        except ValueError as exc:
-            errors.append(str(exc))
-    return None
-
-
-@lru_cache(maxsize=8)
-def _deck_plans(text: str) -> Decks:
-    return parse_decks(tomllib.loads(text))
+def _own_content(folder: Path, data: JSON, errors: list[str]) -> dict[str, object]:
+    """What each file that only one game reads holds, read by that game."""
+    found: dict[str, object] = {}
+    for key, read in registry.pack_fields("file").items():
+        if key in data:
+            for text in _own_files(folder, key, [data[key]], errors).values():
+                found[key], why = read(text)
+                if why:
+                    errors.append(why)
+    return found
 
 
 def _atlas(folder: Path, files: object, place_ids: list[str], errors: list[str]) -> Atlas | None:

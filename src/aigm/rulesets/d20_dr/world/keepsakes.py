@@ -6,7 +6,14 @@ from string import Template
 
 from aigm.core import DeltaError, GameState, apply_delta
 from aigm.core.names import entity_title
-from aigm.ruleset import JSON, IntentError, Keepsakes, StateDelta
+from aigm.ruleset import (
+    JSON,
+    IntentError,
+    StateDelta,
+)
+from aigm.rulesets.d20_dr.offers import (
+    Keepsakes,
+)
 
 KEEPSAKES = "keepsakes"
 KEEPSAKES_SCHEMA: JSON = {

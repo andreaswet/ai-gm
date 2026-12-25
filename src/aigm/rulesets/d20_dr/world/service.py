@@ -22,7 +22,17 @@ from aigm.pipeline.errands import ERRAND
 from aigm.pipeline.extraction import HOME
 from aigm.pipeline.jobs import jobs
 from aigm.pipeline.relations import price, relationship, start
-from aigm.ruleset import JSON, UNDER, Berths, IntentError, Ruleset, Sails, StateDelta
+from aigm.ruleset import (
+    JSON,
+    UNDER,
+    IntentError,
+    Ruleset,
+    Sails,
+    StateDelta,
+)
+from aigm.rulesets.d20_dr.offers import (
+    Berths,
+)
 from aigm.rulesets.d20_dr.prompts import load_fragment
 from aigm.rulesets.d20_dr.world.captains import (
     CAPTAIN,

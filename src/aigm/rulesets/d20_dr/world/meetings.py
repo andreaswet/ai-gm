@@ -14,7 +14,15 @@ from aigm.core import GameState
 from aigm.core.delta import apply_recorded_delta
 from aigm.core.state import IN_SIGHT_OF
 from aigm.pipeline import deeds
-from aigm.ruleset import JSON, CaptainShips, Coming, Ruleset, StateDelta
+from aigm.ruleset import (
+    JSON,
+    Ruleset,
+    StateDelta,
+)
+from aigm.rulesets.d20_dr.offers import (
+    CaptainShips,
+    Coming,
+)
 from aigm.rulesets.d20_dr.world.captains import (
     CAPTAIN,
     CREW,

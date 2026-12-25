@@ -22,13 +22,15 @@ from aigm.ruleset import (
     JSON,
     STAYS,
     UNDER,
-    CaptainShips,
     Helm,
     IntentError,
     Passage,
     Ruleset,
     Sails,
     StateDelta,
+)
+from aigm.rulesets.d20_dr.offers import (
+    CaptainShips,
 )
 from aigm.rulesets.d20_dr.world.captains import captain_lines
 from aigm.rulesets.d20_dr.world.meetings import met_deltas, waiting

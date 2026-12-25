@@ -1572,7 +1572,7 @@ class D20DR:
         ready = weapon.name in (char.get("loaded") or ())
         if ready and not worn.spares(char, weapon.name)[1]:
             return Resolution(False, f"{who}'s {weapon.name} is already loaded")
-        if not sheet.carries(char, self.pack.gear.shot):
+        if not self.shot_left(char):
             return Resolution(False, f"{who} has no {self.pack.gear.shot} left")
         needed = features.reload_actions(self.pack.features, char) or weapon.reload
         if ready:
@@ -1591,6 +1591,10 @@ class D20DR:
             changes.set(action.actor, "reloading", {weapon.name: done})
             summary = f"{who} is reloading the {weapon.name} ({done} of {needed})"
         return Resolution(True, summary, deltas=changes.deltas)
+
+    def shot_left(self, char: JSON) -> int:
+        """The shot a character has to load with."""
+        return worn.shot_left(self.pack, char)
 
     def loads_another(self, char: JSON, gun: str) -> bool:
         """Whether someone who fires several such guns in a turn has one in the pack to load."""
@@ -2756,7 +2760,10 @@ class D20DR:
             if going or fight_now.get("foes_done"):
                 foes_act = False
             if phase == "after" and not going:
-                fight_now = targets.remember(fight_now, action, base, [f.id for f in foes], here)
+                fallen = _roster(fight_now, foes, changes)
+                down = [f.id for f in fallen if not sheet.can_fight(changes[f.id], changes.clock)]
+                ids = [f.id for f in foes]
+                fight_now = targets.remember(fight_now, action, base, ids, here, down)
             if phase == "after" and not going:
                 led = any(sheet.awake(changes[pc], changes.clock) for pc in here)
                 attacks += self._allies_strike(changes, ground, [f.id for f in foes], dice, led)

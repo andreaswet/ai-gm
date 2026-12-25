@@ -155,6 +155,28 @@ def test_each_foe_brought_down_adds_damage_until_it_goes_quiet(rs):
     assert _attack(rs, state, 15, 1, target="third").player_attack.damage == 1
 
 
+def test_a_foe_brought_down_by_magic_counts_too(rs):
+    state = _state(rs, "other", weapon="Club", features=["red mist"], spirit=3)
+    state["entities"]["foe"]["hp"] = 1
+    state["entities"]["pc"].update({"class": "hexer", "_spells": {"Bone bolt": 1}})
+    cast = Action("cast_spell", "pc", {"spell": "Bone bolt", "targets": ["foe"]})
+    done = _do(state, rs.resolve(cast, state, Script(6, 15, 4, 4)))
+    assert state["entities"]["foe"]["hp"] == 0
+    _do(state, rs.resolve_attacks(cast, done, state, Dice(6)))
+    assert _attack(rs, state, 15, 1, target="other").player_attack.damage == 3
+
+
+def test_one_shot_loads_one_gun(rs):
+    gun = "Hand cannon"
+    state = _state(rs, weapon=gun, items={gun: 2, "shot": 2}, features=["gun belt"], loaded=[gun])
+    reload = Action("reload", "pc", {})
+    assert _do(state, rs.resolve(reload, state, Script())).success
+    refused = rs.resolve(reload, state, Script())
+    assert not refused.success and "no shot left" in refused.summary
+    button = next(b for b in rs.panel("pc", state).buttons if b.id == "reload")
+    assert not button.enabled
+
+
 def test_a_foe_brought_down_twice_over_counts_once():
     fight = bouts.killed({"round": 1}, "pc", "foe")
     assert bouts.killed(fight, "pc", "foe") == fight

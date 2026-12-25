@@ -40,21 +40,30 @@ def hurt(state: JSON, changes: Changes, done: Resolution) -> list[str]:
 
 
 def remember(
-    fight: JSON, action: Action, base: Resolution, foes: Sequence[str], pcs: Sequence[str]
+    fight: JSON,
+    action: Action,
+    base: Resolution,
+    foes: Sequence[str],
+    pcs: Sequence[str],
+    down: Sequence[str] = (),
 ) -> JSON:
-    """The fight with whom the action and the others' after it hurt, and who used magic
-    just now. Only ``pcs`` count: a foe never picks a companion, so what one did
-    can't make it forget who else hurt it."""
+    """The fight with whom the action and the others' after it hurt or brought down (``down``
+    are the foes who can't fight on), and who used magic just now. Only ``pcs``
+    count: a foe never picks a companion, so what one did can't make it forget who else hurt
+    it."""
     out = {k: v for k, v in fight.items() if k != "cast"}
     lead = {"actor": action.actor, "kind": action.kind, "success": base.success}
     lead[HURT_NOW] = base.details.get(HURT_NOW, ())
-    casts, now = [], {}
+    casts, now, felled = [], {}, {}
     for done in (lead, *base.details.get("also", ())):  # in the order they acted
         if done["actor"] not in pcs:
             continue
         if done["kind"] in MAGIC and done["success"]:
             casts.append(done["actor"])
         now |= {eid: done["actor"] for eid in done.get(HURT_NOW, ()) if eid in foes}
+        felled |= {eid: done["actor"] for eid in done.get(HURT_NOW, ()) if eid in down}
+    for foe, who in felled.items():
+        out = bouts.killed(out, who, foe)
     if casts:
         out["cast"] = casts
     if now:

@@ -378,6 +378,15 @@ def spares(char: JSON, gun: str) -> tuple[int, int]:
     return loaded, max(0, sheet.carries(char, gun) - loaded)
 
 
+def shot_left(pack: RulesPack, char: JSON) -> int:
+    """The shot a character has to load with: what they carry, less what their loaded guns
+    will use when fired."""
+    packed = char.get(ITEM_WEAR) or {}
+    guns = [n for n in packed if (gun := pack.gear.weapons.get(n)) is not None and gun.gun]
+    ready = len(char.get("loaded") or ()) + sum(_notes(char, n).count(LOADED) for n in guns)
+    return max(0, sheet.carries(char, pack.gear.shot) - ready)
+
+
 def load_spare(changes: Changes, eid: str, gun: str, needed: int) -> int:
     """One step of reloading a gun like the one in hand, the one nearest to ready. Returns the
     steps done on it."""

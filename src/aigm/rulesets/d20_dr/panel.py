@@ -187,7 +187,7 @@ def buttons(
     # Someone who fires several in a turn may load the next while the one in hand is ready.
     spare = weapon is not None and weapon.gun and rules.loads_another(char, weapon.name)
     if weapon is not None and (unloaded or spare):
-        shot = sheet.carries(char, rules.pack.gear.shot)
+        shot = rules.shot_left(char)
         out.insert(  # above the attack, whose open list of targets would push it out of view
             len(out) if unloaded else 0,
             Button(

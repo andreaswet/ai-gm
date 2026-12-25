@@ -16,9 +16,15 @@ from aigm.core import SCENE_TARGET, GameState, apply_delta
 from aigm.core.names import entity_title
 from aigm.core.standing import NEUTRAL, RELATIONSHIP, standing
 from aigm.dice import BACKGROUND, Dice
-from aigm.llm import load_fragment
 from aigm.pipeline import deeds
-from aigm.pipeline.captains import (
+from aigm.pipeline.deaths import dead
+from aigm.pipeline.errands import ERRAND
+from aigm.pipeline.extraction import HOME
+from aigm.pipeline.jobs import jobs
+from aigm.pipeline.relations import price, relationship, start
+from aigm.ruleset import JSON, UNDER, Berths, IntentError, Ruleset, Sails, StateDelta
+from aigm.rulesets.d20_dr.prompts import load_fragment
+from aigm.rulesets.d20_dr.world.captains import (
     CAPTAIN,
     CREW,
     ENTRANCES,
@@ -31,12 +37,6 @@ from aigm.pipeline.captains import (
     lived,
     record_of,
 )
-from aigm.pipeline.deaths import dead
-from aigm.pipeline.errands import ERRAND
-from aigm.pipeline.extraction import HOME
-from aigm.pipeline.jobs import jobs
-from aigm.pipeline.relations import price, relationship, start
-from aigm.ruleset import JSON, UNDER, Berths, IntentError, Ruleset, Sails, StateDelta
 
 SERVE = "serve"
 """The intent's field."""

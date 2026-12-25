@@ -13,8 +13,16 @@ from aigm.core.standing import HEROES, LETTERS, WANTED, WARS, kept, price
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, replay
-from aigm.pipeline.captains import HAND_TURNS, captains, captains_brief, light
-from aigm.pipeline.crowns import (
+from aigm.pipeline.extraction import check_extracted
+from aigm.ruleset import StateDelta
+from aigm.rulesets.d20_dr.world.captains import (
+    HAND_TURNS,
+    captain_lines,
+    captains,
+    captains_brief,
+    light,
+)
+from aigm.rulesets.d20_dr.world.crowns import (
     COLD,
     LETTER_DAYS,
     NOTICE_DAYS,
@@ -25,9 +33,7 @@ from aigm.pipeline.crowns import (
     crown_schema,
     crown_upkeep,
 )
-from aigm.pipeline.developments import development_deltas, development_slots
-from aigm.pipeline.extraction import check_extracted
-from aigm.ruleset import StateDelta
+from aigm.rulesets.d20_dr.world.developments import development_deltas, development_slots
 
 LINES = crown_lines()
 USAGE = Usage(0, 0, 0.0)
@@ -306,7 +312,7 @@ def test_the_player_reads_what_a_nation_has_settled() -> None:
 def test_a_captain_who_is_here_knows_their_own_papers() -> None:
     held = {"against": "south", "until": NOW + 5}
     state = _world(war=True, **{LETTERS: {"ann": held}, WANTED: {"bob": _wanted()}})
-    text, _ = captains_brief(state, ["ann", "bob"], NOW, TurnPrompts.load().captains)
+    text, _ = captains_brief(state, ["ann", "bob"], NOW, captain_lines())
     assert "sails under a letter of marque from The North against The South" in text
     assert "The North pays 300 silver for their head (Burned a mill.)" in text
 

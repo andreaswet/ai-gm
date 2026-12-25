@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib
 import pkgutil
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import ModuleType
 
@@ -25,6 +26,18 @@ def _module(ruleset_id: str) -> ModuleType:
 
 def uses_rules_pack(ruleset_id: str) -> bool:
     return hasattr(_module(ruleset_id), "with_rules_pack")
+
+
+def pack_fields(kind: str) -> dict[str, Callable[[object], tuple[object, str | None]]]:
+    """The fields the games add to a setting pack's rows of a ``kind`` (``person`` or
+    ``place``), each with its check: the value to keep, and why it can't be used. A game lists
+    its own in ``PACK_FIELDS``."""
+    found: dict[str, Callable[[object], tuple[object, str | None]]] = {}
+    for ruleset_id in available():
+        own: Mapping[str, Mapping[str, Callable[[object], tuple[object, str | None]]]]
+        own = getattr(_module(ruleset_id), "PACK_FIELDS", {})
+        found |= own.get(kind, {})
+    return found
 
 
 def load(ruleset_id: str, rules_pack: Path | None = None) -> Ruleset:

@@ -14,14 +14,13 @@ from aigm.core import SCENE_TARGET, GameState, Leg, entity_title
 from aigm.core.clock import clock_label, span
 from aigm.core.terrain import Point, Terrain, distance
 from aigm.core.worldmap import Atlas, WorldMap
-from aigm.pipeline.captains import captain_lines
 from aigm.pipeline.charts import places_on, unheard, vague
 from aigm.pipeline.companions import stays_at, travelling_companions
 from aigm.pipeline.deaths import dead
 from aigm.pipeline.extraction import LAST_PLACE
-from aigm.pipeline.meetings import met_deltas, waiting
 from aigm.pipeline.passages import berth, chase, course, helm_of, ship_spot
 from aigm.pipeline.plan import plan_day
+from aigm.pipeline.world import world_of
 from aigm.ruleset import (
     JSON,
     STAYS,
@@ -356,7 +355,8 @@ class Sea:
         before = {**self.json, "scene": {**scene, "present": present}}
         units = self.ruleset.clock_units()
         size, today = units[-1].size, plan_day(self.state, units)
-        found = waiting(self.state, self.state.party, today, size, captain_lines())
+        world = world_of(self.ruleset)
+        found = world.waits_at_sea(self.state, self.state.party, today, size)
         if found is not None and isinstance(self.ruleset, CaptainShips):
             args = (before, held, self._chart, self.seed, until, found[1])
             sailed = self.ruleset.sail_to(*args)
@@ -368,7 +368,7 @@ class Sea:
         came: list[StateDelta] = []
         if found is not None and (ship := resolution.details.get("came")):
             day = plan_day(replace(self.state, clock=sailed.clock), units)
-            came = met_deltas(self.state, found[0], ship, day, size, sailed.clock)
+            came = world.met_at_sea(self.state, found[0], ship, day, size, sailed.clock)
         details = {**resolution.details, "notes": [*notes, *resolution.details.get("notes", [])]}
         resolution = replace(
             resolution, deltas=[*leaving, *resolution.deltas, *came], details=details

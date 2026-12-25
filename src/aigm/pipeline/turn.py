@@ -99,28 +99,10 @@ from aigm.pipeline.bonds import (
     bond_scene,
     bonds_brief,
 )
-from aigm.pipeline.captains import (
-    CAPTAIN_SCHEMA,
-    CAPTAINS,
-    captain_lines,
-    captain_slots,
-    captains_brief,
-    in_port_deltas,
-    party_weight,
-    risen_deltas,
-    start_deltas,
-)
 from aigm.pipeline.changes import change_deltas, ending_brief, return_brief
 from aigm.pipeline.charts import here_on_map, map_brief, spot_names
 from aigm.pipeline.companions import bond, companion_deltas, travelling_companions
 from aigm.pipeline.crimes import crime_deltas, crimes_brief
-from aigm.pipeline.crowns import (
-    crown_brief,
-    crown_deltas,
-    crown_lines,
-    crown_schema,
-    crown_upkeep,
-)
 from aigm.pipeline.curses import Curse, curse_deltas, curse_told, death_notes
 from aigm.pipeline.deaths import dead, death_deltas
 from aigm.pipeline.deeds import (
@@ -140,13 +122,6 @@ from aigm.pipeline.details import (
     open_about,
     question_due,
     subject,
-)
-from aigm.pipeline.developments import (
-    DEVELOPMENTS_SCHEMA,
-    days_due,
-    development_deltas,
-    development_slots,
-    entrance_deltas,
 )
 from aigm.pipeline.endings import Ending, ending_deltas, side_story_brief, side_story_deltas
 from aigm.pipeline.errands import (
@@ -269,7 +244,6 @@ from aigm.pipeline.lore import (
     lore_change_deltas,
     pick_lore,
 )
-from aigm.pipeline.meetings import vessel_deltas
 from aigm.pipeline.minds import (
     EXTRACTOR_OUTPUT,
     knowledge_deltas,
@@ -292,7 +266,6 @@ from aigm.pipeline.orders import (
 )
 from aigm.pipeline.pace import pace_upkeep
 from aigm.pipeline.passages import (
-    helm_of,
     passage_lines,
     passages_brief,
     ship_weather,
@@ -401,15 +374,6 @@ from aigm.pipeline.rounds import (
     was_told,
 )
 from aigm.pipeline.sent_away import keep_away, sent_away_deltas
-from aigm.pipeline.service import (
-    bound_deltas,
-    seeking_brief,
-    service_brief,
-    service_deltas,
-    service_lines,
-    service_schema,
-    service_upkeep,
-)
 from aigm.pipeline.sites import (
     LEARNED,
     LEARNED_SCHEMA,
@@ -524,21 +488,13 @@ from aigm.pipeline.voices import voices_brief, voices_deltas
 from aigm.pipeline.walks import walk_brief, walk_deltas, walk_time
 from aigm.pipeline.wants import want_deltas
 from aigm.pipeline.watch import watch_deltas, watch_leaves
-from aigm.pipeline.works import (
-    coins_moved,
-    open_works,
-    work_deltas,
-    work_lines,
-    work_schema,
-    works_lines,
-)
+from aigm.pipeline.world import Moment, World, world_of
 from aigm.ruleset import (
     JSON,
     ONWARD,
     TYPED,
     Action,
     Boardings,
-    CaptainShips,
     CatchesUp,
     Choice,
     ClockUnit,
@@ -559,7 +515,6 @@ from aigm.ruleset import (
     PeopleSeeds,
     PersonStats,
     Pick,
-    Reckoned,
     RelatedActions,
     Resolution,
     Ruleset,
@@ -698,17 +653,6 @@ class TurnPrompts:
     summary: PromptTemplate = field(default_factory=lambda: load_prompt("summary", 1))
     prep: PromptTemplate = field(default_factory=lambda: load_prompt("prep", 8))
     """Writes the next adventure (D-195)."""
-    captain: PromptTemplate = field(default_factory=lambda: load_prompt("captain", 2))
-    """Thinks up the light captains at sea (D-371)."""
-    developments: PromptTemplate = field(default_factory=lambda: load_prompt("developments", 1))
-    """Decides what the captains do offstage (D-372)."""
-    captains: Mapping[str, str] = field(default_factory=captain_lines)
-    """What the narrator is told of captains, a line each (D-364)."""
-    crowns: Mapping[str, str] = field(default_factory=crown_lines)
-    """What is said of prices on heads, letters of marque and wars, a line each (D-376)."""
-    works: Mapping[str, str] = field(default_factory=work_lines)
-    service: Mapping[str, str] = field(default_factory=service_lines)
-    """What is said of silver paid for something built together, a line each (D-364)."""
     question: PromptTemplate = field(default_factory=lambda: load_prompt("question", 1))
     """Answers a question to the GM, outside the story (D-223)."""
     secrets: str = field(default_factory=lambda: load_fragment("secrets", 1))
@@ -843,11 +787,6 @@ class TurnPrompts:
     """How to list orders to companions in ``also``, added to the intent message (D-146)."""
     task: str = field(default_factory=lambda: load_fragment("task", 1))
     """How to name work at a task here, added to the intent message (D-145)."""
-    work: str = field(default_factory=lambda: load_fragment("work", 1))
-    serve: str = field(default_factory=lambda: load_fragment("serve", 1))
-    """How to name silver paid in and captains asked, added to the intent message (D-364)."""
-    crown: str = field(default_factory=lambda: load_fragment("crown", 1))
-    """How to name business with a port's officials, added to the intent message (D-376)."""
     task_trap: str = field(default_factory=lambda: load_fragment("task_trap", 1))
     """A failed task try's trap, rolled by code, for the narrator's brief (D-183)."""
     way: str = field(default_factory=lambda: load_fragment("way", 1))
@@ -1123,6 +1062,11 @@ class TurnPipeline:
             result = self.resume(result, None)
         return result
 
+    @property
+    def world(self) -> World:
+        """The game's own world, or one that does nothing (D-383)."""
+        return world_of(self.ruleset)
+
     def start(
         self,
         player_input: str,
@@ -1193,20 +1137,9 @@ class TurnPipeline:
             if tasks:  # open tasks here the player may work at (D-145)
                 text = "\n\n" + self.prompts.task + "\n" + task_lines(state)
                 messages[-1] = {**messages[-1], "content": messages[-1]["content"] + text}
-            works = work_schema(state)
-            if works:  # what is being built together here (D-364)
-                text = "\n\n" + self.prompts.work + "\n" + works_lines(state)
-                messages[-1] = {**messages[-1], "content": messages[-1]["content"] + text}
-            crown = crown_schema(state, *self._bargains(state))
-            if crown:  # what the officials here would settle with the player (D-376)
-                text = "\n\n" + self.prompts.crown
-                messages[-1] = {**messages[-1], "content": messages[-1]["content"] + text}
-            serve = service_schema(state, self.ruleset)
-            if serve:  # signing on with a captain here, or leaving (D-382)
-                text = "\n\n" + self.prompts.serve
-                messages[-1] = {**messages[-1], "content": messages[-1]["content"] + text}
-            if found := seeking_brief(state, self.ruleset, self.prompts.service["seeking"]):
-                messages[-1] = {**messages[-1], "content": messages[-1]["content"] + found}
+            own_text, own_fields = self.world.asks(state, self._moment(turn, dice, calls, [], []))
+            if own_text:  # what the game's own world has to settle here (D-383)
+                messages[-1] = {**messages[-1], "content": messages[-1]["content"] + own_text}
             barred = obstacle_schema(state)
             if barred:  # things in the way here the player may try to get past (D-192)
                 text = "\n\n" + self.prompts.obstacle + "\n" + barrier_lines(state)
@@ -1230,9 +1163,7 @@ class TurnPipeline:
                         {
                             **(tasks or {}),
                             **(barred or {}),
-                            **works,
-                            **crown,
-                            **serve,
+                            **own_fields,
                             **QUIET_SCHEMA,  # every turn: a stall is not a quiet turn (D-193)
                             **TALKING_SCHEMA,  # nor a turn of talk with someone here
                             # The player may answer last turn's question with a detail (D-201).
@@ -2443,8 +2374,9 @@ class TurnPipeline:
             new_state = self._prep(new_state, turn, dice, calls, laid, dropped)
             moved_on = self._plans_go_on(new_state, clock_units)
             new_state = _apply_scene(self.ruleset, new_state, moved_on, turn, laid, dropped)
-        if clock_units:  # the captains live the days that have passed (D-364)
-            new_state = self._captains(new_state, turn, dice, calls, laid, dropped)
+        at = self._moment(turn, dice, calls, laid, dropped)
+        if clock_units:  # the game's own world lives the days that have passed (D-383)
+            new_state = self.world.days_pass(new_state, at)
         # Companions told to stay are where they were told to be, whatever moved the party (D-282).
         kept = held_deltas(new_state)
         new_state = _apply_scene(self.ruleset, new_state, kept, turn, laid, dropped)
@@ -2509,12 +2441,8 @@ class TurnPipeline:
         stall_count, move_due = stall_counted(state, calm)
         came_back: list[StateDelta] = []
         return_text = ""
-        if units and not quiet:  # a captain who set out to meet the heroes walks in (D-372)
-            now, size = plan_day(new_state, units), units[-1].size
-            enters = self.prompts.captains["enters"]
-            came_back, return_text = entrance_deltas(
-                new_state, new_state.pcs(self.player_id), now, size, enters
-            )
+        if units and not quiet:  # somebody of the game's own world walks in (D-383)
+            came_back, return_text = self.world.comes(new_state, at)
         if not return_text:
             new_state = _apply_scene(self.ruleset, new_state, came_back, turn, laid, dropped)
             came_back, return_text = return_deltas(
@@ -2557,40 +2485,13 @@ class TurnPipeline:
                     # The rules' lines again, so who the trap dropped is told as they are now.
                     redone = self.ruleset.narration_brief(resolution)
                     brief, mechanics = brief.replace(mechanics, redone, 1), redone
-        # Whom the party serves: orders closed since, and whether it still does (D-382).
+        # What the player's words settle with the game's own world here (D-383).
         pcs_now = new_state.pcs(self.player_id)
-        service_day = plan_day(new_state, units) if units else 0
-        kept_up, works_text = service_upkeep(
-            new_state, self.ruleset, pcs_now, service_day, self.prompts.service
-        )
-        new_state = _apply_scene(self.ruleset, new_state, kept_up, turn, laid, dropped)
-        # Silver for what is built together here, and what a captain answers (D-364).
-        works_coins: dict[str, dict[str, int]] = {}
-        if units and (
+        able = bool(units) and (
             self.ruleset.cannot_act(Action(FREEFORM, acting), (acting_state or state).to_json())
             is None
-        ):
-            coins = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else {}
-            laid_in, work_text = work_deltas(
-                intent_out, new_state, acting, new_state.pcs(self.player_id), coins,
-                plan_day(new_state, units), self.prompts.works,
-            )  # fmt: skip
-            works_text += work_text
-            unpaid = new_state
-            new_state = _apply_scene(self.ruleset, new_state, laid_in, turn, laid, dropped)
-            served, service_text = service_deltas(  # signing on, shares in port, leaving (D-382)
-                intent_out, new_state, self.ruleset, pcs_now, service_day, dice,
-                self.prompts.service,
-            )  # fmt: skip
-            new_state = _apply_scene(self.ruleset, new_state, served, turn, laid, dropped)
-            works_text += service_text
-            works_coins = coins_moved(unpaid, new_state, new_state.pcs(self.player_id), coins)
-            settled, crown_text = crown_deltas(  # with the officials of a port (D-376)
-                intent_out, new_state, acting, new_state.pcs(self.player_id), coins,
-                plan_day(new_state, units), *self._bargains(new_state), self.prompts.crowns,
-            )  # fmt: skip
-            new_state = _apply_scene(self.ruleset, new_state, settled, turn, laid, dropped)
-            works_text += crown_text
+        )
+        new_state, own_text, own_coins = self.world.settles(new_state, at, intent_out, acting, able)
         # A place's threat grows with time spent there, a task's time too (D-160), and
         # with a failed roll (D-187).
         brief += cost_text
@@ -2731,21 +2632,13 @@ class TurnPipeline:
         changed_text, told = return_brief(new_state, self.prompts.changed)  # D-195
         new_state = _apply_scene(self.ruleset, new_state, told, turn, laid, dropped)
         brief += changed_text
-        if clock_units:  # what is said of the captains, and any who are here (D-364)
-            now = plan_day(new_state, clock_units)
-            heard, told = captains_brief(
-                *(new_state, tellers, now, self.prompts.captains),
-                party_weight(new_state, self.ruleset, new_state.pcs(self.player_id)),
-            )
-            new_state = _apply_scene(self.ruleset, new_state, told, turn, laid, dropped)
+        if clock_units:  # what is heard of the game's own world (D-383)
+            new_state, heard = self.world.tells(new_state, at, tellers)
             brief += heard
-            posted, told = crown_brief(  # what nations have settled, where it shows (D-376)
-                new_state, now, tellers, *self._bargains(new_state), self.prompts.crowns
-            )
-            new_state = _apply_scene(self.ruleset, new_state, told, turn, laid, dropped)
-            brief += posted
         if clock_units:  # the closing brief sees this turn's changes too (#767)
-            now = change_deltas(start, new_state, plans, clock_day(new_state, clock_units))
+            now = change_deltas(
+                start, new_state, plans, clock_day(new_state, clock_units), self.world.built
+            )
             preview = _apply_scene(self.ruleset, new_state, now, turn, [], [])
             brief += ending_brief(preview, plans, self.prompts.ending)
         brief += side_story_brief(new_state, self.side_stories, self.prompts.side_story)
@@ -2758,10 +2651,7 @@ class TurnPipeline:
             brief += task_lines(new_state)
             if any(t.get("blocks") for _, t in open_tasks(new_state)):
                 brief += "\n" + self.prompts.way
-        if open_works(new_state):
-            brief += "\nBeing built here together (code counts the silver):\n"
-            brief += works_lines(new_state)
-        brief += works_text + service_brief(new_state, self.prompts.service)
+        brief += self.world.shows(new_state, own_text)
         if open_barriers(new_state):  # what the story put in the way (D-192)
             brief += "\n" + self.prompts.barred + "\n" + barrier_lines(new_state)
         brief += way_text
@@ -3224,8 +3114,8 @@ class TurnPipeline:
         # Items change hands only through code (D-055, issue #271).
         units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
         spent = spent_by_rules(start, new_state, self._gear(start), self._gear(new_state))
-        earned = earned_by_rules(start, new_state, units, works_coins)  # nor paid twice
-        taken = {eid: {u: -n for u, n in m.items()} for eid, m in works_coins.items()}
+        earned = earned_by_rules(start, new_state, units, own_coins)  # nor paid twice
+        taken = {eid: {u: -n for u, n in m.items()} for eid, m in own_coins.items()}
         for eid, paid in earned_by_rules(new_state, start, units, taken).items():  # they took
             spent.setdefault(eid, {}).update(paid)
         paid_in = {  # by worth, in whatever coin it is told
@@ -3293,9 +3183,9 @@ class TurnPipeline:
             extracted,
             dropped,
         )
-        # An order taken now is where the captain's ship may sail from now on (D-382).
-        bound = bound_deltas(new_state)
-        new_state = _apply_scene(self.ruleset, new_state, bound, turn, extracted, dropped)
+        # What follows from this turn's changes in the game's own world (D-383).
+        follows = list(self.world.reported(new_state))
+        new_state = _apply_scene(self.ruleset, new_state, follows, turn, extracted, dropped)
         # The player's answer to the law, after this turn's coins and crimes (D-143).
         coins = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else {}
         fined, bad_law = law_deltas(
@@ -3606,81 +3496,46 @@ class TurnPipeline:
         deltas = prep_spots(deltas, state, self.atlas, dice)
         return _apply_scene(self.ruleset, state, deltas, turn, laid, dropped)
 
-    def _bargains(self, state: GameState) -> tuple[bool, list[str]]:
-        """For business with a port's officials: whether the party has a ship, and who here
-        can't resist being handed over."""
-        now, pcs = state.to_json(), state.pcs(self.player_id)
-        ship = isinstance(self.ruleset, Reckoned) and self.ruleset.reckoned(now)[0] > 0
-        helpless = [
-            c
-            for c in state.scene.present
-            if c not in pcs and self.ruleset.cannot_act(Action("wait", c), now) is not None
-        ]
-        return ship, helpless
-
-    def _captains(
+    def _moment(
         self,
-        state: GameState,
         turn: int,
         dice: Dice,
         calls: list[LLMCall],
         laid: list[StateDelta],
         dropped: list[DroppedDelta],
-    ) -> GameState:
-        """New captains when many are missing, or else what they did in the days that passed: at
-        most one call a turn, both by the game master (D-371, D-372). A failed call is logged
-        with no text, and the next day tries again."""
-        day, pcs = plan_day(state, self.ruleset.clock_units()), state.pcs(self.player_id)
-        ships = vessel_deltas(state, self.ruleset, day, self.prompts.captains)  # D-374
-        state = _apply_scene(self.ruleset, state, ships, turn, laid, dropped)
-        kept = crown_upkeep(state, day)  # letters that ended and heads to claim (D-376)
-        state = _apply_scene(self.ruleset, state, kept, turn, laid, dropped)
-        begun, wanted = start_deltas(state, day)
-        deltas: list[StateDelta] = []
-        bad: list[tuple[object, str]] = []
-        if self.providers.prep is None:
-            pass
-        elif wanted:
-            state = _apply_scene(self.ruleset, state, begun, turn, laid, dropped)
-            slots = captain_slots(state, story_and_turn(self.memory, turn - 1)[0])
-            text = self._prep_text(self.prompts.captain, slots, CAPTAIN_SCHEMA, turn, calls)
-            deltas, bad = risen_deltas(text, state, day, dice)
-        elif (days := days_due(state, day)) is not None:
-            party = party_weight(state, self.ruleset, pcs)
-            size = self.ruleset.clock_units()[-1].size
-            story = story_and_turn(self.memory, turn - 1)[0]
-            mix = play_mix(self.memory.recent_events(MIX_TURNS))
-            sea = isinstance(self.ruleset, CaptainShips)
-            sea = sea and helm_of(self.ruleset, state, self.atlas) is not None
-            slots = development_slots(state, day, days, pcs, party, size, story, mix, sea)
-            template = self.prompts.developments
-            text = self._prep_text(template, slots, DEVELOPMENTS_SCHEMA, turn, calls)
-            deltas, bad = development_deltas(text, state, day, days, pcs, sea, self.prompts.crowns)
-        else:
-            deltas = begun
-        dropped += [DroppedDelta(row, why) for row, why in bad]
-        state = _apply_scene(self.ruleset, state, deltas, turn, laid, dropped)
-        in_port = in_port_deltas(state)  # somebody new to meet (D-371)
-        return _apply_scene(self.ruleset, state, in_port, turn, laid, dropped)
+    ) -> Moment:
+        """What the turn lends the game's own world. Its changes go to ``laid``."""
 
-    def _prep_text(
-        self,
-        template: PromptTemplate,
-        slots: Mapping[str, str],
-        schema: JSON,
-        turn: int,
-        calls: list[LLMCall],
-    ) -> str:
-        """What the prep model answers, logged; empty when the call failed."""
-        assert self.providers.prep is not None
-        try:
-            completion = self.providers.prep.complete(template.render(**slots), json_schema=schema)
-            text, u = completion.text, completion.usage
-        except Exception as exc:
-            log.warning("turn %d: nothing was written about the captains: %s", turn, exc)
-            text, u = "", Usage(0, 0, 0.0)
-        calls.append(LLMCall(CAPTAINS, text, u.input_tokens, u.output_tokens, u.cost_usd))
-        return text
+        def lay(
+            state: GameState,
+            deltas: Sequence[StateDelta],
+            refused: Sequence[tuple[object, str]] = (),
+        ) -> GameState:
+            dropped.extend(DroppedDelta(row, why) for row, why in refused)
+            return _apply_scene(self.ruleset, state, list(deltas), turn, laid, dropped)
+
+        def ask(role: str, prompt: PromptTemplate, slots: Mapping[str, str], schema: JSON) -> str:
+            assert self.providers.prep is not None
+            try:
+                messages = prompt.render(**slots)
+                completion = self.providers.prep.complete(messages, json_schema=schema)
+                text, u = completion.text, completion.usage
+            except Exception as exc:
+                log.warning("turn %d: no answer for %s: %s", turn, role, exc)
+                text, u = "", Usage(0, 0, 0.0)
+            calls.append(LLMCall(role, text, u.input_tokens, u.output_tokens, u.cost_usd))
+            return text
+
+        return Moment(
+            ruleset=self.ruleset,
+            player_id=self.player_id,
+            atlas=self.atlas,
+            dice=dice,
+            lay=lay,
+            ask=ask if self.providers.prep is not None else None,
+            story=lambda: story_and_turn(self.memory, turn - 1)[0],
+            mix=lambda: play_mix(self.memory.recent_events(MIX_TURNS)),
+        )
 
     def _story(
         self, story: str, since: int, turn: int, narration: str, calls: list[LLMCall]
@@ -3953,7 +3808,8 @@ class TurnPipeline:
         state = _apply_scene(self.ruleset, state, deeds, turn, extracted, dropped)
         if clock_units:
             day = clock_day(state, clock_units)
-            logged = change_deltas(before, state, plans_of(state, self.hidden_plan), day)
+            plans = plans_of(state, self.hidden_plan)
+            logged = change_deltas(before, state, plans, day, self.world.built)
             state = _apply_scene(self.ruleset, state, logged, turn, extracted, dropped)
         return state
 
@@ -4349,11 +4205,12 @@ def _felt(state: GameState, eid: str) -> str | None:
 
 
 def _provider_role(role: str) -> str:
-    """The provider a role's call goes to: the GM roles use the intent model (D-045),
-    and the captains the one that prepares the plot."""
-    if role == CAPTAINS:
-        return PREP
-    return "intent" if role in GM_ROLES else role
+    """The provider a role's call goes to: the GM roles use the intent model (D-045). A role
+    the engine doesn't know is of the game's own world, which asks the one that prepares the
+    plot (:mod:`aigm.pipeline.world`)."""
+    if role in GM_ROLES:
+        return "intent"
+    return role if role in (*ROLES, "sheet", SUMMARY, PREP) else PREP
 
 
 def _also_rows(

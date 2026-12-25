@@ -3,6 +3,7 @@
 import re
 from dataclasses import dataclass
 from importlib.resources import files
+from importlib.resources.abc import Traversable
 from string import Template
 
 from .provider import Message
@@ -31,17 +32,19 @@ class PromptTemplate:
         ]
 
 
-def load_fragment(name: str, version: int) -> str:
-    """A named revision of a prompt part that code adds to another prompt, as text."""
+def load_fragment(name: str, version: int, folder: Traversable | None = None) -> str:
+    """A named revision of a prompt part that code adds to another prompt, as text. A game
+    keeps its own in a ``folder`` of its own."""
     if not re.fullmatch(r"[a-z][a-z0-9_-]*", name) or type(version) is not int or version < 1:
         raise ValueError("Expected a lowercase prompt name and a positive integer version")
     filename = f"{name}.v{version}.md"
-    return files("aigm.llm._prompt_data").joinpath(filename).read_text(encoding="utf-8").strip()
+    folder = files("aigm.llm._prompt_data") if folder is None else folder
+    return folder.joinpath(filename).read_text(encoding="utf-8").strip()
 
 
-def load_prompt(name: str, version: int) -> PromptTemplate:
+def load_prompt(name: str, version: int, folder: Traversable | None = None) -> PromptTemplate:
     """Load a named revision. Unknown revisions raise FileNotFoundError."""
-    source = load_fragment(name, version)
+    source = load_fragment(name, version, folder)
     filename = f"{name}.v{version}.md"
     system, separator, user = source.partition("\n---\n")
     if not separator or not system.strip() or not user.strip():

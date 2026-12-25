@@ -24,12 +24,12 @@ from aigm.core import CAMPAIGN_TARGET, GameState
 from aigm.core.names import entity_title
 from aigm.core.standing import ADJECTIVE, LETTERS, PORTS, RELATIONSHIP, WANTED, kept, nations
 from aigm.dice import BACKGROUND, Dice
-from aigm.llm import load_fragment
 from aigm.pipeline.deaths import dead
 from aigm.pipeline.errands import ERRAND
 from aigm.pipeline.extraction import HOME
 from aigm.pipeline.returns import local
 from aigm.ruleset import JSON, Coins, Reckoned, Ruleset, StateDelta
+from aigm.rulesets.d20_dr.prompts import load_fragment
 
 CAPTAIN = "captain"
 """The person's record, and the prompt that invents one."""

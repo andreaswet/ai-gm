@@ -14,7 +14,12 @@ from test_sailing import _course, _sail, _state
 from aigm.core import Entity, GameState
 from aigm.dice import Dice
 from aigm.pipeline.apply import _apply_checked
-from aigm.pipeline.captains import (
+from aigm.pipeline.deeds import REMEMBERS
+from aigm.ruleset import UNDER, Action
+from aigm.rulesets.d20_dr import D20DR
+from aigm.rulesets.d20_dr.berths import STORE_DAYS
+from aigm.rulesets.d20_dr.prizes import panel
+from aigm.rulesets.d20_dr.world.captains import (
     CAPTAIN,
     CAPTAINS,
     CREW,
@@ -24,8 +29,7 @@ from aigm.pipeline.captains import (
     new_captain,
     record_of,
 )
-from aigm.pipeline.deeds import REMEMBERS
-from aigm.pipeline.service import (
+from aigm.rulesets.d20_dr.world.service import (
     SERVE,
     bound_deltas,
     seeking_brief,
@@ -36,10 +40,6 @@ from aigm.pipeline.service import (
     service_upkeep,
     serving,
 )
-from aigm.ruleset import UNDER, Action
-from aigm.rulesets.d20_dr import D20DR
-from aigm.rulesets.d20_dr.berths import STORE_DAYS
-from aigm.rulesets.d20_dr.prizes import panel
 from aigm.session import CampaignSession, fake_providers
 from aigm.session.sailing import Order
 from aigm.session.settings import SettingPack

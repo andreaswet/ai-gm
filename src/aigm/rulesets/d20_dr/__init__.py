@@ -116,6 +116,9 @@ from aigm.rulesets.d20_dr.purse import Purse
 from aigm.rulesets.d20_dr.purse import purse as purse_of
 from aigm.rulesets.d20_dr.sea import HEADINGS, STORES, Sea
 from aigm.rulesets.d20_dr.sheet import INSPIRED, Changes
+from aigm.rulesets.d20_dr.world.captains import CAPTAIN, new_captain
+from aigm.rulesets.d20_dr.world.turns import PirateWorld
+from aigm.rulesets.d20_dr.world.works import WORKS, new_works
 
 MOVE_SCHEMA: JSON = {
     "description": "Move on the fight board without attacking: toward someone, to a square, or "
@@ -249,6 +252,12 @@ ERRAND_DR = 12
 """What the law asks for a crime of each size: a fine in silver and days in the cells."""
 
 
+PACK_FIELDS = {"person": {CAPTAIN: new_captain}, "place": {WORKS: new_works}}
+"""What a pirate setting may say of its people and places beyond the engine's fields
+(:func:`aigm.registry.pack_fields`)."""
+_WORLD = PirateWorld()
+
+
 class D20DR:
     id = "d20_dr"
     name = "d20 against a difficulty"
@@ -260,6 +269,10 @@ class D20DR:
         self._normal = next(
             (d.text for d in pack.difficulty if d.dr == pack.normal_dr), pack.difficulty[0].text
         )
+
+    def world(self) -> PirateWorld:
+        """What the captains and nations do in a turn (:class:`aigm.pipeline.world.HasWorld`)."""
+        return _WORLD
 
     # --- sheets -----------------------------------------------------------------------
 

@@ -5,13 +5,14 @@ import os
 import re
 import tomllib
 import zlib
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from itertools import combinations
 from pathlib import Path
 from threading import Lock
 
+from aigm import registry
 from aigm.core import market
 from aigm.core.board import MAP_FIELDS, Board, BoardError, parse_board
 from aigm.core.decks import Decks, parse_decks
@@ -28,7 +29,6 @@ from aigm.core.worldmap import (
     parse_terrain,
     parse_world_map,
 )
-from aigm.pipeline.captains import CAPTAIN, new_captain
 from aigm.pipeline.charts import UNHEARD
 from aigm.pipeline.curses import Curse
 from aigm.pipeline.endings import Ending
@@ -50,7 +50,6 @@ from aigm.pipeline.threats import Threat
 from aigm.pipeline.treasure import amount
 from aigm.pipeline.walks import BY_BOAT, SIZE_MILES
 from aigm.pipeline.when import When
-from aigm.pipeline.works import WORKS, works_problem
 from aigm.ruleset import (
     BREAK_POINTS,
     DAY_OR_NIGHT,
@@ -1629,6 +1628,21 @@ def _names(table: object, errors: list[str]) -> dict[str, tuple[str, ...]]:
     return {k: tuple(v) for k, v in table.items()}
 
 
+def _own_fields(
+    row: Mapping[str, object],
+    own: Mapping[str, Callable[[object], tuple[object, str | None]]],
+    attrs: dict[str, object],
+    label: str,
+    errors: list[str],
+) -> None:
+    """The fields only one game reads, checked by that game (D-383)."""
+    for key, check in own.items():
+        if key in row:
+            attrs[key], why = check(row[key])
+            if why:
+                errors.append(f"{label}: {why}")
+
+
 def _person(
     index: int, row: dict[str, object], state: GameState, errors: list[str]
 ) -> Entity | None:
@@ -1638,6 +1652,7 @@ def _person(
         errors.append(f"invalid person ID {person_id!r}")
         person_id = None
     label = person_id or f"person {index}"
+    own = registry.pack_fields("person")
     unknown = row.keys() - {
         "id",
         "name",
@@ -1646,7 +1661,7 @@ def _person(
         "notes",
         "home",
         FIGHTS_AS,
-        CAPTAIN,
+        *own,
     }
     if unknown:
         errors.append(f"{label}: unknown fields {', '.join(sorted(unknown))}")
@@ -1659,10 +1674,7 @@ def _person(
             attrs[key] = text
     if FIGHTS_AS in row:  # the ruleset checks the kind when they fight, as with a start's foe
         attrs[FIGHTS_AS] = _text(row[FIGHTS_AS], f"{label} {FIGHTS_AS}", errors)
-    if CAPTAIN in row:  # one with a life of their own (D-364)
-        attrs[CAPTAIN], why = new_captain(row[CAPTAIN])
-        if why:
-            errors.append(f"{label}: {why}")
+    _own_fields(row, own, attrs, label, errors)
     home = _text(row.get("home"), f"{label} home", errors)
     place = state.entities.get(home or "")
     if home is not None and (place is None or place.kind != "place"):
@@ -1837,11 +1849,7 @@ def _place(index: int, row: dict[str, object], errors: list[str]) -> Entity | No
         tasks = _tasks(row["tasks"], label, errors)
         if tasks:
             attrs["tasks"] = tasks
-    if WORKS in row:  # what the player and the captains may build together (D-364)
-        if why := works_problem(row[WORKS]):
-            errors.append(f"{label}: {why}")
-        else:
-            attrs[WORKS] = [dict(w) for w in row[WORKS]]
+    _own_fields(row, registry.pack_fields("place"), attrs, label, errors)
     if "treasure" in row:  # cards drawn from the rules pack's deck on first entry (D-134)
         if type(row["treasure"]) is not int or not 1 <= row["treasure"] <= 10:
             errors.append(f"{label}: treasure needs a whole number of cards from 1 to 10")

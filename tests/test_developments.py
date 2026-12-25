@@ -14,7 +14,13 @@ from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, replay
 from aigm.pipeline.arrivals import arrival_deltas
-from aigm.pipeline.captains import (
+from aigm.pipeline.deeds import REMEMBERS
+from aigm.pipeline.errands import ERRAND
+from aigm.pipeline.extraction import _apply_scene, usual_here
+from aigm.pipeline.pace import FULL, GENTLE, OFF, PLOT
+from aigm.pipeline.relations import step
+from aigm.rulesets.d20_dr.prompts import load_prompt
+from aigm.rulesets.d20_dr.world.captains import (
     CAPTAIN,
     CAPTAINS,
     ROSTER,
@@ -26,8 +32,7 @@ from aigm.pipeline.captains import (
     new_captain,
     risen_deltas,
 )
-from aigm.pipeline.deeds import REMEMBERS
-from aigm.pipeline.developments import (
+from aigm.rulesets.d20_dr.world.developments import (
     CYCLE,
     FACES,
     MOST,
@@ -40,14 +45,10 @@ from aigm.pipeline.developments import (
     faces,
     most,
 )
-from aigm.pipeline.errands import ERRAND
-from aigm.pipeline.extraction import _apply_scene, usual_here
-from aigm.pipeline.pace import FULL, GENTLE, OFF, PLOT
-from aigm.pipeline.relations import step
-from aigm.pipeline.works import WORKS, works_lines
+from aigm.rulesets.d20_dr.world.works import WORKS, works_lines
 
-SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
-RS = registry.load("d20", SAMPLE)
+SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "d20_dr-sample"
+RS = registry.load("d20_dr", SAMPLE)
 DAY = RS.clock_units()[-1].size
 LINES = captain_lines()
 USAGE = Usage(0, 0, 0.0)
@@ -439,19 +440,15 @@ def test_the_model_gets_what_each_knows_and_how_the_heroes_are_doing() -> None:
     assert "p1: cook remembers Moss for a wrong, 100 days ago" in slots["player"]
     assert "Bob" in slots["mood"] and "in person yet" in slots["mood"]
     assert "cook: Hob, whom they know, usually in hills" in slots["near"]
-    text = json.dumps(TurnPrompts.load().developments.render(**slots))
+    text = json.dumps(load_prompt("developments", 1).render(**slots))
     assert "$" not in text and "buy a cannon" in text
 
 
-@pytest.mark.parametrize(
-    ("rules", "pack"), [("d20", "sample"), ("d20_dr", "d20_dr-sample"), ("simple_d6", None)]
-)
-def test_every_ruleset_lets_code_keep_the_captains(rules: str, pack: str | None) -> None:
-    ruleset = registry.load(rules, SAMPLE.parent / pack if pack else None)
+def test_the_ruleset_lets_code_keep_the_captains() -> None:
     dropped: list = []
 
     def lay(state: GameState, deltas: list) -> GameState:
-        return _apply_scene(ruleset, state, deltas, 1, [], dropped)
+        return _apply_scene(RS, state, deltas, 1, [], dropped)
 
     state = _state()
     row = {"name": "Tamsin", "home": "beach", "temper": "bold", "ambition": "cause", "ship": 1}

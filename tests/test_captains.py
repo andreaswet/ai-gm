@@ -12,7 +12,8 @@ from aigm.coins import COINS
 from aigm.core import Entity, GameState, Scene, apply_delta
 from aigm.dice import Dice
 from aigm.llm import Usage
-from aigm.pipeline.captains import (
+from aigm.pipeline.extraction import extractor_entities, usual_here
+from aigm.rulesets.d20_dr.world.captains import (
     AMBITIONS,
     CAPTAIN,
     CAPTAINS,
@@ -30,7 +31,6 @@ from aigm.pipeline.captains import (
     risen_deltas,
     start_deltas,
 )
-from aigm.pipeline.extraction import extractor_entities, usual_here
 
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
 RS = registry.load("d20", SAMPLE)

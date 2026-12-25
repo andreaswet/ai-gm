@@ -65,6 +65,7 @@ CODE_ONLY = (
     FIGHTS_AS,
     FOE_WHEN,
     "risen_from",  # a foe that got up under a curse (D-336)
+    "look_id",  # a hero's look in the library (D-358)
     "was_hero",  # a fallen hero another took over from (D-336)
     "withdrawn",  # a place's foe that is gone until its hours return (D-335)
     FOE_PURPOSE,

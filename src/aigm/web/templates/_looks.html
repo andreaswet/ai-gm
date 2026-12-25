@@ -1,0 +1,55 @@
+{# The library of ready-made looks in the character creator (D-358). Import "with context". #}
+{% macro look_label(n) %}Look {{ n + 1 }}: {{ looks[n].words }}{% endmacro %}
+{% macro look_grid(here) %}
+  {% set groups = looks|map(attribute='group')|unique|list %}
+  {% if looks|length >= look_filters and groups|length > 1 %}
+    <p class="chips" role="group" aria-label="Show">
+      <button type="button" class="chip" data-family="" aria-pressed="true">All</button>
+      {% for group in groups if group %}<button type="button" class="chip" data-family="{{ group }}" aria-pressed="false">{{ group }}</button>{% endfor %}
+    </p>
+  {% endif %}
+  <form method="post" action="{{ here }}">
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    <input type="hidden" name="action" value="{{ look_page }}">
+    <ul class="option-grid look-grid{% if looks|length <= 3 %} few{% endif %}" style="--cards: {{ looks|length + 1 }}">
+      <li data-family="" data-text="" data-always>
+        <button class="option look{% if not view.look %} picked{% endif %}" name="look" value="" aria-pressed="{{ 'false' if view.look else 'true' }}">
+          <span class="look-tile"><span class="look-initial" aria-hidden="true">{{ view.name|initial }}</span></span>
+          <span class="option-name">No look</span>
+          {% if not view.look %}<span class="option-note">Chosen</span>{% endif %}
+        </button>
+      </li>
+      {% for look in looks %}
+        <li data-family="{{ look.group }}" data-text="">
+          <a class="option look{% if look.id == view.look %} picked{% endif %}" href="{{ here }}?step={{ look_page }}&amp;look={{ look.id }}#detail"
+             aria-label="{{ look_label(loop.index0) }}{% if look.id == view.look %}, chosen{% endif %}"{% if loop.index0 == look_seen %} aria-current="true"{% endif %}>
+            <span class="look-tile"><img src="{{ url_for('look_picture', look=look.id).path }}" alt="" loading="lazy"></span>
+            {% if look.id == view.look %}<span class="option-note">Chosen</span>{% endif %}
+          </a>
+        </li>
+      {% endfor %}
+    </ul>
+  </form>
+  <p class="section-note">A picture of your own can be uploaded on the Sheet.</p>
+{% endmacro %}
+{% macro look_page_right(here) %}
+  {% set look = looks[look_seen] %}
+  {% set link = here ~ "?step=" ~ look_page ~ "&look=" %}
+  <a class="to-list" href="#step-heading">Back to the list</a>
+  <h2 class="visually-hidden">Look {{ look_seen + 1 }} of {{ looks|length }}</h2>
+  <div class="look-large">
+    <div class="look-frame">
+      <img src="{{ url_for('look_picture', look=look.id).path }}" alt="{{ look.words }}">
+      {% if looks|length > 1 %}
+        <a class="look-turn previous" href="{{ link }}{{ looks[look_seen - 1].id }}#detail" aria-label="Previous look" title="Previous look">‹</a>
+        <a class="look-turn next" href="{{ link }}{{ looks[(look_seen + 1) % looks|length].id }}#detail" aria-label="Next look" title="Next look">›</a>
+      {% endif %}
+    </div>
+    <form method="post" action="{{ here }}" class="look-choose">
+      <input type="hidden" name="csrf" value="{{ session.csrf }}">
+      <input type="hidden" name="action" value="{{ look_page }}">
+      {% if look.id == view.look %}<p class="chosen">Chosen</p>
+      {% else %}<button class="button" name="look" value="{{ look.id }}">Use this look</button>{% endif %}
+    </form>
+  </div>
+{% endmacro %}

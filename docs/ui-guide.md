@@ -126,6 +126,10 @@ characters.
   `min-width: 80rem` the play page is an open book, with the place, opening and people
   on the left page and the story on the right; in a fight the people stay a narrow list
   so the fight panel fits beside the story (D-190).
+- The character creator's Look page shows whole figures on one plain ground: cards on the left,
+  one 2:3 frame on the right that never changes size, with its button in view (D-358). "No look"
+  comes first and is the way back. Cards show no name, since the name is the player's. Filters
+  appear from 9 looks in two or more groups. Small pictures of a look show its head.
 - Buttons that open drawers sit in one row. No floating edge tabs: Dice is in the tool row
   on every screen (D-190).
 - In the story, a turn's rolls open from a die button inside its result box; its name for

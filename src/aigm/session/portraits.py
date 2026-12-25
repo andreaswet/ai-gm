@@ -23,7 +23,12 @@ class PortraitError(ValueError):
     """An upload that is not a usable portrait. The message is shown to the player."""
 
 
-def _suffix(header: bytes) -> str | None:
+def picture_type(suffix: str) -> str:
+    """The media type for a picture file's suffix, or empty when it isn't one we keep."""
+    return _TYPES.get(suffix, "")
+
+
+def picture_suffix(header: bytes) -> str | None:
     """The file type from the picture's first bytes; the file name is never trusted."""
     if header.startswith(b"\x89PNG\r\n\x1a\n"):
         return ".png"
@@ -52,7 +57,7 @@ def save_portrait(data_dir: Path, campaign: str, character: str, data: bytes) ->
     _check_character(character)
     if len(data) > PORTRAIT_LIMIT:
         raise PortraitError("The picture must be 2 MB or smaller.")
-    suffix = _suffix(data[:12])
+    suffix = picture_suffix(data)
     if suffix is None:
         raise PortraitError("Choose a PNG, JPEG or WebP picture.")
     folder = _folder(data_dir, campaign)
@@ -93,7 +98,7 @@ def read_portrait(data_dir: Path, campaign: str, character: str) -> tuple[bytes,
             if path.is_symlink() or not path.is_file():
                 continue
             data = path.read_bytes()
-            if _suffix(data[:12]) == path.suffix:
+            if picture_suffix(data) == path.suffix:
                 return data, _TYPES[path.suffix]
     return None
 

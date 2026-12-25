@@ -10,7 +10,7 @@
     const apply = () => {
       const text = (search?.value || "").toLowerCase();
       for (const li of items) {
-        li.hidden = !li.dataset.text.includes(text) || (family !== "" && li.dataset.family !== family);
+        li.hidden = !("always" in li.dataset) && (!li.dataset.text.includes(text) || (family !== "" && li.dataset.family !== family));
       }
       for (const group of groups) {
         group.hidden = !group.querySelector("li:not([hidden])");

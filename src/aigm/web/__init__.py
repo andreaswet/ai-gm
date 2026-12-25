@@ -8,7 +8,7 @@ import secrets
 import sqlite3
 from collections.abc import Awaitable, Callable, Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from functools import partial
 from hashlib import sha256
@@ -36,6 +36,7 @@ from aigm.session import (
     AT_SEA,
     BOND_LEVELS,
     INTENT_ERROR_MESSAGE,
+    LOOK,
     MAX_PARTY,
     OPENING_SCENE,
     PAST,
@@ -53,6 +54,7 @@ from aigm.session import (
     CreationError,
     CreationView,
     IntentError,
+    Look,
     OldCampaignError,
     Order,
     Overfull,
@@ -65,6 +67,7 @@ from aigm.session import (
     SoloStartError,
     TurnView,
     TurnWaitingError,
+    add_look,
     campaign_access,
     campaign_progress,
     campaign_rules_pack,
@@ -75,14 +78,17 @@ from aigm.session import (
     initial,
     install_rules_archive,
     install_setting_archive,
+    list_looks,
     list_settings,
     live_providers,
     load_setting,
     picture_slug,
     portrait_ids,
     question_text,
+    read_look_picture,
     read_portrait,
     read_rules_picture,
+    remove_look,
     remove_portrait,
     rules_choices,
     rules_picture_sizes,
@@ -145,11 +151,30 @@ PackInstaller = Callable[..., None]
 Field = Annotated[str, Form()]
 SETTING_FORM_LIMIT = SETTING_UPLOAD_LIMIT + 64 * 1024  # Multipart framing and CSRF field.
 PORTRAIT_FORM_LIMIT = PORTRAIT_LIMIT + 64 * 1024
+LOOK_FIELDS = ("csrf", "ruleset", "words", "group")
+LOOK_FILTERS_FROM = 9
+"""Looks in the library before the picker offers filters (D-358)."""
 DEVNOTE_FORM_LIMIT = PICTURE_LIMIT + 64 * 1024
 NOTE_WAIT = 2.0
 """Seconds a developer note waits for a busy campaign before it goes without its state."""
 CAMPAIGN_PAGE = re.compile(r"/campaigns/([^/]+)")
 BAD_PICK_MESSAGE = "Pick one of the options, or write the short answer asked for, then try again."
+
+
+@dataclass(frozen=True)
+class Face:
+    """The picture that stands for a character."""
+
+    url: str
+    own: bool
+    """Uploaded for this campaign (D-066), not a look from the library (D-358)."""
+
+
+def _look_seen(looks: Sequence[Look], picked: str, asked: str | None) -> int:
+    """Which look the creator shows large, by its place in the list: the one asked for, else
+    the one picked, else the first."""
+    ids = [look.id for look in looks]
+    return next((ids.index(look) for look in (asked, picked) if look in ids), 0)
 
 
 def _after_pick(view: CreationView, step: str, choice: str, detail: bool) -> str:
@@ -351,6 +376,8 @@ def create_app(
             setting_errors=setting_errors,
             upload_errors=upload_errors,
             upload_kind=upload_kind,
+            looks=list_looks(data_dir),
+            games=games(),
             status_code=status_code,
         )
 
@@ -443,6 +470,60 @@ def create_app(
             return await run_in_threadpool(save, upload.file)
         finally:
             await form.close()
+
+    def games() -> dict[str, str]:
+        """Each game a look can be for: its ruleset's ID and the name players know."""
+        return {choice.ruleset: choice.name for choice in rules_choices(data_dir)}
+
+    @app.post("/looks")
+    async def upload_look(request: Request) -> Response:
+        """Put a look in the library (D-358)."""
+
+        def refuse(problem: str, status_code: int = 400) -> Response:
+            return admin_page(
+                request, upload_errors=(problem,), upload_kind="look", status_code=status_code
+            )
+
+        def save(ruleset: str, words: str, group: str, picture: bytes) -> Response:
+            if ruleset not in games():
+                return refuse("Choose a game.")
+            try:
+                with upload_lock:
+                    room = upload_room()
+                    if room is None or room < len(picture):
+                        return refuse("Server storage is too full to keep this picture.", 507)
+                    add_look(data_dir, ruleset, words, group, picture)
+            except PortraitError as exc:
+                return refuse(str(exc))
+            except OSError:
+                LOG.exception("Could not save a look")
+                return refuse("Could not save the look.", 500)
+            location = request.url_for("admin").path + "#looks-heading"
+            return RedirectResponse(location, status_code=303)
+
+        form = await upload_form(request, PORTRAIT_FORM_LIMIT, max_fields=4)
+        if not isinstance(form, FormData):
+            problem = "The picture must be 2 MB or smaller." if form else "Invalid upload form."
+            return await run_in_threadpool(refuse, problem, 413 if form else 400)
+        try:
+            typed = {k: v if isinstance(v := form.get(k), str) else "" for k in LOOK_FIELDS}
+            verify_form(request, typed["csrf"])
+            upload = form.get("picture")
+            if not isinstance(upload, UploadFile) or not upload.filename:
+                return await run_in_threadpool(refuse, "Choose a picture.")
+            data = await upload.read()
+            return await run_in_threadpool(
+                save, typed["ruleset"], typed["words"], typed["group"], data
+            )
+        finally:
+            await form.close()
+
+    @app.post("/looks/remove")
+    def delete_look(request: Request, look: Field = "", csrf: Field = "") -> Response:
+        verify_form(request, csrf)
+        remove_look(data_dir, look)
+        location = request.url_for("admin").path + "#looks-heading"
+        return RedirectResponse(location, status_code=303)
 
     @app.post("/campaigns")
     def create(
@@ -621,21 +702,13 @@ def create_app(
             if board is not None and board.picture
             else None
         )
-        portraits = portrait_ids(data_dir, name)
-        faces = (
-            {
-                m.id: request.url_for("portrait", name=name, character=m.id).path
-                for m in board.markers
-                if m.id in portraits
-            }
-            if board is not None
-            else {}
-        )
+        portraits = faces(request, name, session)
+        markers = {eid: face.url for eid, face in portraits.items()}
         return render(
             request,
             "play.html",
             board=board,
-            board_floors=board_floors(board, art, faces) if board is not None else [],
+            board_floors=board_floors(board, art, markers) if board is not None else [],
             hex_svg=hex_svg(sea) if sea is not None else None,
             hex_grounds=hex_grounds(sea) if sea is not None else (),
             hex_note=sea.note if sea is not None else "",
@@ -746,6 +819,18 @@ def create_app(
                 rules_turn=rules_turn,
             )
 
+    def faces(request: Request, name: str, session: CampaignSession) -> dict[str, Face]:
+        """Every character's picture: the uploaded one, else their look from the library."""
+        kept = {look.id for look in list_looks(data_dir)}
+        found = {
+            eid: Face(request.url_for("look_picture", look=look).path, False)
+            for eid, look in session.looks().items()
+            if look in kept
+        }
+        for eid in portrait_ids(data_dir, name):
+            found[eid] = Face(request.url_for("portrait", name=name, character=eid).path, True)
+        return found
+
     def creator_page(
         request: Request,
         name: str,
@@ -755,8 +840,9 @@ def create_app(
         at: str = "",
         typed: Sequence[tuple[str, str, str]] = (),
     ) -> Response:
+        looks = list_looks(data_dir, session.ruleset.id)
         try:
-            view = session.creation(pc)
+            view = session.creation(pc, looks=bool(looks))
         except KeyError as exc:
             raise HTTPException(404, "No character is being made here.") from exc
         saved = [(p["kind"], p["name"], p["line"]) for p in view.past]
@@ -815,6 +901,10 @@ def create_app(
             picked_names=picked_names,
             pictures=pictures,
             stats=stats,
+            look_page=LOOK,
+            looks=looks,
+            look_seen=_look_seen(looks, view.look, request.query_params.get("look")),
+            look_filters=LOOK_FILTERS_FROM,
             past_page=PAST,
             past_kinds={kind: words for kind, (words, _) in PAST_KINDS.items()},
             past_most=PAST_MOST,
@@ -837,6 +927,7 @@ def create_app(
         step: Field = "",
         choice: Field = "",
         show: Field = "",
+        look: Field = "",
         past_kind: Annotated[list[str], Form()] = [],  # noqa: B006 - FastAPI copies form defaults
         past_name: Annotated[list[str], Form()] = [],  # noqa: B006
         past_line: Annotated[list[str], Form()] = [],  # noqa: B006
@@ -848,13 +939,18 @@ def create_app(
                 if past_kind:  # Finish on their page keeps what was typed (D-276)
                     rows = zip(past_kind, past_name, past_line, strict=False)
                     session.set_past(pc, list(rows))
-                if action != "past":
+                if action == LOOK:
+                    kept = {x.id: x for x in list_looks(data_dir, session.ruleset.id)}
+                    if look and look not in kept:
+                        raise CreationError("That look is no longer in the library.")
+                    session.set_look(pc, kept.get(look))
+                elif action != "past":
                     session.create_step(pc, action, step, choice)
             except KeyError as exc:
                 raise HTTPException(404, "No character is being made here.") from exc
             except CreationError as exc:
                 typed = list(zip(past_kind, past_name, past_line, strict=False))
-                at = PAST if typed else step
+                at = PAST if typed else LOOK if action == LOOK else step
                 return creator_page(request, name, session, pc, str(exc), at, typed)
             if action == "finish":
                 location = request.url_for("play", name=name).path
@@ -862,6 +958,8 @@ def create_app(
                 location = request.url_for("creator", name=name, pc=pc).path
                 if action == "roll_rest":
                     location += "?pick=#detail"  # show what was rolled (D-174)
+                if action == LOOK:
+                    location += f"?step={LOOK}&look={look}" + ("#detail" if look else "")
                 if action == "past":
                     location += f"?step={PAST}"
                 if action == "choose":
@@ -1034,7 +1132,7 @@ def create_app(
             active_tab="people",
             has_map=session.map_view() is not None,
             has_inventory=session.has_inventory,
-            portraits=portrait_ids(data_dir, name),
+            portraits=faces(request, name, session),
             error=error,
             error_for=error_for,
         )
@@ -1073,6 +1171,16 @@ def create_app(
         if found is None:
             raise HTTPException(404, "No such board.")
         return Response(str(plain_svg(found)), media_type="image/svg+xml")
+
+    @app.get("/looks/{look}/picture")
+    def look_picture(look: str) -> Response:
+        """A look's portrait from the library (D-358)."""
+        picture = read_look_picture(data_dir, look)
+        if picture is None:
+            raise HTTPException(404, "No such look.")
+        data, media_type = picture
+        headers = {"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=300"}
+        return Response(data, media_type=media_type, headers=headers)
 
     @app.get("/campaigns/{name}/portrait/{character}")
     def portrait(name: str, character: str) -> Response:
@@ -1670,7 +1778,7 @@ def create_app(
             turn=session.summary().turn,
             layers=layers(shown),
             short=short_names({h.id: h.name for h in view.heroes}),
-            portraits=portrait_ids(data_dir, name),
+            portraits=faces(request, name, session),
             has_map=session.map_view() is not None,
             has_inventory=True,
         )

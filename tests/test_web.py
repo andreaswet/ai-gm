@@ -3561,3 +3561,48 @@ def test_how_hard_the_plot_pushes_is_chosen_and_changed(client: TestClient) -> N
     assert bad.status_code == 400
     bad = client.post("/campaigns", data={**data, "name": "loud", "plot": "loud"})
     assert bad.status_code == 400
+
+
+def test_a_look_from_the_library_outlives_its_campaign(client: TestClient, tmp_path: Path) -> None:
+    rules = Path(__file__).parents[1] / "playtests" / "rules" / "d20_dr-sample"
+    shutil.copytree(rules, tmp_path / "campaigns" / "rules" / "sea")
+    token = login(client)
+    png = b"\x89PNG\r\n\x1a\n"
+
+    def add(words: str, picture: bytes) -> Response:
+        data = {"csrf": token, "ruleset": "d20_dr", "words": words, "group": "Women"}
+        files = {"picture": ("a.png", picture, "image/png")}
+        return client.post("/looks", data=data, files=files, follow_redirects=False)
+
+    form = {"csrf": token, "ruleset": "d20_dr", "character": "Wren", "rules": "sea", "build": "on"}
+    client.post("/campaigns", data={**form, "name": "one"})
+    url = "/campaigns/one/create/player"
+    assert "?step=library_look" not in client.get(url).text  # an empty library shows no page
+    assert add("", png).status_code == 400
+    assert add("Red coat", png).status_code == 303 and add("Blue coat", png + b"2").is_redirect
+    assert client.post("/looks/remove", data={"look": "x"}).status_code == 403
+    page = client.get(f"{url}?step=library_look").text
+    assert "No look" in page and "Look 1: Red coat" in page and "Use this look" in page
+    look = re.search(r"look=([0-9a-f]{12})", page)[1]
+    pick = {"csrf": token, "action": "library_look", "look": look}
+    assert client.post(url, data={**pick, "look": "0" * 12}).status_code == 400
+    done = client.post(url, data=pick, follow_redirects=False)
+    assert done.headers["location"] == f"{url}?step=library_look&look={look}#detail"
+    assert '<p class="chosen">Chosen</p>' in client.get(done.headers["location"]).text
+    client.post(url, data={"csrf": token, "action": "roll_rest"})
+    client.post(url, data={"csrf": token, "action": "finish"})
+    play = client.get("/campaigns/one").text
+    assert f"/looks/{look}/picture" in play and "Remove portrait" not in play
+    # An uploaded portrait lies over the look; removing it brings the look back.
+    own = {"csrf": token, "character": "player"}
+    client.post("/campaigns/one/portrait", data=own, files={"picture": ("b.png", png, "image/png")})
+    play = client.get("/campaigns/one").text
+    assert f"/looks/{look}/picture" not in play and "Remove portrait" in play
+    client.post("/campaigns/one/portrait", data={**own, "remove": "on"})
+    assert f"/looks/{look}/picture" in client.get("/campaigns/one").text
+    client.post("/campaigns/delete", data={"csrf": token, "name": "one", "confirmation": "one"})
+    assert client.get(f"/looks/{look}/picture").content.startswith(png)
+    client.post("/campaigns", data={**form, "name": "two"})
+    assert "Look 1: Red coat" in client.get("/campaigns/two/create/player?step=library_look").text
+    client.post("/looks/remove", data={"csrf": token, "look": look})
+    assert client.get(f"/looks/{look}/picture").status_code == 404

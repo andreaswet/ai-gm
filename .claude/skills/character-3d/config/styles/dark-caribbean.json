@@ -1,6 +1,7 @@
 {
   "name": "The Dark Caribbean: realistic but painted",
   "picture_style": "realistic proportions, painted by hand with visible brush strokes, simplified clothes with a few big folds, muted sea colours",
+  "moves": "grounded",
   "shader": {"shading": "painted", "rim": 0.25, "strokes": 0.3},
   "light": {"background": [0.62, 0.66, 0.7], "mood": {"sun": [1.0, 0.97, 0.92], "strength": 0.95, "sky": [0.66, 0.7, 0.76], "ground": [0.56, 0.5, 0.44], "haze": [0.66, 0.7, 0.76], "glow": [0.3, 0.2, 0.1], "warm_edge": 0.3, "rich_shade": 1.0}},
   "weapons": {"steel": "#b4b8bb", "steel_dark": "#7c8187", "gold": "#b98635", "leather": "#4a2e22", "wood": "#5f4130", "string": "#d6c7a8", "fletch": "#7c241c", "cord": "#8a7050"},

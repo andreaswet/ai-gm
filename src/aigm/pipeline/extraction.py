@@ -94,6 +94,8 @@ CODE_ONLY = (
     "specials",
     "traps",
     "law",
+    "market",
+    "traded",
     "tasks",
     "in_the_way",
     "order_round",

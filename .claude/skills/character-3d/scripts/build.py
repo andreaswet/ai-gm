@@ -50,7 +50,7 @@ def main(recipe, pictures, out, size=2048, quick=False, light=False):
     path = f"{out}/{name}.glb"
     figure.export([arm, o], path)
     save(fig, weights, scale, path)  # so that moves can be redone without building again
-    checks = animate(path, poseable(fig), weights, scale, moves.library(getattr(r, "WEAPON", "one_hand")))
+    checks = animate(path, poseable(fig), weights, scale, moves.of(recipe, getattr(r, "WEAPON", "one_hand"), r.STYLE))
     kb = os.path.getsize(path) // 1024
     info = dict(
         name=name,
@@ -81,6 +81,8 @@ def main(recipe, pictures, out, size=2048, quick=False, light=False):
         w["at"], w["span"] = [x * scale for x in w["at"]], w["span"] * scale
     info["head"] = [round(float(x) * scale, 4) for x in fig.rig.joint["Head"]]
     info["hand"] = [round(float(x) * scale, 4) for x in fig.rig.joint["LeftHand"]]
+    if hasattr(fig.rig, "hilt"):
+        info["hilt"] = round(fig.rig.hilt * scale, 3)
     json.dump(info, open(f"{out}/{name}.json", "w"), indent=1)
     print(f"  saved {kb} KB, {info['seconds']}s, texture fill {info['texture_fill']:.2f}")
 

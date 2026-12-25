@@ -304,6 +304,9 @@ characters.
   A card's name keeps one line and may end in "…": the full name is in the
   note above the tool row once picked, the Sheet and the fight panel. Both are exceptions to "Cut-off
   content".
+- A port with its own prices has two short lines under its description on the Map tab, "Cheap:
+  Barley" and "Pays well for: Beeswax" (D-352). An island with one such port says the same; one with
+  several leaves it to each port. They name goods only; silver shows in the Port drawer.
 
 ## 7. Light and dark
 
@@ -320,7 +323,8 @@ characters.
   scrolls. Brass marks only the chosen thing, the focus and the main button; red only harm and
   foes. IM Fell English is for names and headings, Source Serif 4 for the story and every
   number. Only icons and buttons have outlines. A screen not yet rebuilt keeps the rules above,
-  and so do the other settings.
+  and so do the other settings. The play screen gets two looks of its own instead, The
+  Binnacle and Black Ink (D-354); until they are finished, Play opens as the book.
 - Shape as well as colour tells who is who on the 3D board: a double ring for the hero who
   acts, a single one for friends, a broken one for foes (D-322).
 - Check every changed screen in both themes.

@@ -22,7 +22,7 @@ Smaller enemies seen only from the fight camera can take 1024 textures (`--quick
 
 ## The file
 
-One `.glb`: mesh, skeleton, three textures, twelve moves (eleven with a two-handed weapon) at 30 frames per second with needless keys removed, face shapes. Metres, feet at 0, facing +Z in Godot. `NAME.json` beside it holds facts for the game: seconds, moment of contact and speed of each move, height, weapon.
+One `.glb`: mesh, skeleton, three textures, 23 moves (22 with a two-handed weapon) at 30 frames per second with needless keys removed, face shapes. Metres, feet at 0, facing +Z in Godot. `NAME.json` beside it holds facts for the game: seconds, moment of contact and speed of each move, height, weapon.
 
 ## Texture sheet
 

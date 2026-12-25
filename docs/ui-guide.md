@@ -308,6 +308,9 @@ characters.
   A card's name keeps one line and may end in "…": the full name is in the
   note above the tool row once picked, the Sheet and the fight panel. Both are exceptions to "Cut-off
   content".
+- A place on the setting's map with no map of its own names what is in it in a short paragraph under its
+  description, "Places: The Harbour, The Old Fort", with the pin before the one the party is in.
+  Places the party has yet to hear of stay out. They are not links: travel is told to the GM.
 - A port with its own prices has two short lines under its description on the Map tab, "Cheap:
   Barley" and "Pays well for: Beeswax" (D-352). An island with one such port says the same; one with
   several leaves it to each port. They name goods only; silver shows in the Port drawer.

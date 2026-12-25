@@ -171,6 +171,7 @@
             {% if point.held and point.pieces[0] < point.pieces[1] %}<ul class="map-pieces">{% for piece in point.held %}<li>{{ piece }}</li>{% endfor %}</ul>{% endif %}
             {% endif %}
             <p>{{ point.description }}</p>
+            {% if point.places %}<p>Places: {% for place, here in point.places %}{% if here %}<span class="map-pin" aria-hidden="true"></span>&nbsp;{% endif %}{{ place }}{% if here %}<span class="visually-hidden">, you are here</span>{% endif %}{{ "" if loop.last else ", " }}{% endfor %}</p>{% endif %}
             {% for line in point.trade %}<p>{{ line }}</p>{% endfor %}
             {% for goal in campaign_map.jobs.get(point.id, ()) %}<p class="map-job-goal">Job: {{ goal }}</p>{% endfor %}
           </article>

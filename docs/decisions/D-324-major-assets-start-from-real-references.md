@@ -24,4 +24,4 @@
 
 **Why:** Andreas asked for this after seeing the benchmark harbour. Generated pictures look convincing but often get construction wrong, such as rigging that holds nothing or palms with leaves in the wrong places, and a 3D model has to answer what the picture hides. One shared library saves each thread from doing the same search, and the licence list keeps other people's work out of the game. This rules out modelling a major asset from a generated picture alone, pictures without a known source, and work that stops until a concept picture arrives.
 
-**Status:** accepted
+**Status:** accepted; extended by D-386 (every 3D asset, 3D scans, textures from Poly Haven)

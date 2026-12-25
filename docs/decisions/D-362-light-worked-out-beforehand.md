@@ -1,4 +1,4 @@
-# D-361 · In a finished place, light from around is worked out beforehand
+# D-362 · In a finished place, light from around is worked out beforehand
 
 **Date:** 2026-12-25
 

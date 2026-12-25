@@ -1,6 +1,6 @@
 // What a finished place is made of: painted wood, stone, cloth and leaves. The marks in the corners
 // of its shapes say where it is sheltered, worn and dirty, and how much light gets there from
-// around it and from the lamps, worked out beforehand (D-361). README.md says how they are packed.
+// around it and from the lamps, worked out beforehand (D-362). README.md says how they are packed.
 //
 // A shader that includes this may first define one of
 //   SEE_THROUGH  it is cut out where its picture is thin

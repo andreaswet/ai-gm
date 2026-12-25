@@ -41,7 +41,7 @@ own files, so everything in it is under `place/`:
 
 The board's rules stay in the setting. Only its squares' lines are drawn over a place.
 
-Every corner of a shape carries marks (D-361). They are bytes, and three of them travel in each
+Every corner of a shape carries marks (D-362). They are bytes, and three of them travel in each
 number of `CUSTOM0` (`a + 256 b + 65536 c`), because the browser's renderer hands on only whole
 floats:
 

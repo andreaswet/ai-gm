@@ -10,6 +10,7 @@ import pytest
 
 from aigm.core.state import LOOK_ID
 from aigm.memory import RetrievedMemory
+from aigm.pipeline.extraction import extractor_entities
 from aigm.pipeline.render import _render_intent_entities
 from aigm.ruleset import CreationError
 from aigm.session import (
@@ -90,6 +91,7 @@ def test_a_hero_only_points_to_a_look(tmp_path: Path, ruleset: str) -> None:
         assert attrs["looks"] if ruleset == "d20" else attrs["looks"] == look.words
         told = json.loads(_render_intent_entities(session._state, RetrievedMemory([], [])))
         assert all(LOOK_ID not in row for row in told)
+        assert LOOK_ID not in extractor_entities(session._state, found=[pc])[pc]
 
 
 def test_no_look_and_start_over_clear_the_pick(tmp_path: Path) -> None:

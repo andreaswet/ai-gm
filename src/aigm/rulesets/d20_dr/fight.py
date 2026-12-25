@@ -10,12 +10,13 @@ off each hit, except against guns; a hat takes its soak off after that.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from aigm.dice import Dice
 from aigm.dice import Roll as DiceRoll
 from aigm.ruleset import ALLY, ITEM_WEAR, JSON
 from aigm.rulesets.d20_dr import effects, features, sheet
+from aigm.rulesets.d20_dr.bouts import Bout
 from aigm.rulesets.d20_dr.effects import Condition, OnHit
 from aigm.rulesets.d20_dr.gear import Armor, FoeAttack, FoeSheet, Hat, Weapon
 from aigm.rulesets.d20_dr.ground import Movement
@@ -29,6 +30,8 @@ WEARS = "wears"
 """On a foe: which of the things it carries is the armor it has on (D-291)."""
 LUCK_DR = 4
 """How much a point of luck lowers a test's DR."""
+DAMAGE = " damage"
+"""How a row ends that says what made up the damage of a hit."""
 LUCK_CUT = 6
 """The die a point of luck takes off the damage of a hit."""
 
@@ -58,6 +61,10 @@ class Strike:
     soak: int = 0
     rows: list[list[str]] = field(default_factory=list)
     ranged: bool = False
+    sure: bool = False
+    """It hit without a roll."""
+    crit_from: int = 20
+    fumbles: bool = True
 
 
 def weapon_in_hand(pack: RulesPack, char: JSON) -> Weapon | None:
@@ -104,8 +111,8 @@ def drop_tier(changes: Changes, eid: str) -> None:
         changes.notes.append(f"{changes.name(eid)}'s armor drops a tier.")
 
 
-def soak(changes: Changes, eid: str, dice: Dice) -> int:
-    sides = ARMOR_DIE[tier(changes[eid])]
+def soak(pack: RulesPack, changes: Changes, eid: str, dice: Dice) -> int:
+    sides = ARMOR_DIE[max(tier(changes[eid]), features.armor(pack.features, changes[eid]))]
     if not sides:
         return 0
     (rolled,) = dice.roll(1, sides, label=f"{changes.name(eid)} armor")
@@ -285,10 +292,12 @@ def test(
     over: Overrides | None = None,
     situation: str = "",
     other: str = "",
+    bout: Bout | None = None,
 ) -> Strike:
     """d20 plus the ability against the DR. ``defence`` tests Agility with armor's
     defence DR. ``other`` is who they attack or defend against: conditions on both
-    count, and a condition's fixed DR (such as being unseen) replaces the rest."""
+    count, and a condition's fixed DR (such as being unseen) replaces the rest. ``bout`` is
+    how the fight has gone, for an attack."""
     over = over or Overrides()
     char = changes[eid]
     base = "agility" if ability == "defence" else ability
@@ -305,6 +314,12 @@ def test(
                 if shift:
                     dr += shift
                     rows.append([name, f"DR {shift:+d}"])
+        if bout is not None:
+            weapon = weapon_in_hand(pack, char)
+            named = weapon.name if weapon else None
+            for name, shift in features.bout_shifts(pack.features, char, named, bout):
+                dr += shift
+                rows.append([name, f"DR {shift:+d}"])
         rows[start:] = _merge(rows[start:])
     if over.dr_shift:
         dr -= over.dr_shift
@@ -315,20 +330,21 @@ def test(
     else:
         d20 = over.d20
     fumble = d20 == 1 and not over.no_fumble
-    crit = d20 == 20
-    hit = hits(d20, modifier, dr, not over.no_fumble)
-    return Strike(d20, modifier, dr, hit, crit, fumble, rows=rows)
+    crit_from = features.crit_from(pack.features, char) if other else 20
+    crit = d20 >= crit_from
+    hit = hits(d20, modifier, dr, not over.no_fumble, crit_from)
+    return Strike(d20, modifier, dr, hit, crit, fumble, rows=rows, crit_from=crit_from)
 
 
-def hits(d20: int, modifier: int, dr: int, fumbles: bool = True) -> bool:
-    """Whether a d20 makes the test: a natural 20 always does, and a natural 1 never unless
+def hits(d20: int, modifier: int, dr: int, fumbles: bool = True, crit_from: int = 20) -> bool:
+    """Whether a d20 makes the test: a critical hit always does, and a natural 1 never unless
     luck cancels the fumble."""
-    return d20 == 20 or (not (fumbles and d20 == 1) and d20 + modifier >= dr)
+    return d20 >= crit_from or (not (fumbles and d20 == 1) and d20 + modifier >= dr)
 
 
-def odds(modifier: int, dr: int) -> int:
+def odds(modifier: int, dr: int, fumbles: bool = True, crit_from: int = 20) -> int:
     """The chance in percent that :func:`hits`."""
-    return 5 * sum(hits(d20, modifier, dr) for d20 in range(1, 21))
+    return 5 * sum(hits(d20, modifier, dr, fumbles, crit_from) for d20 in range(1, 21))
 
 
 def damage_roll(dice: Dice, spec: Roll, label: str, most: bool) -> int:
@@ -346,11 +362,14 @@ def player_attack(
     close: bool = False,
     over: Overrides | None = None,
     unseen: bool = False,
+    bout: Bout | None = None,
+    sure: bool = False,
 ) -> Strike:
     """A player character attacks with the weapon in hand, or bare-handed. A creature with
     no weapon, such as a summoned one or an ally of the moment, uses its sheet's first attack.
-    ``unseen``: the target hasn't noticed them, which some features make more of (D-357)."""
-    over = over or Overrides()
+    ``unseen``: the target hasn't noticed them, which some features make more of (D-357);
+    ``bout`` is how the fight has gone so far; a ``sure`` attack hits without a roll."""
+    over, bout = over or Overrides(), bout or Bout()
     char = changes[actor]
     weapon = weapon_in_hand(pack, char)
     own = (
@@ -370,8 +389,14 @@ def player_attack(
     for trick in tricks:
         dr += trick.surprise_dr
         rows.append([trick.name, f"DR {trick.surprise_dr:+d}"])
-    strike = test(pack, changes, actor, ability, dr, dice, rows, over, kind, target)
-    strike.ranged = ranged
+    fists = features.unarmed(pack.features, char) if weapon is None and not own else None
+    if fists is not None:
+        over = replace(over, no_fumble=True)
+    if sure:
+        strike = Strike(0, 0, dr, True, rows=rows, sure=True)
+    else:
+        strike = test(pack, changes, actor, ability, dr, dice, rows, over, kind, target, bout)
+    strike.ranged, strike.fumbles = ranged, fists is None
     bonus = boost(pack, char, changes.clock, "damage")  # before a fragile one ends
     break_fragile(pack, changes, actor)
     if weapon is not None and weapon.gun:
@@ -381,21 +406,33 @@ def player_attack(
         return strike
     if not strike.hit:
         return strike
-    spec = weapon.damage if weapon else own[0].damage if own else pack.unarmed
+    spec = weapon.damage if weapon else own[0].damage if own else fists or pack.unarmed
     if weapon is not None and weapon.close is not None and close:
         spec = weapon.close
     name = changes.name(actor)
     damage = damage_roll(dice, spec, f"{name} damage", over.max_damage)
-    damage += features.damage_bonus(pack.features, char, weapon.name if weapon else None)
+    rows.append([str(spec), f"{damage}{DAMAGE}"])
+    named = weapon.name if weapon else None
+    if bonus := bonus + features.damage_bonus(pack.features, char, named):
+        rows.append(["Bonus", f"{bonus:+d}{DAMAGE}"])
     for trick in tricks:
         if trick.surprise_damage is not None:
             label = f"{name} {trick.name}"
-            damage += damage_roll(dice, trick.surprise_damage, label, over.max_damage)
+            more = damage_roll(dice, trick.surprise_damage, label, over.max_damage)
+            damage += more
+            rows.append([trick.name, f"+{more}{DAMAGE}"])
+    for feature, extra in features.bout_damage(pack.features, char, named, bout):
+        more = damage_roll(dice, extra, f"{name} {feature}", over.max_damage)
+        damage += more
+        rows.append([feature, f"+{more}{DAMAGE}"])
     damage = max(0, damage + bonus)
     if strike.crit:
         damage *= 2
-    strike.soak = 0 if gun else soak(changes, target, dice)
+        rows.append(["Critical", f"×2{DAMAGE}"])
+    strike.soak = 0 if gun else soak(pack, changes, target, dice)
     strike.soak += magic_soak(pack, changes, target, dice)
+    if strike.soak:
+        rows.append(["Armor", f"-{strike.soak}{DAMAGE}"])
     strike.damage = max(0, damage - strike.soak)
     if strike.crit:
         drop_tier(changes, target)
@@ -452,9 +489,13 @@ def end_fight_conditions(pack: RulesPack, changes: Changes, ids: list[str]) -> N
 
 
 def attacks_a_turn(pack: RulesPack, char: JSON, clock: int) -> int:
-    """How many attacks the character makes in a turn: one, unless a condition says more."""
+    """How many attacks the character makes in a turn: one, unless a condition says more, or a
+    feature does with the weapon in hand and others like it."""
     conditions = pack.gear.conditions
     most = [conditions[c].attacks for c in effects.active(char, clock) if c in conditions]
+    weapon = weapon_in_hand(pack, char)
+    if weapon and (feature := features.attacks(pack.features, char, weapon.name)):
+        most.append(min(feature.attacks, 1 + sheet.carries(char, weapon.name)))
     return max([1, *most])
 
 
@@ -599,7 +640,7 @@ def defend(
     if strike.fumble:
         damage *= 2
         changes.notes.append(f"{name} fumbles the defence: double damage.")
-    taken_off = 0 if attack.gun else soak(changes, defender, dice)
+    taken_off = 0 if attack.gun else soak(pack, changes, defender, dice)
     taken_off += magic_soak(pack, changes, defender, dice)
     damage = max(0, damage - taken_off)
     hat = worn_hat(pack, changes[defender])

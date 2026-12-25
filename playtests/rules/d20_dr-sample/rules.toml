@@ -609,6 +609,50 @@ most = 2
 text = "Every hit lands a little harder."
 damage = 1
 
+# Features that read how the fight has gone (D-360).
+[features."sharp temper"]
+text = "Sees the opening others miss, and enjoys a quarrel between two."
+crit_from = 19
+duel = 1
+
+[features."jackal"]
+text = "Goes for whoever is busy with someone else."
+set_on = -2
+
+[features."patient shot"]
+text = "The second shot at the same mark is never as wide."
+shot_before = -4
+shot_before_damage = "d4"
+most = 2
+
+[features."red mist"]
+text = "Each fallen foe makes the next blow heavier."
+frenzy = 2
+
+[features."iron fists"]
+text = "Hands like anvils."
+unarmed = "2d4"
+
+[features."thick hide"]
+text = "Skin like boiled leather."
+armor = 1
+
+[features."foul look"]
+text = "Nobody stands close to them for long."
+morale = -2
+
+[features."two clubs"]
+text = "A club in each hand."
+weapons = ["Club"]
+attacks = 2
+follow_up = true
+
+[features."gun belt"]
+text = "Draws one cannon after another."
+weapons = ["Hand cannon"]
+attacks = 3
+reload = 1
+
 [classes.brawler]
 name = "Brawler"
 text = "Big, loud and hard to stop."

@@ -372,6 +372,33 @@ def readied(char: JSON, gun: str) -> tuple[int, dict[str, JSON | list[str]]]:
     return ready, left if ready else {}
 
 
+def spares(char: JSON, gun: str) -> tuple[int, int]:
+    """How many more guns like the one in hand are in the pack: loaded ones, and the rest."""
+    loaded = _notes(char, gun).count(LOADED)
+    return loaded, max(0, sheet.carries(char, gun) - loaded)
+
+
+def shot_left(pack: RulesPack, char: JSON) -> int:
+    """The shot a character has to load with: what they carry, less what their loaded guns
+    will use when fired."""
+    packed = char.get(ITEM_WEAR) or {}
+    guns = [n for n in packed if (gun := pack.gear.weapons.get(n)) is not None and gun.gun]
+    ready = len(char.get("loaded") or ()) + sum(_notes(char, n).count(LOADED) for n in guns)
+    return max(0, sheet.carries(char, pack.gear.shot) - ready)
+
+
+def load_spare(changes: Changes, eid: str, gun: str, needed: int) -> int:
+    """One step of reloading a gun like the one in hand, the one nearest to ready. Returns the
+    steps done on it."""
+    notes = _notes(changes[eid], gun)
+    begun = [n for n in notes if n != LOADED]
+    done = max(begun, default=0) + 1
+    if begun:
+        notes.remove(max(begun))
+    _keep(changes, eid, gun, [*notes, LOADED if done >= needed else done])
+    return done
+
+
 def _lay_by(changes: Changes, eid: str, gun: str) -> None:
     """A gun is in the pack, and how ready it is goes from its owner to the gun."""
     char = changes[eid]

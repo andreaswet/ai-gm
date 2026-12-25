@@ -23,6 +23,18 @@ A feature's words are the pack's; code only reads what it changes. ``[features.<
   begins (D-357): a DR shift and dice of extra damage. Taking it again adds nothing yet.
 - ``dries_out``: they die after 1 + Toughness days (at least 1) without using a power
   that ``soaks``.
+- ``crit_from``: the lowest d20 that is a critical hit, attacking or defending.
+- ``duel``: damage added to a hit in a fight of one against one.
+- ``set_on``: a DR shift against someone an ally has struck at since their last turn.
+- ``shot_before``: a DR shift against someone they have shot at in this fight; from the
+  second time the feature is taken, ``shot_before_damage`` (dice) is added to the hit too.
+- ``frenzy``: damage added for each foe they brought down in this fight, until ten rounds
+  pass without one.
+- ``unarmed``: the dice their bare hands deal, which never fumble.
+- ``armor``: the armor tier they count as wearing when they wear less.
+- ``morale``: a shift to the morale of foes close to them.
+- ``attacks``: how many attacks a turn with ``weapons``, no more than they carry of the
+  weapon in hand; with ``follow_up`` each hit makes the next attack hit as well.
 - ``fight_start``: ``{ability, dr, fail, pass}``, a test as each fight starts; the
   condition named by ``fail`` or ``pass`` follows (one that ``fight_only`` ends with it).
 
@@ -36,6 +48,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from aigm.ruleset import JSON
+from aigm.rulesets.d20_dr.bouts import Bout
 from aigm.rulesets.d20_dr.effects import ABILITY_IDS, Condition
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
 
@@ -49,6 +62,18 @@ SITUATIONS = (
     "toughness",
     "spirit",
 )
+
+_NUMBERS = (
+    "crit_from",
+    "duel",
+    "set_on",
+    "shot_before",
+    "frenzy",
+    "armor",
+    "morale",
+    "attacks",
+)
+_DICE = ("unarmed", "shot_before_damage")
 
 
 @dataclass(frozen=True)
@@ -71,6 +96,17 @@ class Feature:
     dries_out: bool = False
     surprise_dr: int = 0
     surprise_damage: Roll | None = None
+    crit_from: int = 0
+    duel: int = 0
+    set_on: int = 0
+    shot_before: int = 0
+    shot_before_damage: Roll | None = None
+    frenzy: int = 0
+    unarmed: Roll | None = None
+    armor: int = 0
+    morale: int = 0
+    attacks: int = 0
+    follow_up: bool = False
 
 
 @dataclass(frozen=True)
@@ -117,6 +153,12 @@ def read(
             raise ValueError(f"{where}.surprise takes dr, a whole number, and damage")
         if any(type(v) is not int or v < 0 for v in numbers.values()) or type(most) is not int:
             raise ValueError(f"{where}: damage, reload and most are whole numbers")
+        plain = {k: row.get(k, 0) for k in _NUMBERS}
+        if any(type(v) is not int for v in plain.values()):
+            raise ValueError(f"{where}: {', '.join(_NUMBERS)} are whole numbers")
+        if not 0 <= plain["crit_from"] <= 20 or not 0 <= plain["armor"] <= 3:
+            raise ValueError(f"{where}: crit_from is a d20's number and armor a tier")
+        dice = {k: roll_of(row[k], f"{where}.{k}") for k in _DICE if k in row}
         out[name] = Feature(
             name,
             str(row.get("text", "")),
@@ -136,6 +178,9 @@ def read(
             row.get("dries_out") is True,
             unseen.get("dr", 0),
             roll_of(unseen["damage"], f"{where}.surprise.damage") if "damage" in unseen else None,
+            follow_up=row.get("follow_up") is True,
+            **plain,
+            **dice,
         )
     return out
 
@@ -194,3 +239,52 @@ def no_rest_heal(known: dict[str, Feature], char: JSON) -> bool:
 
 def keeps_weapon(known: dict[str, Feature], char: JSON, weapon: str) -> bool:
     return any(f.keeps_weapon and _fits(f, weapon) for f, _ in held(known, char))
+
+
+def bout_shifts(
+    known: dict[str, Feature], char: JSON, weapon: str | None, bout: Bout
+) -> list[tuple[str, int]]:
+    """DR shifts to an attack that come from how the fight has gone so far."""
+    out = []
+    for feature, _ in held(known, char):
+        shift = feature.set_on * bout.set_on + feature.shot_before * bout.shot_before
+        if shift and _fits(feature, weapon):
+            out.append((feature.name, shift))
+    return out
+
+
+def bout_damage(
+    known: dict[str, Feature], char: JSON, weapon: str | None, bout: Bout
+) -> list[tuple[str, Roll]]:
+    """What those features add to a hit, each by its name."""
+    out = []
+    for feature, times in held(known, char):
+        if not _fits(feature, weapon):
+            continue
+        if flat := feature.duel * bout.duel + feature.frenzy * bout.kills:
+            out.append((feature.name, Roll(0, 1, flat)))
+        if feature.shot_before_damage and times > 1 and bout.shot_before:
+            out.append((feature.name, feature.shot_before_damage))
+    return out
+
+
+def crit_from(known: dict[str, Feature], char: JSON) -> int:
+    return min([20, *(f.crit_from for f, _ in held(known, char) if f.crit_from)])
+
+
+def unarmed(known: dict[str, Feature], char: JSON) -> Roll | None:
+    return next((f.unarmed for f, _ in held(known, char) if f.unarmed), None)
+
+
+def armor(known: dict[str, Feature], char: JSON) -> int:
+    return max([0, *(f.armor for f, _ in held(known, char))])
+
+
+def morale(known: dict[str, Feature], char: JSON) -> int:
+    return sum(f.morale for f, _ in held(known, char))
+
+
+def attacks(known: dict[str, Feature], char: JSON, weapon: str | None) -> Feature | None:
+    """The feature that gives the most attacks a turn with the weapon in hand, if any."""
+    found = [f for f, _ in held(known, char) if f.attacks > 1 and weapon and _fits(f, weapon)]
+    return max(found, key=lambda f: f.attacks, default=None)

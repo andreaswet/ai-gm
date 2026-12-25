@@ -3,6 +3,12 @@
 Two sheets show him from the front, the side and behind, and his head from four sides, so nearly
 nothing is guessed. The hat hides the top of his hair. Guesses: the lining of the coat and the
 inside of the hat.
+
+He is a test piece and will not be in the game (Andreas, 24 December 2026). These faults of his own
+were found by the critic and stay: strips of the scarf show through the seam between crown and brim;
+the trousers don't sit in the middle of the boots, and the boot tops stand 7 cm too far apart; the
+knot of the sash is a lump and its ends are thin; the cuffs are closed tubes; the ears are half
+buried; the face is about a tenth too wide at the cheekbones.
 """
 
 import math
@@ -11,14 +17,37 @@ import numpy as np
 from c3d import human
 from c3d.clumps import gradient
 from c3d.drape import drape
-from c3d.dress import band, boot_top, bound, button, clipped, drawn_boot, frayed, ironed, leaf, part_of, parted, ribbon, rolled, sheet_faces, sheet_of_cloth, skin_cloth, trim, wrap
+from c3d.dress import (
+    band,
+    boot_top,
+    braided,
+    button,
+    clipped,
+    drawn_boot,
+    frayed,
+    inwards,
+    ironed,
+    joined_edges,
+    leaf,
+    lined,
+    part_of,
+    parted,
+    ribbon,
+    rim,
+    rolled,
+    sheet_faces,
+    sheet_of_cloth,
+    skin_cloth,
+    wrap,
+)
 from c3d.figure import Figure
 from c3d.human import unit
+from c3d.lids import Lids
 from c3d.likeness import Hairs, Likeness, View, onto
 from c3d.locks import Combed, Locks, on_page, through
 from c3d.paint import Flat, Over, edge, signed
 from c3d.portrait import POINTS, Sheet
-from c3d.rig import Follow, Loose
+from c3d.rig import Follow, Loose, Sewn
 from c3d.sculpt import Relief, finer, folded, wedge
 from c3d.shapes import curve, ellipsoid, facing, grid_faces, largest_piece, normals, smin, smooth, surface, thicken, tris, tube, vec
 from c3d.strokes import Painted, Ramp
@@ -34,7 +63,7 @@ GREY = ["#2f241a", "#4a3b2e", "#6a5947", "#8a7761", "#a79379", "#c0ac91", "#d7c4
 # every material is a ramp of close tones from dark to light, read off the sheet and laid on in strokes that follow the form
 SLANT = ((-0.8, 0, -1), (-1.1, 0, -0.9), (-0.45, 0, -1), (0.25, 0, -1))
 GOLD = Painted(["#854f17", "#a3671f", "#b97a27", "#cb8b37", "#e0a54f"], long=0.035, wide=0.0075, way=((1, 0, 0.2), (0.2, 0, 1)), form=1.3, vary=0.20, bristles=0.16)
-SKIN = dict(way=((-0.6, 0, -1), (0.5, 0, -1), (1, 0, -0.2)), form=0.7, bristles=0.05, tint=("#7a351c", 0.36), crisp=0.45)
+SKIN = dict(torn=0.35, way=((-0.6, 0, -1), (0.5, 0, -1), (1, 0, -0.2)), form=0.7, bristles=0.05, tint=("#7a351c", 0.36), crisp=0.45)
 HIDE = Painted(["#91512c", "#a35f36", "#b16d42", "#bc784c", "#c7875c"], long=0.030, wide=0.0085, vary=0.13, **{**SKIN, "form": 1.1})
 WARM = Painted(["#943b21", "#a2492d", "#af5635", "#b96644"], long=0.018, wide=0.0060, way=((-0.6, 0, -1), (0.5, 0, -1)), vary=0.15, bristles=0.05)
 NAIL = Painted(["#b47a56", "#ca946d", "#d7a680", "#e4bd98"], long=0.010, wide=0.0035, way=((0, 0, -1),), form=0.8, vary=0.10, bristles=0.05)
@@ -42,7 +71,7 @@ CREASE = Flat("#955638")  # weathered skin is darker where it always folds
 BROW = ["#1f1815", "#332a25", "#4c413a", "#746960", "#a89e95"]
 IRIS = ["#140b07", "#2a190e", "#452d18", "#644624", "#7d5c34"]
 UNDER = Painted(["#2b2420", "#352d28", "#463d36", "#574c43"], long=0.040, wide=0.0045, way=((0, 0.3, -1), (0, -0.3, -1)), vary=0.2)
-SHORN = Painted(["#33291f", "#4a3e33", "#665848", "#857663"], long=0.030, wide=0.0026, way=((0, 0.8, -0.6), (0, 0.9, -0.3)), vary=0.25)
+SHORN = Painted(["#4a4036", "#62564a", "#7b6e5e", "#948774"], long=0.030, wide=0.0026, way=((0, 0.8, -0.6), (0, 0.9, -0.3)), vary=0.25)
 STUBBLE = Painted(["#54473a", "#6b5c4c", "#827260", "#998874"], long=0.030, wide=0.0045, way=((0, 0.5, -1), (0, -0.4, -1)), vary=0.22)
 FELT = Painted(
     ["#382114", "#472d1b", "#563822", "#684429", "#815735"],
@@ -272,8 +301,19 @@ BROWS = [
     (478, 517),
     (495, 519),
 ]
+EYES = {  # the edges of the lids, from the nose outwards, and the middle of the iris
+    -1: dict(
+        upper=[(485, 552), (477, 547), (466, 539), (456, 531), (446, 526), (434, 523), (422, 523), (411, 525), (400, 530), (390, 537), (382, 544), (377, 549)],
+        lower=[(485, 552), (472, 555), (460, 556), (448, 557), (436, 559), (422, 560), (408, 559), (395, 557), (384, 553), (377, 549)],
+        iris=(422, 536),
+    ),
+    1: dict(
+        upper=[(606, 552), (616, 546), (630, 538), (640, 530), (650, 523), (664, 519), (680, 519), (694, 522), (704, 528), (712, 537), (717, 546)],
+        lower=[(606, 552), (620, 554), (632, 555), (645, 558), (660, 560), (676, 560), (690, 558), (702, 555), (712, 550), (717, 546)],
+        iris=(668.5, 535),
+    ),
+}
 LASHES = [(364, 549), (374, 541), (391, 527), (410, 519), (432, 516), (453, 521), (472, 535), (485, 553), (470, 543), (452, 529), (432, 523), (410, 526), (393, 534), (377, 546)]
-WET = [(377, 548), (398, 557), (423, 561), (450, 559), (474, 552), (474, 555), (450, 563), (423, 565), (398, 561), (377, 551)]  # the moist edge of the lower lid
 NOSTRIL = [(478, 690), (490, 680), (506, 681), (520, 690), (526, 699), (510, 697), (494, 697), (484, 699)]
 
 
@@ -306,13 +346,8 @@ def clay(me):
     lid = [(612, 550), (630, 537), (652, 527), (672, 523), (694, 526), (714, 536), (730, 546)]  # the edge of the upper lid, on his left
     under = [(614, 553), (636, 559), (660, 562), (684, 561), (706, 556), (726, 547)]
     up = lambda q, *h: [(x, y - a) for (x, y), a in zip(q, h)]
-    k.push(line((672, 528))[0], (12, 8, 4.5), (0, -0.4, 1.7))  # the eye is open this far
-    k.ridge(line(*up(lid, 4, 4, 4, 4, 4, 4, 4)), 2.0, [0.2, 0.6, 0.8, 0.8, 0.8, 0.6, 0.2])  # the thickness of the lid
-    k.ridge(line(*up(lid, 16, 17, 16, 16, 15, 12, 6)), 2.2, [-0.6, -1.4, -1.6, -1.6, -1.5, -1.2, -0.6])  # the crease over it
-    k.ridge(line(*up(lid, 30, 31, 31, 31, 28, 21, 6)), 4.5, [0.2, 0.8, 1.2, 1.7, 2.4, 2.6, 1.2])  # loose skin that hangs over the crease, most of all outside
-    k.push(line((676, 560))[0], (7, 6, 3.0), (0, 0, -0.1))
-    k.push(line((626, 557))[0], (6, 6, 3.0), (0, 0, 1.3))  # the lower lid rises to the inner corner
-    k.ridge(line(*up(under, -3, -3, -3, -3, -3, -3)), 1.8, [0.1, 0.5, 0.7, 0.7, 0.5, 0.1])
+    k.ridge(line(*up(lid, 16, 17, 16, 16, 15, 12, 6)), 2.2, [-0.4, -0.8, -0.9, -0.9, -0.9, -0.8, -0.4])  # the crease over it
+    k.ridge(line(*up(lid, 30, 31, 31, 31, 28, 21, 6)), 4.5, [0.2, 0.6, 0.8, 1.0, 1.3, 1.4, 0.7])  # loose skin that hangs over the crease, most of all outside
     k.ridge(line(*up(under, -20, -21, -22, -21, -19, -14)), 2.6, [-0.5, -0.9, -0.9, -0.9, -0.8, -0.3])  # under the lower lid
     k.ridge(line(*up(under, -36, -42, -45, -43, -36, -26)), 5.5, [0.2, 0.7, 0.9, 0.9, 0.7, 0.2])  # the bag
     k.ridge(line((600, 568), (622, 594), (652, 616), (690, 624), (726, 612)), 4.0, [-0.6, -1.1, -1.1, -0.9, -0.3])  # and its lower edge
@@ -380,10 +415,10 @@ def head(fig, me):
         return 255 * (np.maximum(c, 0) / 255 * gain ** (1 / 2.2)).clip(0, 1)
 
     lines = lambda q, n: 0.12 * np.clip(me.like.height(me.bare(q), n), -0.7, 0.3) + chest(q, n)  # wrinkles are painted as well as carved
-    skin = Painted([], long=0.034, wide=0.0095, vary=0.030, accents=0.06, colour=colour, value=lines, **SKIN)
-    small = Painted([], long=0.013, wide=0.0036, vary=0.028, accents=0.16, colour=colour, value=lines, **SKIN, seed=2)
+    skin = Painted([], long=0.034, wide=0.0095, vary=0.022, accents=0.03, soft=0.0018, colour=colour, value=lines, **SKIN)
+    small = Painted([], long=0.013, wide=0.0036, vary=0.024, accents=0.10, soft=0.0010, colour=colour, value=lines, **SKIN, seed=2)
 
-    me.flesh = skin
+    me.flesh = Over(skin, (stubble(me), STUBBLE))
 
     def fine(q, n, c, guide):  # the thinnest lines of the picture, and a little grease on nose and forehead
         h = np.clip(me.like.height(me.bare(q), n), -0.7, 0.35)
@@ -397,12 +432,8 @@ def head(fig, me):
         (inner(slim(BROWS, 0.8)), "#5a3f30"),
         (mirror(inner(slim(BROWS, 0.8)))[::-1], "#5a3f30"),
         *creases(),
-        (LASHES, INK),
-        (mirror(LASHES)[::-1], INK),
-        (WET, "#c98f78"),
-        (mirror(WET)[::-1], "#c98f78"),
-        (NOSTRIL, "#4a2018"),
-        (mirror(NOSTRIL), "#4a2018"),
+        (NOSTRIL, "#4a2018", 5),
+        (mirror(NOSTRIL), "#4a2018", 5),
     ]
     hidden = (
         human.covered(me, cap, 0.010)
@@ -413,8 +444,9 @@ def head(fig, me):
     human.head(
         fig,
         me,
-        skin,
+        me.flesh,
         strokes,
+        mouth="#7c2a20",
         lip="#6b3226",
         hidden=hidden,
         clay=me.sculpted,
@@ -427,7 +459,8 @@ def head(fig, me):
         grain=fine,
         relief=lambda q, n: 0.0026 * np.clip(me.like.height(q, n), -0.6, 0.35) + 0.010 * chest(me.grown(q), n),
     )
-    human.eyes(fig, me, IRIS, "#a8623f", gloss=True, white="#b8a999", ink="#0c0706", gaze=(-0.10, -0.04), size=(18, 7.5), turning=True)
+    human.teeth(fig, me)
+    human.eyes(fig, me, IRIS, "#a8623f", gloss=True, white="#b8a999", ink="#0c0706", gaze=(0.0, 0.0), size=(28, 11), turning=True)
 
 
 HAIRLINE = [(270, 560), (300, 450), (320, 340), (365, 270), (430, 250), (490, 272), (547, 290), (604, 272), (664, 250), (729, 270), (774, 340), (794, 450), (824, 560)]
@@ -497,10 +530,10 @@ BEARD_FRONT = [
 BEARD_SIDE = [
     (596, 640),
     (655, 600),
-    (690, 690),
-    (735, 760),
-    (800, 800),
-    (880, 830),
+    (690, 700),
+    (735, 785),
+    (800, 826),
+    (880, 838),
     (940, 850),
     (965, 880),
     (1010, 900),
@@ -515,10 +548,24 @@ BEARD_SIDE = [
 ]
 TEMPLE = [(540, 470), (620, 380), (690, 330), (726, 330), (722, 470), (697, 545), (684, 650), (640, 690), (600, 690), (588, 600), (545, 540)]
 TEMPLE_EDGE = [(250, 690), (330, 700), (400, 710), (470, 710), (540, 692), (640, 678), (700, 670)]  # where hair ends in front, from the side: row, column
-MOUSTACHE = [(547, 706), (610, 716), (662, 752), (712, 794), (762, 802), (812, 806), (764, 824), (700, 832), (640, 800), (590, 778), (547, 770)]
-PHILTRUM = [(512, 704), (547, 698), (582, 704), (590, 738), (547, 742), (504, 738)]
-BEARD_EDGE = [(592, 560), (640, 585), (668, 650), (700, 740), (740, 800), (770, 812), (740, 770), (690, 700), (650, 625), (610, 610)]  # where the beard thins out into the cheek
-CHIN = [(872, 48, 992, 800), (900, 74, 1004, 716), (940, 90, 1016, 724), (980, 80, 1021, 762), (1010, 62, 1021, 822), (1040, 40, 1017, 900), (1068, 20, 1009, 950), (1088, 8, 1001, 975)]
+MOUSTACHE = [(538, 706), (547, 704), (610, 716), (662, 752), (712, 794), (762, 802), (812, 806), (764, 824), (700, 832), (640, 800), (590, 778), (547, 768), (538, 760)]
+PARTING = [(545, 704), (596, 711), (600, 752), (545, 752)]
+CHIN_LOW = [(478, 925), (547, 915), (616, 925), (596, 985), (560, 1030), (534, 1030), (498, 985)]
+BEARD_EDGE = [
+    (600, 570),
+    (668, 590),
+    (712, 690),
+    (752, 752),
+    (812, 786),
+    (868, 812),
+    (868, 850),
+    (800, 838),
+    (735, 800),
+    (684, 715),
+    (650, 625),
+    (610, 610),
+]  # where the beard thins out into the cheek
+CHIN = [(884, 36, 962, 800), (916, 66, 996, 716), (940, 90, 1016, 724), (980, 76, 1021, 762), (1010, 46, 1016, 836), (1036, 20, 1005, 912), (1056, 6, 996, 956)]
 # where hair grows on the face: seen from the side, and from the front
 GROWS_SIDE = [(600, 545), (658, 545), (668, 650), (690, 740), (740, 805), (800, 835), (850, 780), (1100, 740), (1100, 1180), (900, 1080), (800, 1010), (700, 950), (625, 890), (588, 800), (596, 660)]
 GROWS_FRONT = [(180, 520), (286, 520), (296, 690), (314, 780), (352, 822), (408, 820), (420, 845), (436, 872), (464, 893), (494, 878), (522, 838), (547, 812)]
@@ -533,7 +580,25 @@ def shave(me):
         a = np.c_[-np.abs(q[:, 0]), q[:, 1:]]
         return np.minimum(signed(GROWS_SIDE, *me.beside.project(a).T), signed(front, *me.face.project(q).T)) / s
 
-    return lambda q: skin(q) - np.clip(grows(q) * 0.45, -0.004, 0.0060), skin, grows
+    top = -(np.array([925, 868, 790, 640]) - me.face.pose[5]) / s + me.face.centre[2]
+
+    def thick(q):  # nothing rises under the lip, where the beard begins thin
+        return np.minimum(grows(q) - 0.007, (np.interp(np.abs(q[:, 0]), [0, 0.022, 0.045, 0.060], top) - q[:, 2]) * 0.7)
+
+    return lambda q: skin(q) - np.clip(thick(q) * 0.40, -0.004, 0.0038), skin, grows
+
+
+def stubble(me):
+    """How thick the beard grows on the skin, 0 to 1: more and more from its edge inwards."""
+    grows, low = shave(me)[2], me.grown(me.eyes[None])[0, 2] - 0.02
+
+    def dense(q, n):
+        out = np.zeros(len(q))
+        i = np.flatnonzero((q[:, 2] < low) & (q[:, 2] > low - 0.16) & (q[:, 1] < me.j["Head"][1] + 0.02))
+        out[i] = np.clip((grows(me.bare(q[i])) - 0.0005) / 0.013 + 0.5 * cloudy(q[i] / 0.004, 3), 0, 1) * 0.92
+        return out
+
+    return dense
 
 
 def whiskers(me):
@@ -553,10 +618,23 @@ def whiskers(me):
         d = (np.sqrt(np.abs(x) ** 2.2 + np.abs(y) ** 2.2 + 1e-9) - 1) * np.minimum(w, deep)
         return np.maximum(d, np.maximum(lo - q[:, 2], q[:, 2] - hi))
 
-    return lambda q: smin(ground(q), mass(q), 0.008), skin
+    def gather(at, rng):  # the hairs run together towards the tip, into a few wisps
+        low = np.clip((lo + 0.030 - at[..., 2]) / 0.042, 0, 1) ** 1.3
+        wisp = rng.integers(0, 5, len(at))
+        x, y = np.array([-0.0035, -0.0012, 0.0010, 0.0030, 0.0002])[wisp], np.array([0.001, -0.003, 0.003, -0.001, 0.005])[wisp]
+        h = -np.clip(at[..., 2], lo, hi).ravel()
+        middle = ((front(h) + back(h)) / 2).reshape(low.shape)
+        out = at.copy()
+        out[..., 0] += (x[:, None] - at[..., 0]) * low * 0.85
+        out[..., 1] += (middle + y[:, None] - at[..., 1]) * low * 0.75
+        return out
+
+    return lambda q: smin(ground(q), mass(q), 0.008), skin, gather
 
 
-def tufts(view, picture, region, field, rng, gap, long, half, lift, towards, tone, thick=0.5, bare=False, n=9, fine=None, keep=None, root=0.35, free=False, thin_edge=0, graze=0.35):
+def tufts(
+    view, picture, region, field, rng, gap, long, half, lift, towards, tone, thick=0.5, bare=False, n=9, fine=None, keep=None, root=0.35, free=False, thin_edge=0, graze=0.35, shape=None, gather=None
+):
     """Small locks along the hairs that the artist drew in one part of a picture. thin_edge: over how many pixels from the
     edge of that part they get finer and fewer."""
     roots = picture.seeds(region, gap, rng, bare)
@@ -570,10 +648,14 @@ def tufts(view, picture, region, field, rng, gap, long, half, lift, towards, ton
         lines = roots[:, None] + way[:, None] * long[:, None, None] * np.linspace(0, 1, n)[:, None]
     else:
         lines = picture.lines(roots, long, towards(roots), n, within=region)
+    if shape:
+        lines = shape(lines, rng)
     size = (np.ones(len(roots)) if fine is None else fine(roots)) * (0.35 + 0.65 * dense if thin_edge else 1)
     t = np.linspace(0, 1, n)
     at = onto(view, lines, field, (lift[0] + (lift[1] - lift[0]) * t**0.7) * rng.uniform(0.7, 1.3, (len(roots), 1)))
     at = gaussian_filter1d(at, n / 8, axis=1, mode="nearest")  # where the skin turns away from the artist, the depth jumps from point to point
+    if gather:
+        at = gather(at, rng)
     light = picture.tone(lines[:, :4] if free else lines)
     out = Locks(around=4 if half < 0.0007 else 6, along=n, ridge=0.2, bend=0.05)
     g = gradient(field, at.reshape(-1, 3)).reshape(at.shape)
@@ -587,21 +669,26 @@ def tufts(view, picture, region, field, rng, gap, long, half, lift, towards, ton
     return out
 
 
+def chin(lines, rng):
+    """The beard of the chin runs together into a few wisps of different length, not into a straight edge."""
+    y = lines[..., 1] + np.clip(lines[..., 1] - 930, 0, None) * rng.uniform(-0.55, 0.40, len(lines))[:, None] * np.linspace(0, 1, lines.shape[1])
+    return np.stack([lines[..., 0], y], -1)
+
+
 def hairs(fig, me):
     """Hair in broad locks with thinner ones over them, and a beard, a moustache and brows along the hairs of the head sheet."""
     skull, cap, middle, r = me.hair
     rng = np.random.default_rng(7)
-    field, skin = whiskers(me)
+    field, skin, gather = whiskers(me)
     c = me.eyes + vec(0, 0.045, -0.055)
     v, f = surface(field, c - vec(0.085, 0.080, 0.095), c + vec(0.085, 0.080, 0.080), 0.0022)
-    v, f = largest_piece(v, f[(skin(v) > -0.001)[f].all(1)])
-    grows = shave(me)[2]
-    dense = lambda q, n: np.clip((grows(me.bare(q)) - 0.001) / 0.013 + 0.5 * cloudy(q / 0.004, 3), 0, 1) * 0.95  # the skin shows through where it is thin
-    fig.add("shave", me.grown(v), f, Over(me.flesh, (dense, STUBBLE)), tris=1500, bones="Head", density=0.7, sheet="skin", morphs=human.carried(me, me.grown(v)))
+    v, f = largest_piece(v, f[(skin(v) > -0.0030)[f].all(1)])  # it rises out of the skin where the beard is thick, painted alike
+    fig.add("shave", me.grown(v), f, me.flesh, tris=1500, bones="Head", density=0.7, sheet="skin", occlude=0.3, morphs=human.carried(me, me.grown(v)))
     v, f = surface(cap, middle - vec(0.14, 0.16, 0.20), middle + vec(0.14, 0.17, 0.17), 0.005)
     v, f = clipped(v, f, me.brim(v) + 0.004 - v[:, 2], 0.004)
     fig.add("cap", me.grown(v), f, Over(SHORN, (lambda q, n: edge(q[:, 2] - band_low(q) - 0.006, 0.002), RED)), tris=500, bones="Head", density=0.5, sheet="skin")
-    back = Locks(around=16, along=28, ridge=0.10, bend=0.09)
+    back = Locks(around=12, along=28, ridge=0.0, bend=0.09)
+    back.coat(lambda q: skull(me.bare(q)) * BIG, me.grown(middle), (62, 298), (0.034, 0.016, -0.004), 0.013, 0.072, 0.32, rng, top=band_low)
     o, drop = me.grown(middle), middle[2] + (BAND[0] - BAND[1] * 0.12 - me.grown(middle)[2]) / BIG
     hang = lambda q: skull(np.c_[me.bare(q)[:, :2], np.maximum(me.bare(q)[:, 2], drop)]) * BIG  # below the widest part of the head it hangs free
     tones = (0.46, 0.38, 0.27, 0.54)
@@ -627,21 +714,12 @@ def hairs(fig, me):
                     t = np.linspace(0, 1, len(q))
                     q = q * np.c_[np.interp(t, [0, 0.3, 1], [1, 0.95, 0.86]), t * 0 + 1, t * 0 + 1]
                     q[:, 2] += (band_low(q * [-1, 1, 1]) - band_low(q)) * np.clip(1 - t * 1.6, 0, 1)
-                back.family(q * [s, 1, 1], half * rng.uniform(0.9, 1.1), thick, up * [s, 1, 1], tones[tone] + rng.normal(0, 0.04), rng, many=4, stray=3, thin=(0.28, 0.60), flat=0.18)
+                back.family(q * [s, 1, 1], half * rng.uniform(0.9, 1.1), thick, up * [s, 1, 1], tones[tone] + rng.normal(0, 0.04), rng, many=4, stray=2)
                 if not sides:  # behind, a second and darker layer fills the gaps
                     away = np.interp(np.linspace(0, 1, len(q)), [0, 1], [0.010, 0.016])[:, None] * rng.choice([-1, 1])
-                    back.family(q + away * [1, 0, 0] - 0.004 * unit(up), half * rng.uniform(0.8, 1.0), thick, up, tones[tone] - 0.10, rng, many=3, stray=1, thin=(0.30, 0.55), flat=0.18)
-    # the dark mass that shows between the locks
-    low = float(row(298))
-
-    def mass(q):
-        out = hang(q) + 0.002 + 0.034 * np.clip((low + 0.065 - q[:, 2]) / 0.065, 0, 1) ** 1.5 - 0.007 * np.clip(np.abs(q[:, 0]) / 0.05 - 1, 0, 1)
-        return np.max([out, low - q[:, 2], back_col(446) - q[:, 1], q[:, 2] - band_low(q) - 0.012], 0)
-
-    v, f = surface(mass, o - vec(0.14, 0.16, 0.20), o + vec(0.14, 0.17, 0.06), 0.006)
-    fig.add("under", v, f, UNDER, tris=260, bones="Head", density=0.3, sheet="skin")
+                    back.family(q + away * [1, 0, 0] - 0.004 * unit(up), half * rng.uniform(0.8, 1.0), thick, up, tones[tone] - 0.10, rng, many=3, stray=0)
     front, side = me.drawn
-    tone = lambda a: np.clip(0.69 + (a - 0.50) * 1.1, 0.42, 0.96)
+    tone = lambda a: np.clip(0.63 + (a - 0.50) * 0.85, 0.40, 0.84)
     aside = lambda q: np.c_[np.sign(q[:, 0] - 547) * 1.0, np.full(len(q), 0.55)]
     left = [(1094 - x, y) for x, y in MOUSTACHE][::-1]
     down = lambda q: np.c_[(547 - q[:, 0]) * 0.0015, np.ones(len(q))]
@@ -649,7 +727,23 @@ def hairs(fig, me):
     jaw = lambda q: signed(GROWS_SIDE, *me.beside.project(np.c_[-np.abs(q[:, 0]), q[:, 1:]]).T) > -5  # past the jaw the line of sight goes on to the throat
     beard = [
         tufts(
-            me.face, front, BEARD_FRONT, field, rng, 14, (100, 220), 0.0042, (-0.0010, 0.0030), down, tone, thick=0.30, fine=lambda q: np.interp(q[:, 1], [680, 800, 900], [0.5, 0.75, 1.0]), keep=jaw
+            me.face,
+            front,
+            BEARD_FRONT,
+            field,
+            rng,
+            12.5,
+            (90, 230),
+            0.0030,
+            (-0.0010, 0.0030),
+            down,
+            tone,
+            thick=0.26,
+            root=0.12,
+            shape=chin,
+            gather=gather,
+            fine=lambda q: np.interp(q[:, 1], [680, 800, 900], [0.5, 0.75, 1.0]),
+            keep=jaw,
         )
     ]
     beard.append(
@@ -659,25 +753,67 @@ def hairs(fig, me):
             BEARD_SIDE,
             field,
             rng,
-            11,
-            (60, 130),
-            0.0027,
-            (-0.0010, 0.0013),
+            10,
+            (50, 120),
+            0.0021,
+            (-0.0010, 0.0010),
             ahead,
             tone,
-            thick=0.24,
+            thick=0.22,
+            root=0.15,
+            gather=gather,
             fine=lambda q: np.interp(q[:, 1], [620, 800, 900], [0.35, 0.60, 1.0]),
             thin_edge=75,
         )
     )
+    # longer wisps cover the chin down to its tip, where the drawn hairs are too short
+    towards_tip = lambda q: np.c_[(547 - q[:, 0]) * 0.0075, np.ones(len(q))]
+    beard.append(
+        tufts(
+            me.face,
+            front,
+            CHIN_LOW,
+            field,
+            rng,
+            8.5,
+            (55, 135),
+            0.0021,
+            (-0.0008, 0.0016),
+            towards_tip,
+            tone,
+            thick=0.26,
+            root=0.15,
+            bare=True,
+            free=True,
+            gather=gather,
+            keep=lambda q: q[:, 1] < me.beside.centre[1],
+        )
+    )
     # thin single hairs over them, longer than the beard is and thinning out into the cheeks
-    beard.append(tufts(me.face, front, BEARD_FRONT, field, rng, 12, (110, 240), 0.00055, (0.0004, 0.0042), down, lambda a: tone(a) + 0.14, keep=jaw, n=8))
-    beard.append(tufts(me.beside, side, BEARD_SIDE, field, rng, 12, (60, 140), 0.00048, (0.0, 0.0022), ahead, lambda a: tone(a) + 0.12, n=8))
-    beard.append(tufts(me.beside, side, BEARD_EDGE, skin, rng, 9, (30, 80), 0.00042, (-0.0004, 0.0010), ahead, lambda a: tone(a) - 0.05, bare=True, n=6, free=True))
-    lip = [tufts(me.face, front, q, lambda p: skin(p) - 0.004, rng, 10, (120, 280), 0.0035, (-0.0015, 0.0056), aside, tone, thick=0.32, n=14) for q in (MOUSTACHE, left)]
-    lip += [tufts(me.face, front, q, lambda p: skin(p) - 0.004, rng, 11, (130, 290), 0.0006, (0.0010, 0.0075), aside, lambda a: tone(a) + 0.12, n=12) for q in (MOUSTACHE, left)]
-    parting = lambda q: np.c_[(q[:, 0] - 547) * 0.016, np.full(len(q), 0.8)]
-    lip.append(tufts(me.face, front, PHILTRUM, lambda p: skin(p) - 0.003, rng, 8, (34, 62), 0.0018, (-0.0010, 0.0030), parting, lambda a: tone(a) - 0.24, thick=0.32, bare=True, n=9, free=True))
+    beard.append(tufts(me.face, front, BEARD_FRONT, field, rng, 21, (120, 260), 0.00045, (0.0004, 0.0042), down, lambda a: tone(a) + 0.10, keep=jaw, n=8, shape=chin, gather=gather))
+    beard.append(tufts(me.beside, side, BEARD_SIDE, field, rng, 18, (60, 140), 0.00040, (0.0, 0.0022), ahead, lambda a: tone(a) + 0.08, n=8, gather=gather))
+    beard.append(tufts(me.beside, side, BEARD_EDGE, skin, rng, 7, (16, 38), 0.00030, (-0.0003, 0.0007), ahead, lambda a: tone(a) - 0.10, bare=True, n=5, free=True))
+    lip = [tufts(me.face, front, q, lambda p: skin(p) - 0.004, rng, 10, (120, 280), 0.0035, (-0.0015, 0.0056), aside, lambda a: tone(a) - 0.17, thick=0.32, n=14) for q in (MOUSTACHE, left)]
+    lip += [tufts(me.face, front, q, lambda p: skin(p) - 0.004, rng, 17, (130, 290), 0.0005, (0.0010, 0.0075), aside, lambda a: tone(a) - 0.03, n=12) for q in (MOUSTACHE, left)]
+    for s in (-1, 1):  # the two halves meet under the nose
+        lip.append(
+            tufts(
+                me.face,
+                front,
+                slim(PARTING if s > 0 else mirror(PARTING)[::-1], 1.0),
+                lambda p: skin(p) - 0.004,
+                rng,
+                6.5,
+                (45, 100),
+                0.0026,
+                (-0.0015, 0.0052),
+                lambda q, s=s: np.tile([s * 0.75, 0.62], (len(q), 1)),
+                lambda a: tone(a) - 0.20,
+                thick=0.32,
+                bare=True,
+                free=True,
+            )
+        )
     dark = lambda a: np.clip(0.26 + (a - 0.22) * 2.0, 0.10, 0.8)
     brow = []
     out = lambda k: np.sign(k[:, 0] - 547)
@@ -702,7 +838,7 @@ def hairs(fig, me):
         root=0.05,
         thin_edge=46,
     )
-    for k in (beard[1], *beard[3:], temple):  # the side view only shows his right
+    for k in (beard[1], *beard[4:], temple):  # the side view only shows his right
         k.all += [(v * [-1, 1, 1], f[:, ::-1], n * [-1, 1, 1], marks) for v, f, n, marks in k.all]
     groups = {"hair": ([back], 1.0), "beard": ([*beard, temple], 1.5), "moustache": (lip, 1.6), "brow": (brow, 1.8)}
     cut = {name: joined(many, dense, name == "hair", fig.fine < 2) for name, (many, dense) in groups.items()}
@@ -714,8 +850,10 @@ def hairs(fig, me):
         me.tails[name] = np.array([v[on & (np.abs(v[:, 2] - h) < 0.010)].mean(0) for h in z])
     loose = Loose("Head", ("HairL", "HairR", "HairB"), high, 0.055)
     for (name, (v, f, n, marks, *_)), place in zip(cut.items(), on_page([q[4:] for q in cut.values()])):
-        paint = Combed(Ramp(BROW if name == "brow" else GREY), strands=0.0010 if name == "hair" else 0.0007, clear=1.5 if name == "hair" else 1.4)
+        paint = Combed(Ramp(BROW if name == "brow" else GREY), strands=0.0011 if name == "hair" else 0.0007, clear=1.5 if name == "hair" else 1.4, loose=1.0)
         v = v if name == "hair" else me.grown(v)
+        ball = hang if name == "hair" else lambda q: field(me.bare(q))
+        n = unit(n + 0.9 * unit(gradient(ball, v)))  # light falls over the hair as one mass first, and over its locks second
         moves = {} if name == "hair" else human.carried(me, v, me.grown(me.lips)[:, 2].mean() if name == "moustache" else None)
         fig.add(name, v, f, paint, morphs=moves, normal=n, marks=marks, uv=place, bones=loose if name == "hair" else "Head", occlude=0.55, sheet="hair")
 
@@ -890,7 +1028,7 @@ def hat(fig, me):
     sheet[:, -1] = sheet[:, 0]
     thick = 0.007 * np.clip(np.linspace(0, 6, rows), 0, 1)[:, None, None]  # outside and lining meet at the head, or one looks between them
     sheet_of_cloth(fig, "hat", sheet, (7, 61), (5, 37), thick, FELT, FELT2, centre, light, bones="Head", sheet="gear", grain=HAT_HIDE)
-    fig.add("hat_trim", *band(sheet[::-1], 0.020, 2, lift=0.0028, thick=0.007, braid=True), GOLD, bones="Head", sharp=60, rounds=1, sheet="gear", grain=braid(sheet[-1], 0.0095))
+    fig.add("hat_trim", *band(sheet[::-1], 0.020, 2, lift=0.0028, thick=0.007, braid=True), GOLD, bones="Head", sharp=60, rounds=1, sheet="gear", grain=BRAID)
     a, up = np.meshgrid(np.linspace(0, 2 * math.pi, 36, endpoint=False), np.linspace(0, 1, 10))
     high = 0.102
     wide = (1 - up**2.6) ** 0.5 * (1 - 0.05 * up)
@@ -945,8 +1083,9 @@ BACK_FOLDS = [  # across the back, and above the seam
     (-190, 300, -60, 170, 44), (-60, 330, 20, 190, 40), (70, 300, 170, 200, 44), (-170, 130, -30, 40, 38), (30, 150, 150, 50, 38), (-60, 90, 50, 14, 30), (-200, 60, -120, 8, 26), (110, 60, 200, 10, 26),
 ]  # fmt: skip
 SKIRT_FOLDS = [  # down the skirt of the coat: degrees round, from, to (millimetres under the seam), width
-    (60, 20, 480, 40), (82, 120, 520, 46), (104, 10, 420, 44), (124, 150, 520, 50), (143, 5, 470, 44), (162, 60, 520, 50), (180, 5, 400, 40), (198, 90, 520, 50), (217, 5, 470, 44), (236, 150, 520, 50), (256, 10, 420, 44), (278, 120, 520, 46), (300, 20, 480, 40),
+    (60, 20, 480, 40), (82, 120, 520, 46), (104, 10, 420, 44), (124, 150, 520, 50), (236, 150, 520, 50), (256, 10, 420, 44), (278, 120, 520, 46), (300, 20, 480, 40),
 ]  # fmt: skip
+PLEATS_BACK = [(142, 470, 40), (154, 540, 46), (167, 500, 42), (193, 500, 42), (206, 540, 46), (218, 470, 40)]  # laid into the back seam: degrees round, how far down (millimetres), width
 TROUSER_FOLDS = [  # round the leg, and above the fullest place over the boot
     (-150, 60, -20, 18, 36), (-40, 84, 90, 40, 34), (60, 30, 180, -4, 34), (-90, 4, 40, -36, 34), (20, -20, 130, -58, 30), (-190, 10, -90, -40, 32), (-230, 90, -130, 50, 34), (170, 90, 250, 40, 34),
     (-100, 420, -60, 190, 40), (90, 400, 50, 160, 40), (0, 260, 80, 130, 34),
@@ -969,6 +1108,7 @@ BOOT_FOLDS = [
 row = lambda r: (FRONT[1] - np.asarray(r, float)) / FRONT[2]
 col = lambda c: (np.asarray(c, float) - FRONT[0]) / FRONT[2]
 back_col = lambda c: (SIDE_0 - np.asarray(c, float)) / FRONT[2]
+WIDE_GOLD = 0.019  # the gold along the edges, in metres
 SEAM = 690  # the row of the coat's waist seam
 drawn = lambda shapes, low: [np.c_[col(np.array(q)[:, 0]), row(np.array(q)[:, 1]) - row(low)] for q in shapes]
 arch = lambda q: 0.040 * np.clip(np.cos(np.arctan2(q[..., 0], q[..., 1] + 0.03)), 0, 1) ** 1.5  # the seam runs higher behind
@@ -1021,21 +1161,18 @@ class Surface:
 
 
 # what the cloth and the leather are up close, and how long he has worn them
-WOOL = dict(size=0.0018, show=0.08, faded="#6f674c", worn=0.20, thread="#59573f", streaks=60)
-SHIRTING = dict(size=0.0015, show=0.06, faded="#ecd9b0", worn=0.15, seed=2, thread="#a88a5c", streaks=30)
-DUCK = dict(size=0.0019, show=0.07, faded="#d9bd8a", worn=0.20, seed=4, thread="#6e5231", streaks=60)
-GAUZE = dict(size=0.0021, show=0.12, warp=0.45, slub=0.9, faded="#d9785a", worn=0.20, seed=3, streaks=40)
-KERCHIEF = dict(size=0.0014, show=0.07, faded="#c56a4e", worn=0.20, seed=5, streaks=60)
+WOOL = dict(size=0.0018, faded="#6f674c", worn=0.20, thread="#59573f")
+SHIRTING = dict(size=0.0015, faded="#ecd9b0", worn=0.15, seed=2, thread="#a88a5c")
+DUCK = dict(size=0.0019, faded="#d9bd8a", worn=0.20, seed=4, thread="#6e5231")
+GAUZE = dict(size=0.0021, show=0.04, warp=0.45, slub=0.9, faded="#d9785a", worn=0.20, seed=3)
+KERCHIEF = dict(size=0.0014, faded="#c56a4e", worn=0.20, seed=5)
 HAT_HIDE, CUFF_HIDE, BOOT_HIDE = (
     Leather(much=0.35, worn=0.35, rough=0.74, seed=1),
     Leather(much=0.4, worn=0.4, size=0.8, rough=0.70, seed=2),
     Leather(crack="#8a5a3a", much=0.3, worn=0.5, size=0.9, rough=0.72, seed=3),
 )
+BRAID = Braid(worn=0.25)
 flat_front = lambda q: (q[:, 0], q[:, 2])
-
-
-def braid(line, middle=0.0):
-    return Braid(Along(line), middle, worn=0.25)
 
 
 def polyline(line):
@@ -1104,7 +1241,7 @@ def shirt(fig, me):
         f,
         (
             lambda q: (q[:, 0], q[:, 2] - row(664)),
-            Relief(drawn([*SHIRT_FOLDS, [(602, 516), (607, 518), (606, 600), (612, 640), (604, 660), (606, 630), (599, 590)]], 664), steep=0.30, reach=0.06, most=0.008, clear=1.0),
+            Relief(drawn([*SHIRT_FOLDS, [(602, 516), (607, 518), (606, 600), (612, 640), (604, 660), (606, 630), (599, 590)]], 664), steep=0.42, reach=0.06, most=0.013, clear=1.0),
             None,
         ),
     )
@@ -1113,6 +1250,7 @@ def shirt(fig, me):
     real = (v[:, 2] < row(376)) | (np.abs(v[:, 0]) < 0.075)
     me.belly, me.linen = Surface(v, f), (v, f[real[f].all(1)])
     coat_ = signed(OPEN, v[:, 0] * FRONT[2] + FRONT[0], FRONT[1] - v[:, 2] * FRONT[2]) / FRONT[2]
+    v = v - normals(v, f) * (0.010 * np.clip((-coat_ - 0.004) / 0.012, 0, 1) * np.clip((row(400) - v[:, 2]) / 0.03, 0, 1))[:, None]  # under the coat it lies deeper, and never comes through
     beside_neck = np.where(v[:, 2] > row(374), np.minimum(np.abs(v[:, 0] - 0.006) - 0.066, 0.116 - np.abs(v[:, 0])), 0.05)
     v, f = clipped(v, f, np.minimum(np.minimum(-opening(v), beside_neck), coat_ + 0.026), 0.005)
     seam = polyline(PLACKET)
@@ -1131,6 +1269,19 @@ def shirt(fig, me):
         grain=Woven(flat_front, **SHIRTING, seams=[Seam(lambda q, n: (np.where(n[:, 1] < 0, (seam(q) - 9.5) / FRONT[2], 9.0), q[:, 2]), (0.0,), 0)]),
     )
     me.shirt = v
+    # over the shoulders and round the neck, for the collar to be sewn to
+    z = me.p.v[:, 2]
+    keep = (
+        (part_of(me.p, "UpperChest", "Chest", "Neck", "Shoulder") > 0.5)
+        & (z > np.where(me.p.v[:, 1] > -0.05, me.j["Neck"][2] + 0.005, row(500)))
+        & (z < me.j["Neck"][2] + 0.035)
+        & (np.abs(me.p.v[:, 0]) < 0.140)
+        & (np.arange(len(z)) < human.SKIN_POINTS)
+    )
+    v, f, used = skin_cloth(me.p, keep, 0.0045, 4)
+    v, f = finer(v, f, 1)
+    v, f = clipped(v, f, np.where(v[:, 1] < 0, -opening(v) - 0.002, 0.05), 0.004)
+    fig.add("shirt", v, f, LINEN, bones=worn_on(me, v), tris=260, grain=Woven(flat_front, **SHIRTING))
     # the collar and, under it, the front folded open: the line where each folds and its free edge, columns front and side, row
     leaves = [
         (
@@ -1144,34 +1295,46 @@ def shirt(fig, me):
     ]
     body = Surface(np.concatenate([me.p.v, v]), np.concatenate([me.p.f[(me.p.f < human.SKIN_POINTS).all(1)], tris(f)[:, [0, 1, 2, 2]] + len(me.p.v)]))
     tree = cKDTree(me.skin)
-    neck = Follow(me.skin, np.arange(len(me.skin)), arms=0.35)  # the collar stays at the neck when an arm goes up
-    for s in (-1, 1):
-        for k, pair in enumerate(leaves):
-            lines = []
-            for line, off in zip(pair, (0.004, 0.010)):
-                q = np.array([at(*c) for c in line]) - vec(0.006, 0, 0)
-                q[:, 0] = q[:, 0] * -s + 0.006
-                front = body(q[:, 0], q[:, 2])[0][:, 1]
-                low = q[:, 2] < row(360)
-                q[low, 1] = np.minimum(q[low, 1], np.where(np.isfinite(front[low]), front[low] - off - 0.005 * (1 - k), 9))
-                lines.append(q)
-            many = 15 if k else 27
-            lines = [curve(np.linspace(0, 1, len(q)), q)(np.linspace(0, 1, many)) for q in lines]
+    for k, pair in enumerate(leaves):
+        lines, many = [], 15 if k else 27
+        for line, off in zip(pair, (0.004, 0.010)):
+            q = np.array([at(*c) for c in line])
+            front = body(q[:, 0], q[:, 2])[0][:, 1]
+            low = q[:, 2] < row(360)
+            q[low, 1] = np.minimum(q[low, 1], np.where(np.isfinite(front[low]), front[low] - off - 0.005 * (1 - k), 9))
+            q[0, 0] = 0 if k == 0 else q[0, 0]
+            lines.append(curve(np.linspace(0, 1, len(q)), q)(np.linspace(0, 1, many)))
+        thin = np.interp(np.arange(many), [0, many - 6, many - 1], [1, 1, 0.15 if k else 1])
+        if k == 0:  # inside, from the fold down to the neck
+            low = me.skin[tree.query(lines[0] - np.outer(np.interp(np.arange(many), [0, 12, many - 1], [0.034, 0.032, 0.026]), [0, 0, 1]))[1]]
+            low = lines[0] + (low * [0.97, 1, 1] - lines[0]) * np.interp(np.arange(many), [0, 11, many - 6, many - 1], [1, 1, 0.12, 0.05])[:, None]  # it runs out where the shirt opens
+            low = gaussian_filter(low, (2.5, 0), mode="nearest")
+            low[0, 0] = 0
+            round_neck = lambda q: np.concatenate([q[::-1] * [-1, 1, 1], q[1:]])
+            lines, low, thin = [round_neck(q) for q in lines], round_neck(low), np.r_[thin[::-1], thin[1:]]
+            q = np.concatenate([lines[0], low])
             fig.add(
                 "collar",
-                *leaf(*lines, 0.011 - 0.004 * k, 0.005 * np.interp(np.arange(many), [0, many - 6, many - 1], [1, 1, 0.15 if k else 1]), rows=6)[1],
+                *thicken(q, facing(q, grid_faces(2, len(low)), (0, -0.04, 1.55))[:, ::-1], 2, len(low), 0.003)[:2],
                 LINEN,
-                bones=neck,
+                bones=Sewn(("shirt",), lines[0], low),
+                sharp=60,
+                sheet="gear",
+                grain=Woven(flat_front, **SHIRTING),
+            )
+        for s in (1, -1) if k else (1,):
+            a, b = (q * [s, 1, 1] for q in lines)
+            held = Sewn(("shirt",), a, a if k else low)
+            fig.add(
+                "collar",
+                *leaf(a, b, 0.011 - 0.004 * k, 0.005 * thin, rows=6)[1],
+                LINEN,
+                bones=held,
                 sharp=60,
                 rounds=1,
                 sheet="gear",
-                grain=Woven(flat_front, **SHIRTING, seams=[Seam(Along(lines[1]).field, (0.0055,), 0)]),
+                grain=Woven(flat_front, **SHIRTING, seams=[Seam(Along(b).field, (0.0055,), 0)]),
             )
-            if k == 0:  # inside, from the fold down to the neck
-                low = me.skin[tree.query(lines[0] - np.outer(np.interp(np.arange(many), [0, 12, many - 1], [0.030, 0.026, 0.020]), [0, 0, 1]))[1]] * [0.96, 1, 1]
-                low = lines[0] + (low - lines[0]) * np.interp(np.arange(many), [0, 11, many - 6, many - 1], [1, 1, 0.12, 0.05])[:, None]  # it runs out where the shirt opens
-                q = np.concatenate([lines[0], gaussian_filter(low, (2.5, 0), mode="nearest")])
-                fig.add("collar", *thicken(q, facing(q, grid_faces(2, many), (s * 0.3, 0, 1.55)), 2, many, 0.003)[:2], LINEN, bones=neck, sharp=60, sheet="gear", grain=Woven(flat_front, **SHIRTING))
 
 
 def coat(fig, me):
@@ -1219,11 +1382,11 @@ def coat(fig, me):
     trunk = arm[from_] < 0.4
     fades = lambda q: np.clip((0.215 - np.abs(q[:, 0])) / 0.03, 0, 1) * np.clip((q[:, 2] - seam - arch(q) + 0.005) / 0.03, 0, 1)
     layers = [
-        (lambda q: (q[:, 0], q[:, 2] - seam), Relief([wedge(*w) for w in CHEST_FOLDS], steep=0.30, most=0.008, clear=1.0), lambda q, n: np.clip(-n[:, 1] * 3 - 0.4, 0, 1) * fades(q)),
-        (lambda q: (-q[:, 0], q[:, 2] - seam), Relief([wedge(*w) for w in BACK_FOLDS], steep=0.26, most=0.008, clear=1.0), lambda q, n: np.clip(n[:, 1] * 3 - 0.4, 0, 1) * fades(q)),
+        (lambda q: (q[:, 0], q[:, 2] - seam), Relief([wedge(*w) for w in CHEST_FOLDS], steep=0.36, most=0.011, clear=1.0), lambda q, n: np.clip(-n[:, 1] * 3 - 0.4, 0, 1) * fades(q)),
+        (lambda q: (-q[:, 0], q[:, 2] - seam), Relief([wedge(*w) for w in BACK_FOLDS], steep=0.32, most=0.011, clear=1.0), lambda q, n: np.clip(n[:, 1] * 3 - 0.4, 0, 1) * fades(q)),
     ]
     for side, s in (("Left", 1), ("Right", -1)):
-        layers.append((*sleeve_chart(j, side, s), Relief([wedge(*w) for w in ARM_FOLDS], steep=0.34, reach=0.05, most=0.008, clear=1.0), None))
+        layers.append((*sleeve_chart(j, side, s), Relief([wedge(*w) for w in ARM_FOLDS], steep=0.42, reach=0.05, most=0.012, clear=1.0), None))
         layers[-1] = (layers[-1][0], layers[-1][2], layers[-1][1])
     me.over = Surface(v, f)
     skirt(fig, me)
@@ -1233,16 +1396,24 @@ def coat(fig, me):
     v, light = folded(v, f, *layers)
     low = "Hips", belted(v) * trunk
     me.over, me.follow, cloth = Surface(v, f), Follow(v, from_, sewn=low), Follow(v, from_, normals(v, f), sewn=low)  # uncut, for the edges that are drawn on it
+    inside = Follow(v, from_, -normals(v, f), sewn=low)
     away = signed(OPEN, v[:, 0] * FRONT[2] + FRONT[0], FRONT[1] - v[:, 2] * FRONT[2]) / FRONT[2]
-    hem = seam - 0.030 + 0.017 * np.where(v[:, 1] < -0.03, np.clip((0.032 + away) / 0.008, 0, 1), 0) + arch(v)  # shorter under the braid of the front edges
-    v, f = clipped(v, f, np.minimum(np.where(v[:, 1] < -0.03, -away, 0.05), np.where(trunk, v[:, 2] - hem, 0.05)), 0.008)
-    even = 0.4 * np.exp(-(((v[:, 2] - seam - 0.005 - arch(v)) / 0.03) ** 2)) * (np.abs(v[:, 0]) < 0.24)  # it lies close over the skirts here
+    into = np.clip(1 - (v[:, 2] - seam - arch(v)) / 0.010, 0, 1.6) * trunk
+    v = v - normals(v, f) * (0.0030 * into**2)[:, None]  # it is sewn to the skirt there, and both turn in to the seam
+    hem = seam - 0.0045 + arch(v)
+    v, f = clipped(v, f, np.minimum(np.where(v[:, 1] < -0.03, -away, 0.05), np.where(trunk, v[:, 2] - hem, 0.05)), 0.006)
+    even = 0.6 * np.exp(-(((v[:, 2] - seam - 0.005 - arch(v)) / 0.03) ** 2)) * (np.abs(v[:, 0]) < 0.24)  # it lies close over the skirts here
 
     def sewn(q, n):  # the dark line where the sleeve is set in
         far, near = set_in(q)
         return near * (0.75 * np.exp(-((far / 0.0021) ** 2)) + 0.30 * np.exp(-(((far + 0.006) / 0.005) ** 2)))
 
     fig.add("coat", v, f, Over(COAT, (sewn, Flat("#161c1c"))), bones=cloth, tris=4000, spare=even, light=light, grain=Woven(me.wool, **WOOL, seams=coat_seams(me)))
+    edge_ = -signed(OPEN, v[:, 0] * FRONT[2] + FRONT[0], FRONT[1] - v[:, 2] * FRONT[2]) / FRONT[2]
+    seen = (v[:, 1] < 0.02) & (edge_ < 0.20) | (np.abs(v[:, 0]) < 0.34) & (v[:, 2] > 1.24) & (v[:, 1] < 0.07)  # past the belly one looks through the armhole into the sleeve
+    sleeve = np.clip(set_in(v)[0] / 0.03, 0, 1)
+    deep = np.interp(edge_, [0.02, 0.05], [0.005, 0.010]) * (1 - sleeve) + 0.020 * sleeve
+    fig.add("coat_inside", *lined(v, f, seen, deep), LINING, bones=inside, tris=900)
     facings(fig, me)
     for side in ("Left", "Right"):
         cuff(fig, me, side)
@@ -1324,6 +1495,7 @@ def fallen(me, v, f, body, arm, along, seam):
     pit = np.linalg.norm((v * [0, 1, 1] + np.abs(v * [1, 0, 0]) - [0.215, 0.005, 1.325]) / [0.07, 0.10, 0.10], axis=1)
     v = ironed(v, f, np.clip(1.9 - pit, 0, 1) ** 2, 60)
     v = parted(v, f, (arm > 0.7) & (along > 0.12), (arm < 0.3) & (np.abs(v[:, 0]) > 0.12))  # the sleeves hang beside the back, not in it
+    v = ironed(v, f, np.clip(arm * 1.6 - 0.4, 0, 1) * np.clip((1.56 - along) / 0.06, 0.2, 1) * 0.9, 11)  # wool this heavy has round folds, no sharp ones
     new, f = finer(v, f, 1)
     near = cKDTree(v).query(new)[1]
     far, there = set_in(new)  # the wool dips along the seam of the sleeve
@@ -1343,9 +1515,10 @@ WIDE, REAR = (0.214, 0.219, 0.245, 0.272, 0.294, 0.311, 0.329), (312, 311, 306, 
 
 
 def skirt(fig, me):
-    seam, rows, cols = float(row(SEAM)), 57, 241
-    t = np.linspace(0, 1, rows)
-    z = row(SEAM - 4) + (row(1200) - row(SEAM - 4)) * t
+    seam, cols = float(row(SEAM)), 241
+    t = np.r_[0, 0.006, 0.013, 0.021, np.linspace(0.034, 1, 55)]  # close rows where it is sewn on
+    rows = len(t)
+    z = row(SEAM - 2) + (row(1200) - row(SEAM - 2)) * t
     k = -row(EDGES)
     right, left, ahead, wide, rear = (curve(k, q)(-z) for q in (col(EDGE_R), col(EDGE_L), back_col(EDGE_Y), WIDE, back_col(REAR)))
     mid = -0.03
@@ -1380,9 +1553,9 @@ def skirt(fig, me):
     v, f = sheet_faces(g, c)
     round_ = lambda q: ((np.arctan2(q[:, 0], -(q[:, 1] - mid)) % (2 * np.pi)) * 0.26, q[:, 2] - seam)
     # heavy wool, sewn on at the seam and open in front, with more cloth below than above
-    held = np.maximum(np.clip(1 - (t - 0.02) / 0.05, 0, 1)[:, None], np.clip(1.4 - np.minimum(np.arange(cols), np.arange(cols)[::-1]) / 12, 0, 1)[None])
+    held = np.maximum(np.clip(1 - (t - 0.02) / 0.05, 0, 1)[:, None], np.clip(1.15 - np.minimum(np.arange(cols), np.arange(cols)[::-1]) / 42, 0, 1)[None])  # the gold keeps the front edges stiff
     held = np.maximum(held, 0.22)  # it keeps the outline of the drawing
-    cut = c + (v - c) * np.repeat(1 + 0.04 * t, cols)[:, None] * [1, 1, 0] + (v - c) * [0, 0, 1.02]
+    cut = c + (v - c) * np.repeat(1 + 0.015 * t, cols)[:, None] * [1, 1, 0] + (v - c) * [0, 0, 1.02]
     skin = me.p.f[(me.p.f < human.SKIN_POINTS).all(1)]
     v = drape(
         v,
@@ -1397,15 +1570,14 @@ def skirt(fig, me):
         pull=0.5,
     )
     down = [wedge(math.radians(a) * 260, -y0, math.radians(a) * 260 + (6 if a < 180 else -6), -y1, w) for a, y0, y1, w in SKIRT_FOLDS]
-    v, light = folded(v, f, (round_, Relief(down, steep=0.25, reach=0.07, most=0.008, clear=1.0), None))
+    pleats = [wedge(math.radians(a) * 260 + (-14 if a < 180 else 14), -y1, math.radians(a) * 260, -1, w) for a, y1, w in PLEATS_BACK]
+    v, light = folded(v, f, (round_, Relief(down, steep=0.25, reach=0.07, most=0.008, clear=1.0), None), (round_, Relief(pleats, steep=0.75, reach=0.03, most=0.020, clear=1.0), None))
     g = v.reshape(rows, cols, 3)
     me.skirt, me.under, me.hang = g[::4, ::5], Surface(v, f), (v, f)
-    side = np.minimum(np.arange(cols), np.arange(cols)[::-1])
-    tuck = 0.008 * np.clip(1 - (g[:1, :, 2] - g[..., 2]) / 0.040, 0, 1) * np.clip((side - 14) / 20, 0, 1)  # the hidden edge lies a little deeper, so it never comes through the cloth over it
+    me.rims = [rim(q, WIDE_GOLD, 25, c) for q in (g, g[:, ::-1])]
+    tuck = 0.0045 * np.clip(1 - (g[:1, :, 2] - g[..., 2] - 0.002) / 0.012, 0, 1) ** 2  # it turns in to the seam
     g = g - unit(((g - c) * [1, 1, 0]).reshape(-1, 3)).reshape(g.shape) * tuck[..., None]
-    sheet_of_cloth(fig, "coat_skirt", g, (12, 70), (8, 46), 0.010, COAT, LINING, c, light, firm=0.09, bones="Coat", grain=Woven(round_, **WOOL, seams=skirt_seams(g)))
-    for q in (g, g[:, ::-1]):
-        fig.add("trim_front", *bound(q, 0.019, 25), GOLD, bones="Coat", sharp=60, rounds=1, sheet="gear", grain=braid(np.concatenate([q[:, 0], q[-1, 1:25]]), 0.0095))
+    sheet_of_cloth(fig, "coat_skirt", g, (12, 70), (8, 46), 0.010, COAT, LINING, c, light, firm=0.09, hem=True, bones="Coat", grain=Woven(round_, **WOOL, seams=skirt_seams(g)))
 
 
 def skirt_seams(g):
@@ -1415,7 +1587,7 @@ def skirt_seams(g):
     return [
         Seam(traced([(0, seam + 0.05), (0, low)], both=False)),
         Seam(traced([(0.083, seam + 0.04), (0.092, seam - 0.12), (0.122, seam - 0.34), (0.150, low)])),
-        Seam(lambda q, n: (q[:, 2] - seam - arch(q), np.arctan2(q[:, 0], -q[:, 1] - 0.03) * 0.21), (-0.0055,), 0),
+        Seam(lambda q, n: (q[:, 2] - seam - arch(q), np.arctan2(q[:, 0], -q[:, 1] - 0.03) * 0.21), (), 0.0014),
         Seam(hem.field, (0.016, 0.0205), 0),
     ]
 
@@ -1423,36 +1595,60 @@ def skirt_seams(g):
 def _faced_leaf(g):
     v, f = g.reshape(-1, 3), grid_faces(*g.shape[:2])
     f = f if normals(v, f)[:, 1].mean() < 0 else f[:, ::-1]
-    thin = np.interp(np.arange(g.shape[1]), [0, 7], [0.2, 1])  # it starts as a point under the collar
+    thin = np.interp(np.arange(g.shape[1]), [0, 7, g.shape[1] - 8, g.shape[1] - 1], [0.2, 1, 1, 0.2])  # it starts as a point under the collar
     return thicken(v, f, *g.shape[:2], np.broadcast_to(0.007 * thin, g.shape[:2]).ravel())[:2]
+
+
+def leaf_edge(g, out):
+    """The free edge of a collar or a lapel, for braided(). out: roughly the way it faces."""
+    n = normals(g.reshape(-1, 3), grid_faces(*g.shape[:2])).reshape(g.shape)
+    n = gaussian_filter(n * np.sign((n * out).sum()), (0, 1.5, 0), mode="nearest")
+    lines, faces = (q[::-1].transpose(1, 0, 2) for q in (g, n))
+    far, over = inwards(lines, faces, WIDE_GOLD)
+    return g[-1], far, unit(n[-1]), over
 
 
 def facings(fig, me):
     """Lapels, collar, the gold along the edges and the buttons."""
-    on, bones = me.over, me.follow
+    on = me.over
     fold_r = [(498, 398), (501, 430), (506, 485), (516, 520), (524, 548)]
     edge_r = [(494, 414), (450, 447), (472, 476), (501, 508), (524, 548)]
     fold_l = [(696, 398), (693, 430), (694, 485), (697, 520), (703, 552)]
     edge_l = [(699, 414), (736, 447), (716, 476), (700, 510), (703, 552)]
-    for fold, edge_, low in ((fold_r, edge_r, [(524, 548), (518, 582), (508, 620), (499, 655), (488, 706)]), (fold_l, edge_l, [(703, 552), (713, 600), (735, 650), (752, 706)])):
+    for fold, edge_, low, below in (
+        (fold_r, edge_r, [(524, 548), (518, 582), (508, 620), (499, 655), (492, SEAM - 1)], me.rims[0]),
+        (fold_l, edge_l, [(703, 552), (713, 600), (735, 650), (746, SEAM - 1)], me.rims[1]),
+    ):
+        s = 1 if fold is fold_r else -1
         a, _ = on.spots(fold, 0.004, 33)
         b, n = on.spots(edge_, 0.015, 33)
         b, n = (gaussian_filter(q, (0.8, 0), mode="nearest") for q in (b, n))
         b[-1] = a[-1]
         b = b - n * np.interp(np.arange(33), [0, 7], [0.010, 0])[:, None]
         g, (v, f) = leaf(a, b, 0.014, 0.007, rows=7)
-        v, f = _faced_leaf(g[:, :-2])
-        c, m = on.spots(low, 0.004, 21)
-        # at the waist it runs into the edge of the skirt, so that the two braids meet
-        end = me.skirt[:, 0 if fold is fold_r else -1]
-        end = end[np.argsort(end[:, 2])]
-        k = np.clip((row(626) - c[:, 2]) / (row(626) - row(684)), 0, 1)[:, None]
-        c = c * (1 - k) + np.c_[np.interp(c[:, 2], end[:, 2], end[:, 0]), np.interp(c[:, 2], end[:, 2], end[:, 1]) - 0.002, c[:, 2]] * k
-        notch, face = on.spots([(491, 392), (497, 408)] if fold is fold_r else [(702, 392), (697, 408)], 0.017, 5)
-        line, out = np.concatenate([notch, g[-1][1:], c[1:]]), np.concatenate([face, n[1:], m[1:]])
-        fig.add("lapel", v, f, COAT, bones=bones, sharp=60, rounds=1, grain=Woven(flat_front, **WOOL, seams=[Seam(Along(line).field, (0.021,), 0)]))
-        v, f = trim(line, out, 0.020, 0.0052, side=0.7 if fold is fold_r else -0.7)
-        fig.add("trim_lapel", v, f, GOLD, bones=bones, sharp=60, rounds=1, sheet="gear", grain=braid(v.reshape(len(line), -1, 3).mean(1)))
+        # below it runs out in a point that slips under the gold
+        v, f = _faced_leaf(g[:, :-1] + np.interp(np.arange(32), [19, 27, 31], [0, 0.017, 0.022])[:, None] * [0, 1, 0])
+        # one braid from the notch down the lapel, along the front, over the waist and round the corner of the skirt
+        line = np.array([p for p in low], float)
+        c, m = on.spots(line, 0.002, 21)
+        d, o = on.spots(line - [s * WIDE_GOLD * FRONT[2], 0], 0.0035, 21)
+        front = c, d, m, o
+        notch, face = on.spots([(491, 392), (497, 408)] if s > 0 else [(702, 392), (697, 408)], 0.017, 5)
+        # the lapel is the inside of the same edge turned over, so there the gold goes on beyond it instead of lying on it
+        beyond = gaussian_filter(unit(g[-1] - g[-3]), (1.5, 0), mode="nearest")[1:-3]
+        near, up = g[-1, 1:-3] - beyond * 0.004, unit(n[1:-3])
+        far = near + beyond * WIDE_GOLD
+        under = on(far[:, 0], far[:, 2])[0][:, 1]
+        far[:, 1] = np.minimum(far[:, 1], np.where(np.isfinite(under), under - 0.009, 9))
+        path = np.array([np.r_[notch, near], np.r_[notch + (far[:1] - near[:1]), far], np.r_[face, up], np.r_[face, up]])
+        path = joined_edges(path, front, 0.03)
+        path = joined_edges(path, below, 0.05)
+        middle = (path[0] + path[1]) / 2
+        held = middle.copy()  # on the lapel it goes with the fold, like the lapel itself
+        held[5 : 5 + len(a) - 4] = a[1:-3]
+        held[:5] = a[1]
+        fig.add("lapel", v, f, COAT, bones=Sewn(("coat",), a), sharp=60, rounds=1, grain=Woven(flat_front, **WOOL, seams=[Seam(Along(path[0]).field, (0.021,), 0)]))
+        fig.add("trim_front", *braided(*path, 0.003, 0.009, unit(path[0] - path[1]) * 0.003), GOLD, bones=Sewn(("coat", "coat_skirt"), middle, held), sharp=60, rounds=1, sheet="gear", grain=BRAID)
     # the collar: from the notch over the shoulder to the middle of the back, and mirrored
     out = [at(*q) for q in ((494, 540, 376), (420, 508, 408), (440, 470, 376), (476, 432, 354), (528, 396, 340), (596, 374, 334))]
     fold = [at(*q) for q in ((497, 548, 372), (500, 520, 352), (500, 480, 326), (508, 436, 306), (540, 404, 297), (596, 388, 294))]
@@ -1461,7 +1657,7 @@ def facings(fig, me):
     out[:9, 1] = np.minimum(out[:9, 1], np.where(np.isfinite(s[:9, 1]), s[:9, 1] - 0.016, 0))
     out, fold = (np.concatenate([q, q[-2::-1] * [-1, 1, 1]]) for q in (out, fold))
     g, (v, f) = leaf(fold, out, 0.014, 0.008, rows=8)
-    near_neck = bones.firm(0.35)
+    near_neck = Sewn(("coat",), fold)  # each part of it goes with the place where it is sewn on
     fig.add("coat_collar", v, f, COAT, bones=near_neck, sharp=60, rounds=1, grain=Woven(round_trunk, **WOOL, seams=[Seam(Along(out).field, (0.021,), 0)]))
     low = fold * [0.93, 1, 1] - np.outer(
         np.interp(np.arange(len(fold)), [0, 6, 9, 13, len(fold) - 14, len(fold) - 10, len(fold) - 7, len(fold) - 1], [0.004, 0.012, 0.050, 0.075, 0.075, 0.050, 0.012, 0.004]), [0, 0.15, 1]
@@ -1470,13 +1666,11 @@ def facings(fig, me):
     v, f = np.concatenate([fold[6:-6], low[6:-6]]), grid_faces(2, many)
     f = facing(v, f, vec(0, -0.04, 1.60))
     fig.add("coat_stand", *thicken(v, f, 2, many, 0.003)[:2], LINING, bones=near_neck, sharp=40, grain=Woven(round_trunk, **WOOL))
-    n = normals(g.reshape(-1, 3), grid_faces(*g.shape[:2])).reshape(g.shape)[-1]
-    n = n * np.sign(n[len(n) // 2, 1])
-    v, f = trim(out, n, 0.020, 0.0052, side=-0.6)
-    fig.add("trim_collar", v, f, GOLD, bones=near_neck, sharp=60, rounds=1, sheet="gear", grain=braid(v.reshape(len(out), -1, 3).mean(1)))
+    edge_ = leaf_edge(g, unit(g[-1:] - [0, 0, 1.6]) * [1, 1, 0.2])
+    fig.add("trim_collar", *braided(*edge_, 0.003, 0.008, unit(edge_[0] - edge_[1]) * 0.003), GOLD, bones=near_neck, sharp=60, rounds=1, sheet="gear", grain=BRAID)
     for q in ((490, 540), (475, 625), (457, 722)):
         a, n = (on if q[1] < SEAM else me.under).spots([q, q], 0.010 if q[1] < 600 else 0.002)
-        fig.add("button", *button(a[0], n[0], 0.0185, 0.012, 20, True), BUTTON, bones=bones if q[1] < SEAM else "Coat", metal=0.55, rounds=1, sheet="gear", grain=Brass())
+        fig.add("button", *button(a[0], n[0], 0.0185, 0.012, 20, True), BUTTON, bones=Sewn(("coat", "coat_skirt"), a[0]), metal=0.55, rounds=1, sheet="gear", grain=Brass())
 
 
 def hand_paint(me, side):
@@ -1519,7 +1713,7 @@ def cuff(fig, me, side):
     way = unit(up - low)
     for k, share in ((3, 0.10), (5, -0.10)):
         line = ring[k] + (ring[4] - ring[k]) * abs(share)
-        fig.add("trim_cuff", *ribbon(line, way, 0.021, 0.013), GOLD, bones=side + "LowerArm", sharp=60, rounds=1, sheet="gear", grain=braid(line[np.r_[: len(line), 0]]))
+        fig.add("trim_cuff", *ribbon(line, way, 0.021, 0.013), GOLD, bones=side + "LowerArm", sharp=60, rounds=1, sheet="gear", grain=BRAID)
     out = unit(vec(s * 0.6, -0.8, 0) - way * (vec(s * 0.6, -0.8, 0) @ way))
     k = np.argmax((ring[4] - ring[4].mean(0)) @ out)
     q = ring[4][k] * 0.85 + ring[5][k] * 0.15
@@ -1722,7 +1916,7 @@ def legs(fig, me):
     layers.append(
         (
             lambda q: (q[:, 0], q[:, 2] - row(800)),
-            Relief(drawn(PLEATS, 800), steep=0.17, reach=0.04, most=0.004, clear=1.0),
+            Relief(drawn(PLEATS, 800), steep=0.38, reach=0.04, most=0.010, clear=1.0),
             lambda q, n: np.clip(-n[:, 1] * 3 - 0.5, 0, 1) * np.clip((q[:, 2] - row(930)) / 0.03, 0, 1),
         )
     )
@@ -1745,7 +1939,7 @@ def legs(fig, me):
 
 def start(pictures):
     me = human.Human(MARKS, BODY, big=BIG, build=BUILD, **POSE, traced=TRACED)
-    me.set_eyes(back=0.0028)
+    me.lids = Lids(me, EYES, 874)
     # the folds of the old throat are ironed out to the two broad cords that the picture shows
     z, skin = me.p.v[:, 2] - me.j["Neck"][2], me.p.f[(me.p.f < human.SKIN_POINTS).all(1)]
     calm = np.clip((z + 0.10) / 0.05, 0, 1) * np.clip((0.075 - z) / 0.03, 0, 1) * np.clip((me.p.v[:, 1] - me.eyes[1] - 0.012) / 0.02, 0, 1)
@@ -1770,8 +1964,15 @@ def start(pictures):
 
 def new_figure(folder=None):
     fig = Figure(None, fine=6, pages={"": 2, "hair": 2, "skin": 2})
-    fig.lit, fig.dirt, fig.broad = "real", 0.25, ("", "skin")
+    fig.lit, fig.dirt, fig.broad, fig.cut = "real", 0.25, ("", "skin"), ("hair",)
     return fig
+
+
+def rigged(me):
+    cloth = human.curtain("Coat", me.skirt, "Hips", [36, 64, 94, 124, 152, 180, 208, 236, 266, 296, 324], 3, blend=0.10, held=0.065, gap=True, quick=50, room=0.03)
+    tails = [(name, "Head", q[[0, 2, 3]] if len(q) == 4 else q, *((0.7, 90) if name.startswith("Hair") else (0.8, 60))) for name, q in me.tails.items()]
+    tails += [(name, "Hips", q, 0.9, 45) for name, q in me.ends.items()]
+    return human.skeleton(me, [cloth], tails=tails, stance=dict(belly=0.08))
 
 
 def build(folder):
@@ -1786,10 +1987,7 @@ def build(folder):
     legs(fig, me)
     coat(fig, me)
     sash(fig, me)
-    cloth = human.curtain("Coat", me.skirt, "Hips", [36, 64, 94, 124, 152, 180, 208, 236, 266, 296, 324], 3, blend=0.10, held=0.065, gap=True, quick=50, room=0.03)
-    tails = [(name, "Head", q[[0, 2, 3]] if len(q) == 4 else q, *((0.7, 90) if name.startswith("Hair") else (0.8, 60))) for name, q in me.tails.items()]
-    tails += [(name, "Hips", q, 0.9, 45) for name, q in me.ends.items()]
-    fig.rig = human.skeleton(me, [cloth], tails=tails, stance=dict(belly=0.08))
+    fig.rig = rigged(me)
     fig.notes = dict(
         face_miss=round(me.face.error, 2),
         face_view=me.face.view(me.grown),

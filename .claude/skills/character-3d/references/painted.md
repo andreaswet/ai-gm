@@ -19,7 +19,7 @@ Andreas approved this way of building on 24 December 2026 ("Yes, use it"), for e
 2. **Clothes from the skin outward, each over the finished one below it.** `drape.drape()` lets heavy cloth fall over what is under it. Folds that the artist drew are carved with `sculpt.Relief`.
 3. **Shape first, in plain grey.** Judge it with `compare.py` before painting. No paint hides a wrong shape.
 4. **Ramps from the picture.** Five tones per material, dark to light, read off the sheet. `compare.py` prints what each one would have to be multiplied with.
-5. **Brushwork, then wear.** Strokes lead. Weave, seams and wear stay quiet, and must melt into the colour at three metres.
+5. **Brushwork, then wear.** Strokes lead, several centimetres wide on cloth. No grid of threads, no scratches, no specks: a painter leaves them out. Wear lies in a few large patches.
 6. **Hair last**, in broad locks. See below.
 7. **Full build, light copy, checks, critic** (D-326: whoever builds it never decides that it is finished).
 
@@ -42,6 +42,14 @@ Andreas approved this way of building on 24 December 2026 ("Yes, use it"), for e
 
 Each lock is an S that begins under the cloth and ends in a point that turns outward. Behind, eight to twelve of them. The artist's strands are painted on (`Combed`), not modelled.
 
+Loose ends make hair look like hair: the last quarter of a lock splits into strands with gaps (`fig.cut = ("hair",)`, the see-through channel). A beard needs shorn hair on the skin under it (`shave`), or it looks stuck on.
+
+## Eyes and mouth
+
+- **Lids follow drawn lines, not a formula.** Trace the upper and lower edge and the iris in the front picture, and how far forward the eyeball lies in the side picture. `Lids(me, eyes, front)` does the rest.
+- **The eyeball is round and turns.** Look from the side: the iris must be visible there too.
+- **Open the mouth once** (`jaw_open`). Teeth, gums and tongue come with `human.head`, but a beard, a moustache and the dark behind them must fit.
+
 ## Cloth that is there but should not touch
 
 Heavy cloth falls on *everything* it is given. A shirt that is later cut open must be handed over cut open: the captain's coat grew horns on both shoulders because it lay on a piece of shirt that nobody could see.
@@ -49,6 +57,12 @@ Heavy cloth falls on *everything* it is given. A shirt that is later cut open mu
 - `apart` (how far cloth keeps from itself) 4 to 5 mm. At 9 mm wool crumples like paper.
 - Iron the armpits (`ironed`) after the fall: so much cloth meets there that it cuts into itself.
 - Give sleeves 7 to 10 % more length and width than the arm. The rest becomes folds at the elbow.
+
+## What is sewn on
+
+A braid, a button or a collar that takes its weights from the nearest bone tears off in the first strong move. Give it `bones=Sewn(("coat",), seam)`: it goes with the cloth along that line and stays in one piece across it. Lay one braid along the whole edge (`joined_edges`) and never two that meet. On a lapel the cloth is turned over, so the gold goes on *beyond* the edge there. Laid on top it faces inwards and vanishes.
+
+Cloth that meets at a seam turns in on both sides and overlaps by 4 to 5 mm.
 
 ## Swinging parts
 
@@ -65,7 +79,11 @@ A figure at rest hides all of these. Look at them in `hit`, `run` and `die`, fro
 | The seam is closed in the full copy, notched in the light one | One large face reaches from the held strip into the swinging part and pulls its edge along | `firm=` in `sheet_of_cloth`: rows of its own for the part that is held. Tuck the hidden edge a few millimetres in |
 | Dark hole under the beard when the mouth opens | The chin moves, the beard doesn't | `morphs=human.carried(me, v)`. A moustache follows the upper lip only: `above=` its height |
 | Sleeves and armpits crease like paper | Six times finer cloth shares each bend over a sixth of the distance | The rig shares it further by itself when `fig.fine` is 2 or more |
+| Cloth or lining shows through a gold edge, but only in a move | Braid and cloth have faces of other lengths and bend at different places | `bones=Sewn(...)` with the line of the seam: `bend_together` does the rest. Look at idle, walk, run and hit, not only at the figure at rest |
+| Sky between shirt and coat, seen from 40° | Nothing is drawn from behind, and an open coat shows its inside, down into the sleeves | `lined` along the opening and through the armholes |
 | Sky seen through a hat or collar | Two parts that only meet in the front view | Let the inner part run on into the outer one all round |
+| Rows of beads along folds, veins or seams, strongest in low sun | Something was read from single points: the light of a fold from the rows of a grid, the way to a line from its corners | Read it from the surface: `shapes.evenly`, `wear.beside` |
+| Fingers stick together, webs between them | Weights by distance alone | `human.hand` gives each finger its own bones only |
 | A frayed edge from the side | A hem cut out of cloth that lies in small waves | `ironed` along the line before `clipped` |
 
 ## The light copy for browsers
@@ -87,3 +105,16 @@ Measured on the captain in Godot 4.6.3, Compatibility renderer. Nobody has measu
 | Building it on four cores | 15 to 25 minutes | 4 to 6 minutes | 1 to 3 minutes |
 
 D-236 allows a whole fight 3 million triangles in a browser. So the light copy fits at the usual distance, but twenty *different* figures of this kind up close would not. Give ordinary enemies one body with other clothes and colours, and leave the full way to those who are seen close up.
+
+Thin things need the size of a point on the page: a line narrower than that breaks into dots. `strokes` and `wear` take care of their own.
+
+## Not solved yet
+
+The critic found these on the captain, and they stayed because he is a test piece. Solve them on the next character that has one:
+
+- **A tied cloth.** His sash ends in a ribbed lump with thin sheets under it. On the sheet every band runs into the knot and out of it again.
+- **Turned-back cuffs** are open behind, with a corner on both edges. His are closed tubes.
+- **Boots:** measure how far apart their tops stand in the picture, and set the trouser legs in the middle of them.
+- **Hair over ears:** the rim of the ear must stay readable.
+- **A collar seen from behind** needs cloth under it all round. Beside his neck a sliver of sky shows between collar and shoulder.
+- **Skin in the shade** came out darker and redder than painted. Measure it with `compare.py` before the full build.

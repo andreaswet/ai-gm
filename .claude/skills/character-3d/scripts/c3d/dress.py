@@ -441,13 +441,14 @@ def sheet_faces(g, centre):
     return v, facing(v, grid_faces(rows, cols), centre)
 
 
-def sheet_of_cloth(fig, name, g, size, inner, thick, paint, lining, centre, light=None, firm=0.0, **k):
+def sheet_of_cloth(fig, name, g, size, inner, thick, paint, lining, centre, light=None, firm=0.0, hem=False, **k):
     """Cloth from a fine grid of points: a light outside and an even lighter lining, each with the light of the fine one.
 
     g: rows x columns x 3, first and last column equal if it closes. light: from sculpt.folded(), if it has folds.
     size, inner: (rows, columns) of the light versions. thick: one number, or one per point (rows x columns x 1).
     firm: the top share that does not swing (Curtain's `held`). It gets rows of its own: a face that reaches from there
     far into the swinging part would pull the edge along, and a slit opens under the cloth that lies over it.
+    hem: the last row is closed between outside and lining, so that the edge shows how thick the cloth is.
     """
     v, f = sheet_faces(g, centre)
     true = normals(v, f).reshape(g.shape)
@@ -460,17 +461,26 @@ def sheet_of_cloth(fig, name, g, size, inner, thick, paint, lining, centre, ligh
     inward = np.concatenate([inward, inward[:, :1]], 1) if shut else inward
     inward /= np.linalg.norm(inward, axis=2, keepdims=True)
     much = math.sqrt(max(fig.fine, 1))
+    if hem:
+        inner, last = (inner[0], size[1]), []  # both sides end in the same points
     for part, (r, c), way, p in (("", size, 1, paint), ("_lining", inner, -1, lining)):
         r, c = (min(m, round((x - 1) * much) + 1) for m, x in zip(g.shape, (r, c)))
         i, j = (np.round(np.linspace(0, m - 1, x)).astype(int) for m, x in zip(g.shape, (r, c)))
-        i = np.union1d(i, np.ceil(np.linspace(0, firm, 3) * (g.shape[0] - 1)).astype(int))
+        i = np.union1d(i, np.arange(np.ceil(firm * (g.shape[0] - 1)) + 1).astype(int) if firm else i)
         r = len(i)
         layer = g if way > 0 else g - inward * thick
         low, faces = layer[np.ix_(i, j)].reshape(-1, 3), grid_faces(r, c)
         near = n[np.ix_(i, j)].reshape(-1, 3)
         if (normals(low, faces) * near).sum() * way < 0:
             faces = np.c_[faces[:, :1], faces[:, :0:-1]]  # split like the other side, or the two cross where the cloth is bent
-        fig.add(name + part, low, faces, p, detail=(layer.reshape(-1, 3), n.reshape(-1, 3) * way), tilt=light and (lambda q, way=way: light.tilt(q, way)), **k)
+        fig.add(name + part, low, faces, p, detail=(layer.reshape(-1, 3), n.reshape(-1, 3) * way, f), tilt=light and (lambda q, way=way: light.tilt(q, way)), **k)
+        if hem:
+            last.append(layer[-1, j])
+    if hem:
+        a, b = last
+        fold = (a + b) / 2 + unit(gaussian_filter(g[-1] - g[-3], (2, 0), mode="nearest"))[j] * np.linalg.norm(a - b, axis=1)[:, None] * 0.22
+        low, faces = np.concatenate([a, a * 0.75 + fold * 0.25, fold, b * 0.75 + fold * 0.25, b]), grid_faces(5, len(a))
+        fig.add(name + "_hem", low, faces if (normals(low, faces)[2 * len(a) : 3 * len(a)] * (fold - (a + b) / 2)).sum() > 0 else faces[:, ::-1], paint, sharp=60, **k)
 
 
 BRAID = ((0.0, 0.1), (0.05, 0.85), (0.16, 1.0), (0.28, 0.70), (0.78, 0.70), (0.90, 1.0))  # across a braid: place from its inner side to the edge, height
@@ -515,20 +525,20 @@ def band(g, wide, every, lift=0.003, thick=0.008, braid=False):
     return braided(a, b, m, unit(o), lift, thick, down)
 
 
-def bound(g, wide, hem, lift=0.003, thick=0.010):
-    """One braid that runs down the first column of a sheet, round the corner and along its last row, over so many
-    columns (hem), and lies on both sides of the edge like band()."""
-    n = normals(g.reshape(-1, 3), grid_faces(*g.shape[:2])).reshape(g.shape)
+def inwards(lines, faces, wide):
+    """Lines of points that run from an edge into the cloth -> the places this far from the edge, and the way the cloth faces there."""
+    step = np.concatenate([np.zeros((len(lines), 1)), np.cumsum(np.linalg.norm(np.diff(lines, axis=1), axis=2), axis=1)], 1)
+    at = lambda q: np.array([[np.interp(wide, s, k[:, i]) for i in range(3)] for s, k in zip(step, q)])
+    return at(lines), unit(at(faces))
 
-    def inside(lines, over):  # lines: from the edge inwards
-        step = np.cumsum(np.linalg.norm(np.diff(lines, axis=1), axis=2), axis=1)
-        k = np.argmax(step > wide, axis=1) + 1
-        i = np.arange(len(lines))
-        return lines[i, k], unit(over[i, k])
 
+def rim(g, wide, hem, centre):
+    """The edge down the first column of a sheet, round the corner and along its last row over so many columns (hem), for
+    braided(): (the edge, places this far inside it, the way the cloth faces at both). centre: what the cloth hangs around."""
+    n = normals(*sheet_faces(g, centre)).reshape(g.shape)
     a1, a2 = g[:, 0], g[-1, 1:hem]
-    b1, m1 = inside(g[:, :hem], n[:, :hem])
-    b2, m2 = inside(g[::-1, 1:hem].transpose(1, 0, 2), n[::-1, 1:hem].transpose(1, 0, 2))
+    b1, m1 = inwards(g[:, :hem], n[:, :hem], wide)
+    b2, m2 = inwards(g[::-1, 1:hem].transpose(1, 0, 2), n[::-1, 1:hem].transpose(1, 0, 2), wide)
     far1, far2 = np.linalg.norm(a1 - g[-1, 0], axis=1) > wide * 1.05, np.linalg.norm(a2 - g[-1, 0], axis=1) > wide * 1.05
     in1, in2 = unit(b1[far1][-1] - a1[far1][-1]), unit(b2[far2][0] - a2[far2][0])
     corner = g[-1, 0]
@@ -536,8 +546,24 @@ def bound(g, wide, hem, lift=0.003, thick=0.010):
     b = np.concatenate([b1[far1], (corner + (in1 + in2) * wide)[None], b2[far2]])
     m = np.concatenate([n[:, 0][far1], n[-1, 0][None], n[-1, 1:hem][far2]])
     o = np.concatenate([m1[far1], unit(m1[far1][-1] + m2[far2][0])[None], m2[far2]])
-    down = unit(a - b) * lift
-    return braided(a, b, m, o, lift, thick, down)
+    return a, b, m, o
+
+
+def joined_edges(first, then, reach=0.05):
+    """Two edges that meet, as from rim(), made one: over this many metres on both sides they give way to each other."""
+    a, c = (np.array(q, float) for q in (first, then))
+    gap = c[:2, 0] - a[:2, -1]
+    way = lambda q: np.r_[0, np.cumsum(np.linalg.norm(np.diff(q[0], axis=0), axis=1))]
+    s, t = way(a), way(c)
+    ease = lambda d: (lambda k: k * k * (3 - 2 * k))(np.clip(1 - d / reach, 0, 1))[None, :, None] * 0.5
+    a[:2] += gap[:, None] * ease(s[-1] - s)
+    c[:2] -= gap[:, None] * ease(t)
+    out = np.concatenate([a, c[:, 1:]], 1)
+    d = np.r_[s - s[-1], t[1:]]
+    k = np.clip(1.5 - np.abs(d) / reach, 0, 1)[None, :, None]
+    out = out * (1 - k) + gaussian_filter(out, (0, 1.5, 0), mode="nearest") * k
+    out[2:] = unit(out[2:])
+    return out
 
 
 def rolled(points, a, b, profile, around=24):
@@ -572,6 +598,17 @@ def ribbon(line, up, wide, thick):
     f = np.where(f >= len(line) * 4, f - len(line) * 4, f)
     v = v[: len(line) * 4]
     return v, facing(v, f, line.mean(0)) if (normals(v, f)[::4] * out).sum() > 0 else f[:, ::-1]
+
+
+def lined(v, f, near, deep=0.004):
+    """The inside of a cloth that is only modelled from outside, where one can look into it: along the opening of a coat,
+    and through its armholes into the sleeves. Without it the sky shows there, because nothing is drawn from behind.
+
+    near: a mask, the points where it is needed. deep: metres under the cloth, one number or one per point. Where a sleeve
+    bends it must lie deeper than at an edge, or its fewer faces come through the cloth."""
+    f, deep = f[near[f].all(1)], np.broadcast_to(deep, len(v))[:, None]
+    ring, j = np.unique(f, return_inverse=True)
+    return (v - normals(v, f) * deep)[ring], j.reshape(f.shape)[:, ::-1]
 
 
 def clipped(v, f, inside, turn=0.006):

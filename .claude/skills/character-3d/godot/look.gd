@@ -23,6 +23,8 @@ static func apply(n: Node, style: Dictionary) -> void:
 			mat.set_shader_parameter("surface_map", src.orm_texture if src is ORMMaterial3D else (src.roughness_texture if src.roughness_texture else src.ao_texture))
 			if style.get("shading") == "painted":  # the game's own shader: it reads all of the third picture, and the mesh has no colours
 				var own := {"relief": 1.0, "roughness": 1.0, "metal": 1.0, "corners": 0.0, "skin": 0.5 * float(src.resource_name.ends_with("_skin"))}
+				if src.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR:  # hair with loose ends: the fourth channel says where it is
+					own["cut"] = src.alpha_scissor_threshold
 				for k in own:
 					mat.set_shader_parameter(k, own[k])
 			for k in style:
@@ -38,11 +40,18 @@ static func apply(n: Node, style: Dictionary) -> void:
 					mat.set_shader_parameter(k, Color(style[k][0], style[k][1], style[k][2]))
 				else:
 					mat.set_shader_parameter(k, style[k])
+			if mat.get_shader_parameter("cut"):
+				mat.set_shader_parameter("strokes", 0.0)
 			m.set_surface_override_material(i, mat)
 
 
 static func holes(n: Node) -> void:
-	var mat := ShaderMaterial.new()
-	mat.shader = load("res://holes.gdshader")
 	for m in meshes(n):
-		m.material_override = mat
+		for i in m.mesh.get_surface_count():
+			var src = m.mesh.surface_get_material(i)
+			var mat := ShaderMaterial.new()
+			mat.shader = load("res://holes.gdshader")
+			if src is BaseMaterial3D and src.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR:
+				mat.set_shader_parameter("colour_map", src.albedo_texture)
+				mat.set_shader_parameter("cut", src.alpha_scissor_threshold)
+			m.set_surface_override_material(i, mat)

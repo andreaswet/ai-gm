@@ -257,3 +257,57 @@ def spread(v, bins=60, centre=0.0):
     w = nd.gaussian_filter1d(np.interp(np.arange(bins), ok, w[ok]), 1.5)
     m = (b[:-1] + b[1:]) / 2
     return lambda q: np.interp(q, m, w) * 1.02
+
+
+def shorter(v, f, most, near=None):
+    """The same surface, but no edge is longer than this. near: for points, whether that matters there."""
+    v, f = np.asarray(v, float), tris(f)
+    f = f[(f != np.roll(f, 1, 1)).all(1)]  # a list of four-sided faces may hold triangles that name a point twice
+    for _ in range(8):
+        pairs, j = np.unique(np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), 1), axis=0, return_inverse=True)
+        half = v[pairs].mean(1)
+        go = np.linalg.norm(v[pairs[:, 0]] - v[pairs[:, 1]], axis=1) > most
+        if near is not None:
+            go[go] = near(half[go])
+        if not go.any():
+            break
+        new = np.full(len(pairs), -1)
+        new[go] = len(v) + np.arange(go.sum())
+        v, new = np.concatenate([v, half[go]]), new[j.reshape(3, -1)].T  # one column for each edge of a face, -1 where it stays whole
+        cut = (new >= 0).sum(1)
+        a, b, c, x, y, z = *f[cut == 3].T, *new[cut == 3].T
+        out = [f[cut == 0], np.c_[a, x, z], np.c_[x, b, y], np.c_[z, y, c], np.c_[x, y, z]]
+        for r in range(3):
+            q, m = np.roll(f, -r, 1), np.roll(new, -r, 1)
+            a, b, c, x = *q[(cut == 1) & (m[:, 0] >= 0)].T, m[(cut == 1) & (m[:, 0] >= 0), 0]
+            out += [np.c_[a, x, c], np.c_[x, b, c]]
+            k = (cut == 2) & (m[:, 2] < 0)
+            a, b, c, x, y = *q[k].T, *m[k, :2].T
+            out += [np.c_[x, b, y], np.c_[a, x, y], np.c_[a, y, c]]
+        f = np.concatenate(out)
+    return v, f
+
+
+def evenly(v, n, f, most=400_000):
+    """Points and normals spread evenly over a surface. A cloth whose rows lie further apart than its columns would
+    otherwise be read row by row, and every fold in it would turn into a row of beads."""
+    tri = np.concatenate([f[:, [0, i, i + 1]] for i in range(1, f.shape[1] - 1)])
+    p, m = np.asarray(v, float)[tri], np.asarray(n, float)[tri]
+    size = lambda p: np.linalg.norm(np.roll(p, -1, 1) - p, axis=2)
+    least = size(p)
+    near = max(1.5 * np.median(least.min(1)), 0.0012)
+    pts, nrm = [np.asarray(v, float)], [np.asarray(n, float)]
+    while len(p) and sum(map(len, pts)) < most:
+        a = size(p)
+        k, r = a.argmax(1), np.arange(len(p))
+        go = a[r, k] > near
+        p, m, k, r = p[go], m[go], k[go], np.arange(go.sum())
+        half, turn = (p[r, k] + p[r, (k + 1) % 3]) / 2, (m[r, k] + m[r, (k + 1) % 3]) / 2
+        pts.append(half)
+        nrm.append(turn)
+        one, two, m1, m2 = p.copy(), p.copy(), m.copy(), m.copy()
+        one[r, k], m1[r, k], two[r, (k + 1) % 3], m2[r, (k + 1) % 3] = half, turn, half, turn
+        p, m = np.concatenate([one, two]), np.concatenate([m1, m2])
+    p, m = np.concatenate(pts), np.concatenate(nrm)
+    one = np.unique(np.round(p * 1e5).astype(np.int64), axis=0, return_index=True)[1] if len(p) > len(v) else slice(None)
+    return p[one], m[one] / np.maximum(np.linalg.norm(m[one], axis=1, keepdims=True), 1e-12)

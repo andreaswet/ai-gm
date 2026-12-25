@@ -2,6 +2,29 @@
 
 Versions follow `major.minor.patch`: major when old recipes stop working, minor for a new method, look or limit (Andreas approves these first), patch for bug fixes. One pull request per version. To go back, revert that pull request; the approved models of every version stay in the project files under `3d-characters/benchmark/`.
 
+## 1.2.0 · 2026-12-25
+
+The first round with an independent critic (D-326), on the pirate captain. He is a test piece, so this holds what every later character inherits from him. The guide is `references/painted.md`.
+
+**New for the painted way**
+- `lids.py`: eyelids are laid along the lines of the picture, on a round eyeball, with soft lashes and a moist edge.
+- Hair and beards end in loose strands with gaps between them. The hair page has a see-through channel (alpha mode MASK), and `look.gd` hands it to the game's shader.
+- A mouth that opens shows teeth, gums and a tongue. Only the teeth shine, so that no grey sky is mirrored in it.
+- Hands: each finger only knows its own bones, the wrist bends in a curve, the palm has its lines, nails sit in the flesh and no two joints have the same creases.
+- `rig.Sewn` for braid, buttons, collars and lapels: they go with the cloth along their seam and keep their shape across it. `rig.Given` for a part that brings its own weights.
+- `dress.lined` gives an open coat an inside, so that the sky doesn't show past the shirt.
+- One gold edge from the lapel round the corner of the hem (`rim`, `inwards`, `joined_edges`, `braided`), and a hem that shows how thick the cloth is.
+
+**Fixed for everyone**
+- Fine folds, veins, seams and scratches turned into rows of beads in low sun. They were read from the nearest point of a fine shape or line, not from the surface between the points.
+- Slanted folds climbed in small steps.
+- On small pages thin brush lines broke into dots.
+- In the light copy a gold edge tore when the coat swung. Braid and cloth had long faces that bent at different places. Along a seam neither has a face longer than 3 cm now (`Figure.bend_together`).
+- The check for holes took the gaps between loose hair ends for holes.
+
+**Calmer**
+- No grid of threads, no scratches, no specks and no herringbone over the brushwork. Wear lies in a few large patches. `Woven` lost `streaks`, `Braid` lost its chart.
+
 ## 1.1.1 · 2026-12-25
 
 - Fixed: pictures closer than about half a metre showed stair-shaped dark specks where hairs or layers of cloth lie on each other. The model was fine. The studio's camera looked four kilometres deep, so its depth steps were a quarter of a millimetre. It now ends just behind the figure.

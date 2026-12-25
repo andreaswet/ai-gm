@@ -10,7 +10,7 @@ from scipy.ndimage import map_coordinates
 from scipy.spatial import cKDTree
 
 from .clumps import unit
-from .shapes import edges, normals
+from .shapes import edges, evenly, normals
 
 
 def finer(v, f, times=2, plain=False):
@@ -187,7 +187,7 @@ class Relief:
         self.lo, self.step = every.min(0) - 2 * reach, step
         n = np.ceil((every.max(0) + 2 * reach - self.lo) / step).astype(int)
         u, v = self.lo[0] + np.arange(n[0]) * step, self.lo[1] + np.arange(n[1]) * step
-        full, owner, way_ = np.zeros(n), np.zeros(n, int), np.zeros((len(shapes) + 1, 2))
+        full, cover, owner, way_ = np.zeros(n), np.zeros(n), np.zeros(n, int), np.zeros((len(shapes) + 1, 2))
         away = np.array(away) / np.hypot(*away)
         for k, (outline, how, way) in enumerate(shapes, 1):
             q = np.asarray(outline, float)
@@ -201,6 +201,7 @@ class Relief:
             m = np.clip(signed(q, a.ravel(), b.ravel()).reshape(a.shape) / step + 0.5, 0, 1) * how
             wins = m > full[here]
             full[here], owner[here] = np.where(wins, m, full[here]), np.where(wins, k, owner[here])
+            cover[here] = np.maximum(cover[here], m / how)
         ku, kv = np.meshgrid(2 * np.pi * np.fft.fftfreq(n[0], step), 2 * np.pi * np.fft.fftfreq(n[1], step), indexing="ij")
         gain, size = np.ones(len(way_)), np.maximum(np.bincount(owner.ravel(), minlength=len(way_)), 1)
         want = np.bincount(owner.ravel(), full.ravel(), len(way_)) / size
@@ -212,8 +213,8 @@ class Relief:
         low = most if least is None else least
         self.high = np.where(h > 0, most * np.tanh(h / most), low * np.tanh(h / low))
         # what the light sees: one flat plane inside each drawn shape, like the artist's, and the gentle way back around it
-        self.side = (owner > 0).astype(np.float32)
-        self.slope = np.where(owner[..., None] > 0, -clear * full[..., None] * way_[owner], np.stack(np.gradient(self.high, step), -1) * 0.7)
+        self.side = cover.astype(np.float32)  # soft at the edge, or a slanted fold climbs in steps
+        self.slope = -clear * full[..., None] * way_[owner] + (1 - cover[..., None]) * np.stack(np.gradient(self.high, step), -1) * 0.7
 
     def _read(self, table, u, v):
         return map_coordinates(table, np.stack([(u - self.lo[0]) / self.step, (v - self.lo[1]) / self.step]), order=1, mode="constant")
@@ -242,15 +243,17 @@ class Folded:
     deep in a fold the point lies (0 to 1)."""
 
     def __init__(self, v, plain, f, layers):
-        self.normals, self.plain, self.tree, self.layers = normals(v, f), plain, cKDTree(v), layers
+        self.normals, self.tree, self.layers = normals(v, f), cKDTree(v), layers
+        spread, self.plain = evenly(v, plain, f)
+        self.close = cKDTree(spread)
 
     def at(self, q):
         """The normals for these points of the cloth, which may have been cut and numbered anew since."""
         return self.normals[self.tree.query(q, workers=-1)[1]]
 
     def tilt(self, q, side=1):
-        far, j = self.tree.query(q, k=4, workers=-1)
-        w = 1 / (far + 2e-4) ** 2
+        far, j = self.close.query(q, k=8, workers=-1)
+        w = 1 / (far + 1e-3) ** 2
         n = unit((self.plain[j] * w[..., None]).sum(1))
         total, deep = np.zeros_like(n), np.zeros(len(n))
         for chart, relief, where in self.layers:

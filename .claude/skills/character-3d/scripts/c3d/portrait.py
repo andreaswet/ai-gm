@@ -503,7 +503,8 @@ def on_skin(v, f, values):
     def read(q):
         i = np.array([tree.find_nearest(Vector(a))[2] for a in q], int).reshape(-1)
         w = 1 / (np.linalg.norm(v[f[i]] - q[:, None], axis=2) + 1e-6)
-        return (values[f[i]] * w).sum(1) / w.sum(1)
+        w = (w / w.sum(1, keepdims=True)).reshape(*w.shape, *[1] * (np.ndim(values) - 1))
+        return (values[f[i]] * w).sum(1)
 
     return read
 

@@ -12,7 +12,7 @@ A character is a **recipe**: one Python file that reads the character's pictures
 ## Set up (once per machine)
 
 1. `bash scripts/setup.sh` installs Blender as a Python library in `/opt/c3d/venv` (about 10 seconds to a few minutes). `PY=/opt/c3d/venv/bin/python` below.
-2. The checks take their pictures inside Godot 4.6.3 at `/opt/c3d/godot` (or `$GODOT`). If it is missing, `python3 scripts/tools/get_godot.py` fetches it and checks its fingerprint. Andreas said yes to that for every thread (24 December 2026), for this checked version only. **Ask him before running any other downloaded program**, another version of Godot included.
+2. The checks take their pictures inside Godot 4.6.3 at `/opt/c3d/godot` (or `$GODOT`). If it is missing, `python3 scripts/tools/get_godot.py` fetches it and checks its fingerprint. Andreas said yes to that for every thread (24 December 2026), for this checked version only. **Ask Andreas before running any other downloaded program**, another version of Godot included.
 3. Copy the benchmark pictures from the project files, `3d-characters/benchmark/pictures/`, when you need them. Pictures and finished models stay in the project files. The repo is public: never commit them.
 
 Ask before using any paid service. Nothing here needs one.

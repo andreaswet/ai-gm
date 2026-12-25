@@ -9,7 +9,7 @@ import numpy as np
 from scipy.interpolate import CubicSpline
 
 from .clumps import gradient, unit
-from .paint import LIGHT
+from .paint import LIGHT, edge
 from .shapes import curve
 
 
@@ -72,40 +72,68 @@ class Locks:
             f = f[:, ::-1]
         out = np.vstack([out.reshape(-1, 3), -tan[:1]])
         own = len(self.all) * 0.6180339 % 1 * 97
-        marks = np.c_[np.repeat(s, k), np.tile(x, m), np.tile(np.sin(a), m), np.full(m * k, tone), np.full(m * k, own), np.repeat(half, k)]
-        self.all.append((v, f, out, np.vstack([marks, [0, 0, 0, tone, own, half[0]]])))
+        marks = np.c_[np.repeat(s, k), np.tile(x, m), np.tile(np.sin(a), m), np.full(m * k, tone), np.full(m * k, own), np.repeat(half, k), np.full(m * k, half.max())]
+        self.all.append((v, f, out, np.vstack([marks, [0, 0, 0, tone, own, half[0], half.max()]])))
 
-    def family(self, line, half, thick, up, tone, rng, many=5, loose=0.35, curl=0.004, stray=0, thin=(0.30, 0.60), flat=0.26):
-        """One drawn lock as a painter sees it: a broad one, with thinner ones that run along it, cross over, part from it
-        near the end and stop at different lengths. No two are alike.
+    def family(self, line, half, thick, up, tone, rng, many=5, curl=0.004, stray=0, thin=(0.40, 0.70), flat=0.16):
+        """One drawn lock as a painter sees it: a broad one, with thinner ones on top that run along with it, part from it
+        near the end and stop at different lengths. No two are alike. Each lies a little higher than the one before, so
+        that none cuts through another.
         thin: how wide those are, as a share of the broad one, and flat how thick they are, as a share of their own width. stray: how many single hairs fly off it. The broad one is
         the darkest, as the hair underneath always is."""
         t = np.linspace(0, 1, len(line))
         line, up = np.asarray(line, float), unit(np.asarray(up, float))
         side = unit(np.cross(unit(np.gradient(line, axis=0)), up))
         full = max(float(np.max(half)), 1e-4)
-        self.add(line, half * 0.90, thick * 0.85, up, tone - 0.05, (rng.integers(3, 6), 0.16, rng.uniform(-1, 1)))
-        for _ in range(many):
-            a, b = rng.uniform(-0.95, 0.95), rng.uniform(-1.0, 1.0)
-            start, stop = rng.uniform(0, 0.30), rng.uniform(0.80, 1.0)
+        self.add(line, half, thick * 0.75, up, tone - 0.05)
+        places = (np.arange(many) + rng.uniform(0.2, 0.8, many)) / max(many, 1) * 1.7 - 0.85  # side by side, in any order from below to above
+        for level, a in enumerate(rng.permutation(places)):
+            b = np.clip(a + rng.uniform(-0.35, 0.35), -1.1, 1.1)
+            start, stop = rng.uniform(0, 0.22), rng.uniform(0.80, 1.0)
             s = np.linspace(start, stop, len(line))
             q, w, u = (resampled(x, t, s) for x in (line, side, up))
-            h = np.interp(s, t, half)
-            across = (a + (b - a) * s) * np.maximum(h, full * 0.35 * s) + loose * full * np.sin(s * rng.uniform(3, 6) + rng.uniform(0, 6)) * s
-            lift = np.interp(s, t, thick) * (0.95 - 0.45 * np.abs(a + (b - a) * s) ** 2) * np.sin(np.pi * np.clip(np.linspace(0, 1, len(s)) * 1.25, 0, 0.5)) + rng.uniform(0.0004, 0.0016)
-            q = q + w * across[:, None] + u * lift[:, None] + u * curl * (np.linspace(0, 1, len(s)) ** 3)[:, None] * rng.uniform(-0.3, 1.0)
             r = np.linspace(0, 1, len(s))
-            wide = full * rng.uniform(*thin) * np.interp(r, [0, 0.15, 0.45, 0.8, 1], [0.25, 0.8, 1, 0.62, 0])
-            self.add(q, wide, flat * wide + 0.0004, unit(u + w * (0.7 * across / full)[:, None]), tone + rng.normal(0.02, 0.09), (2, 0.12, rng.uniform(-1, 1)), 8, max(10, self.along * 2 // 3))
+            across = (a + (b - a) * r) * np.maximum(np.interp(s, t, half), full * 0.30 * s)
+            lift = np.interp(s, t, thick) * 0.75 * (1 - 0.6 * (a + (b - a) * r) ** 2) + (level + 1) * 0.0006 + 0.0003
+            lift = lift * np.interp(r, [0, 0.12, 1], [0.3, 1, 1])
+            q = q + w * across[:, None] + u * lift[:, None] + u * curl * (r**3)[:, None] * rng.uniform(0, 1.0)
+            wide = full * rng.uniform(*thin) * np.interp(r, [0, 0.15, 0.45, 0.8, 1], [0.35, 0.85, 1, 0.70, 0.15])
+            self.add(q, wide, flat * wide + 0.0003, unit(u + w * (0.5 * across / full)[:, None]), tone + rng.normal(0.02, 0.05), around=8, along=max(10, self.along * 2 // 3))
         for _ in range(stray):
-            start, stop = rng.uniform(0.15, 0.6), rng.uniform(0.85, 1.08)
+            start, stop = rng.uniform(0.15, 0.6), rng.uniform(0.85, 1.05)
             s = np.linspace(start, stop, len(line))
             q, w, u = (resampled(x, t, s) for x in (line, side, up))
             q = q + np.maximum(s - 1, 0)[:, None] * (line[-1] - line[-3]) * len(line) / 2
             r = np.linspace(0, 1, len(s))
-            off = rng.uniform(-1.1, 1.1) * full + rng.normal(0, 0.8) * full * r**1.5 + 0.35 * full * np.sin(r * rng.uniform(3, 7) + rng.uniform(0, 6)) * r
-            q = q + w * off[:, None] + u * (np.interp(s, t, thick) * 0.7 + rng.uniform(0.0005, 0.006) * np.sin(np.pi * np.minimum(r * 0.8, 1)))[:, None]
-            self.add(q, 0.00040 * np.interp(r, [0, 0.2, 0.7, 1], [0.6, 1, 0.8, 0.1]), np.full(len(s), 0.0004), u, tone + rng.uniform(0.0, 0.20), around=4, along=14)
+            off = rng.uniform(-1.0, 1.0) * full + rng.normal(0, 0.6) * full * r**1.5
+            q = q + w * off[:, None] + u * (np.interp(s, t, thick) * 0.75 + many * 0.0006 + rng.uniform(0.0005, 0.004) * np.sin(np.pi * np.minimum(r * 0.8, 1)))[:, None]
+            self.add(q, 0.00035 * np.interp(r, [0, 0.2, 0.7, 1], [0.6, 1, 0.8, 0.1]), np.full(len(s), 0.00035), u, tone + rng.uniform(0.0, 0.12), around=4, along=18)
+
+    def coat(self, field, middle, around, rows, half, long, tone, rng, top=None, lift=(0.0, 0.006), wave=0.006):
+        """An undercoat of short locks that hang down over the head, in rows like tiles, so that no bare place shows between
+        the drawn ones. around: from which to which degree, 0 in front and 90 on his left. rows: metres above the middle where
+        a row begins, the lowest first, or, with top(places), how far below the edge of a hat or a cloth. half, long: metres.
+        field, middle: as for `round`."""
+        for z in rows:
+            step = np.degrees(half * 1.15 / 0.09)
+            for a in np.arange(around[0], around[1], step) + rng.uniform(-0.3, 0.3) * step:
+                s, n = np.linspace(0, 1, 12), rng.uniform(0.8, 1.2) * long
+                turn = np.radians(a) + (rng.uniform(-0.5, 0.5) * wave + wave * np.sin(s * rng.uniform(3, 5) + rng.uniform(0, 6)) * s) / 0.09
+                way = np.c_[np.sin(turn), -np.cos(turn), 0 * s]
+                high = middle[2] + z if top is None else top(middle + way[:1] * 0.10)[0] - z
+                start = np.c_[0 * s + middle[0], 0 * s + middle[1], high - n * s]
+                r = np.linspace(0, 0.3, 300)
+                f = field((start[:, None] + way[:, None] * r[:, None]).reshape(-1, 3)).reshape(len(s), -1)
+                far = np.array([r[np.flatnonzero(k < 0)[-1]] if (k < 0).any() else np.nan for k in f])
+                if np.isnan(far[0]):
+                    continue
+                far = np.interp(s, s[~np.isnan(far)], far[~np.isnan(far)])
+                far = np.maximum(far, np.maximum.accumulate(far) - 0.25 * n * s)  # below the widest place it hangs free
+                at = start + way * far[:, None]
+                g = unit(gradient(field, at) * [1, 1, 0.3] + way * 0.3)
+                at = at + g * (lift[0] + (lift[1] - lift[0]) * s)[:, None]
+                wide = half * rng.uniform(0.8, 1.2) * np.interp(s, [0, 0.2, 0.6, 1], [0.8, 1, 0.8, 0.12])
+                self.add(at, wide, 0.16 * wide + 0.0004, g, tone + rng.normal(0, 0.05), around=8, along=12)
 
     def drawn(self, face, field, middle, points, tone=0, deep=0.55, back=None, near=None):
         """A lock traced from the picture: (x, y, half width, millimetres above the skull) from root to tip.
@@ -167,7 +195,8 @@ class Locks:
         strip and its number. Single hairs take turns on a few strips, or thousands of them would fill the page.
         dense: how much of the page they get. It takes a real page to show single hairs, and thousands of round
         pieces leave most of it empty; strips fill it.
-        light: for web browsers, every second row and column, plain under sides and only every third single hair."""
+        light: for web browsers, every second row and column, plain under sides, thin tufts as flat ribbons and only every
+        third single hair."""
         out = [[] for _ in range(6)]
         count, single, turns, thin = 0, [], 0, 0
         broad = max(a[3][:, 5].max() for a in self.all) > 0.002
@@ -181,10 +210,12 @@ class Locks:
             grid = np.arange(m * k).reshape(m, k)
             flip = f[0, 0] != grid[0, 0]
             for columns, share in ((np.arange(h + 1), 1.0), (np.r_[np.arange(h, k), 0], 0.4))[: 2 if under and wide > (0.006 if light else 0.004) else 1]:
-                i = grid[:, columns]
+                i = grid[:, columns] if share == 1 else grid[half(m)][:, [h, (h + k) // 2, 0]]  # nobody looks at the under side
                 if light:
-                    i = i[half(m)][:, half(len(columns)) if share == 1 else [0, len(columns) // 2, -1]]
+                    i = i[half(len(i))][:, half(i.shape[1])]
                 p = v[i]
+                if light and wide < 0.0018 and i.shape[1] == 3:  # so thin that a flat ribbon will do, a little higher than its edges lay
+                    i, p = i[:, [0, 2]], p[:, [0, 2]] + 0.6 * (p[:, 1:2] - p[:, [0, 2]].mean(1, keepdims=True))
                 across = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=1), axis=2).max(0))] * dense * share
                 along = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p[:, p.shape[1] // 2], axis=0), axis=1))] * dense * share
                 g = np.arange(i.size).reshape(i.shape) + count
@@ -249,16 +280,17 @@ def on_page(sets, gap=0.0012):
 class Combed:
     """Hair painted lock by lock: long strokes that run with the lock, light where it bulges, dark at the root, under other
     locks and between the strands. ramp: a strokes.Ramp from the deepest shadow to the lightest hair. The tone of a lock is
-    a place on that ramp. deep: a Lying, or nothing."""
+    a place on that ramp. deep: a Lying, or nothing. loose: how much of a lock comes apart into strands at its sides and
+    towards its end, for a sheet in `Figure.cut`. 0 keeps every lock whole."""
 
-    def __init__(self, ramp, deep=None, strands=0.0016, clear=1.0):
-        self.ramp, self.deep, self.strands, self.clear = ramp, deep, strands, clear
+    def __init__(self, ramp, deep=None, strands=0.0016, clear=1.0, loose=0.0):
+        self.ramp, self.deep, self.strands, self.clear, self.loose = ramp, deep, strands, clear, loose
 
     def __call__(self, p, n, guide, k):
-        s, x, top, tone, own, half = k.T
+        s, x, top, tone, own, half, widest = k.T
         own = np.round(np.asarray(own, float), 2)  # one number for the whole lock: the smallest rounding error would turn the strands into noise
         lie = np.zeros(len(p)) if self.deep is None else self.deep(p)
-        place = x * np.maximum(half, 0.0008) / self.strands + 0.35 * np.sin(s * 4 + own) + own
+        place = x * np.maximum(widest, 0.0008) / self.strands + 0.35 * np.sin(s * 4 + own) + own  # towards the end the strands run together with the lock
         t = tone + 0.17 * np.clip(top, -0.5, 1) - 0.05
 
         def hairs(at, seed):  # 0 to 1 for every strand, blended into the next, and each begins and ends somewhere else
@@ -273,8 +305,19 @@ class Combed:
         open_ = getattr(guide, "own", None)
         open_ = guide(p)[1] if open_ is None else open_
         t = t - 0.20 * np.clip(1 - s / 0.18, 0, 1) - 0.24 * lie - 0.18 * np.clip(0.8 - open_, 0, 1)
-        mark = np.clip(0.5 + 0.5 * hairs(place, 5), 0, 1)
+        mark = np.clip(0.5 + 0.5 * hairs(place, 5), 0, 1) if not self.loose else self.there(place, s, x, own, widest)
         return self.ramp(t), np.zeros(len(p), np.float32), LIGHT["front"], np.c_[0.00020 * hairs(place, 5) + 0.00016 * hairs(place * 0.45, 1), mark]
+
+    def there(self, place, s, x, own, widest):
+        """Where there is hair, 0 to 1: every strand begins and ends somewhere else, those at the sides sooner, and thins out to a point."""
+        i = np.floor(place)
+        r = lambda z: np.modf(np.abs(np.sin(i * 78.233 + z * 3.7 + own * 5.3) * 24634.6345))[0]
+        out = np.clip((np.abs(x) - 1 + 0.55 * self.loose) / (0.55 * self.loose), 0, 1)  # 0 inside the lock, 1 at its sides
+        last = 1 - self.loose * (0.42 * r(1) ** 1.5 + 0.45 * out * r(2))
+        first = 0.35 * out * r(3) - 0.02
+        wide = np.clip(np.minimum((last - s) / 0.22, (s - first) / 0.12), 0, 1) * (1 - 0.45 * out * r(4))
+        far = (0.62 * wide**0.8 - np.abs(place - i - 0.5)) * self.strands  # metres to the edge of the strand
+        return np.where(widest < 0.0007, 1, edge(far, 0.00022))
 
 
 class Lying:

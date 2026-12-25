@@ -110,6 +110,8 @@
 .party-hero .edge-name, .bystander:first-child .edge-name { inset-inline-start: 0; transform: none; }
 /* A hero's name with the conditions under it. */
 .party-hero .edge-name { inline-size: max-content; max-inline-size: 20rem; white-space: normal; }
+/* From the fourth on it grows to the left, so that it never runs under the pane. */
+.party-hero:nth-child(n+4) .edge-name { inset-inline: auto 0; }
 .party-hero .edge-role { display: block; }
 .party-hero .edge-role::first-letter { text-transform: uppercase; }
 .bystander .edge-name { inset-block: calc(100% + .4rem) auto; }

@@ -115,7 +115,8 @@ characters.
 - Verb first, then the target: "Attack [Marsh orc]". When every button in a fight group aims at the same one target, the group heading names it once ("Attacks on Marsh orc") and the group is labelled by that heading for screen readers (D-200).
 - Each choice says in one plain line what it does and what it costs. The safe
   or usual choice looks like the default button; the risky one does not.
-- Each condition or effect says what it harms: "Worn: Might rolls".
+- Each condition or effect says what it harms: "Worn: Might rolls". By a hero's name on the
+  pirate play screens stands only what it is called; the Sheet says what it does.
 - Name each thing the same way on every screen.
 - A button press shows in the story as a small label ("Wren · Turn 3 ·
   Attack"), not in the big italic used for typed words.

@@ -1363,9 +1363,7 @@ class D20DR:
         if before is None:
             return
         now = ground.into(before) if ground is not None else before
-        after = bouts.set_on(bouts.seen(now, actor), [(actor, target)])
-        if shot:
-            after = bouts.shot(after, actor, target)
+        after = bouts.set_on(bouts.seen(now, actor), [(actor, target, shot)])
         if felled:
             after = bouts.killed(after, actor, target)
         changes.deltas.append(StateDelta("set", "@fight", "", after))
@@ -2778,6 +2776,7 @@ class D20DR:
                 if pending:
                     return changes, attacks, pending
                 fight_now = targets.struck_back(fight_now, changes)
+                fight_now = bouts.set_on(fight_now, changes.blows)
                 fight_now = targets.tried(fight_now, changes.tries)
                 if ground is not None:
                     fight_now = {**fight_now, "foes_done": True}
@@ -2824,7 +2823,7 @@ class D20DR:
                 )
         elif (
             phase == "before"
-            and (ground is not None or changes.struck_back or changes.tries)
+            and (ground is not None or changes.blows or changes.tries)
             and fight_now != state.get("fight")
         ):
             changes.deltas.append(StateDelta("set", "@fight", "", fight_now))
@@ -2934,7 +2933,7 @@ class D20DR:
                     continue
             strike = fight.player_attack(self.pack, changes, ally, target, dice, target_is_pc=False)
             self._blow(changes, ally, target, strike)
-            changes.blows.append((ally, target))
+            changes.blows.append((ally, target, strike.ranged))
             if ally in crew:  # whom the foes strike back at
                 if strike.damage:
                     changes.struck_back[target] = ally
@@ -3131,6 +3130,7 @@ class D20DR:
                         bout = self._bout(changes, fight_now, here, defender, foe.id, foes)
                         self._strike_back(changes, defender, foe.id, dice, ground, bout)
                         fight_now = targets.struck_back(fight_now, changes)
+                        fight_now = bouts.set_on(fight_now, changes.blows)
                     self._see(changes, ground)
                 if len(options) > 1:
                     changes.tries.append((foe.id, attack.name, worked))
@@ -3252,6 +3252,7 @@ class D20DR:
             self.pack, changes, defender, foe, dice, target_is_pc=False, close=close, bout=bout
         )
         self._blow(changes, defender, foe, free)
+        changes.blows.append((defender, foe, free.ranged))
         if free.damage:
             changes.struck_back[foe] = defender
         changes.notes.append(

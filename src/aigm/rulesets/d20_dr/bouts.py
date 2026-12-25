@@ -62,10 +62,12 @@ def killed(fight: JSON, actor: str, foe: str) -> JSON:
     return {**fight, "kills": {**kills, actor: {"foes": [*before, foe], "round": now}}}
 
 
-def set_on(fight: JSON, blows: Iterable[tuple[str, str]]) -> JSON:
-    """The fight after ``blows``: who struck, and at whom."""
+def set_on(fight: JSON, blows: Iterable[tuple[str, str, bool]]) -> JSON:
+    """The fight after ``blows``: who struck, at whom, and whether it was a shot."""
     struck, now = dict(fight.get("set_on") or {}), fight.get("round", 1)
-    for who, target in blows:
+    for who, target, flew in blows:
+        if flew:
+            fight = shot(fight, who, target)
         struck[target] = {**struck.get(target, {}), who: {"round": now, "seen": []}}
     return {**fight, "set_on": struck} if struck else fight
 

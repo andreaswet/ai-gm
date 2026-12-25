@@ -133,6 +133,16 @@ def test_a_mark_shot_at_before_is_easier_and_later_hurts_more(rs):
     assert twice.details["test"]["dr"] == 8 and twice.player_attack.damage == 5
 
 
+@pytest.mark.parametrize("phase", ["before", "after"])
+def test_a_free_shot_in_defence_counts_as_a_shot_too(rs, phase):
+    first = {"first": "foes" if phase == "before" else "pcs"}
+    state = _state(rs, weapon="Throwing stars", features=["patient shot"], fight=first)
+    wait = Action("test", "pc", {}, (Foe("foe"),))
+    _do(state, rs.resolve_attacks(wait, None, state, Script(20, 2), phase))
+    assert state["entities"]["foe"]["hp"] == 30  # it missed
+    assert _attack(rs, state, 10, 1).details["test"]["dr"] == 8
+
+
 def test_each_foe_brought_down_adds_damage_until_it_goes_quiet(rs):
     state = _state(rs, "other", "third", weapon="Club", features=["red mist"])
     for eid in ("foe", "other"):

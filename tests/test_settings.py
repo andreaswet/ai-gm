@@ -319,6 +319,17 @@ def test_a_person_may_name_the_foe_sheet_they_fight_with(pack: Path) -> None:
         load_setting_pack(pack)
 
 
+def test_a_person_may_be_a_captain(pack: Path) -> None:
+    manifest = pack / "setting.toml"
+    text = manifest.read_text() + '\n[[people]]\nid = "brin"\nname = "Brin"\n'
+    text += 'home = "alderbank"\n[people.captain]\ntemper = "bold"\nvision = "a free port"\n'
+    manifest.write_text(text + 'ambition = "free"\n')
+    assert load_setting_pack(pack).people[-1].attrs["captain"]["ship"] == 1
+    manifest.write_text(text + 'ambition = "tea"\n')
+    with pytest.raises(SettingPackError, match="ambition"):
+        load_setting_pack(pack)
+
+
 def test_a_grown_pack_skips_places_under_a_made_up_place_with_the_same_id() -> None:
     region = Entity("saltmarch", "place", {"scale": "region"})
     town = Entity("saltgate", "place", {"scale": "location", "inside": "saltmarch"})

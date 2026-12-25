@@ -451,6 +451,25 @@ description = "A stooped ferryman with tar-black hands."
 home = "east_landing"
 ```
 
+- **Captains** are people with a `[people.captain]` table (D-364). About once a
+  month of game time each does something of their own: raids, makes friends,
+  cheats, settles scores or goes under. Code rolls it, and people in their home
+  waters or in a port with a `market` pass on the news. When three or fewer are
+  left, the AI game master may invent a new one. `temper` is bold, careful,
+  greedy, honourable, sly or cruel; `ambition` is first, rich, rule, free, fame
+  or cause; `vision` says what they want their home to become. `ship` (0 to 3,
+  none to great), `crew`, `silver` and `feels` (other captains' IDs with a
+  number from -100 to 100) are optional. The Plot setting slows or stops them.
+
+```toml
+[people.captain]
+ship = 2
+temper = "honourable"
+ambition = "first"
+vision = "a safe harbour under one flag"
+feels = { a_rival = -45 }
+```
+
 - **Rarer names** are optional: a `[rarer_names]` table maps a first name
   that AI models overuse to a list of replacements. When a new person gets a
   listed first name, the game swaps it for a replacement about three times in

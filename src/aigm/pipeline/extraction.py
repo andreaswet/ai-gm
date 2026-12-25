@@ -72,6 +72,7 @@ CODE_ONLY = (
     FOE_BREAKS,
     FOE_AIM,
     "founder",
+    "captain",  # a captain with a life of their own (D-364)
     "sheet",
     "sheet_tries",
     "more_tries",

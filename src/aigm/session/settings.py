@@ -28,6 +28,7 @@ from aigm.core.worldmap import (
     parse_terrain,
     parse_world_map,
 )
+from aigm.pipeline.captains import CAPTAIN, new_captain
 from aigm.pipeline.charts import UNHEARD
 from aigm.pipeline.curses import Curse
 from aigm.pipeline.endings import Ending
@@ -1636,7 +1637,16 @@ def _person(
         errors.append(f"invalid person ID {person_id!r}")
         person_id = None
     label = person_id or f"person {index}"
-    unknown = row.keys() - {"id", "name", "label", "description", "notes", "home", FIGHTS_AS}
+    unknown = row.keys() - {
+        "id",
+        "name",
+        "label",
+        "description",
+        "notes",
+        "home",
+        FIGHTS_AS,
+        CAPTAIN,
+    }
     if unknown:
         errors.append(f"{label}: unknown fields {', '.join(sorted(unknown))}")
     attrs: dict[str, object] = {"name": _text(row.get("name"), f"{label} name", errors)}
@@ -1648,6 +1658,10 @@ def _person(
             attrs[key] = text
     if FIGHTS_AS in row:  # the ruleset checks the kind when they fight, as with a start's foe
         attrs[FIGHTS_AS] = _text(row[FIGHTS_AS], f"{label} {FIGHTS_AS}", errors)
+    if CAPTAIN in row:  # one with a life of their own (D-364)
+        attrs[CAPTAIN], why = new_captain(row[CAPTAIN])
+        if why:
+            errors.append(f"{label}: {why}")
     home = _text(row.get("home"), f"{label} home", errors)
     place = state.entities.get(home or "")
     if home is not None and (place is None or place.kind != "place"):

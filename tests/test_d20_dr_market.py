@@ -12,6 +12,8 @@ from test_d20_dr_port import _apply, _buttons, _do, _port, _press, _ship, _silve
 from test_d20_dr_voyage import SAMPLE
 
 from aigm.core import market as core_market
+from aigm.dice import Dice
+from aigm.ruleset import Action, IntentError
 from aigm.rulesets.d20_dr import market
 from aigm.rulesets.d20_dr.sheet import DAY
 from aigm.session import CampaignSession, fake_providers
@@ -117,6 +119,47 @@ def test_cargo_and_a_prizes_cargo_share_what_the_port_wants(rs):
         state = _press_convoy(rs, state, "port:sell", option)
         silver.append(state["entities"]["ann"]["coins"]["silver"])
     assert whole == f"Cargo and prize · {silver[-1] - silver[0]} silver"
+
+
+def test_one_button_buys_stores_and_goods_a_slot_at_a_time(rs):
+    state = _market(rs, silver=300)
+    buy = _buttons(rs, state)["port:buy"]
+    assert buy.label == "Buy" and buy.roll == "Stores for 6 days · 8 of 8 slots free"
+    assert buy.options[0] == ("10", "Stores, 10 days")
+    assert buy.options[-1] == ("Barley", "Barley")  # it doesn't sell the Beeswax it wants
+    assert buy.option_rolls[-1] == "30 silver · cheap" and not buy.option_lists
+    after, told = _press(rs, state, "port:buy", "Barley")
+    assert told["slip"] == [["Bought", "Barley, 1 slot"], ["Paid", "30 silver"]]
+    assert told["settled"] and _ship(after)["hold"] == {"Barley": 1} and _silver(after) == 270
+    again = _buttons(rs, after)["port:buy"]
+    assert again.option_rolls[-1] == "40 silver"  # its cheap slot is gone
+    fed, _ = _press(rs, after, "port:buy", "10")
+    assert _ship(fed)["food"] == _ship(after)["food"] + 10
+
+
+def test_a_button_for_goods_alone_or_a_few_words_why_not(rs):
+    def why(state):
+        return _buttons(rs, state)["port:goods"].reason
+
+    poor = _market(rs, silver=20)
+    assert why(poor) == "Costs 30 silver a slot"
+    poor["entities"]["isle"]["market"]["prices"] = {"Barley": 50}
+    poor["entities"]["gull"]["ship"]["crew"] = 40  # too many mouths for so little silver
+    alone = _buttons(rs, poor)["port:buy"]
+    assert (alone.label, alone.roll) == ("Buy cargo", "20 silver · cheap")
+    assert why(_market(rs, hold={"Beeswax": 8}, cargo=8)) == "Hold is full"
+    unknown = _market(rs)
+    unknown["entities"]["isle"]["market"]["prices"] = {"Beeswax": 120}
+    assert _buttons(rs, unknown)["port:buy"].label == "Take on stores"
+
+
+def test_buying_can_be_typed_too(rs):
+    state = _market(rs)
+    done = _apply(state, _do(rs, state, "buy_cargo", what="beeswax", slots=2))
+    assert _ship(done)["hold"] == {"Beeswax": 2} and _silver(done) == 1000 - 2 * 180
+    for wrong in ({"what": "Moon cheese"}, {"what": "Barley", "slots": 0}, {"what": None}):
+        with pytest.raises(IntentError):
+            rs.resolve(Action("buy_cargo", "ann", wrong), state, Dice(1))
 
 
 MARKET = """[places.market]

@@ -682,6 +682,20 @@ class D20DR:
                 },
                 *self._bribe_schema(),
                 {
+                    "description": "Buy trade goods in port at the port's price (slots: how "
+                    "many, 1 when left out). Code takes the silver.",
+                    "properties": {
+                        "kind": {"const": "buy_cargo"},
+                        "params": {
+                            "properties": {
+                                "what": {"type": "string"},
+                                "slots": {"type": "integer"},
+                                "paid": paid,
+                            },
+                        },
+                    },
+                },
+                {
                     "description": "Sell cargo in port at the port's price (what: one "
                     "of the goods, or left out for all; slots: how many, or left out for all of "
                     "it). Code pays the party.",
@@ -1019,6 +1033,7 @@ class D20DR:
             "upgrade_ship": self._upgrade_ship,
             "pay_officials": self._pay_officials,
             "stow_cargo": self._stow_cargo,
+            "buy_cargo": self._buy_cargo,
             "sell_cargo": self._sell_cargo,
             "sell_prize": self._sell_prize,
             "cannons": self._cannons,
@@ -1893,8 +1908,28 @@ class D20DR:
             raise IntentError("no one shifts cargo mid-fight")
         purse = self._purse(action, state, changes, here)
         sea = market.at(self.pack.sea or Sea(), changes, here)
+        slots, what = action.params.get("slots"), str(action.params.get("what"))
+        if type(slots) is int and slots > 0 and trade.price(sea, block, what):
+            if why := nations.refuses(changes, here, "sells nothing to"):
+                return Resolution(False, why)
         yard.stow(changes, here, block, action.params, sea, purse)
         return self._done(here, "cargo", changes)
+
+    def _buy_cargo(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+        here, block, sea = self._at_rest(action, state, changes)
+        if why := nations.refuses(changes, here, "sells nothing to"):
+            return Resolution(False, why)
+        what, slots = action.params.get("what"), action.params.get("slots", 1)
+        name = hold.find(dict.fromkeys(sea.goods, 0), str(what))
+        if name is None:
+            raise IntentError(f"trade goods with a price: {', '.join(sea.goods) or 'none'}")
+        if type(slots) is not int or slots < 1:
+            raise IntentError("slots is a whole number of 1 or more")
+        purse = self._purse(action, state, changes, here)
+        had, sea = purse.silver(), market.at(sea, changes, here)
+        yard.stow(changes, here, block, {"what": name, "slots": slots}, sea, purse)
+        got = ("Bought", f"{name}, {hold.slots(slots)}")
+        return self._paid(f"{changes.name(action.actor)} buys cargo", changes, purse, had, got)
 
     def _sell_cargo(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         here, block, sea = self._at_rest(action, state, changes)

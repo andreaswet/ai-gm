@@ -60,7 +60,7 @@ def test_sales_and_stores_wait_for_the_next_told_turn(data: Path) -> None:
     models = Models()
     session = _game(data, models)
     told = len(models.briefs())
-    for button, option in (("port:sell", "*"), ("port:stores", "10")):
+    for button, option in (("port:sell", "*"), ("port:buy", "10")):
         view = session.press_turn(button, option)
         assert view.pressed and view.result and not view.narration
         assert not session.telling_due()

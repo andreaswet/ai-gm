@@ -11,8 +11,11 @@
   many attacks they make in a turn), ``no_move`` (they can't walk on a fight board),
   ``hurts`` (dice of HP lost at the start of each of their turns in a fight, armor or not),
   ``armor`` (added to their armor tier), ``melee_dr`` (added to the DR of their attacks in
-  melee), ``fight_only`` (it ends with the fight) and ``kills`` (whoever still has it when
-  its rounds are over dies). A negative ``dr`` makes every test easier.
+  melee), ``fight_only`` (it ends with the fight), ``kills`` (whoever still has it when
+  its rounds are over dies) and ``fumble_ends`` (a natural 1 in an attack or defence by or
+  against them ends it, and gives them that condition for a round). ``does`` is what it
+  changes in a few words, for when a prayer or spell gives it. A negative ``dr``
+  makes every test easier.
 - An ``on_hit`` row on a weapon or a foe's attack: the one hit tests ``ability`` against
   ``dr`` (a creature rolls a plain d20) or suffers ``condition`` (for ``rounds``, or until
   cured) and/or extra ``damage``. ``one_in`` makes it happen only that often. ``text`` is
@@ -55,6 +58,8 @@ class Condition:
     armor: int = 0
     melee_dr: int = 0
     kills: bool = False
+    fumble_ends: str = ""
+    does: str = ""
 
 
 @dataclass(frozen=True)
@@ -106,9 +111,13 @@ def read_conditions(data: dict[str, Any]) -> dict[str, Condition]:
             fight_only=row.get("fight_only") is True,
             no_move=row.get("no_move") is True,
             kills=row.get("kills") is True,
+            does=str(row.get("does", "")),
+            fumble_ends=str(row.get("fumble_ends", "")),
             hurts=roll_of(row["hurts"], f"conditions.{name}.hurts") if "hurts" in row else None,
             **numbers,
         )
+    if wrong := [n for n, c in out.items() if c.fumble_ends and c.fumble_ends not in out]:
+        raise ValueError(f"conditions.{wrong[0]}.fumble_ends: unknown condition")
     return out
 
 

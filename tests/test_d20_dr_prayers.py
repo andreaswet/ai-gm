@@ -71,7 +71,7 @@ def test_a_prayer_with_a_dr_tests_spirit_and_can_go_unanswered(rs):
     done = _pray(rs, _state(rs), "Smite", Script(1, 9, 5), targets=["rat"])
     assert done.success and done.details["test"]["dr"] == 10
     assert done.details["test_label"] == "Smite"
-    assert done.details["slip"] == [["Spirit", "10 against DR 10"]]
+    assert done.details["slip"] == [["Spirit", "10 against DR 10"], ["Effect", "Rat loses 6 HP."]]
     assert any(d.path == "hp" and d.value == 4 for d in done.deltas)  # d8 5 + Spirit 1
     miss = _pray(rs, _state(rs), "Smite", Script(1, 3), targets=["rat"])
     assert not miss.success and "The prayer goes unanswered." in miss.details["notes"]

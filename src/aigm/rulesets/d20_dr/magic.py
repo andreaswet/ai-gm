@@ -45,9 +45,20 @@ Each relic, ritual and mishap does one thing (``effect``), with its numbers:
 - ``summon``: ``roll`` (or one) creatures of the pack's ``foe`` kind come to the caster's
   side until the next dawn. They take orders as the caster's companions and attack with
   their sheet's first attack.
+- ``wind``: in a sea fight the wind turns to blow from the side the caster asks for.
 
 ``spirit = true`` adds the caster's Spirit to ``roll``. ``target`` is ``self``, ``one``
-(the default) or ``many``.
+(the default), ``many`` (up to ``most``), ``foes`` (every foe of the fight going on) or
+``random`` (anyone here but the caster, by a roll).
+
+For a prayer or spell with a ``dr`` (D-368): ``dr_hurt`` is the DR against someone already
+hurt; ``passed`` and ``failed`` are what is true after the test when the effect comes either
+way;
+``tries`` is for how many rounds a failed one may be tried again without a new use. On a
+natural 20 ``crit`` dice hit a foe, or a ``revive`` with ``whole`` gives back every HP. On a
+natural 1 ``backlash`` dice hit the caster, or the dead rise as a foe of the kind
+``rises_as``. ``foe_condition`` is what a foe gets in place of ``condition``; ``living``
+keeps the undead out; ``within`` is how many rounds after a death a ``revive`` still works.
 """
 
 from __future__ import annotations
@@ -74,11 +85,12 @@ KINDS = (
     "raise",
     "summon",
     "supply",
+    "wind",
 )
-UNITS = {"rounds": 1, "minutes": 10, "hours": 600, "days": 14_400}
-TARGETS = ("self", "one", "many")
+UNITS = {"rounds": 1, "minutes": 10, "ten minutes": 100, "hours": 600, "days": 14_400}
+TARGETS = ("self", "one", "many", "foes", "random")
 PERIODS = ("", "night", "hour", "day")
-SELF_KINDS = ("self_harm", "forget", "learn", "raise", "summon")
+SELF_KINDS = ("self_harm", "forget", "learn", "raise", "summon", "wind")
 
 
 @dataclass(frozen=True)
@@ -109,6 +121,18 @@ class Effect:
     refill: tuple[str, ...] = ()
     again: Roll | None = None
     button: str = ""
+    most: int = 0
+    dr_hurt: int = 0
+    passed: str = ""
+    failed: str = ""
+    tries: int = 0
+    crit: Roll | None = None
+    whole: bool = False
+    backlash: Roll | None = None
+    rises_as: str = ""
+    foe_condition: str = ""
+    living: bool = False
+    within: int = 0
 
     @property
     def needs_targets(self) -> bool:
@@ -159,21 +183,25 @@ def _effect(
     refill = row.get("refill", [])
     if not isinstance(refill, list) or (row["effect"] == "supply" and not row.get("item")):
         raise ValueError(f"{where}: refill is a list of items, and supply needs an item")
-    foe = str(row.get("foe", ""))
+    foe, rises_as = str(row.get("foe", "")), str(row.get("rises_as", ""))
+    foe_condition = str(row.get("foe_condition", ""))
+    if (rises_as and rises_as not in foes) or (foe_condition and foe_condition not in conditions):
+        raise ValueError(f"{where}: rises_as is a foe kind and foe_condition a condition")
     if row["effect"] == "summon" and foe not in foes:
         raise ValueError(f"{where}: summon needs a foe kind from [foes], not {foe!r}")
     if row["effect"] == "boost" and (not abilities or "roll" not in row):
         raise ValueError(f"{where}: a boost needs abilities and a roll for how long")
     if row.get("per", "") not in PERIODS:
         raise ValueError(f"{where}.per is one of {', '.join(p for p in PERIODS if p)}")
-    numbers = {k: row.get(k, 0) for k in ("save", "amount", "dr")}
-    flags = {k: row.get(k, False) for k in ("spirit", "once", "passive", "feeds", "soaks", "close")}
+    counts = ("save", "amount", "dr", "most", "dr_hurt", "tries", "within")
+    numbers = {k: row.get(k, 0) for k in counts}
+    yes = ("spirit", "once", "passive", "feeds", "soaks", "close", "whole", "living")
+    flags = {k: row.get(k, False) for k in yes}
     if any(type(v) is not int for v in numbers.values()) or any(
         type(v) is not bool for v in flags.values()
     ):
         raise ValueError(
-            f"{where}: save, amount and dr are whole numbers; "
-            "spirit, once, passive, feeds, soaks and close are flags"
+            f"{where}: {', '.join(counts)} are whole numbers; {', '.join(yes)} are flags"
         )
     if flags["passive"] and row["effect"] != "revive":
         raise ValueError(f"{where}: only a revive relic can be passive")
@@ -195,6 +223,12 @@ def _effect(
         refill=tuple(str(r) for r in refill),
         again=roll_of(row["again"], f"{where}.again") if "again" in row else None,
         button=str(row.get("button", "")),
+        passed=str(row.get("passed", "")),
+        failed=str(row.get("failed", "")),
+        crit=roll_of(row["crit"], f"{where}.crit") if "crit" in row else None,
+        backlash=roll_of(row["backlash"], f"{where}.backlash") if "backlash" in row else None,
+        rises_as=rises_as,
+        foe_condition=foe_condition,
         **numbers,
         **flags,
     )

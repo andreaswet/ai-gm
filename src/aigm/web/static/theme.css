@@ -3057,7 +3057,7 @@ html:has(> body.web-play) { background: var(--leather-2); }
 .web-play .composer-foot .thinking { margin-inline-start: auto; }
 .web-play .single-play:not(:has(.fight-panel)) .page-scene .page-look { text-align: center; font-style: italic; font-size: .95rem; }
 .web-play .fight-order .fight-name { overflow-wrap: break-word; hyphens: auto; }
-.web-play .roll-slip :is(.dmg, .no-dmg) { white-space: nowrap; }
+.web-play .roll-slip .attack-row dd:has(.dmg, .no-dmg) { white-space: nowrap; }
 
 /* Round seven (D-200). */
 /* Results: every box is the same width, so the dice buttons line up down the story. */

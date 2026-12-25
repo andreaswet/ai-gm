@@ -58,16 +58,21 @@
       {% if found %}
       {% for label, text in turn.slip %}<div class="attack-row"><dt>{{ label }}</dt><dd>{{ text }}</dd></div>{% endfor %}
       {% elif turn.combat_test %}
+      {% set outcome %}<dt>Result</dt><dd><strong class="{{ 'hit' if turn.roll_success else 'miss' }}">{{ "Success" if turn.roll_success else "Failure" }}</strong></dd>{% endset %}
       <div class="roll-test">
+        {% if faces %}{{ outcome }}{% endif %}{# on the pirate game's play screens how it went comes first #}
         <dt>Test</dt><dd>{{ turn.combat_test[:1]|upper }}{{ turn.combat_test[1:] }}</dd>
         {% if turn.roll_odds %}<dt>Odds</dt><dd>{{ turn.roll_odds|capitalize }}</dd>{% endif %}
-        {% for label, text in turn.slip %}<dt>{{ label }}</dt><dd>{{ text }}</dd>{% endfor %}
-        <dt>Result</dt><dd><strong class="{{ 'hit' if turn.roll_success else 'miss' }}">{{ "Success" if turn.roll_success else "Failure" }}</strong></dd>
+        {% for label, text in turn.slip %}
+        <dt>{{ label }}</dt><dd>{{ text }}</dd>
+        {% endfor %}
+        {% if not faces %}{{ outcome }}{% endif %}
       </div>
       {% endif %}
       {% for attack in attacks %}
       <div class="attack-row">
         <dt>{{ attack.attacker }} → {{ attack.target }}</dt>
+        {#- no space: the names and the result share a line -#}
         <dd><strong class="{{ 'hit' if attack.hit else 'miss' }}">{{ "Hit" if attack.hit else "Miss" }}</strong> · <span class="{{ 'dmg' if attack.damage else 'no-dmg' }}">{{ attack.damage }} damage</span></dd>
       </div>
       {% endfor %}

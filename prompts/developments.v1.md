@@ -10,7 +10,7 @@ How to choose:
 - Make it matter to the heroes. All you write is preparation: they are never told of it as news, and nobody cares what a stranger did far away. So most developments touch their world within a few steps: people they know, places they use, a job or a debt they have, what they built, what they did, or an earlier deed that touched them. Put that ID in `touches`. Only the few given below may have nothing to do with them.
 - What the heroes did comes back in ways nobody expects: as help, trouble, an offer, a rumour, an heir, an imitator, a debt somebody else pays. Small kindnesses and careless words count as much as great wrongs. Don't let every consequence be revenge, and don't repeat a kind that is in the earlier deeds.
 - `leaves`: something to run into and act on. `place` is where, and `sign` is what anyone there could see or hear, in at most 25 words. Never name in it a captain they have not met, and never explain it. They can find out who and why themselves. Never claim that a price or a rule has changed, since code keeps those.
-- `comes`: a captain goes to meet the heroes in person, in a listed `place`, with a `why` in at most 25 words. It happens when the heroes are there, so never tell of the meeting. At most one in an answer, and often none: only for somebody with a real reason of their own.
+- `comes`: a captain goes to meet the heroes in person, in a listed `place`, with a `why` in at most 25 words. It happens when the heroes are there, so never tell of the meeting. When the heroes have a ship, a captain with one can also come to them `at sea`: then `wants` says whether to `fight` or to `talk`. At most one in an answer, and often none: only for somebody with a real reason of their own.
 - `rises`: an old face, listed below, now has a ship, in a way that `what` tells, and acts as a captain from now on. Rare.
 - Judge the moment. How the heroes are doing is listed below. After losses or hard days, give them room: something small, kind or odd. After a long calm, let something prepared come due. Look at who has waited longest and what is ready. Holding back is a choice too: some people never come back, and some things stay unresolved.
 
@@ -39,6 +39,7 @@ The heroes' world, by ID:
 $near
 
 Places where a sign can be left or a captain can come: $places
+$sea
 
 How they are doing:
 $mood

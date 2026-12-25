@@ -36,6 +36,7 @@ from aigm.ruleset import (
     CardVersus,
     Choice,
     ClockUnit,
+    Coming,
     CreationStep,
     Foe,
     FoeTurn,
@@ -53,6 +54,7 @@ from aigm.ruleset import (
     StateDelta,
     StoryOnly,
     UnknownTargetError,
+    Vessel,
 )
 from aigm.rulesets import mishaps, telling
 from aigm.rulesets.d20_dr import (
@@ -1988,7 +1990,7 @@ class D20DR:
         block = ships.block(changes[helm.ship], self.pack.ships) if helm is not None else None
         if block is None or not block["crew_max"]:
             return 0, 0.0, name
-        size = sum(block["crew_max"] > most for most in ships.SIZES)
+        size = ships.size_of(self.pack.ships[block["type"]])
         return size, block["crew"] / block["crew_max"], name
 
     def _under_sail(self, state: JSON) -> tuple[Sea, Changes, str, JSON]:
@@ -2003,12 +2005,39 @@ class D20DR:
     def sail(
         self, state: JSON, course: JSON, chart: Terrain, seed: int, until: int | None = None
     ) -> Passage:
+        return self.sail_to(state, course, chart, seed, until, None)
+
+    def sail_to(
+        self,
+        state: JSON,
+        course: JSON,
+        chart: Terrain,
+        seed: int,
+        until: int | None,
+        coming: Coming | None,
+    ) -> Passage:
         sea, changes, ship, block = self._under_sail(state)
         if hands.back(changes, ship):
             block[hands.ASHORE] = 0
         aboard = [eid for eid in state["scene"]["present"] if eid in changes]
         held = (sea, chart, self.pack.ships, changes, ship, block, course, seed)
-        return sailing.Voyage(*held, self.pack.rest.starving_loss).sail(until, aboard)
+        return sailing.Voyage(*held, self.pack.rest.starving_loss, coming).sail(until, aboard)
+
+    def vessel(self, state: JSON, ship: str) -> Vessel | None:
+        changes = Changes(state)
+        block = ships.block(changes[ship], self.pack.ships) if ship in changes else None
+        if block is None:
+            return None
+        mine = {changes[eid].get("own_ship") for eid in changes.ids()}
+        prizes_of = {
+            (changes[eid].get("ship") or {}).get(convoy.BRINGS) for eid in mine if eid in changes
+        }
+        manned = block["crew"] / block["crew_max"] if block["crew_max"] else 0.0
+        if block.get("sunk"):
+            return Vessel(0.0, lost="sunk")
+        if ship in mine or ship in prizes_of:
+            return Vessel(0.0, lost="taken")
+        return Vessel(min(1.0, manned), beaten=bool(block.get("broken")))
 
     def forecast(
         self, state: JSON, course: JSON, chart: Terrain, seed: int

@@ -1263,6 +1263,50 @@ class Pets(Protocol):
 
 
 @dataclass(frozen=True)
+class Coming:
+    """Somebody with a ship of their own who meets the party at sea (D-374)."""
+
+    text: str
+    """Who and why, for the GM."""
+    size: int
+    """The size of their ship, 1 to 3, as :meth:`Reckoned.reckoned` counts it."""
+    manned: float
+    """How well it is manned, from 0 to 1."""
+    fights: bool
+    """Whether they hunt the party, or only come up with it to talk."""
+    ship: str | None = None
+    """The place ID of the ship they had when last met, or ``None``."""
+
+
+@dataclass(frozen=True)
+class Vessel:
+    """What has become of a ship met at sea, once the party is done with it (D-374)."""
+
+    manned: float
+    """How well it is manned, from 0 to 1."""
+    beaten: bool = False
+    """Whether its crew has given up."""
+    lost: str = ""
+    """``sunk``, ``taken`` (by the party) or empty."""
+
+
+@runtime_checkable
+class CaptainShips(Protocol):
+    """Optional: captains of the campaign can be met at sea in ships of their own (D-374). For
+    rules that are also :class:`Sails`."""
+
+    def sail_to(self, state: JSON, course: JSON, chart: Terrain, seed: int, until: int | None,
+                coming: Coming) -> Passage:  # fmt: skip
+        """:meth:`Sails.sail`, on which ``coming`` is what the party meets on the first day
+        that has room for it. The resolution's ``came`` is then their ship's place ID."""
+        ...
+
+    def vessel(self, state: JSON, ship: str) -> Vessel | None:
+        """That ship now, or ``None`` when there is no such ship."""
+        ...
+
+
+@dataclass(frozen=True)
 class ShipHold:
     """What another ship carries, as far as the GM needs it (D-264, D-268)."""
 

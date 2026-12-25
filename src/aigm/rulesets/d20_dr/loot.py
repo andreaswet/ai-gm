@@ -70,6 +70,10 @@ class Kind:
     """The trade goods it may carry; empty for all of them."""
 
 
+PIRATE = "pirate"
+"""The kind of prize a captain's own ship is, when the pack has it (D-374)."""
+
+
 def _tenths(value: object, where: str) -> int:
     tenths = round(value * 10) if type(value) in (int, float) else -1  # type: ignore[operator]
     if not 0 <= tenths <= 1000 or tenths != value * 10:  # type: ignore[operator]

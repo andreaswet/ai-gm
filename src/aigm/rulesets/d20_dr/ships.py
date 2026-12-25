@@ -225,6 +225,22 @@ def new_block(kind: ShipType) -> JSON:
     return block
 
 
+def size_of(kind: ShipType) -> int:
+    """0 for a mere boat, to 3 for a great ship."""
+    return sum(kind.crew_max > most for most in SIZES)
+
+
+def of_size(types: Mapping[str, ShipType], size: int) -> list[str]:
+    """The types a captain with a ship of ``size`` may have, or the nearest there are: ships
+    that sail, of no unearthly kind. The dearest are a crown's, never one captain's own."""
+    fit = [t for t in types.values() if t.crew_max and t.wind != "none" and not t.traits]
+    fit = [t for t in fit if t.cargo] or fit
+    near = min((abs(size_of(t) - size) for t in fit), default=0)
+    fit = [t for t in fit if abs(size_of(t) - size) == near]
+    cheapest = min((t.price for t in fit if t.price), default=0)
+    return sorted(t.id for t in fit if not cheapest or 0 < t.price <= 2 * cheapest)
+
+
 def block(place: JSON, types: Mapping[str, ShipType]) -> JSON | None:
     """A ship place's whole block: what the place holds over its type's numbers."""
     held = place.get("ship")

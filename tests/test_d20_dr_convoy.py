@@ -325,5 +325,5 @@ def test_the_hands_on_the_prize_eat_and_share_like_the_rest(rs):
     assert done.details["slip"] == [["Shared", "200 silver to the crew"]]
     alone = _in_port(rs, _brought(rs, {"food": 0, "water": 0, "rum": 0}))
     alone["entities"]["gull"]["ship"] |= {"brings": None, "crew": 20}
-    asked = _button(rs, alone, "port:stores"), _button(rs, state, "port:stores")
+    asked = _button(rs, alone, "port:buy"), _button(rs, state, "port:buy")
     assert asked[0].option_rolls == asked[1].option_rolls != ()

@@ -81,6 +81,20 @@ def sell(sea: Sea, block: JSON, what: object, slots: object, purse: Purse) -> st
     return f"{next(iter(stock))}, {sold}" if len(stock) == 1 else sold
 
 
+def on_sale(sea: Sea, block: JSON) -> dict[str, tuple[int, bool]]:
+    """What a slot of each goods costs that this port has on open sale, and whether it still has
+    it cheap: the cheapest for their kind first. What it pays well for it doesn't sell."""
+    have = {what: percent for what, percent in sea.market.percent.items() if percent <= 100}
+    found = {
+        what: (
+            worth(sea, block, what, 1, buying=True),
+            percent < 100 and sea.market.left.get(what, 0) > 0,
+        )
+        for what, percent in have.items()
+    }
+    return dict(sorted(found.items(), key=lambda row: row[1][0]))
+
+
 def buy(sea: Sea, block: JSON, what: str, slots: int, purse: Purse, port: bool) -> None:
     """Goods with a price come aboard only against silver, never for less than they would sell
     for here."""

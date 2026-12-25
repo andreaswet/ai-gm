@@ -2332,6 +2332,7 @@ details[open] > summary.group-head::after { content: "–"; }
 .look-choose { display: grid; place-items: center; min-block-size: 2.75rem; }
 /* A whole figure as a small picture shows its head; browsers without the box show the top. */
 img.look-face { object-fit: cover; object-position: 50% 0; object-view-box: inset(1% 26% 65% 26%); background: var(--look-tile); }
+.look-fold > summary { display: flex; align-items: center; min-block-size: 2.75rem; cursor: pointer; }
 .look-list { display: grid; gap: var(--space-3); padding: 0; list-style: none; }
 .look-list li { display: grid; grid-template-columns: 4rem minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); }
 /* A picture from the rules pack (D-121) stands in for the initial; creator.js drops one that fails. */

@@ -51,6 +51,7 @@
   </section>
   <section class="campaign-section flow" aria-labelledby="looks-heading">
     <h2 id="looks-heading">Figures for new characters</h2>
+    {% if look_done %}<p role="status">{{ look_done }}</p>{% endif %}
     <form method="post" enctype="multipart/form-data" action="{{ url_for('upload_look').path }}">
       {% if upload_errors and upload_kind == "look" %}<p role="alert" class="notice" tabindex="-1" autofocus>{{ upload_errors[0] }}</p>{% endif %}
       <input type="hidden" name="csrf" value="{{ session.csrf }}">
@@ -67,7 +68,7 @@
     </form>
     {% if looks %}
       <h3>In the library</h3>
-      {% if looks|length > 8 %}<details><summary>Show all ({{ looks|length }})</summary>{% endif %}
+      {% if looks|length > 8 %}<details class="look-fold"{% if look_done %} open{% endif %}><summary>Show all ({{ looks|length }})</summary>{% endif %}
       <ul class="look-list">
         {% for look in looks %}
           <li>

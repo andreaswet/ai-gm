@@ -153,6 +153,7 @@ Field = Annotated[str, Form()]
 SETTING_FORM_LIMIT = SETTING_UPLOAD_LIMIT + 64 * 1024  # Multipart framing and CSRF field.
 PORTRAIT_FORM_LIMIT = PORTRAIT_LIMIT + 64 * 1024
 LOOK_FIELDS = ("csrf", "ruleset", "words", "group")
+LOOK_DONE = {"added": "Figure added.", "removed": "Figure removed."}
 LOOK_FILTERS_FROM = 9
 """Looks in the library before the picker offers filters (D-358)."""
 DEVNOTE_FORM_LIMIT = PICTURE_LIMIT + 64 * 1024
@@ -371,6 +372,7 @@ def create_app(
             upload_kind=upload_kind,
             looks=list_looks(data_dir),
             look_typed=look_typed or {},
+            look_done=LOOK_DONE.get(request.query_params.get("figure", "")),
             games=games(),
             status_code=status_code,
         )
@@ -499,7 +501,7 @@ def create_app(
             except OSError:
                 LOG.exception("Could not save a look")
                 return refuse("Could not save the look.", 500)
-            location = request.url_for("admin").path + "#looks-heading"
+            location = request.url_for("admin").path + "?figure=added#looks-heading"
             return RedirectResponse(location, status_code=303)
 
         form = await upload_form(request, PORTRAIT_FORM_LIMIT, max_fields=4)
@@ -521,7 +523,7 @@ def create_app(
     def delete_look(request: Request, look: Field = "", csrf: Field = "") -> Response:
         verify_form(request, csrf)
         remove_look(data_dir, look)
-        location = request.url_for("admin").path + "#looks-heading"
+        location = request.url_for("admin").path + "?figure=removed#looks-heading"
         return RedirectResponse(location, status_code=303)
 
     @app.post("/campaigns")

@@ -3606,5 +3606,6 @@ def test_a_look_from_the_library_outlives_its_campaign(client: TestClient, tmp_p
     assert client.get(f"/looks/{look}/picture").content.startswith(png)
     client.post("/campaigns", data={**form, "name": "two"})
     assert "Figure 1: Red coat" in client.get("/campaigns/two/create/player?step=library_look").text
-    client.post("/looks/remove", data={"csrf": token, "look": look})
+    gone = client.post("/looks/remove", data={"csrf": token, "look": look})
+    assert "Figure removed." in gone.text
     assert client.get(f"/looks/{look}/picture").status_code == 404

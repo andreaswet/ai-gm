@@ -2303,14 +2303,16 @@ class D20DR:
             changes.notes.append("The sea fight is over.")
 
     def _newcomers(self, state: JSON, changes: Changes) -> None:
-        """Whoever a failed prayer raised joins the fight going on, against the party."""
+        """Whoever a failed prayer raised joins the fight going on, against the party. With no
+        fight, one starts: the risen strike first, before the party's next turn."""
         fight_now = state.get("fight")
         up = [
             e
             for e in changes.ids()
             if e not in state["entities"] and changes[e].get(casting.RISEN_FROM)
         ]
-        if up and fight_now:
+        if up:
+            fight_now = fight_now or {"first": "foes", "round": 1}
             foes = [*(fight_now.get("foes") or ()), *up]
             changes.deltas.append(StateDelta("set", "@fight", "", {**fight_now, "foes": foes}))
 

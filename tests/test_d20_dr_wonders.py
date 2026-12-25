@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+from dataclasses import replace
 
 import pytest
 from test_d20_dr_seafight import SAMPLE, Script, _alongside
@@ -10,8 +11,8 @@ from test_d20_dr_seafight import _state as _at_sea
 
 from aigm.dice import Dice
 from aigm.ruleset import Action, Foe, IntentError, Pick, RulesPackError
-from aigm.rulesets.d20_dr import D20DR, with_rules_pack
-from aigm.rulesets.d20_dr.sheet import HOUR, MINUTE
+from aigm.rulesets.d20_dr import D20DR, casting, with_rules_pack
+from aigm.rulesets.d20_dr.sheet import HOUR, MINUTE, Changes
 
 ROWS = """
 [conditions.ridden]
@@ -208,6 +209,34 @@ def test_the_dead_come_back_whole_or_as_a_foe(rs):
     assert "Bo gets up as a foe and attacks" in done.summary
     with pytest.raises(IntentError, match="walks"):
         _do(rs, state, "Get up", targets=["bo"])
+
+
+def test_the_risen_start_a_fight_when_there_is_none(rs):
+    state = _state(rs, fighting=False)
+    state["entities"]["bo"].update(dead=True, hp=0, died_at=0)
+    _do(rs, state, "Get up", 1, targets=["bo"])
+    (up,) = set(state["entities"]) - {"ann", "bo", "rat"}
+    assert state["fight"]["foes"] == [up]
+    wait = Action("freeform", "ann", {})
+    after = rs.resolve_attacks(wait, None, state, Dice(1), "after")
+    assert not after.foe_attacks  # the prayer was the party's turn
+    state["fight"] = next(d.value for d in after.deltas if d.target == "@fight")
+    (blow,) = rs.resolve_attacks(wait, None, state, Dice(1), "before").foe_attacks
+    assert (blow.attacker, blow.target) == ("The risen Bo", "Ann")
+
+
+@pytest.mark.parametrize("target", ["random", "foes"])
+def test_magic_for_the_living_passes_over_the_undead(rs, target):
+    doze = replace(rs.pack.magic.spells["Doze"][0], target=target)
+    changes = Changes(_state(rs))
+    changes["rat"]["name"] = "Skeleton"
+    changes.foes = ["rat"]
+    here = {"ann", "bo", "rat"}
+    if target == "random":
+        assert casting._targets(doze, "ann", {}, changes, here) == ["bo"]
+        here.remove("bo")
+    with pytest.raises(IntentError, match="only on the living"):
+        casting._targets(doze, "ann", {}, changes, here)
 
 
 def test_the_long_dead_stay_dead(rs):

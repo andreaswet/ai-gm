@@ -92,12 +92,12 @@ def _targets(
     if effect.target == "foes":
         if not changes.foes:
             raise IntentError(f"{effect.name} is for a fight, and there are no foes here")
-        return list(changes.foes)
+        return _suited(effect, changes, changes.foes)
     if effect.target == "random":  # who it is gets rolled when it works
         others = [e for e in sorted(here - {caster}) if _creature(changes[e])]
         if not others:
             raise IntentError(f"there is no one else here for {effect.name}")
-        return others
+        return _suited(effect, changes, others)
     raw = named(params)
     if not raw or any(t not in here for t in raw):
         raise IntentError("name the target(s) here (targets)")
@@ -108,7 +108,8 @@ def _targets(
     if effect.most and len(raw) > effect.most:
         raise IntentError(f"{effect.name} reaches {effect.most} at most")
     for target in raw:
-        _suits(effect, changes, str(target))
+        if why := _unsuited(effect, changes, str(target)):
+            raise IntentError(why)
     return [str(t) for t in raw]
 
 
@@ -116,18 +117,29 @@ def _creature(char: JSON) -> bool:
     return char.get("kind") == "character" and not sheet.is_dead(char)
 
 
-def _suits(effect: Effect, changes: Changes, target: str) -> None:
-    """Refuse, before anything is spent, a target the effect can't work on."""
+def _suited(effect: Effect, changes: Changes, targets: list[str]) -> list[str]:
+    """Those of a group the effect can work on. Refused, before anything is spent, when
+    there is nobody among them."""
+    why = {t: _unsuited(effect, changes, t) for t in targets}
+    fit = [t for t in targets if not why[t]]
+    if not fit:
+        raise IntentError(why[targets[0]])
+    return fit
+
+
+def _unsuited(effect: Effect, changes: Changes, target: str) -> str:
+    """Why the effect can't work on them, or an empty text."""
     char, name = changes[target], changes.name(target)
     if effect.living and (defeat.undead(char) or not _creature(char)):
-        raise IntentError(f"{effect.name} works only on the living, and {name} isn't")
+        return f"{effect.name} works only on the living, and {name} isn't"
     if effect.effect != "revive" or not sheet.is_dead(char):
-        return
+        return ""
     died = char.get("died_at")
     if effect.within and type(died) is int and changes.clock - died > effect.within:
-        raise IntentError(f"{name} died too long ago for {effect.name}")
+        return f"{name} died too long ago for {effect.name}"
     if any(changes[e].get(RISEN_FROM) == target for e in changes.ids()):
-        raise IntentError(f"{name}'s body got up and walks")
+        return f"{name}'s body got up and walks"
+    return ""
 
 
 RISEN_FROM = "risen_from"

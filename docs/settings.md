@@ -351,7 +351,7 @@ always = true
   their kin with these weights; kin a place doesn't list keep the rules pack's
   weight, and a weight of 0 rules one out (D-068).
 - **Items** are optional on a place: a table of item names and counts, coins
-  included, such as `items = { Chainmail = 1, silver = 12 }`. They lie there
+  included, such as `items = { Chainmail = 1, silver = 12 }`. A name has at most 6 words. They lie there
   from the start, kept by code like a dropped item (D-087): the party can pick
   up what is listed and nothing else (issue #569). An amount may be dice, as in
   `silver = "3d6 x 100"`, rolled once when the campaign begins (D-338). Put the worth of a

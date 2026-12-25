@@ -1881,6 +1881,9 @@ def _amounts(value: object, label: str, errors: list[str]) -> JSON | None:
             f"{label} needs a whole-number count of 1 or more, or dice like 3d6 x 100, by item name"
         )
         return None
+    if long := [k for k in counts if len(k.split()) > NAME_LIMIT]:  # nobody could pick it up
+        errors.append(f"{label}: {long[0]!r} must be at most {NAME_LIMIT} words")
+        return None
     return {" ".join(k.split()): n for k, n in counts.items()}
 
 

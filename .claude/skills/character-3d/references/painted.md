@@ -1,0 +1,89 @@
+# The high-detail painted way
+
+Andreas approved this way of building on 24 December 2026 ("Yes, use it"), for every new character of a setting whose look is *true shapes, painted surfaces, real light* (D-320, D-322). The pirate captain in `characters/captain/` is its example: copy from him. The older way with drawn folds and a cel shader stays for settings that ask for it (see `painting.md`).
+
+## What is different
+
+| | Older way | Painted way |
+|---|---|---|
+| Light | Partly drawn into the surface | Only from the shapes: `fig.lit = "real"` |
+| Colour | One flat tone per material | Brush strokes in a ramp of close tones: `strokes.Painted` |
+| Close up | Colour only | Weave, seams, cracks, old brass, pores: `wear.py` as `grain` |
+| Triangles | 30,000 | up to 500,000 on a desktop, and a light copy for browsers from the same recipe |
+| Texture pages | One | Up to four: cloth, skin, hair, gear (`sheet=`) |
+| Eyes, hair | Fixed to the head | Eyeballs and loose hair have their own bones |
+
+## Order of work
+
+1. **Body and head from the pictures.** `human.Human` with `traced=`, then `portrait` and `likeness` for the face: the front picture gives the pattern of the skin, the side picture the profile, `sculpt` carves what a picture shows as folds.
+2. **Clothes from the skin outward, each over the finished one below it.** `drape.drape()` lets heavy cloth fall over what is under it. Folds that the artist drew are carved with `sculpt.Relief`.
+3. **Shape first, in plain grey.** Judge it with `compare.py` before painting. No paint hides a wrong shape.
+4. **Ramps from the picture.** Five tones per material, dark to light, read off the sheet. `compare.py` prints what each one would have to be multiplied with.
+5. **Brushwork, then wear.** Strokes lead. Weave, seams and wear stay quiet, and must melt into the colour at three metres.
+6. **Hair last**, in broad locks. See below.
+7. **Full build, light copy, checks, critic** (D-326: whoever builds it never decides that it is finished).
+
+## Compare fairly
+
+- **The picture is lit from the artist's side in every view.** Turn the light with the camera, or backs look too dark and blue and the paint is wrongly corrected.
+- **One picture decides.** When a body sheet and a head sheet disagree, one gives the tone and the other the pattern. Never average them.
+- **Look at the whole head in the picture's own size**, front and side, beside the model. Most faults of the captain's face showed there first, not in the large close-ups.
+- **Trace on a grid** of ten picture points, enlarged six times. Lines traced from memory were always too straight.
+
+## Hair that isn't leaves, wires or noodles
+
+| Look | Cause | Do |
+|---|---|---|
+| Noodles, ropes | Six or more thin locks of the same width on each broad one | At most four, 0.28 to 0.60 as wide as the broad one, and flat (`flat=0.18`) |
+| A curtain | Every lock lies on the head | Trace how far each stands off in the front picture too: up to 4 cm |
+| Locks over the scarf or hat | Roots drawn above the edge of the cloth | Push every root above that edge under the skin |
+| Gaps at the back | One layer | A second, darker layer 4 mm deeper, a little to the side |
+| Stony grain | The number of a lock is read a tiny bit wrong at each point, and a random tone hangs on it | Round it (`Combed` does) |
+
+Each lock is an S that begins under the cloth and ends in a point that turns outward. Behind, eight to twelve of them. The artist's strands are painted on (`Combed`), not modelled.
+
+## Cloth that is there but should not touch
+
+Heavy cloth falls on *everything* it is given. A shirt that is later cut open must be handed over cut open: the captain's coat grew horns on both shoulders because it lay on a piece of shirt that nobody could see.
+
+- `apart` (how far cloth keeps from itself) 4 to 5 mm. At 9 mm wool crumples like paper.
+- Iron the armpits (`ironed`) after the fall: so much cloth meets there that it cuts into itself.
+- Give sleeves 7 to 10 % more length and width than the arm. The rest becomes folds at the elbow.
+
+## Swinging parts
+
+`rig.Loose(parent, tails, high, soft)` hangs hair on the nearest of a few chains, two links each. Eyeballs: `human.eyes(..., turning=True)`. `report["loose"]` names every bone that swings, so that moves know what to leave alone. The collar follows an arm only by a third (`Follow.firm(0.35)`), or it stretches when the arm goes up.
+
+## Faults that only show in movement
+
+A figure at rest hides all of these. Look at them in `hit`, `run` and `die`, from behind and from below (`look.py OUT.jpg MODEL.glb 180:1.1:0.6:5:hit:0.24 30:1.45:0.4:5:hit:0.24`), before the full build.
+
+| Look | Cause | Do |
+|---|---|---|
+| Dark band where the upper coat meets the skirts | The upper part goes with the spine, the skirts with the hips, and the hidden strip between them is painted dark | Sew it on: `Follow(..., sewn=("Hips", how much))` for the upper part, and `held=` for the curtain, a little further down than the upper part reaches |
+| Shirt or sash comes through the coat when he turns | Each layer goes with the bones nearest to it, so they part at the waist | One rule for all layers: the captain's `belted` holds coat, shirt and sash to the hips in the same measure |
+| The seam is closed in the full copy, notched in the light one | One large face reaches from the held strip into the swinging part and pulls its edge along | `firm=` in `sheet_of_cloth`: rows of its own for the part that is held. Tuck the hidden edge a few millimetres in |
+| Dark hole under the beard when the mouth opens | The chin moves, the beard doesn't | `morphs=human.carried(me, v)`. A moustache follows the upper lip only: `above=` its height |
+| Sleeves and armpits crease like paper | Six times finer cloth shares each bend over a sixth of the distance | The rig shares it further by itself when `fig.fine` is 2 or more |
+| Sky seen through a hat or collar | Two parts that only meet in the front view | Let the inner part run on into the outer one all round |
+| A frayed edge from the side | A hem cut out of cloth that lies in small waves | `ironed` along the line before `clipped` |
+
+## The light copy for browsers
+
+`build.py RECIPE PICS OUT/NAME/light --light` builds the same character with a fifth of the triangles and pages of 1024. Nothing in a recipe has to change. Look at it at playing distance beside the full one: nobody should be able to tell them apart there. Look at it close up too: thinning once ate a hole into the captain's chest. And look at it in `run` from behind: large faces show faults that the full copy hides.
+
+## What it costs
+
+Measured on the captain in Godot 4.6.3, Compatibility renderer. Nobody has measured the speed on a real graphics card yet.
+
+| | Full | Light copy | Older way, for comparison |
+|---|---|---|---|
+| Triangles close up | 462,200 | 95,500 | 30,000 |
+| File | 169 MB | 24 MB | 6 to 9 MB |
+| Texture memory | 321 MB | 52 MB | about 30 MB |
+| Draws for each figure, without weapon | 4, and 4 for its shadow | the same | 1, and 1 for its shadow |
+| Twenty of them at 14 m, triangles with shadows | 10.7 million | 4.3 million | 1.8 million |
+| Twenty of them at 27 m | 5.3 million | 2.0 million | 0.8 million |
+| Building it on four cores | 15 to 25 minutes | 4 to 6 minutes | 1 to 3 minutes |
+
+D-236 allows a whole fight 3 million triangles in a browser. So the light copy fits at the usual distance, but twenty *different* figures of this kind up close would not. Give ordinary enemies one body with other clothes and colours, and leave the full way to those who are seen close up.

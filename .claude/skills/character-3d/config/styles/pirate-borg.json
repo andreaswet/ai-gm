@@ -1,7 +1,0 @@
-{
-  "name": "Pirate Borg: grim ink and bile",
-  "picture_style": "grim woodcut-like painting, hard black shadows covering half of every form, washed-out colour with one sickly accent, thick uneven ink contours, wet and dirty surfaces",
-  "shader": {"light_edge": 0.66, "shade_edge": 0.62, "half_tone": 0.15, "softness": 0.004, "crease": 0.45, "shadow_tint": [0.20, 0.19, 0.24], "fill": 0.05, "rim": 0.22, "gloss": 0.75, "outline": 0.0035, "fade": 0.45},
-  "light": {"sun_colour": [0.93, 0.98, 0.90], "background": [0.36, 0.39, 0.37]},
-  "weapons": {"steel": "#8d8f8a", "steel_dark": "#4e4f4c", "gold": "#8a6a35", "leather": "#2f2320", "wood": "#4a3a2c", "string": "#b8ab90", "fletch": "#3d3d38", "cord": "#6d6147"}
-}

@@ -35,10 +35,16 @@ func _initialize() -> void:
 			var lacks := all.keys().filter(func(x): return x not in sets[a])
 			if lacks:
 				keeps[a] = lacks
-		var data := RenderingServer.mesh_get_surface(mesh.mesh.get_rid(), 0)
-		var levels := [data["index_count"] / 3]
-		for l in data.get("lods", []):
-			levels.append(l["index_data"].size() / (6 if data["vertex_count"] < 65536 else 12))
+		var parts := []  # triangles near to far, for each material
+		for k in mesh.mesh.get_surface_count():
+			var data := RenderingServer.mesh_get_surface(mesh.mesh.get_rid(), k)
+			var steps := [data["index_count"] / 3]
+			for l in data.get("lods", []):
+				steps.append(l["index_data"].size() / (6 if data["vertex_count"] < 65536 else 12))
+			parts.append(steps)
+		var levels := []
+		for i in parts.map(func(x): return x.size()).max():
+			levels.append(parts.reduce(func(sum, x): return sum + x[min(i, x.size() - 1)], 0))
 		out[n] = {"bones": sk.get_bone_count(), "missing": missing, "moves": ap.get_animation_list(), "loops": loops, "keeps": keeps, "looks": all.keys().filter(func(x): return x.ends_with(" %d" % Animation.TYPE_BLEND_SHAPE)).size(), "meshes": s.find_children("*", "MeshInstance3D", true, false).size(), "surfaces": mesh.mesh.get_surface_count(), "face_shapes": mesh.mesh.get_blend_shape_count(), "grips": s.find_child("RightHeld", true, false) != null and s.find_child("LeftHeld", true, false) != null, "capsule": [s.get_node("Body/Shape").shape.radius, s.get_node("Body/Shape").shape.height], "levels": levels, "texture": mesh.get_surface_override_material(0).get_shader_parameter("colour_map").get_class()}
 		s.free()
 	# a full fight: twenty figures, each playing its own move, seen by the fight camera

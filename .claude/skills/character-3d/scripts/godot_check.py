@@ -38,12 +38,23 @@ def main(paths, style):
             raise SystemExit("Godot gave no report:\n" + r.stdout[-1500:] + r.stderr[-1500:])
         out = json.loads(line[0][7:])
     ok = not errors
+    budget = json.load(open(os.path.join(HERE, "..", "config", "budgets.json")))
+    size = {n: json.load(open(os.path.splitext(p)[0] + ".json")).get("size", "plain") for n, p in zip(names, paths)}
     for e in errors[:8]:
         print("  import:", e)
     for n in names:
         q = out[n]
         lacks, still = MOVES - set(q["moves"]), LOOPS - set(q["loops"])
-        good = not q["missing"] and not lacks and not still and q["meshes"] == 1 and q["surfaces"] == 1 and q["grips"] and not q["keeps"] and q["looks"] == q["face_shapes"]
+        good = (
+            not q["missing"]
+            and not lacks
+            and not still
+            and q["meshes"] == 1
+            and q["surfaces"] <= {**budget, **budget.get(size[n], {})}["materials"]
+            and q["grips"]
+            and not q["keeps"]
+            and q["looks"] == q["face_shapes"]
+        )
         ok &= good
         print(
             f"{n}: {'ok' if good else 'NOT OK'}, {q['bones']} bones, {len(q['moves'])} moves, {q['face_shapes']} face shapes, triangles near to far {q['levels']}, click shape {q['capsule']}, {q['texture']}, missing {q['missing']} {sorted(lacks)}; not looping: {sorted(still)}; keeps from the move before: {q['keeps']}"

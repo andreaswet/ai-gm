@@ -13,3 +13,33 @@ renderer/rendering_method.mobile="gl_compatibility"
 lights_and_shadows/directional_shadow/size=4096
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=2
 anti_aliasing/quality/msaa_3d=2
+
+[shader_globals]
+light_sky={
+"type": "vec3",
+"value": Vector3(0.3, 0.35, 0.45)
+}
+light_ground={
+"type": "vec3",
+"value": Vector3(0.2, 0.17, 0.13)
+}
+light_haze={
+"type": "vec4",
+"value": Vector4(0.5, 0.6, 0.7, 0)
+}
+light_glow={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+light_below={
+"type": "vec3",
+"value": Vector3(0.1, 0.1, 0.1)
+}
+light_sun={
+"type": "vec4",
+"value": Vector4(0, 1, 0, 0)
+}
+light_grade={
+"type": "vec4",
+"value": Vector4(1, 1, 1, 1)
+}

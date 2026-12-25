@@ -17,12 +17,18 @@ static func apply(n: Node, style: Dictionary) -> void:
 			if not (src is BaseMaterial3D):
 				continue
 			var mat := ShaderMaterial.new()
-			mat.shader = load("res://toon.gdshader")
+			mat.shader = load("res://%s.gdshader" % style.get("shading", "toon"))
 			mat.set_shader_parameter("colour_map", src.albedo_texture)
 			mat.set_shader_parameter("normal_map", src.normal_texture)
 			mat.set_shader_parameter("surface_map", src.orm_texture if src is ORMMaterial3D else (src.roughness_texture if src.roughness_texture else src.ao_texture))
+			if style.get("shading") == "painted":  # the game's own shader: it reads all of the third picture, and the mesh has no colours
+				var own := {"relief": 1.0, "roughness": 1.0, "metal": 1.0, "corners": 0.0, "skin": 0.5 * float(src.resource_name.ends_with("_skin"))}
+				for k in own:
+					mat.set_shader_parameter(k, own[k])
 			for k in style:
-				if k == "outline":
+				if k == "shading":
+					continue
+				elif k == "outline":
 					if style[k] > 0.0:
 						var o := ShaderMaterial.new()
 						o.shader = load("res://outline.gdshader")

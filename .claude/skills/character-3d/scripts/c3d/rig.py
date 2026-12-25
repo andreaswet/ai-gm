@@ -2,6 +2,8 @@
 
 import numpy as np
 
+from .shapes import normals
+
 PEOPLE = {  # our bone -> the MakeHuman joint where it starts
     "Hips": "spine05",
     "Spine": "spine04",
@@ -57,8 +59,11 @@ def unit(a):
     return a / np.maximum(np.linalg.norm(a, axis=-1, keepdims=True), 1e-9)
 
 
-def swinging(bones, points, parent, hang, quick, tail=False, cloth=None):
-    """A loose chain. hang: 1 hangs like cloth, 0 keeps its angle to the body. quick: how fast it follows."""
+def swinging(bones, points, parent, hang, quick, tail=False, cloth=None, stray=(26, 48), room=0.0, damp=1.2):
+    """A loose chain. hang: 1 hangs like cloth, 0 keeps its angle to the body. quick: how fast it follows.
+    stray: how many degrees the first and the last link may leave the way they hang.
+    damp: how soon it comes to rest, 1.2 for most cloth, less for heavy cloth that swings on.
+    room: keep up to this much more distance from a limb than its thickness, as far as the cloth had it at rest."""
     points = np.array(points, float)
     lens = np.linalg.norm(np.diff(points, axis=0), axis=1)
     return dict(
@@ -70,9 +75,10 @@ def swinging(bones, points, parent, hang, quick, tail=False, cloth=None):
         lens=lens,
         tail=tail,
         cloth=cloth,
-        drag=np.exp(-1.2 * np.sqrt(quick)),
+        room=room,
+        drag=np.exp(-damp * np.sqrt(quick)),
         grip=np.linspace(1.6, 0.8, len(lens)),
-        stray=np.linspace(26, 48, len(lens)),
+        stray=np.linspace(*stray, len(lens)),
     )
 
 
@@ -87,15 +93,51 @@ def mirrored(half):
     return out
 
 
+def spread(w, f, rounds):
+    """Mix values with those of the points next to them along a surface."""
+    k = f.shape[1]
+    e = np.concatenate([f[:, [i, (i + 1) % k]] for i in range(k)])
+    e = np.concatenate([e, e[:, ::-1], np.repeat(np.arange(len(w)), 2).reshape(-1, 2)])
+    many = np.bincount(e[:, 0], minlength=len(w))
+    for _ in range(rounds):
+        w = np.stack([np.bincount(e[:, 0], q[e[:, 1]], len(w)) / many for q in w.T], 1)
+    return w
+
+
 class Follow:
     """Cloth that moves with chosen points of the body: Follow(points of the cloth, their body points).
 
     Loose sleeves on a broad body lie close to the trunk. By nearness alone they would stick to it and
     tear when the arm lifts, so skin_cloth passes on which body point each point came from.
+    arms: how much of an arm's pull reaches it, 1 for a sleeve, less for a collar that has to stay at the neck.
+    out: the way the cloth faces at these points. Where a sleeve touches the trunk, the two face each
+    other, and that keeps them apart.
+    sewn: (bone, 0 to 1 for each of the points): where it is sewn to something that hangs on one bone, such as the
+    skirts of a coat, it goes with that bone, or the seam opens when he bends.
     """
 
-    def __init__(self, points, body):
-        self.points, self.body = np.asarray(points, float), np.asarray(body)
+    def __init__(self, points, body, out=None, arms=1.0, sewn=None):
+        self.points, self.body, self.out, self.arms, self.sewn = np.asarray(points, float), np.asarray(body), out, arms, sewn
+
+    def firm(self, arms):
+        return Follow(self.points, self.body, self.out, arms, self.sewn)
+
+
+class Loose:
+    """Hair or cloth that is fixed to one bone and swings with the nearest of a few tails where it hangs free:
+    below the height `high`, and fully so once it is `soft` lower."""
+
+    def __init__(self, parent, tails, high, soft):
+        self.parent, self.tails, self.high, self.soft = parent, tails, high, soft
+
+    def free(self, q):
+        return np.clip((self.high - q[:, 2]) / self.soft, 0, 1) ** 1.3
+
+
+def at_angle(x, a):
+    """A setting that may differ between front and back: one number, or (front, back)."""
+    front, back = x if isinstance(x, tuple) else (x, x)
+    return front + (back - front) * (1 - np.cos(np.radians(a))) / 2
 
 
 class Curtain:
@@ -105,21 +147,32 @@ class Curtain:
     point from top (t=0) to hem (t=1). Points between two chains share them; the top edge belongs
     to `parent`. body: also follow the body under the cloth near the top (cloaks on shoulders),
     until this far down (0..1). above: bones for the cloth above the top edge (a coat's chest).
-    gap: no sharing across the front opening.
+    gap: no sharing across the front opening. stray: how far it may swing; short skirts need more, because a
+    raised thigh lifts them. room: extra distance to the limbs, for the cloth between two chains.
+    arms: how much the cloth above follows the arms.
+    held: how far down (0..1) the cloth goes with `parent` alone. Where other cloth lies over its edge, as the upper
+    part of a coat does over the skirts, hold it a little beyond that, or the hidden strip swings out into sight.
+    body, room and arms are numbers, or (front, back).
     """
 
-    def __init__(self, name, parent, angles, at, links=3, blend=0.12, body=0.0, hang=0.85, quick=34, gap=False, above=None):
-        self.above = above
+    def __init__(self, name, parent, angles, at, links=3, blend=0.12, body=0.0, hang=0.85, quick=34, gap=False, above=None, stray=(26, 48), room=0.0, arms=1.0, damp=1.2, held=0.0):
+        self.above, self.arms, self.held = above, arms, held
         self.name, self.parent, self.angles, self.links = name, parent, list(angles), links
         self.blend, self.body, self.gap = blend, body, gap
-        self.chains = [swinging([f"{name}{i + 1}_{k + 1}" for k in range(links)], [at(a, k / links) for k in range(links + 1)], parent, hang, quick, cloth=name) for i, a in enumerate(self.angles)]
+        self.chains = [
+            swinging([f"{name}{i + 1}_{k + 1}" for k in range(links)], [at(a, k / links) for k in range(links + 1)], parent, hang, quick, cloth=name, stray=stray, room=at_angle(room, a), damp=damp)
+            for i, a in enumerate(self.angles)
+        ]
 
     def centre_of(self):
         return self.centre if hasattr(self, "centre") else np.mean([q["points"][0] for q in self.chains], 0)
 
-    def weights(self, v):
+    def angle(self, v):
         centre = self.centre_of()
-        a = np.degrees(np.arctan2(v[:, 0] - centre[0], -(v[:, 1] - centre[1]))) % 360
+        return np.degrees(np.arctan2(v[:, 0] - centre[0], -(v[:, 1] - centre[1]))) % 360
+
+    def weights(self, v):
+        a = self.angle(v)
         n = len(self.angles)
         ang = np.array(self.angles, float) % 360
         out = {}
@@ -137,7 +190,7 @@ class Curtain:
         f = f * f * (3 - 2 * f)
         z0, z1 = top[lo] * (1 - f) + top[hi] * f, low[lo] * (1 - f) + low[hi] * f
         t = np.clip((z0 - v[:, 2]) / np.maximum(z0 - z1, 1e-6), 0, 1)
-        hold = np.clip(1 - t / self.blend, 0, 1)
+        hold = np.clip(1 - (t - self.held) / self.blend, 0, 1)
         out[self.parent] = hold
         k = np.clip(t * self.links - 0.5, 0, self.links - 1)
         k0 = np.floor(k).astype(int)
@@ -153,6 +206,8 @@ class Curtain:
 class Rig:
     """joints: where each bone starts. curtains and tails swing by themselves. extra: {bone: (parent, point)}."""
 
+    even = 4  # rounds of sharing a bend among neighbouring points; finely divided parts need more, see bind
+
     def __init__(self, joints, curtains=(), tails=(), extra=None, person=None, stance=None):
         self.joint = {k: np.array(v, float) for k, v in joints.items() if not k.endswith("Distal")}
         self.joint["Root"] = np.zeros(3)
@@ -165,8 +220,8 @@ class Rig:
         for b, (p, at) in (extra or {}).items():
             self.joint[b], self.parent[b] = np.array(at, float), p
         self.chains = [c for q in curtains for c in q.chains]
-        for name, parent, pts, hang, quick in tails:
-            self.chains.append(swinging([f"{name}{i + 1}" for i in range(len(pts) - 1)], pts, parent, hang, quick, tail=True))
+        for name, parent, pts, hang, quick, *more in tails:  # more: other settings of `swinging`
+            self.chains.append(swinging([f"{name}{i + 1}" for i in range(len(pts) - 1)], pts, parent, hang, quick, tail=True, **(more[0] if more else {})))
         for c in self.chains:
             for i, b in enumerate(c["bones"]):
                 self.joint[b] = c["points"][i]
@@ -259,16 +314,41 @@ class Rig:
                 for b, x in self._near(v, c.above).items():
                     out[b] = out.get(b, 0) + x * hold
             if c.body:
-                k = np.clip((c.body - t) / (c.body * 0.8), 0, 1)
+                far = at_angle(c.body, c.angle(v))
+                k = np.clip((far - t) / (far * 0.8), 0, 1)
                 k = k * k * (3 - 2 * k)
                 out = {b: x * (1 - k) for b, x in out.items()}
+                arms = at_angle(c.arms, c.angle(v))
                 for b, x in self._body(v, soft=10).items():
+                    if b.endswith("Arm"):  # behind the back the cloth stays with the shoulder when the arm goes forward
+                        side = b.replace("UpperArm", "").replace("LowerArm", "")
+                        out[side + "Shoulder"] = out.get(side + "Shoulder", 0) + x * k * (1 - arms)
+                        x = x * arms
                     out[b] = out.get(b, 0) + x * k
             return out
+        even = lambda out: dict(zip(out, spread(np.stack(list(out.values()), 1), p.f, self.even).T))  # share a stretch among the neighbours
         if spec == "body":
-            return self._body(v)
+            return even(self._body(v)) if self.even > 4 else self._body(v)
         if isinstance(spec, Follow):
-            return self._body(v, 8, spec)
+            out = self._body(v, 8, spec, None if spec.out is None else normals(p.v, p.f))
+            for s in ("Left", "Right"):
+                gone = out.get(s + "UpperArm", 0) * (1 - spec.arms)
+                if spec.arms < 1:
+                    out[s + "UpperArm"], out[s + "Shoulder"] = out[s + "UpperArm"] - gone, out.get(s + "Shoulder", 0) + gone
+            if spec.out is not None or self.even > 4:
+                out = even(out)
+            if spec.sewn is not None:
+                from scipy.spatial import cKDTree
+
+                d, i = cKDTree(spec.points).query(v, k=4, workers=-1)
+                k = (spec.sewn[1][i] / (d + 1e-4)).sum(1) / (1 / (d + 1e-4)).sum(1)
+                out = {b: x * (1 - k) for b, x in out.items()}
+                out[spec.sewn[0]] = out.get(spec.sewn[0], 0) + k
+            return out
+        if isinstance(spec, Loose):
+            k = np.clip(spec.free(v), 0, 1)
+            links = [b for c in self.chains if c["tail"] and c["bones"][0].rstrip("0123456789") in spec.tails for b in c["bones"]]
+            return {spec.parent: 1 - k, **{b: x * k for b, x in self._near(v, links).items()}}
         if isinstance(spec, str):
             tail = [c for c in self.chains if c["tail"] and c["bones"][0].rstrip("0123456789") == spec]
             spec = tail[0]["bones"] if tail else [spec]
@@ -302,7 +382,7 @@ class Rig:
         k /= k.sum(0)
         return dict(zip(bones, k))
 
-    def _body(self, v, soft=3, follow=None):
+    def _body(self, v, soft=3, follow=None, out=None):
         from scipy.spatial import cKDTree
 
         p = self.person
@@ -312,7 +392,8 @@ class Rig:
                 self._tree = cKDTree(p.v[:n])
             d, i = self._tree.query(v, k=max(soft, 3), workers=-1)
         else:
-            d, i = cKDTree(follow.points).query(v, k=soft, workers=-1)
+            a, b = (follow.points, v) if out is None else (np.c_[follow.points, follow.out * 0.03], np.c_[v, out * 0.03])
+            d, i = cKDTree(a).query(b, k=soft, workers=-1)
             i = follow.body[i]
         x = 1 / (d + 0.004)
         x /= x.sum(1, keepdims=True)
@@ -334,6 +415,7 @@ def bind(o, fig, scale):
     from mathutils import Matrix
 
     rig = fig.rig
+    rig.even = round(4 * max(fig.fine, 1)) if fig.fine >= 2 else 4
     arm = bpy.data.objects.new("Skeleton", bpy.data.armatures.new("Skeleton"))
     bpy.context.scene.collection.objects.link(arm)
     bpy.context.view_layer.objects.active = arm

@@ -1,0 +1,73 @@
+// Everything that stands on the board, figures included: a colour from the mesh's corners, a
+// painted texture or both, and all light from the scene (D-322). A texture holds colour only.
+shader_type spatial;
+render_mode ambient_light_disabled, specular_disabled;
+
+#include "light.gdshaderinc"
+
+group_uniforms paint;
+uniform vec3 tint : source_color = vec3(1.0);
+uniform sampler2D colour_map : source_color, filter_linear_mipmap_anisotropic, repeat_enable, hint_default_white;
+uniform float corners : hint_range(0.0, 1.0) = 1.0;  // how much the colours in the mesh count
+uniform float cut : hint_range(0.0, 1.0) = 0.0;  // see-through where the texture is thinner than this
+group_uniforms surface;
+uniform sampler2D normal_map : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float relief : hint_range(0.0, 2.0) = 0.0;
+// Red: how much of the sky it sees. Green: roughness. Blue: metal. As in a glTF model.
+uniform sampler2D surface_map : filter_linear_mipmap, repeat_enable, hint_default_white;
+uniform float roughness : hint_range(0.0, 1.0) = 0.9;
+uniform float metal : hint_range(0.0, 1.0) = 0.0;
+uniform vec3 through : source_color = vec3(0.0);  // the light that a leaf or a sail lets through
+group_uniforms figure;
+uniform float rim : hint_range(0.0, 1.0) = 0.0;  // light along the outline, so that a figure stands out
+uniform float skin : hint_range(0.0, 1.0) = 0.0;  // 1 lets light in and gives it back red
+uniform float strokes : hint_range(0.0, 1.0) = 0.0;  // how much the brush breaks up the edge of the shade; the texture's alpha says where
+
+varying vec3 place;
+varying vec3 to_eye;
+varying vec3 paint;
+varying vec3 facing;
+varying vec3 surface;
+varying float stroke;
+
+void vertex() {
+	place = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	to_eye = CAMERA_POSITION_WORLD - place;
+}
+
+void fragment() {
+	vec4 found = texture(colour_map, UV);
+	if (cut > 0.0) {
+		ALPHA = found.a;
+		ALPHA_SCISSOR_THRESHOLD = cut;
+	}
+	paint = from_paint(found.rgb) * from_paint(tint) * mix(vec3(1.0), from_corner(COLOR.rgb), corners);
+	stroke = (found.a - 0.5) * strokes;
+	vec3 n = NORMAL;
+	if (relief > 0.0) {
+		// The browser's renderer loses the directions of a mesh that moves with a skeleton, so they
+		// are worked out from the picture instead.
+		vec3 px = dFdx(VERTEX);
+		vec3 py = dFdy(VERTEX);
+		vec2 ux = dFdx(UV);
+		vec2 uy = dFdy(UV);
+		float turn = sign(ux.x * uy.y - ux.y * uy.x);
+		vec3 along = (px * uy.y - py * ux.y) * turn;
+		along -= n * dot(n, along);
+		along /= max(length(along), 1e-20);
+		vec3 across = cross(n, along);
+		across *= dot(across, (py * ux.x - px * uy.x) * turn) < 0.0 ? -1.0 : 1.0;
+		vec2 fine = (texture(normal_map, UV).xy * 2.0 - 1.0) * vec2(relief, -relief);
+		n = normalize(along * fine.x + across * fine.y + n * sqrt(max(1.0 - dot(fine, fine), 0.05)));
+	}
+	surface = texture(surface_map, UV).rgb * vec3(1.0, roughness, metal);
+	facing = (INV_VIEW_MATRIX * vec4(n, 0.0)).xyz;
+	ALBEDO = vec3(1.0);
+}
+
+void light() {
+	if (LIGHT_IS_DIRECTIONAL) {
+		Surface s = Surface(paint, normalize(facing), place, surface.r, surface.g, surface.b, rim, skin, stroke, from_paint(through));
+		DIFFUSE_LIGHT += dithered(lit(s, to_eye, LIGHT_COLOR / PI, ATTENUATION), FRAGCOORD.xy);
+	}
+}

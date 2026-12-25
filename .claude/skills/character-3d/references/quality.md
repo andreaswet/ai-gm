@@ -13,6 +13,7 @@
 | `moves.jpg`, `moves.mp4` | Is every pose readable as an outline? Weight on the feet? Spots of another colour on cloth (something pokes through)? Shoulders, elbows, hips not collapsing? Weapon in the hand and not through the body? |
 | `fight.jpg` | At 27 metres: who is it, what are they doing, do they stand out from the ground? |
 | `turntable.mp4` | Flicker, or a side that falls apart |
+| `look.py OUT.jpg MODEL.glb 30:1.45:0.4:5:hit:0.24 fight:27` | Anything the sheets don't show: from below, from behind, in the middle of a move, at sunset |
 | `before_after.jpg` | Better in every view, not only in front? |
 
 Then look at two or three enlarged pieces of the raw pictures in `review/raw/`. Faults hide in small sheets.
@@ -33,6 +34,8 @@ Then look at two or three enlarged pieces of the raw pictures in `review/raw/`. 
 | Through cloth | 8 % | Points that come out from under cloth. Much of it is harmless overlap at the hips. **Below the limit there can still be a visible spot: look.** |
 | Torn | 150 mm | How far neighbouring points get pulled apart. Loose sleeves on a raised arm reach 120. |
 
+The painted way and its light copy have other limits for triangles, materials, textures and file size, in the same file (D-348).
+
 A failed check is fixed, or written into the recipe's `ACCEPT` with the reason. Don't loosen a limit to pass one character.
 
 ## When is it good?
@@ -40,7 +43,8 @@ A failed check is fixed, or written into the recipe's `ACCEPT` with the reason. 
 1. All checks pass or are accepted with a reason.
 2. You looked at every sheet and film and can name the weakest spot.
 3. That weakest spot doesn't show at 14 metres.
-4. You compared it with every earlier version of this character and with the other finished characters (`lineup.py`), and it is the best version so far. If it is worse in something that shows, fix that or go back.
+4. An independent critic, who didn't build it and was not told what it should be, finds nothing wrong and nothing weak (D-326). Hand over the model, the pictures and how to draw it, not your own opinion.
+5. You compared it with every earlier version of this character and with the other finished characters (`lineup.py`), and it is the best version so far. If it is worse in something that shows, fix that or go back.
 
 ## Compare with earlier models
 

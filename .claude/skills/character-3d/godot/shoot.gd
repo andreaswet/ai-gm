@@ -57,6 +57,8 @@ func _scene(job: Dictionary) -> void:
 	sun.look_at_from_position(v3(job.get("sun"), Vector3(-2.2, 3.4, 3.0)), Vector3.ZERO)
 	sun.light_color = col(job.get("sun_colour"), Color(1.0, 0.985, 0.955))
 	sun.light_energy = job.get("sun_energy", 1.0)
+	if job.has("mood"):
+		_mood(job["mood"], sun)
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = job.get("shadow_distance", 14.0)
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
@@ -69,6 +71,7 @@ func _scene(job: Dictionary) -> void:
 		o.light_color = col(l["colour"])
 		o.light_energy = l["energy"]
 		o.omni_range = l["range"]
+		o.shadow_enabled = l.get("shadow", false)
 	if job.get("floor", true):
 		var g := MeshInstance3D.new()
 		var pm := PlaneMesh.new()
@@ -126,7 +129,11 @@ func _scene(job: Dictionary) -> void:
 		if c.has("ortho"):
 			cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 			cam.size = c["ortho"]
-			cam.near = 0.05
+			# close up, all of the shadow map goes to what is near: otherwise one of its points is three millimetres wide
+			var far := v3(c["pos"]).distance_to(v3(c["look"]))
+			var close: bool = c["ortho"] < 0.7 and far > 2.0
+			cam.near = far - 1.3 if close else 0.05
+			sun.directional_shadow_max_distance = far + 1.3 if close else job.get("shadow_distance", 14.0)
 		else:
 			cam.projection = Camera3D.PROJECTION_PERSPECTIVE
 			cam.fov = c.get("fov", 30.0)
@@ -146,6 +153,29 @@ func _scene(job: Dictionary) -> void:
 			im.save_png(c["out"])
 	world.queue_free()
 	await process_frame
+
+
+## The game's own light (light.gdshaderinc, the same file as in the game). The names are those of its moods.
+func _mood(m: Dictionary, sun: DirectionalLight3D) -> void:
+	if m.has("from"):  # degrees from the front to his left, and above the horizon; otherwise the sun of the scene
+		sun.rotation = Vector3(-deg_to_rad(m["height"]), deg_to_rad(m["from"]), 0)
+	sun.light_color = col(m.get("sun"), Color.WHITE)
+	sun.light_energy = m.get("strength", 1.0)
+	var way := sun.transform.basis * Vector3.BACK
+	var real := func(k: String, w = null):
+		var c := col(m.get(k), Color.BLACK).srgb_to_linear()
+		return Vector3(c.r, c.g, c.b) if w == null else Vector4(c.r, c.g, c.b, w)
+	var all := {
+		"light_sun": Vector4(way.x, way.y, way.z, 0.0),
+		"light_sky": real.call("sky"),
+		"light_ground": real.call("ground"),
+		"light_below": real.call("ground"),
+		"light_haze": real.call("haze", 0.0),
+		"light_glow": real.call("glow", m.get("warm_edge", 0.0)),
+		"light_grade": Vector4(m.get("exposure", 1.0), m.get("contrast", 1.0), m.get("richness", 1.0), m.get("rich_shade", 1.0)),
+	}
+	for k in all:
+		RenderingServer.global_shader_parameter_set(k, all[k])
 
 
 func _pose(a: Array, st: Dictionary) -> void:

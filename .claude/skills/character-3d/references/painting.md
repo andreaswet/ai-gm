@@ -51,6 +51,6 @@ Everything about light sits in `config/styles/NAME.json` and is used by `godot/t
 | `outline` | ink line in metres, 0 for none |
 | `fade` | takes colour out |
 
-A recipe names its setting in `STYLE`. Try a new style on a finished model with `review.py --style` before changing any model. The same dwarf looks grim in `pirate-borg.json` with nothing else changed.
+A recipe names its setting in `STYLE`. Try a new style on a finished model with `review.py --style` before changing any model. The same dwarf looks like another game in `dark-caribbean.json` with nothing else changed.
 
 The size of head and hands (`big` in the recipe) also belongs to a setting's look: Dragonbane's humans get 1.09, a grim setting stays near 1.0.

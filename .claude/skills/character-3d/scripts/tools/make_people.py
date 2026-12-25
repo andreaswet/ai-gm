@@ -67,7 +67,7 @@ def main(src, dest):
     face = new[f[(new[f] >= 0).all(1)]]
     turn = lambda a: np.stack([a[:, 0], -a[:, 2], a[:, 1]], 1) / 10  # metres, z up, facing -y
     paths = {}
-    for folder in ("head", "chin", "cheek", "nose", "mouth", "eyes", "eyebrows", "ears", "forehead", "neck"):
+    for folder in ("head", "chin", "cheek", "nose", "mouth", "eyes", "eyebrows", "ears", "forehead", "neck", "torso", "arms", "hands", "stomach", "hip", "legs", "buttocks"):
         for p in glob.glob(f"{src}/targets/{folder}/*.target.gz"):
             n = os.path.basename(p)[: -len(".target.gz")]
             paths.setdefault(n[2:] if n[:2] in ("l-", "r-") else n, []).append(p)
@@ -81,6 +81,8 @@ def main(src, dest):
         for age in ("young", "old"):
             for m in ("averagemuscle-averageweight", "maxmuscle-averageweight", "averagemuscle-maxweight", "minmuscle-minweight"):
                 paths[f"{sex}-{age}-{m}"] = [f"{mac}universal-{sex}-{age}-{m}.target.gz"]
+        for m in ("averagemuscle", "maxmuscle"):
+            paths[f"{sex}-ideal-{m}"] = [f"{mac}proportions/{sex}-young-{m}-averageweight-idealproportions.target.gz"]
     names = []
     index, delta, start = [], [], [0]
     for n, ps in sorted(paths.items()):

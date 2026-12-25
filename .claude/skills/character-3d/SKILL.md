@@ -5,7 +5,7 @@ description: Turns character illustrations into finished, animated, game-ready 3
 
 # From an illustration to a 3D character
 
-A character is a **recipe**: one Python file that reads the character's pictures and calls shared tools. Building it gives one `.glb` file with one mesh, one material, a shared skeleton, up to twelve moves and face expressions. The same recipe always gives the same model, so any fault is fixed in the recipe or in the tools, never by hand in the model.
+A character is a **recipe**: one Python file that reads the character's pictures and calls shared tools. Building it gives one `.glb` file with one mesh, one to four materials, a shared skeleton, up to twelve moves and face expressions. The same recipe always gives the same model, so any fault is fixed in the recipe or in the tools, never by hand in the model.
 
 **The illustration is the authority.** When a rule here and the picture disagree, follow the picture. What Andreas has said about a character beats both.
 
@@ -32,6 +32,8 @@ Ask before using any paid service. Nothing here needs one.
 | 9. Show | Picture and model side by side, the line-up with earlier models, the moves, the numbers, what you guessed, time used | `references/quality.md` |
 
 Which recipe to copy: **human** (one drawing, face visible), **dwarf** (one drawing, beard, other proportions), **mallard** (front and back pictures, round head, bill, feathers), **wolfkin** (front and back pictures, muzzle, ears, mane, tail, long coat). `references/example-dwarf.md` follows one character from drawing to Godot.
+
+**Two ways of building, and the setting decides:** painted surfaces and real light, as in the pirate game, are built the high-detail way in `references/painted.md`; read it first and copy the **captain**. Drawn folds and cel shading, as in Dragonbane, are built as in `references/modelling.md` and `references/painting.md`.
 
 ## How to work
 
@@ -73,7 +75,7 @@ A fix that makes a tool do what this guide already promises is a bug fix and nee
 
 ## Files
 
-- `scripts/` commands: `setup.sh`, `prepare.py`, `build.py`, `weapons.py`, `review.py`, `lineup.py`, `godot_check.py`, `fight_film.py`; `scripts/c3d/` the shared tools; `scripts/tools/` rarely needed
+- `scripts/` commands: `setup.sh`, `prepare.py`, `build.py`, `weapons.py`, `review.py`, `lineup.py`, `compare.py`, `look.py`, `godot_check.py`, `fight_film.py`; `scripts/c3d/` the shared tools; `scripts/tools/` rarely needed
 - `characters/` recipes · `config/` limits and styles · `godot/` shader, import script and photo studio · `assets/people.npz` base bodies (MakeHuman, CC0)
 - `references/` guides · `prompts/` picture prompts · `benchmarks/` the test set and its numbers · `evals/` tasks to try the skill on
 - `CHANGELOG.md` versions, and what each one changed

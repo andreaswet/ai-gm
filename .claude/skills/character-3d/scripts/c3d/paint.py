@@ -126,18 +126,20 @@ class Over:
         self.base, self.layers = base, layers
 
     def __call__(self, p, n, pics):
-        c, d, sun = self.base(p, n, pics)
+        c, d, sun, *thick = self.base(p, n, pics)
         sun = np.broadcast_to(sun, p.shape).copy()
         for mask, paint in self.layers:
             m = np.asarray(mask(p, n), np.float32)
             on = m > 0.002
             if on.any():
-                c2, d2, l2 = paint(p[on], n[on], pics)
+                c2, d2, l2, *thick2 = paint(p[on], n[on], pics)
                 k = m[on][:, None]
                 c[on] = c[on] * (1 - k) + c2 * k
                 d[on] = d[on] * (1 - k[:, 0]) + d2 * k[:, 0]
                 sun[on] = np.where(k > 0.5, l2, sun[on])
-        return c, d, sun
+                if thick and thick2:
+                    thick[0][on] = thick[0][on] * (1 - k) + thick2[0] * k
+        return c, d, sun, *thick
 
 
 def edge(distance, width=0.0007):
@@ -170,3 +172,77 @@ def stroke(line, a, b, half, width=0.0007):
     q = np.c_[a, b][:, None] - c[:-1]
     t = np.clip((q * e).sum(2) / np.maximum((e * e).sum(1), 1e-12), 0, 1)
     return edge(half - np.sqrt(((q - e * t[..., None]) ** 2).sum(2)).min(1), width)
+
+
+class Brushed:
+    """One material painted with visible strokes: small changes of colour, never of light.
+
+    tones: colours of the strokes; how often each one is used, with share. long, wide: size of a stroke in
+    metres. way: direction of the strokes, one or several to take turns with, or a function of (points, normals).
+    patch: size of the places that share a direction. bristle: how ragged the ends of a stroke are, in metres.
+    edge: how strongly the rim of a stroke catches a lighter tone, as dry paint does. hairs: how much the
+    single hairs of the brush show.
+    """
+
+    def __init__(self, tones, long=0.09, wide=0.020, way=((-0.55, 0, -1),), share=None, patch=0.16, bristle=0.012, edge=0.18, hairs=0.05, seed=1):
+        from .pictures import rgb
+
+        self.tones = np.array([rgb(c) for c in tones], np.float32)
+        self.share = np.cumsum(np.array(share or [1] * len(tones), float) / np.sum(share or [1] * len(tones)))
+        self.long, self.wide, self.way, self.patch, self.bristle, self.edge, self.hairs, self.seed = long, wide, way, patch, bristle, edge, hairs, seed
+
+    def __call__(self, p, n, pics=None):
+        from scipy.spatial import cKDTree
+
+        rng = np.random.default_rng(self.seed)
+        p = np.asarray(p, float)
+        # patches: a place with one direction, laid flat round its own middle
+        spots = _spots(p, self.patch, rng)
+        near = cKDTree(spots).query(p + _noise(p / self.patch * 2) * self.patch * 0.25, workers=-1)[1]
+        q = p - spots[near]
+        if callable(self.way):
+            way = self.way(p, n)
+        else:
+            ways = np.atleast_2d(np.array(self.way, float))
+            way = ways[rng.integers(0, len(ways), len(spots))][near]
+        way = way - n * (way * n).sum(1, keepdims=True)
+        way /= np.maximum(np.linalg.norm(way, axis=1, keepdims=True), 1e-9)
+        side = np.cross(n, way)
+        # squeeze space along the stroke: round cells there are long ones here
+        along, across = (q * way).sum(1), (q * side).sum(1)
+        along = along + self.bristle * (_lines(across / 0.0045, self.seed) - 0.5) + self.long * 0.35 * _noise(p / self.long)[:, 0]
+        flat = np.c_[along * self.wide / self.long, across + 0.25 * self.wide * _noise(p / self.long * 1.3)[:, 1], near * 9.0 * self.wide]
+        at = _spots(flat, self.wide, rng)
+        d, i = cKDTree(at).query(flat, k=2, workers=-1)
+        tone = np.searchsorted(self.share, rng.random(len(at)))
+        c = self.tones[np.clip(tone, 0, len(self.tones) - 1)][i]
+        apart = np.linalg.norm(at[i[:, 0]] - at[i[:, 1]], axis=1)
+        k = 0.5 + 0.5 * np.clip((d[:, 1] ** 2 - d[:, 0] ** 2) / (2 * apart) / 0.0010, 0, 1)  # two millimetres from one tone to the next, or the edge turns to steps
+        c = c[:, 0] * k[:, None] + c[:, 1] * (1 - k)[:, None]
+        rim = np.clip(1 - (d[:, 1] - d[:, 0]) / (0.10 * self.wide), 0, 1) * (rng.random(len(at)) < 0.35)[i[:, 0]] * self.edge
+        c = c * (1 + self.hairs * (_lines(across / (0.10 * self.wide) + i[:, 0] * 0.37, self.seed) - 0.5)[:, None] * 2)
+        return np.clip(c + (self.tones.max(0) - c) * rim[:, None], 0, 255), np.zeros(len(p), np.float32), LIGHT["front"]
+
+
+def _spots(p, size, rng):
+    """Places scattered evenly over a cloud of points, about one every `size`."""
+    cell = np.floor(p / size + rng.random(p.shape[1])).astype(np.int64)
+    _, first = np.unique(cell, axis=0, return_index=True)
+    return p[first] + (rng.random((len(first), p.shape[1])) - 0.5) * size * 0.9
+
+
+def _lines(x, seed):
+    """0 to 1, another value for every whole number, blended between them."""
+    k = np.floor(x)
+    r = lambda i: np.modf(np.abs(np.sin(i * 12.9898 + seed * 4.1) * 43758.5453))[0]
+    t = x - k
+    return r(k) * (1 - t) + r(k + 1) * t
+
+
+def _noise(p):
+    """Soft wobble from -1 to 1 in three directions, from a few waves."""
+    x, y, z = np.asarray(p, float).T
+    a = np.sin(2.1 * x + 1.3 * y + 0.7) + np.sin(1.7 * y - 2.3 * z + 1.9) + np.sin(2.9 * z + 1.1 * x + 4.2)
+    b = np.sin(1.9 * y + 1.5 * z + 2.7) + np.sin(2.3 * x - 1.2 * y + 0.3) + np.sin(2.7 * z - 1.6 * x + 5.1)
+    c = np.sin(2.2 * z + 1.4 * x + 3.3) + np.sin(1.8 * y + 2.6 * x + 1.1) + np.sin(2.4 * y - 1.9 * z + 0.2)
+    return np.c_[a, b, c] / 3

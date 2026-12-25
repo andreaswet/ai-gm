@@ -199,7 +199,7 @@ class Body:
                 axis = np.cross(rig.direction(b), rig.palm[s])
                 if thumb:
                     axis = np.cross(rig.direction(b), rig.palm[s] * 0.7 + rig.shaft[s] * -0.7)
-                g[b] = g[q] @ about(axis, step * (0.12 + 0.88 * curl))
+                g[b] = g[q] @ about(axis, step * (0.12 + 0.88 * curl) - getattr(rig, "curled", {}).get(b, 0))
             else:
                 g[b] = g[q]
         if k.get("ry"):  # the whole body turns: root motion
@@ -344,6 +344,30 @@ def swing(rig, frames, fps, loop, hard, speed=0.0):
         r = partly(shortest(up, z), lean) @ g[q]
         return p[q] + g[q] @ (c["points"][0] - j[q]) + (c["points"] - c["points"][0]) @ r.T
 
+    def radii(c, bone, end, r, room=None):
+        """How far each joint of a chain stays from a limb: (hanging, raised). Beside a hanging limb it may come as near
+        as it was at rest; off a raised one it keeps the limb's thickness and half of `room`, or up to all of it if it
+        hung that far off: any nearer, and the limb shows between two chains."""
+        p, e = c["points"][1:], j[end] - j[bone]
+        t = np.clip(((p - j[bone]) @ e) / (e @ e), 0, 1)
+        rest = np.linalg.norm(p - j[bone] - t[:, None] * e, axis=1)
+        most = r + (c["room"] if room is None else room)
+        return np.minimum(rest, most), np.clip(rest, (r + most) / 2, most)
+
+    for c in chains:
+        away = c["points"][-1] - j["Hips"]
+        c["out"] = unit(V(away[0], away[1], 0))
+
+    def solids(c):
+        """The limbs a chain stays off, and how far each of its joints stays from them."""
+        if c["tail"]:
+            return []
+        out = [(a, b, radii(c, a, b, r), q) for a, b, r, q in hard if q in (None, c["cloth"])]
+        if c["room"] and c["parent"] != "Hips":  # his back, when he leans forward: never closer than at rest
+            out += [(a, b, [np.minimum(radii(c, a, b, 0.0, 9.0)[0], 0.30)] * 2, None) for a, b in (("Hips", "Chest"), ("Chest", "Neck"))]
+        return out
+
+    keeps = [solids(c) for c in chains]
     beside = [(i - 1, i, i + 1) for i in range(1, len(chains) - 1) if len({chains[k]["cloth"] for k in (i - 1, i, i + 1)}) == 1 and chains[i]["cloth"]]
     now = frames[0]
     aim = [goals(c, *now) for c in chains]
@@ -359,7 +383,10 @@ def swing(rig, frames, fps, loop, hard, speed=0.0):
             a = s / sub
             at = {b: before[1][b] * (1 - a) + now[1][b] * a for b in now[1]}
             goal_now = [g0 * (1 - a) + g1 * a for g0, g1 in zip(aim, new)]
-            for c, st, goal in zip(chains, state, goal_now):
+            for i0, i1, i2 in beside:  # neighbouring strips of one cloth pull each other along
+                off = [state[q][0] - goal_now[q] for q in (i0, i1, i2)]
+                state[i1][0][1:] += (0.10 * (off[0] + off[2] - 2 * off[1]))[1:]
+            for c, st, goal, keep_off in zip(chains, state, goal_now, keeps):
                 x, old = st
                 lens = c["lens"]
                 v = air + (x - old - air) * c["drag"] ** dt
@@ -367,17 +394,25 @@ def swing(rig, frames, fps, loop, hard, speed=0.0):
                 x = x + v
                 x[1:] += (goal[1:] - x[1:]) * (c["quick"] * dt * dt * c["grip"])[:, None]
                 x[0] = goal[0]
+                out_ = now[0][c["parent"]] @ c["out"]
                 standing = np.clip((at["Hips"][2] / j["Hips"][2] - 0.35) / 0.3, 0, 1)  # what is worn underneath falls flat with its wearer
-                solid = [] if c["tail"] else [(q0, q1, r * (standing if q3 else 1)) for q0, q1, r, q3 in hard if q3 in (None, c["cloth"])]
                 for _ in range(3):
-                    for bone, end, r in solid:
+                    for bone, end, (near, off), only in keep_off:
                         p0, e = at[bone], at[end] - at[bone]
+                        raised = np.clip((1 - unit(e) @ now[0]["Hips"] @ unit(j[end] - j[bone])) / 0.29, 0, 1)  # all of it from 45 degrees on
+                        r = (near + (off - near) * raised) * (standing if only else 1)
                         t = np.clip(((x[1:] - p0) @ e) / (e @ e), 0, 1)
                         d = x[1:] - p0 - t[:, None] * e
                         far = np.linalg.norm(d, axis=1)
                         inside = far < r
                         if inside.any():
-                            x[1:][inside] += (d / np.maximum(far, 1e-6)[:, None] * (r - far)[:, None])[inside]
+                            n = d / np.maximum(far, 1e-6)[:, None]
+                            if c["room"]:  # over a raised thigh, not off to its side
+                                over = out_ + z
+                                n = n + unit(over - (over @ e) / (e @ e) * e)
+                                n /= np.maximum(np.linalg.norm(n, axis=1), 1e-6)[:, None]
+                            b = (d * n).sum(1)
+                            x[1:][inside] += (n * (np.sqrt(np.maximum(b * b + r * r - far * far, 0)) - b)[:, None])[inside]
                     x[1:, 2] = np.maximum(x[1:, 2], 0.015)
                     for k in range(1, len(x)):
                         d = x[k] - x[k - 1]
@@ -387,9 +422,6 @@ def swing(rig, frames, fps, loop, hard, speed=0.0):
                     d = shortest(way, x[k] - x[k - 1], c["stray"][k - 1]) @ way
                     x[k] = x[k - 1] + unit(d) * lens[k - 1]
                 st[0], st[1] = x, old
-            for i0, i1, i2 in beside:  # neighbouring strips of one cloth pull each other along
-                off = [state[q][0] - goal_now[q] for q in (i0, i1, i2)]
-                state[i1][0][1:] += (0.10 * (off[0] + off[2] - 2 * off[1]))[1:]
         before, aim = now, new
         if keep:
             res = {}

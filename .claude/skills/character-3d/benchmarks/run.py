@@ -70,7 +70,10 @@ def main():
     p.add_argument("--quick", action="store_true")
     p.add_argument("--accept", metavar="VERSION")
     a = p.parse_args()
-    names = a.only.split(",") if a.only else sorted(os.listdir(f"{SKILL}/characters"))
+    every = sorted(os.listdir(f"{SKILL}/characters"))
+    names = a.only.split(",") if a.only else [n for n in every if os.path.isdir(f"{a.pictures}/{n}")]
+    if not a.only and len(names) < len(every):
+        print("no pictures in the benchmark, so not built:", ", ".join(sorted(set(every) - set(names))))
     script("weapons", f"{a.out}/weapons")
     with ThreadPoolExecutor(2) as pool:
         new = dict(pool.map(lambda n: one(n, a), names))

@@ -38,6 +38,8 @@ POINTS = {
     "ear.low.R": 5761,
     "jaw.L": 11849,
     "jaw.R": 5240,
+    "crown": 881,
+    "chin.front": 5211,
 }
 PAIRS = (
     [
@@ -156,6 +158,10 @@ class Face:
         k = a[3] * 1000 / (1 + r[:, 1] / a[6])
         return np.c_[a[4] + r[:, 0] * k, a[5] - r[:, 2] * k]
 
+    @property
+    def turned(self):
+        return turn(self.pose[:3])
+
     def facing(self, n):
         """1 where a surface faces the artist, falling to -1 behind."""
         return -(np.asarray(n) @ turn(self.pose[:3]).T)[:, 1]
@@ -212,8 +218,255 @@ class Face:
                     best = hit
             out.append(best if best is not None else p)
         out = np.array(out, float)
+        out[0], out[-1] = right, left  # beyond the corners the skin falls away, and the deepest place is not the mouth
         out[1:-1, 2] = (out[:-2, 2] + 2 * out[1:-1, 2] + out[2:, 2]) / 4
         return out
+
+
+# points along the lower edge of the jaw, from the chin outwards to the ear: left side, right side
+JAW = ([5171, 11780, 11900, 10366, 7594, 7460, 7691, 7458], [5167, 5294, 3698, 892, 740, 997, 738])
+MIX = [  # MakeHuman's own controls that may move, and how unwilling each one is
+    *(
+        (n + "-decr", n + "-incr", k)
+        for n, k in dict.fromkeys(("nose-scale-vert", "nose-scale-horiz", "nose-width1", "nose-width2", "nose-width3", "mouth-scale-vert", "chin-height", "chin-width"), 1).items()
+    ),
+    *((n + "-decr", n + "-incr", 1) for n in ("eye-height1", "eye-height2", "head-scale-vert", "forehead-scale-vert", "ear-scale")),
+    *((n + "-decr", n + "-incr", 1.5) for n in ("nose-point-width", "mouth-scale-horiz", "chin-jaw-drop", "eye-scale", "head-scale-horiz")),
+    *((n + "-decr", n + "-incr", 2.5) for n in ("nose-scale-depth", "mouth-lowerlip-height", "mouth-upperlip-height", "chin-prominent", "chin-bones", "cheek-bones", "cheek-volume", "ear-wing")),
+    ("head-fat-decr", "head-fat-incr", 4),
+    *((n + "-down", n + "-up", 1) for n in ("nose-trans", "nose-base", "nose-point", "mouth-trans", "eye-trans", "eye-corner1", "eye-corner2", "ear-trans")),
+    ("mouth-angles-down", "mouth-angles-up", 2),
+    ("eye-trans-in", "eye-trans-out", 1),
+    *((None, n, 2.5) for n in ("head-square", "head-rectangular", "head-oval", "head-diamond", "head-triangular", "head-invertedtriangular", "chin-triangle")),
+    (None, "face-mouth-corner-puller", 1),
+    ("slim", "wide", 0.5),
+]
+
+
+SEEN = [  # more controls, for when a side picture shows the depth
+    *((n + "-decr", n + "-incr", 1) for n in ("nose-hump", "nose-greek", "nose-volume", "nose-septumangle")),
+    *((n + "-decr", n + "-incr", 3) for n in ("forehead-nubian", "head-scale-depth", "head-back-scale-depth")),
+    *((n + "-backward", n + "-forward", 1) for n in ("nose-trans", "forehead-trans", "eyebrows-trans", "mouth-trans", "ear-trans")),
+    ("flat", "deep", 0.5),
+    *((a, b, 1) for a, b in (("nose-curve-concave", "nose-curve-convex"), ("eyebrows-trans-down", "eyebrows-trans-up"), ("nose-nostrils-angle-down", "nose-nostrils-angle-up"))),
+]
+
+
+class Traced(Face):
+    """A gentle fit: only MakeHuman's own controls move, both sides stay alike and nothing is bent by force.
+
+    A forced fit lands on every traced point and ruins the head. This one may miss a point by a few
+    millimetres and stays a well-built head. The jaw is a line in the picture on which its points may
+    slide, since nobody can say which point of a smooth edge the artist drew where.
+
+    marks: {landmark: (px, py)}. jaw: the drawn lower edge of the face, from ear to ear. tilt: degrees
+    that the artist looks up (above 0) or down. scale: picture points per millimetre at the face.
+    keep: how strongly to stay near base.
+    side: (landmarks, profile) read off a picture of the right side, at the same scale: places as in marks,
+    and the drawn line from the hairline down to under the nose. Then depth is fitted too.
+    """
+
+    LOOSE = {"ear": 0.5, "tip": 0.8, "nose.base": 0.7, "lip": 0.7, "eye.outer": 0.8}
+
+    def __init__(self, marks, base, jaw, tilt, scale, keep=1.8, most=0.9, side=None):
+        ids = [POINTS[k] for k in marks]
+        goal, line = np.array(list(marks.values()), float), np.array(jaw, float)
+        w = np.array([next((x for n, x in self.LOOSE.items() if k.startswith(n)), 1.0) for k in marks])
+        edge = JAW[0] + JAW[1]
+        we = np.array([1.2] * 5 + [0.8, 0.6, 0.4] + [1.2] * 4 + [0.8, 0.6, 0.4])
+        p = Person(base)
+        turned, profile = side or ({}, None)
+        middle = _profile(p) if side else []
+        every, many, jaws = np.array(ids + edge + [POINTS[k] for k in turned] + list(middle)), len(ids), len(ids) + len(edge)
+        flat, drawn = np.array(list(turned.values()), float).reshape(-1, 2), np.array(profile, float) if side else None
+        ws = np.array([next((x for n, x in self.LOOSE.items() if k.startswith(n)), 1.0) for k in turned])
+        mix = [(a, b, 4 if (b or "").startswith("head-") else min(k, 1.5)) if side else (a, b, k) for a, b, k in MIX] + (SEEN if side else [])
+        self.beside, self.behind = self._beside(p.v), self._behind(p.v)
+        start = p.v[every]
+        self.centre = start[:many].mean(0)
+
+        def moved(n):
+            if n is None:
+                return np.zeros((len(every), 3))
+            if n in ("slim", "wide"):
+                return self.beside[every] * (1 if n == "slim" else -1)
+            if n in ("flat", "deep"):
+                return self.behind[every] * (1 if n == "deep" else -1)
+            o = np.zeros((len(p.v), 3))
+            i, d = delta(n)
+            o[i] = d
+            return o[every]
+
+        low, high = np.array([moved(a) for a, _, _ in mix]), np.array([moved(b) for _, b, _ in mix])
+        firm = np.array([k for _, _, k in mix]) * keep
+        shape = lambda u: start + np.tensordot(np.maximum(-u, 0), low, 1) + np.tensordot(np.maximum(u, 0), high, 1)
+
+        def error(x):
+            self.pose, u = x[:7], x[7 : 7 + k]
+            v = shape(u)
+            q = self.project(v)
+            miss = (q[:many] - goal) * w[:, None]
+            beside = []
+            if side:
+                a = self._from_side(v[jaws:], x[-2:])
+                beside = [((a[: len(flat)] - flat) * ws[:, None]).ravel(), _off(a[len(flat) :], drawn) * 0.8]
+            return np.concatenate([miss.ravel(), _off(q[many:jaws], line) * we, *beside, u * firm * 1.5, [(np.degrees(x[0]) + tilt) * 0.9, (x[3] - scale) * 50]]) / 1.5
+
+        k = len(mix)
+        x0 = np.r_[-np.radians(tilt), -0.1 if side is None else 0.0, 0.0, scale, goal.mean(0), 1.6, np.zeros(k)]
+        lo = np.r_[-1, -0.7, -0.7, scale * 0.7, goal.mean(0) - 90, 1.0, [-most if a else -1e-9 for a, _, _ in mix]]
+        hi = np.r_[1, 0.7, 0.7, scale * 1.4, goal.mean(0) + 90, 6, np.full(k, most)]
+        if side:
+            at = flat.mean(0)
+            x0, lo, hi = np.r_[x0, at], np.r_[lo, at - 400], np.r_[hi, at + 400]
+            x0[6], lo[6] = 5, 4  # sheets are drawn without perspective
+        r = least_squares(error, x0, bounds=(lo, hi))
+        self.pose, u = r.x[:7], r.x[7 : 7 + k]
+        self.mix = dict(base)
+        for (a, b, _), x in zip(mix, u):
+            if abs(x) > 0.02:
+                self.mix[a if x < 0 else b] = self.mix.get(a if x < 0 else b, 0) + abs(float(x))
+        slim = self.mix.pop("slim", 0) - self.mix.pop("wide", 0)
+        self.deep = deep = self.mix.pop("deep", 0) - self.mix.pop("flat", 0)
+        self.person = Person(self.mix)
+        self.person.v = self.person.v + self.beside * slim + self.behind * deep
+        if side:
+            self.beside_at = r.x[-2:]
+            for _ in range(3):
+                self._bend(ids, goal, w, edge, line, [POINTS[k] for k in turned], flat, ws, middle, drawn)
+        q = self.project(self.person.v[every])
+        self.misses = {k: (q[i] - goal[i]).round(1).tolist() for i, k in enumerate(marks)}
+        self.misses["jaw"] = _off(q[many:jaws], line).round(1).tolist()
+        if side:
+            a = self._from_side(self.person.v[every[jaws:]], self.beside_at)
+            self.misses.update({k + " from the side": (a[i] - flat[i]).round(1).tolist() for i, k in enumerate(turned)})
+            self.misses["profile"] = _off(a[len(flat) :], drawn).round(1).tolist()
+        self.error = float(np.r_[np.hypot(*(q[:many] - goal).T), np.abs(_off(q[many:jaws], line))].mean() / (self.pose[3] * 1000 * HIGH / 160))
+
+    def _bend(self, ids, goal, w, edge, line, beside, flat, ws, middle, drawn, wide=0.020, soft=0.35, most=0.012):
+        """Bring the last millimetres in, softly and the same on both sides. Only safe with a front and a side
+        picture: with one drawing seen from below, the same step bends the head out of shape."""
+        v, k = self.person.v, self.pose[3] * 1000
+        at, go = [], []
+        q = self.project(v[ids])
+        for i, a, b, c in zip(ids, q, goal, w):
+            at.append(i), go.append([(b[0] - a[0]) * c / k, 0, -(b[1] - a[1]) * c / k])
+        q = self.project(v[edge])
+        off, way = _off(q, line, True)
+        for i, o, n in zip(edge, off, way):
+            at.append(i), go.append([-o * n[0] / k, 0, o * n[1] / k])
+        q = self._from_side(v[beside], self.beside_at)
+        for i, a, b, c in zip(beside, q, flat, ws):
+            at.append(i), go.append([0, -(b[0] - a[0]) * c / k, 0])
+        q = self._from_side(v[middle], self.beside_at)
+        off, way = _off(q, drawn, True)
+        for i, o, n in zip(middle, off, way):
+            at.append(i), go.append([0, o * n[0] / k, o * n[1] / k])
+        at, go = np.array(at), np.array(go)
+        go *= np.minimum(1, most / np.maximum(np.linalg.norm(go, axis=1, keepdims=True), 1e-9))
+        p = v[at]
+        kernel = lambda a, b: np.exp(-((a[:, None] - b[None]) ** 2).sum(2) / (2 * wide**2))
+        c = np.linalg.solve(kernel(p, p) + soft * np.eye(len(p)), go)
+        near = np.flatnonzero(v[:, 2] > v[POINTS["chin"], 2] - 0.06)
+        move = kernel(v[near], p) @ c + (kernel(v[near] * [-1, 1, 1], p) @ c) * [-1, 1, 1]
+        v[near] += move / 2
+
+    def _from_side(self, p, at):
+        """Points on the head -> points in the picture of the right side."""
+        q = (np.asarray(p, float) - self.centre) * self.pose[3] * 1000
+        return np.c_[at[0] - q[:, 1], at[1] - q[:, 2]]
+
+    @staticmethod
+    def _beside(v, start=0.044, soft=0.010, by=0.25):
+        """How the skull, the ears and the cheeks beside the eyes move when the head gets a quarter slimmer there."""
+        x = np.abs(v[:, 0])
+        e = np.where(x < start - soft, 0, np.where(x < start + soft, (x - start + soft) ** 2 / (4 * soft), x - start))
+        up = np.clip((v[:, 2] - v[POINTS["chin"], 2] + 0.022) / 0.045, 0, 1)
+        d = np.zeros_like(v)
+        d[:, 0] = -np.sign(v[:, 0]) * e * by * up * up * (3 - 2 * up)
+        return d
+
+    @staticmethod
+    def _behind(v, by=0.25):
+        """How everything behind the brow moves when the head gets a quarter deeper."""
+        up = np.clip((v[:, 2] - v[POINTS["chin"], 2] + 0.022) / 0.045, 0, 1)
+        d = np.zeros_like(v)
+        d[:, 1] = np.maximum(v[:, 1] - v[POINTS["tip"], 1] - 0.020, 0) * by * up * up * (3 - 2 * up)
+        return d
+
+
+class Beside:
+    """The picture of the head's right side, to trace on like the front one: hair, beard, scars."""
+
+    turned = np.array([[0.0, -1, 0], [1, 0, 0], [0, 0, 1]])
+
+    def __init__(self, face):
+        self.face, self.pose = face, np.r_[0, 0, 0, face.pose[3], face.beside_at, 1e9]
+
+    @property
+    def centre(self):
+        return self.face.centre
+
+    def project(self, p):
+        return self.face._from_side(p, self.face.beside_at)
+
+    def place(self, points, field, off=0.0):
+        """Picture points -> points on a surface, or nearest to it."""
+        d, k = np.linspace(-0.25, 0.10, 360), self.pose[3] * 1000
+        out = []
+        for px, py in points:
+            ray = self.centre + np.c_[d, np.full(len(d), -(px - self.pose[4]) / k), np.full(len(d), -(py - self.pose[5]) / k)] * [1, 1, 1]
+            f = field(ray) - off
+            hit = np.flatnonzero(f < 0)
+            out.append(ray[hit[0] if len(hit) else np.argmin(f)])
+        return np.array(out)
+
+
+class Sheet:
+    """A picture of the whole body, square on, to trace on around the finished head and body: hair that hangs free, cloth."""
+
+    SEEN = {"front": ((1, 0, 0), (0, 1, 0)), "right": ((0, -1, 0), (1, 0, 0)), "back": ((-1, 0, 0), (0, -1, 0))}
+
+    def __init__(self, seen, middle, ground, scale):
+        """middle: the column over the middle of the body. ground: the row of the ground. scale: picture points to the metre."""
+        self.turned = np.array([*self.SEEN[seen], (0, 0, 1)], float)
+        self.pose, self.centre = np.r_[0, 0, 0, scale / 1000, middle, ground, 1e9], np.zeros(3)
+
+    def place(self, points, field, off=0.0):
+        """Picture points -> points on a surface, or nearest to it."""
+        d, k = np.linspace(-0.35, 0.10, 360), self.pose[3] * 1000
+        out = []
+        for px, py in points:
+            ray = np.c_[np.full(len(d), (px - self.pose[4]) / k), d, np.full(len(d), (self.pose[5] - py) / k)] @ self.turned
+            f = field(ray) - off
+            hit = np.flatnonzero(f < 0)
+            out.append(ray[hit[0] if len(hit) else np.argmin(f)])
+        return np.array(out)
+
+
+def _profile(p):
+    """Numbers of the points down the middle of the face, from the forehead to under the nose."""
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+
+    i = np.flatnonzero((np.abs(p.v[:13380, 0]) < 1e-4) & (p.v[:13380, 1] < p.v[POINTS["ear.top.L"], 1] - 0.05))
+    z = p.v[i, 2]
+    i = i[(z < p.v[POINTS["eye.upper.L"], 2] + 0.055) & (z > p.v[POINTS["nose.base"], 2] - 0.002)]
+    tree = BVHTree.FromPolygons(p.v.tolist(), p.f.tolist())
+    free = lambda k: any(tree.ray_cast(Vector(p.v[k] + np.array(d) * 1e-3), Vector(d), 0.3)[0] is None for d in ((0, -1, 0), (0, -0.6, -0.8)))
+    return np.array([k for k in i if free(k)])  # not the inside of the nose
+
+
+def _off(p, line, way=False):
+    """Distance of points from a drawn line, with a sign for the side. way: also which way the line lies, as (points, 2)."""
+    e = np.diff(line, axis=0)
+    q = p[:, None] - line[:-1]
+    t = np.clip((q * e).sum(2) / (e * e).sum(1), 0, 1)
+    r = q - e * t[..., None]
+    d = np.hypot(r[..., 0], r[..., 1])
+    k, a = d.argmin(1), np.arange(len(p))
+    sign = np.sign(e[k, 0] * q[a, k, 1] - e[k, 1] * q[a, k, 0])
+    return (d[a, k] * sign, r[a, k] / np.maximum(d[a, k], 1e-6)[:, None] * sign[:, None]) if way else d[a, k] * sign
 
 
 _mouth = []

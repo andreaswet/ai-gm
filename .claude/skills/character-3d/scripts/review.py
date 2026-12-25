@@ -9,6 +9,7 @@ report.json with a pass or fail for every limit in config/budgets.json. Numbers 
 numbers can: look at every sheet yourself before calling a model good.
 """
 
+import glob
 import json
 import os
 import struct
@@ -220,10 +221,10 @@ class Review:
         film([f for f, _ in frames], f"{self.out}/moves.mp4", fps)
 
     def report(self, seen):
-        limit = json.load(open(os.path.join(HERE, "..", "config", "budgets.json")))
-        i = self.info
+        limit, i = json.load(open(os.path.join(HERE, "..", "config", "budgets.json"))), self.info
+        limit.update(limit.get(i.get("size"), {}))  # the painted way has other sizes, and its copy for browsers too
         doc = json.loads((lambda b: b[20 : 20 + struct.unpack("<I", b[12:16])[0]])(open(self.glb, "rb").read()))
-        size = Image.open(f"{self.folder}/{self.name}_colour.png").width
+        size = max(Image.open(f).width for f in glob.glob(f"{self.folder}/{self.name}*_colour.png"))
         rows = [
             ("triangles", i["triangles"], "<=", limit["triangles"]),
             ("bones", i["bones"], "<=", limit["bones"]),

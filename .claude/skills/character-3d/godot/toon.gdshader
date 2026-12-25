@@ -19,6 +19,7 @@ uniform float crease = 0.25;         // how much corners and creases push toward
 uniform vec3 shadow_tint : source_color = vec3(0.65, 0.585, 0.565);
 uniform float fold_shade = 0.24;      // how much darker folds the artist drew are, in light and in shadow, so that they never vanish
 uniform float fill = 0.22;            // a second, weaker light from the far side, so that backs are not one flat tone
+uniform float fill_edge = 0.62;       // where that second light turns to dark: higher shows more folds in the shade
 uniform float rim = 0.08;
 uniform float gloss = 0.45;          // hard highlight on metal
 uniform float fade = 0.0;             // 1 takes all colour out, for grim settings
@@ -72,7 +73,7 @@ void light() {
 	if (LIGHT_IS_DIRECTIONAL) {
 		band = min(band, smoothstep(0.35, 0.65, ATTENUATION)) * (1.0 - 1.4 * drawn);
 		vec3 back = normalize(2.0 * dot(LIGHT, v_up) * v_up - LIGHT);
-		float bounce = smoothstep(0.62 - w, 0.62 + w, dot(NORMAL, back) * 0.5 + 0.5 - (1.0 - v_open) * crease);
+		float bounce = smoothstep(fill_edge - w, fill_edge + w, dot(NORMAL, back) * 0.5 + 0.5 - (1.0 - v_open) * crease);
 		vec3 shade = shadow_tint * (1.0 + fill * (bounce - 0.35)) * (1.0 - drawn);
 		DIFFUSE_LIGHT += colour * (mix(shade, vec3(1.0), band) + (rim * edge + shine) * band);
 	} else {

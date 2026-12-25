@@ -67,6 +67,16 @@ def test_no_goods_bring_a_profit_where_they_were_bought(rs, what, specialists):
     assert silver == sorted(silver, reverse=True)
 
 
+@pytest.mark.parametrize("percent", [52, 99, 101, 113])
+def test_splitting_a_trade_never_earns_the_rounding(percent):
+    port = market.Market("isle", {"Barley": percent}, {"Barley": 3})
+    for usual in (40, 41, 150):
+        bought = sum(port.cost(usual, "Barley", 1, buying=True) for _ in range(3))
+        assert port.cost(usual, "Barley", 3, buying=True) == bought
+        if percent < 100:
+            assert port.cost(usual, "Barley", 3, buying=False) <= bought
+
+
 def test_goods_the_rules_dont_know_and_other_ports_change_nothing(rs):
     state = _market(rs, hold={"Barley": 1, "freight for Olla": 1}, cargo=2)
     assert _buttons(rs, state)["port:sell"].roll == "1 slot · 30 silver"

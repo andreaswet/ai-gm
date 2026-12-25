@@ -36,7 +36,9 @@ class Market:
         # cheap goods, or asks less for what it wants.
         good = percent < 100 if buying else percent > 100
         special = min(slots, self.left.get(what, 0)) if good else slots
-        return usual * (special * percent + (slots - special) * 100) // 100
+        # Each slot is rounded by itself, against the party, so splitting a trade earns nothing.
+        each = -(-usual * percent // 100) if buying else usual * percent // 100
+        return special * each + (slots - special) * usual
 
     def trade(self, changes: Changes, what: str, slots: int, *, buying: bool) -> None:
         """Count what the party bought or sold at the port's better price."""

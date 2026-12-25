@@ -14,7 +14,7 @@ from aigm.core import Event, GameState
 from aigm.core.hexes import distance as hexes_between
 from aigm.core.terrain import Point, Terrain
 from aigm.core.worldmap import Atlas, WorldMap
-from aigm.pipeline.charts import locate, named_place, vague, with_route
+from aigm.pipeline.charts import locate, named_place, vague
 from aigm.ruleset import JSON, Action, Helm, Pursuers, Ruleset, Sails
 
 HARBOUR = 50
@@ -118,13 +118,11 @@ def _way(sea: Terrain, here: Point, stops: Sequence[Point]) -> list[Point] | Non
     return way
 
 
-def with_way(
-    action: Action, state: GameState, atlas: Atlas | None, ruleset: Ruleset
-) -> Action | None:
-    """:func:`with_route`, and for the party aboard its own ship on a map with a chart, the
-    course to the place as the route's ``course`` (``None`` when no ship gets there)."""
-    routed = with_route(action, state, atlas)
-    if routed is None or atlas is None or "course" in (routed.route or {}):
+def with_way(routed: Action, state: GameState, atlas: Atlas | None, ruleset: Ruleset) -> Action:
+    """``routed`` (:func:`aigm.pipeline.charts.with_route`), and for the party aboard its own
+    ship on a map with a chart, the course to the place as the route's ``course`` (``None``
+    when no ship gets there)."""
+    if atlas is None or "course" in (routed.route or {}):
         return routed
     to = routed.params.get("to")
     place = named_place(state, to) if isinstance(to, str) else None

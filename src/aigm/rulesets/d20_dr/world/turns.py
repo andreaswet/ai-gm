@@ -1,18 +1,19 @@
 """The pirate world's part in a turn: who does what at which moment (D-383).
 
 The rules of each part are in its own module: captains (D-364, D-371, D-372), nations (D-376),
-what is built together (D-364), service under a captain (D-382) and meetings at sea (D-374).
+what is built together (D-364), service under a captain (D-382), meetings at sea (D-374), ships'
+holds (D-264), ships that hunt the party (D-298), keepsakes (D-291) and sailing (D-238).
 """
 
 from __future__ import annotations
 
 from collections.abc import Collection, Sequence
 
-from aigm.core import GameState
-from aigm.pipeline.passages import helm_of
+from aigm.core import Event, GameState, Leg
+from aigm.core.worldmap import Atlas
 from aigm.pipeline.plan import plan_day
 from aigm.pipeline.world import Moment, World
-from aigm.ruleset import JSON, Action, CaptainShips, Coins, Coming, Reckoned, StateDelta
+from aigm.ruleset import JSON, Action, CaptainShips, Coins, Reckoned, Ruleset, StateDelta
 from aigm.rulesets.d20_dr.prompts import load_fragment, load_prompt
 from aigm.rulesets.d20_dr.world.captains import (
     CAPTAIN_SCHEMA,
@@ -39,7 +40,35 @@ from aigm.rulesets.d20_dr.world.developments import (
     development_slots,
     entrance_deltas,
 )
-from aigm.rulesets.d20_dr.world.meetings import met_deltas, vessel_deltas, waiting
+from aigm.rulesets.d20_dr.world.holds import (
+    CARGO,
+    CARGO_SCHEMA,
+    cargo_deltas,
+    holds_brief,
+    holds_report,
+)
+from aigm.rulesets.d20_dr.world.keepsakes import (
+    KEEPSAKES,
+    KEEPSAKES_SCHEMA,
+    keepsake_deltas,
+    keepsakes_text,
+)
+from aigm.rulesets.d20_dr.world.meetings import vessel_deltas
+from aigm.rulesets.d20_dr.world.passages import (
+    helm_of,
+    passage_lines,
+    passages_brief,
+    ship_weather,
+    with_waters,
+    with_way,
+)
+from aigm.rulesets.d20_dr.world.pursuers import (
+    LET_GO,
+    LET_GO_SCHEMA,
+    hunting,
+    let_go_deltas,
+    pursuers_text,
+)
 from aigm.rulesets.d20_dr.world.service import (
     bound_deltas,
     seeking_brief,
@@ -49,6 +78,7 @@ from aigm.rulesets.d20_dr.world.service import (
     service_schema,
     service_upkeep,
 )
+from aigm.rulesets.d20_dr.world.voyages import Sea
 from aigm.rulesets.d20_dr.world.works import (
     WORKS,
     coins_moved,
@@ -62,6 +92,7 @@ from aigm.rulesets.d20_dr.world.works import (
 
 class PirateWorld(World):
     built = {WORKS: ("name", "built")}
+    fields = {CARGO: CARGO_SCHEMA}
 
     def __init__(self) -> None:
         self._rise = load_prompt("captain", 2)  # thinks up the light captains (D-371)
@@ -73,6 +104,16 @@ class PirateWorld(World):
         self._work = load_fragment("work", 1)
         self._crown = load_fragment("crown", 1)
         self._serve = load_fragment("serve", 1)
+        self._sailed = load_fragment("sailed", 4)
+        # A ship in sight, a captured one whose cargo is known, and one still to look into.
+        looks = (("hold_seen", 1), ("hold_aboard", 1), ("hold", 2))
+        self._looks = tuple(load_fragment(*look) for look in looks)
+        self._hold_report = load_fragment("hold_report", 2)
+        self._papers = load_fragment("papers", 1)  # a cabin just searched (D-268)
+        self._captured = load_fragment("captured", 1)  # a crew just taken prisoner (D-290)
+        self._keepsakes = load_fragment("keepsakes", 1)
+        self._keepsakes_report = load_fragment("keepsakes_report", 1)
+        self._let_go = load_fragment("let_go", 1)
 
     def asks(self, state: GameState, at: Moment) -> tuple[str, JSON]:
         text = ""
@@ -167,15 +208,63 @@ class PirateWorld(World):
         """An order taken now is where the captain's ship may sail from now on (D-382)."""
         return bound_deltas(state)
 
-    def waits_at_sea(
-        self, state: GameState, pcs: Collection[str], day: int, day_size: int
-    ) -> tuple[JSON, Coming] | None:
-        return waiting(state, pcs, day, day_size, self._captains)
+    def way(
+        self, action: Action, state: GameState, ruleset: Ruleset, atlas: Atlas | None
+    ) -> Action:
+        return with_way(action, state, atlas, ruleset)
 
-    def met_at_sea(
-        self, state: GameState, found: JSON, ship: str, day: int, day_size: int, clock: int
-    ) -> list[StateDelta]:
-        return met_deltas(state, found, ship, day, day_size, clock)
+    def ground(
+        self, action: Action, state: GameState, ruleset: Ruleset, atlas: Atlas | None
+    ) -> Action:
+        return with_waters(action, state, atlas, ruleset)
+
+    def hunting(self, state: GameState, ruleset: Ruleset) -> Collection[str]:
+        return hunting(state, ruleset)
+
+    def between(self, last: Event | None) -> tuple[Sequence[str], str]:
+        return passage_lines(last), passages_brief(last, self._sailed)
+
+    def carries(self, state: GameState, ruleset: Ruleset, done: Sequence[JSON]) -> str:
+        text = holds_brief(state, ruleset, *self._looks)
+        if any(d.get("papers") is True for d in done):
+            text += f"\n{self._papers}"
+        if any(d.get("captured") is True for d in done):
+            text += f"\n{self._captured}"
+        return text + keepsakes_text(state, ruleset, self._keepsakes)
+
+    def sky(self, state: GameState, ruleset: Ruleset, atlas: Atlas | None, seed: int) -> str:
+        return ship_weather(ruleset, state, atlas, seed)
+
+    def reports(self, state: GameState, ruleset: Ruleset) -> tuple[str, JSON]:
+        """What a ship in sight or a captured one carries, until someone has said (D-268), what
+        the beaten had on them, and whether a ship that hunts the party lets it go."""
+        text, fields = "", {}
+        for part, name, schema in (
+            (holds_report(state, ruleset, self._hold_report), CARGO, CARGO_SCHEMA),
+            (keepsakes_text(state, ruleset, self._keepsakes_report), KEEPSAKES, KEEPSAKES_SCHEMA),
+            (pursuers_text(state, ruleset, self._let_go), LET_GO, LET_GO_SCHEMA),
+        ):
+            if part:
+                text += part
+                fields[name] = schema
+        return text, fields
+
+    def told(self, state: GameState, at: Moment, output: object) -> GameState:
+        for settle in (keepsake_deltas, let_go_deltas, cargo_deltas):
+            state = at.lay(state, *settle(output, state, at.ruleset))
+        return state
+
+    def sea(
+        self,
+        ruleset: Ruleset,
+        state: GameState,
+        atlas: Atlas | None,
+        pcs: Collection[str],
+        last: Leg | None,
+        refusal: str,
+        seed: int,
+    ) -> Sea | None:
+        return Sea.of(ruleset, state, atlas, pcs, last, refusal, seed)
 
 
 def _day(state: GameState, at: Moment) -> int:

@@ -94,6 +94,7 @@ from aigm.pipeline.threats import threat_line
 from aigm.pipeline.treasure import roll_amounts
 from aigm.pipeline.unread import Overfull, marked, unread_in
 from aigm.pipeline.walks import on_foot, walk_deltas, walk_time
+from aigm.pipeline.world import world_of
 from aigm.ruleset import (
     JSON,
     ONWARD,
@@ -2207,7 +2208,7 @@ class CampaignSession:
         elif self._waiting_turn() is not None:
             refusal = "A roll waits in the story"
         pcs = self._state.pcs(self._player_id)
-        return Sea.of(
+        return world_of(self.ruleset).sea(
             self.ruleset,
             self._state,
             atlas,

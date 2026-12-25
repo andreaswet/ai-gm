@@ -445,32 +445,6 @@
        },
        "type": "array"
       },
-      "cargo_found": {
-       "description": "Every kind of goods in the hold of each ship listed under Ships' holds, as the narration shows it. Where it shows too little, pick goods that suit the ship, whose she is and where she was bound. Goods only, never people. An empty list only when her hold may be empty and is. Leave this out unless the message lists it under fields open this turn.",
-       "items": {
-        "properties": {
-         "goods": {
-          "description": "What it is: a name from the list of trade goods, or one to four plain words when there is no list.",
-          "type": "string"
-         },
-         "ship": {
-          "description": "The ship's ID, as listed.",
-          "type": "string"
-         },
-         "slots": {
-          "description": "How many cargo slots it fills.",
-          "type": "integer"
-         }
-        },
-        "required": [
-         "ship",
-         "goods",
-         "slots"
-        ],
-        "type": "object"
-       },
-       "type": "array"
-      },
       "companions_told": {
        "description": "Companions the player told, this turn and in so many words, to wait here (wait), to go to their home (home) or to come along again (come). Not for an errand. Leave this out unless the message lists it under fields open this turn.",
        "items": {

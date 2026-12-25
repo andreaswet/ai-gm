@@ -7,7 +7,7 @@ from collections.abc import Sequence
 
 from aigm.core.acts import HURT as HURT_NOW
 from aigm.ruleset import JSON, Action, Resolution
-from aigm.rulesets.d20_dr import sheet
+from aigm.rulesets.d20_dr import bouts, sheet
 from aigm.rulesets.d20_dr.gear import FoeAttack
 from aigm.rulesets.d20_dr.ground import Ground
 from aigm.rulesets.d20_dr.sheet import Changes
@@ -63,9 +63,12 @@ def remember(
 
 
 def struck_back(fight: JSON, changes: Changes) -> JSON:
-    """The fight with whom a defender's free attack hurt."""
+    """The fight with whom a defender's free attack hurt or brought down."""
     if not changes.struck_back:
         return fight
+    for foe, who in changes.struck_back.items():
+        if not sheet.can_fight(changes[foe], changes.clock):
+            fight = bouts.killed(fight, who, foe)
     return {**fight, "hurt": {**(fight.get("hurt") or {}), **changes.struck_back}}
 
 

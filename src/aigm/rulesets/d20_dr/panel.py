@@ -184,15 +184,19 @@ def buttons(
                     "attack_close", f"Fire the {weapon.name} up close", options=up, group="attack"
                 )
             )
-    if unloaded and weapon is not None:
+    # Someone who fires several in a turn may load the next while the one in hand is ready.
+    spare = weapon is not None and weapon.gun and rules.loads_another(char, weapon.name)
+    if weapon is not None and (unloaded or spare):
         shot = sheet.carries(char, rules.pack.gear.shot)
-        out.append(
+        out.insert(  # above the attack, whose open list of targets would push it out of view
+            len(out) if unloaded else 0,
             Button(
                 "reload",
-                f"Reload the {weapon.name}",
+                f"Reload the {weapon.name}" if unloaded else "Reload another",
                 bool(shot),
                 "" if shot else f"No {rules.pack.gear.shot} left",
-            )
+                group="" if unloaded else "attack",
+            ),
         )
     conditions = rules.pack.gear.conditions
     if any(c in conditions and conditions[c].escape for c in effects.active(char, clock)):

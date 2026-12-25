@@ -20,6 +20,8 @@ from aigm.web import fight3d
 RULES = Path(__file__).resolve().parents[1] / "playtests" / "rules"
 SETTINGS = RULES.parent / "settings"
 GRID = "P......\n.#..r..\n......F"
+SHORE = "Psswwww\n.#swwww\n.sswwwF"
+TAGS = {"r": "rough", "s": "sand", "w": "water"}
 RULESETS = {"d20": (DRAGONS, "sample"), "d20_dr": (BORG, "d20_dr-sample")}
 
 
@@ -33,6 +35,7 @@ def duel(
     near: bool = False,
     aboard: bool = False,
     setting: str | None = None,
+    grid: str = GRID,
     **sheet: object,
 ) -> Path:
     """A campaign in the middle of a fight on a small board: Wren, with Tam as her ``mate`` or
@@ -57,7 +60,7 @@ def duel(
     with closing(sqlite3.connect(path)) as db, db:
         (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
         state = json.loads(raw)
-        fresh = _state(rs, GRID, "A1", "G3", tags={"r": "rough"}, **board)
+        fresh = _state(rs, grid, "A1", "G3", tags=TAGS, **board)
         hero = state["entities"]["player"]
         hero.update(hp=40, max_hp=40, **sheet)
         fight = json.loads(json.dumps(fresh["fight"]).replace('"pc"', '"player"'))

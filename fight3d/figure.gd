@@ -29,6 +29,7 @@ var id := ""
 var party := false
 var square := ""
 var lying := ""  ## How it lies: prone, down or dead; "" on its feet.
+var wading := 0.0  ## How deep it stands in water. Whoever lies there floats.
 
 var _doing := "idle"
 var _since := 0.0  # seconds since it began doing that
@@ -159,7 +160,7 @@ func _process(delta: float) -> void:
 	_body.rotation.x = _tilt
 	# Lying, it is centred on its square and just above the ground.
 	var over := absf(_tilt) / (PI / 2.0)
-	_body.position = Vector3(0, 0.14 * over, -0.85 * signf(_tilt) * over)
+	_body.position = Vector3(0, 0.14 * over - wading * (1.0 - over), -0.85 * signf(_tilt) * over)
 	_paint.set(&"albedo_color" if Builder.before else &"shader_parameter/tint", Color.WHITE.lerp(Color(0.55, 0.52, 0.5), over if lying == "dead" else 0.0))
 	var wanted := _wanted()
 	for bone in BONES.size():

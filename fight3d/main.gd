@@ -65,7 +65,10 @@ func _ready() -> void:
 			var back := JavaScriptBridge.create_callback(Callable(self, "_on_" + call_name))
 			_calls.append(back)
 			view[call_name] = back
-		JavaScriptBridge.get_interface("window").fightView = view
+		var window := JavaScriptBridge.get_interface("window")
+		window.fightView = view
+		if window.matchMedia("(prefers-reduced-motion: reduce)").matches:
+			RenderingServer.global_shader_parameter_set("light_moves", 0.0)
 		_host.ready()
 
 
@@ -513,6 +516,8 @@ func _process(_delta: float) -> void:
 	_rate()
 	if light:
 		light.follow(camera)
+	for who: Figure in figures.values():
+		who.wading = ground.depth_at(who.position)
 	if fight.is_empty() or not (_moved or camera.moving()):
 		return
 	_moved = false

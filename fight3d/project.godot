@@ -75,3 +75,16 @@ light_lamps_count={
 "type": "int",
 "value": 0
 }
+light_moves={
+"type": "float",
+"value": 1.0
+}
+; The two repeating pictures of all water, read by surfaces/water.gdshader.
+water_waves={
+"type": "sampler2D",
+"value": "res://surfaces/waves.webp"
+}
+water_foam={
+"type": "sampler2D",
+"value": "res://surfaces/foam.webp"
+}

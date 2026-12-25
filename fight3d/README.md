@@ -18,6 +18,15 @@ is in `docs/decisions/D-259-the-3d-fight-page.md`).
   squares are; `shapes.gd` the look of each name on the map; `figure.gd` the stand-in fighters;
   `marks.gd` rings, ways and squares in reach; `camera.gd`; `builder.gd` puts shapes together;
   `place.gd` a finished place, drawn with the shaders in `surfaces/`.
+- **Water** is drawn by `surfaces/water.gdshader`, on a map's own water squares as in a finished
+  place: the depth gives the colour, and the waves, the foam and the net of light on the bottom
+  come from `waves.webp` and `foam.webp`, two repeating pictures that our own scripts made. It
+  reads what is already drawn, so it is drawn after everything solid. `ground.gd` makes it deeper
+  the further it is from the shore. Water beside sand or a ship's deck is the sea, other water a
+  river. Who stands in it sinks in as far as it is deep, at most to the chest. How deep a map's
+  water is, is only looks: the rules know nothing of it.
+- **Less motion:** for a player whose system asks for it, water and cloud shadows stand still.
+  Shaders read `NOW` from `light.gdshaderinc` for that, never `TIME`.
 - **Light** is in `light/` (D-323): `light.gdshaderinc` works out all light on a surface, in both
   renderers alike, and every shader includes it. `painted.gdshader` draws whatever stands on the
   board, `sky.gdshader` the air behind it. `day.tres`, `dusk.tres` and `night.tres` hold the
@@ -34,7 +43,7 @@ own files, so everything in it is under `place/`:
 
 | File | What it is |
 | --- | --- |
-| `place.json` | `looks`: for each look its `kind`, the shader in `surfaces/` that draws it (`solid` when left out), and that shader's settings by name. `flame`, `lamp_glass` and `window` give light or let it out. A colour is `"#rrggbb"` or `[r, g, b]`, and `picture` and `turf` are names of pictures. `boards`: for each board of the setting `at`, where the corner of its square A1 lies, as `[x, z]` in metres. `lamps`: for each lamp `at` as `[x, y, z]`, `strength` and `colour`. |
+| `place.json` | `looks`: for each look its `kind`, the shader in `surfaces/` that draws it (`solid` when left out), and that shader's settings by name. `flame`, `lamp_glass` and `window` give light or let it out, and `water` is water. A colour is `"#rrggbb"` or `[r, g, b]`, and `picture` and `turf` are names of pictures. `boards`: for each board of the setting `at`, where the corner of its square A1 lies, as `[x, z]` in metres. `lamps`: for each lamp `at` as `[x, y, z]`, `strength` and `colour`. |
 | `shapes/<look>.<anything>.res` | A Godot mesh with that look, in the place's own metres, Y up, with the marks below. |
 | `pictures/<name>.webp`, `<name>_slopes.webp` | A picture that repeats, and how its surface leans. |
 | `boards/<board>.heights` | How high the ground lies under the board: 32-bit floats from north-west to south-east, four to a square's side and one at the end, with 5 more squares on every side. |
@@ -52,6 +61,11 @@ floats:
 | `CUSTOM0.w` | The light of all lamps, the same way, where 255 stands for 16. |
 | `UV2.x` | How dirty it is, 0 to 1. Add 2 for every row that it lies down in the gap between two boards. |
 | `UV2.y` | For a `window`: a number for the room behind it, 0 to 1. From 0.42 up somebody has a candle there at night. |
+
+`water` has marks of its own: `UV2.x` is how deep it is there, in metres, and `UV2.y` how far it is
+to a post or a hull, up to 1.5, for the foam round it. Its surface lies at height 0, so ground under
+a board that lies below 0 is under water. The bottom has to go on until it lies 7 m down, where
+nothing can be told apart any more.
 
 ## Building it
 

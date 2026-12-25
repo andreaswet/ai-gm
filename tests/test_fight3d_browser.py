@@ -53,6 +53,9 @@ def fights(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     duel(folder, "d20_dr-luck", "d20_dr", foes=3, hp=40, luck=2)
     duel(folder, "d20_dr-crowd", "d20_dr", foes=11, hp=40)
     duel(folder, "d20_dr-pair", "d20_dr", hp=40, mate=True)
+    duel(folder, "d20_dr-near", "d20_dr", hp=40, near=True)
+    gun = {"weapon": "Hand cannon", "loaded": ["Hand cannon"], "items": {"shot": 3}}
+    duel(folder, "d20_dr-range", "d20_dr", foes=13, hp=40, **gun)
     with _server(folder, fight3d.built(stand_in(folder / "view"))) as address:
         yield address
 
@@ -287,6 +290,24 @@ def test_a_folded_story_names_the_blows_that_landed(page: object) -> None:
             assert re.fullmatch(rf"Wren: \d+ damage from {landed} attacks", last[0])
         if missed:
             assert last[-1].endswith(": miss" if missed == 1 else f"{missed} attacks miss")
+
+
+def test_a_folded_story_names_the_own_blow_and_the_answer(page: object) -> None:
+    _open(page, "d20_dr-near")
+    page.locator("#pane-fold").click()
+    _click(page, who="orc")
+    _die, own, answer = filter(None, page.locator(".last-result").inner_text().split("\n"))
+    assert own.startswith("Wren attacks Orc: ")
+    assert answer.startswith("Orc → Wren: ")
+
+
+def test_a_click_finds_its_foe_in_a_long_list(page: object) -> None:
+    _open(page, "d20_dr-range")
+    foe = list(_fight(page)["targets"])[-1]
+    assert page.locator("form.pick-form option").count() > 6
+    _click(page, who=foe)
+    name = next(one["name"] for one in _fight(page)["figures"] if one["id"] == foe)
+    assert f"Wren attacks {name}" in page.locator("#latest-turn").text_content()
 
 
 def test_every_name_in_the_turn_order_is_whole_and_one_line_shows(page: object) -> None:

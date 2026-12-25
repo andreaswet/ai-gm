@@ -292,6 +292,14 @@ def test_the_story_tells_the_foes_blows_and_not_the_heros_as_theirs(site: Site) 
     assert blows and not ends
 
 
+def test_a_foes_answer_stands_beside_the_own_blow(site: Site) -> None:
+    duel(site.data, "duel", "d20_dr", hp=40, near=True)
+    page = site.send("duel", "press", site.page("/campaigns/duel"), button="attack", option="orc")
+    told = page.text.split('id="latest-turn"')[1]
+    assert "Wren attacks Orc" in told and "<dt>Wren → Orc</dt>" not in told
+    assert told.count("<dt>Orc → Wren</dt>") == 1
+
+
 @pytest.mark.parametrize("dead", [False, True])
 def test_every_foe_has_a_mark_of_its_own_and_keeps_it(site: Site, dead: bool) -> None:
     names = ["Drowned man", "Drowned dog", "Skeleton", "Whaler", "Mutineer", "Drowned man 1"]

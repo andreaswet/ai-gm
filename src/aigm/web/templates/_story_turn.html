@@ -46,8 +46,8 @@
     {% set at = namespace(early=0, rolled=false) %}
     {% for card in turn.cards %}{% if not card.slip %}{% set at.rolled = true %}{% elif not at.rolled %}{% set at.early = at.early + 1 %}{% endif %}{% endfor %}
     {% set early = losses[:at.early] if at.rolled else [] %}
-    {% if beside %}
-    {% elif turn.combat_test or turn.attacks or found or losses %}
+    {% set attacks = turn.attacks[1:] if beside else turn.attacks %}
+    {% if turn.combat_test or attacks or found or losses %}
     <div class="slip-box">
     <dl class="roll-slip" aria-label="Roll result">
       {% for card in early %}
@@ -65,7 +65,7 @@
         <dt>Result</dt><dd><strong class="{{ 'hit' if turn.roll_success else 'miss' }}">{{ "Success" if turn.roll_success else "Failure" }}</strong></dd>
       </div>
       {% endif %}
-      {% for attack in turn.attacks %}
+      {% for attack in attacks %}
       <div class="attack-row">
         <dt>{{ attack.attacker }} → {{ attack.target }}</dt>
         <dd><strong class="{{ 'hit' if attack.hit else 'miss' }}">{{ "Hit" if attack.hit else "Miss" }}</strong> · <span class="{{ 'dmg' if attack.damage else 'no-dmg' }}">{{ attack.damage }} damage</span></dd>
@@ -77,9 +77,9 @@
       </div>
       {% endfor %}
     </dl>
-    {% if dice and turn.rolls %}{{ dice_button(turn, faces) }}{% endif %}
+    {% if dice and turn.rolls and not beside %}{{ dice_button(turn, faces) }}{% endif %}
     </div>
-    {% elif dice and turn.rolls %}{{ dice_button(turn, faces) }}
+    {% elif dice and turn.rolls and not beside %}{{ dice_button(turn, faces) }}
     {% endif %}
     {% if turn.item_changes %}
     <ul class="item-notes" aria-label="Items this turn">

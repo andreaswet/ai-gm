@@ -68,12 +68,11 @@ function lastResult() {
   const blows = [...note.querySelectorAll(".attack-row")];
   const die = (how || blows.length === 1) && note.querySelector(".slip-box .die-face");
   if (die) line.append(die.cloneNode(true));
-  if (how) {
-    line.append(how.cloneNode(true));
-  } else {
-    const rows = blows.length ? harm(blows) : [...note.querySelectorAll(".press-result, .item-notes li")].map(plain);
-    line.append(rows.join("\n"));
-  }
+  if (how) line.append(how.cloneNode(true));
+  const other = how ? [] : [...note.querySelectorAll(".press-result, .item-notes li")].map(plain);
+  const rows = document.createElement("span");
+  rows.textContent = (blows.length ? harm(blows) : other).join("\n");
+  if (rows.textContent) line.append(rows);
   return line;
 }
 

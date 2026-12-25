@@ -30,12 +30,13 @@ def duel(
     foes: int = 1,
     hp: int = 4,
     mate: bool = False,
+    near: bool = False,
     setting: str | None = None,
     **sheet: object,
 ) -> Path:
     """A campaign in the middle of a fight on a small board: Wren, with Tam as her ``mate`` or
-    alone, against orcs, nowhere special or where the ``setting`` starts. The rest goes on
-    Wren's sheet."""
+    alone, against orcs, the first one beside her when ``near``, nowhere special or where the
+    ``setting`` starts. The rest goes on Wren's sheet."""
     rs, pack = RULESETS[ruleset]
     shutil.copytree(RULES / pack, data / "rules" / pack, dirs_exist_ok=True)
     if setting:
@@ -59,6 +60,8 @@ def duel(
         hero = state["entities"]["player"]
         hero.update(hp=40, max_hp=40, **sheet)
         fight = json.loads(json.dumps(fresh["fight"]).replace('"pc"', '"player"'))
+        if near:
+            fight["board"]["at"]["orc"] = [1, 0]
         for n in range(foes):
             foe = "orc" if not n else f"orc_{n + 1}"
             orc = {**fresh["entities"]["orc"], "hp": hp, "max_hp": hp}

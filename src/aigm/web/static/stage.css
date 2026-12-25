@@ -244,7 +244,9 @@
 [data-unread] .pane-fold::before { box-shadow: none; }
 .pane-last { align-self: stretch; max-block-size: 45dvh; margin: 0 1.75rem; overflow-y: auto; scrollbar-width: thin; }
 .pane-last:has(+ .waiting-panel) { margin: 0; padding-inline: 1.75rem; }
-.last-result { display: flex; align-items: center; gap: .6rem; margin-block: .1rem .3rem; white-space: pre-line; }
+.last-result { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .6rem; margin-block: .1rem .3rem; white-space: pre-line; }
+.last-result > :is(.press-result, strong) { flex: 1 0 0; margin: 0; }
+.last-result > :is(.press-result, strong) + span { flex-basis: 100%; } /* the answers to the own blow */
 
 [data-folded] .world { inset-inline-end: 0; }
 [data-folded] .pane-sheet::before, [data-folded] :is(.pane-head, .play-scroll) { transform: translateX(105%); visibility: hidden; transition: transform var(--slide), visibility 0s .45s; }

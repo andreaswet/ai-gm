@@ -382,8 +382,11 @@ function press({ who, square }) {
     heroLink(who)?.click();
   } else if (one) {
     const [row] = rowsFor(who);
-    const forms = [...page.querySelectorAll("#hud form[data-button]")];
-    const form = row && forms.find((f) => f.dataset.button === row.button && f.dataset.option === row.option);
+    const forms = [...page.querySelectorAll("#hud form[data-button]")].filter((f) => f.dataset.button === row?.button);
+    // Each target has a form of its own, or all share one with a list.
+    const list = forms.find((f) => f.dataset.option === undefined && f.elements.option);
+    if (list) list.elements.option.value = row.option;
+    const form = forms.find((f) => f.dataset.option === row.option) ?? list;
     if (form) send(form);
     else if (!one.lying || one.lying === "prone") notice(`No attack reaches ${one.name}.${stage ? "" : " See Not possible now."}`);
   } else if (data.reach.some((way) => way.at === square)) {

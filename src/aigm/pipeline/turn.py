@@ -3373,7 +3373,8 @@ class TurnPipeline:
         lived = shared_deltas(start, told_scene, new_state, pcs, fact, outcomes)
         new_state = _apply_scene(self.ruleset, new_state, lived, turn, extracted, dropped)
         # Where the things that changed hands came from (D-380).
-        traced = past_deltas(self.ruleset, state, new_state, pcs, output, fact)
+        refused_rows = [row for row, _ in bad_items]
+        traced = past_deltas(self.ruleset, state, new_state, pcs, output, refused_rows, fact)
         new_state = _apply_scene(self.ruleset, new_state, traced, turn, extracted, dropped)
 
         # 7. Persist: entities from the validated state only, then the event

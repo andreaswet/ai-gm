@@ -100,19 +100,38 @@ def test_the_narrator_gets_a_few_first_those_of_who_is_here() -> None:
     assert pasts_brief(_state(), ["pc", "bo"], RULES.clock_units()) == ""
 
 
-def test_a_whole_turn_records_a_gift_that_was_on_nobodys_sheet() -> None:
-    state = _state()
-    state.entities["tess"].attrs["items"] = {}
+def _told(state: GameState, items: list[dict], deltas: list[dict]) -> GameState:
     report = {
-        "deltas": [],
-        "scene": {"came_along": [], "shown": []},
-        "items": [{"id": "pc", "item": RING, "change": "gained", "from": "tess"}],
-        "happened": "Tess pressed her ring into your hand.",
+        "deltas": deltas,
+        "scene": {"came_along": [], "arrived": ["kit"] if deltas else [], "shown": []},
+        "items": items,
+        "happened": "She pressed her ring into your hand.",
     }
-    replies = ('{"kind":"freeform"}', "Tess gives you her ring.", json.dumps(report))
+    replies = ('{"kind":"freeform"}', "She gives you her ring.", json.dumps(report))
     providers = Providers(*(FakeProvider([Completion(t, Usage(0, 0, 0.0))]) for t in replies))
     with MemoryStore(":memory:") as memory:
         pipeline = TurnPipeline(RULES, providers, memory, TurnPrompts.load(), "pc")
-        after = pipeline.run("I say goodbye to Tess.", state, 1).state
+        return pipeline.run("I say goodbye.", state, 1).state
+
+
+def test_a_whole_turn_records_a_gift_that_was_on_nobodys_sheet() -> None:
+    state = _state()
+    state.entities["tess"].attrs["items"] = {}
+    state.scene.present.remove("nell")
+    gift = {"id": "pc", "item": RING, "change": "gained", "from": "tess"}
+    # Nell isn't here, so code refuses the second row, and it tells nothing.
+    after = _told(state, [gift, {**gift, "from": "nell"}], [])
     (row,) = pasts(after.entities["pc"].attrs)[RING]
-    assert row["from"] == "tess" and row["what"] == report["happened"] and row["turn"] == 1
+    assert (row["from"], row["turn"]) == ("tess", 1)
+    assert row["what"] == "She pressed her ring into your hand."
+
+
+def test_a_gift_from_somebody_new_this_turn() -> None:
+    kit = {"kind": "character", "name": "Kit"}
+    made = {"op": "create", "target": "kit", "path": "", "value": kit}
+    gift = {"id": "pc", "item": RING, "change": "gained", "from": "kit"}
+    state = _state()
+    state.entities["tess"].attrs["items"] = {}
+    after = _told(state, [gift], [made])
+    (row,) = pasts(after.entities["pc"].attrs)[RING]
+    assert row["from"] == "kit"

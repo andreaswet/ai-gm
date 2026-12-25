@@ -42,13 +42,15 @@ def _held(ruleset: Ruleset, state: GameState, eid: str, plain: JSON) -> Counter[
     return held
 
 
-def _told_gains(report: object) -> dict[tuple[str, str], str]:
-    """Who the extractor says gave what, for a thing that wasn't on the giver's sheet."""
+def _told_gains(report: object, refused: Sequence[object]) -> dict[tuple[str, str], str]:
+    """Who the extractor says gave what, for a thing that wasn't on the giver's sheet. Rows
+    that code ``refused`` tell nothing."""
     rows = report.get("items") if isinstance(report, dict) else None
     return {
         (row["id"], " ".join(row["item"].split()).lower()): row["from"]
         for row in (rows if isinstance(rows, list) else [])
         if isinstance(row, dict)
+        and not any(row is no for no in refused)
         and row.get("change") == "gained"
         and all(isinstance(row.get(k), str) for k in ("id", "item", "from"))
     }
@@ -60,10 +62,12 @@ def past_deltas(
     state: GameState,
     pcs: Collection[str],
     report: object = None,
+    refused: Sequence[object] = (),
     happened: str | None = None,
 ) -> list[StateDelta]:
     """The pasts of the things that changed hands between ``before`` and ``state``. ``report``
-    is what the extractor answered and ``happened`` the turn's own line, if it was told."""
+    is what the extractor answered, ``refused`` its item rows that code didn't apply, and
+    ``happened`` the turn's own line, if it was told."""
     moved = [
         eid
         for eid, entity in state.entities.items()
@@ -74,7 +78,7 @@ def past_deltas(
     raw, now = before.to_json(), state.to_json()
     had = {eid: _held(ruleset, before, eid, raw) for eid in moved}
     has = {eid: _held(ruleset, state, eid, now) for eid in moved}
-    told = _told_gains(report)
+    told = _told_gains(report, refused)
 
     def person(eid: object) -> Entity | None:
         entity = state.entities.get(eid) if isinstance(eid, str) else None
@@ -83,6 +87,8 @@ def past_deltas(
 
     def paid(eid: str) -> bool:
         units = ruleset.coin_units() if isinstance(ruleset, Coins) else {}
+        if eid not in before.entities:
+            return False
         purses = [purse(s.entities[eid].attrs, units) for s in (before, state)]
         return worth(purses[0], units) > worth(purses[1], units)
 

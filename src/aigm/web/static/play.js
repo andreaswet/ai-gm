@@ -443,16 +443,17 @@ document.querySelectorAll("#rest details.fight-pick").forEach((pick) => {
     }
   });
 });
+let picked = null; // forgotten on every page, so an old one never opens by itself
+try {
+  picked = sessionStorage.getItem(pickKey);
+  sessionStorage.removeItem(pickKey);
+} catch {
+  // no memory of it: the list stays folded
+}
 function reopenPick(drawer) {
-  try {
-    const pressed = sessionStorage.getItem(pickKey);
-    sessionStorage.removeItem(pickKey);
-    const inputs = [...drawer.querySelectorAll('details.fight-pick input[name="button"]')];
-    const same = inputs.find((input) => input.value === pressed);
-    if (same) same.closest("details").open = true;
-  } catch {
-    // no memory of it: the list stays folded
-  }
+  const inputs = [...drawer.querySelectorAll('details.fight-pick input[name="button"]')];
+  const same = inputs.find((input) => input.value === picked);
+  if (same) same.closest("details").open = true;
 }
 // Business settled in the Port drawer comes back to it, with what it did read out first; the
 // story behind stands at that turn (D-294). A docked panel is still there, so there the focus

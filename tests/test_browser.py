@@ -460,6 +460,11 @@ def test_buying_cargo_slot_by_slot(server: str, browser: object, size: str) -> N
     _shot(page, size, "9-buy")
     goods.click()
     expect(page.locator("#done")).to_contain_text("Paid 40 silver")
+    page.evaluate("sessionStorage.setItem(`pick ${location.pathname}`, 'port:buy')")
+    page.reload()  # a press that the GM told, so the drawer never came back
+    assert page.evaluate("sessionStorage.getItem(`pick ${location.pathname}`)") is None
+    page.locator("#open-rest").click()
+    expect(goods).to_be_hidden()
     page.close()
     assert not watch.problems
 

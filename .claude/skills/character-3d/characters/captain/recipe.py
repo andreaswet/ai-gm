@@ -540,7 +540,7 @@ def stubble(me):
         out = np.zeros(len(q))
         i = np.flatnonzero((q[:, 2] < low) & (q[:, 2] > low - 0.16) & (q[:, 1] < me.j["Head"][1] + 0.02))
         p = me.bare(q[i])
-        out[i] = np.clip(np.maximum((grows(p) - 0.0005) / 0.009, (lip(p) + 0.0005) / 0.003) + 0.5 * cloudy(q[i] / 0.004, 3), 0, 1) * 0.96
+        out[i] = np.clip(np.maximum((grows(p) - 0.0005) / 0.006, (lip(p) + 0.0005) / 0.003) + 0.5 * cloudy(q[i] / 0.004, 3), 0, 1) * 0.96
         return out
 
     return dense

@@ -15,7 +15,7 @@ from .clumps import gradient, unit
 from .locks import Locks, resampled
 from .shapes import normals, tris
 
-WIDER = 1.5  # in the light copy: fewer locks, and wider ones, so that they still cover the skin
+WIDER = 1.4  # in the light copy: fewer locks, and wider ones, so that they still cover the skin
 
 
 def seen(project, q, n, mirrored=False):

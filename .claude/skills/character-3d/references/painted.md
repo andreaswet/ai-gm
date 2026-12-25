@@ -148,6 +148,6 @@ The critic's list from the captain, most harmful first. He is a test piece, so i
 6. **Hair in soft clumps, not in ribbed bands.** Good when no lock has parallel grooves from end to end, no end is cut off and no bend is a corner. The rim of the ear stays readable.
 7. **No beads on cloth in low sun.** Good when at dusk every fold of a hanging cloth is one smooth ridge.
 8. **Folds in the shape and not only in the paint.** Good when the plain grey shape shows pull folds at chest, armpit and buttons.
-9. **Small things at the face.** Good when a row of teeth shows in an open mouth, no hair floats beside it and no line traces the nose.
+9. **Small things at the face.** Good when a row of teeth shows in an open mouth, no hair floats beside it and no line traces the nose. The tips of a moustache sweep out over the beard as drawn: the captain's sink into it, so he looks a little glummer than in his picture.
 
 Older ones, for characters that have such a thing: a **tied cloth** where every band runs into the knot and out again; **turned-back cuffs** that are open behind; **boots** whose tops stand as far apart as in the picture, with the trouser legs in the middle of them.

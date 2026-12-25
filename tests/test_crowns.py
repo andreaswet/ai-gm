@@ -13,7 +13,7 @@ from aigm.core.standing import HEROES, LETTERS, WANTED, WARS, kept, price
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, replay
-from aigm.pipeline.captains import captains, captains_brief, light
+from aigm.pipeline.captains import HAND_TURNS, captains, captains_brief, light
 from aigm.pipeline.crowns import (
     COLD,
     LETTER_DAYS,
@@ -264,6 +264,9 @@ def test_a_notice_makes_a_stranger_somebody_to_look_for() -> None:
     assert "cat" in captains(state) and "cat" not in light(state)
     again, text = _brief(state, NOW + 1)
     assert "Cat" in text and again.entities == state.entities
+    same_day = GameState.from_json(json.loads(json.dumps(state.to_json())))
+    same_day.turn += HAND_TURNS
+    assert "Dee" in _brief(same_day)[1]
     state, text = _brief(state, NOW + NOTICE_DAYS)
     assert "Dee" in text and "Cat" not in text
     assert _brief(state, NOW + 2 * NOTICE_DAYS)[1] == ""

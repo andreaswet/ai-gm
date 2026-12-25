@@ -14,11 +14,12 @@
 - **The Brethren of the Coast exist** (Andreas, the same day). They are the rulebook's own; what we add to them is shown to Andreas like everything else we invent.
 - **The tone blends history, swashbuckling adventure, fantasy and horror** (Andreas, the same day). The supernatural can tempt and threaten the captains too. Horror stays rare, as pillar 5 in `docs/design/00-vision.md` says, so that it still frightens.
 - **A whole season may pass at once,** so that years go by in a campaign.
+- **New captains rise over the years, and the AI game master invents them** (Andreas, the same day, after reading the trial). They are made the same way as every other person in the game: a people sheet (D-068) and the ruleset's stock stats, with templates where they help. There are no separate tables for captains and no fixed list, and Andreas need not see them first. Code decides when one is needed, keeps the ship, crew and silver within bounds and refuses a name that is taken. The GM sees the captains there are and have been, so that it does not repeat itself. The captains from history stay as written.
 - **A trial comes first, outside the game:** the captains live through ten years on their own, and Andreas reads what happened before anything is built.
 
-**What stands from D-350:** the order of the work on Nassau, and that Andreas sees what we invent for the setting before it goes into the pack. That holds for the captains' ambitions too.
+**What stands from D-350:** the order of the work on Nassau, and that Andreas sees what we invent for the setting before it goes into the pack. That holds for the historical captains' ambitions too, and not for the captains the GM invents.
 
-**How we read it** (easy to change): code decides with seeded dice what a captain does and how it goes, about once a month, and the GM tells it (golden rules 1, 3 and 7). Captains need no model call of their own.
+**How we read it** (easy to change): code decides with seeded dice what a captain does and how it goes, about once a month, and the GM tells it (golden rules 1, 3 and 7). A captain's month needs no model call. Inventing a new captain is the one exception, a few times in ten years of play.
 
 **Why:** Andreas wants a world that moves without the player and remembers what the player did. This rules out a written Nassau adventure with an end, a town the player rebuilds alone from a menu, and captains who only exist when the player looks at them.
 

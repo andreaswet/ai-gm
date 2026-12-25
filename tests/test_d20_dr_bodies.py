@@ -74,7 +74,8 @@ def test_a_bite_in_six_kills_within_rounds(rs):  # noqa: F811
     assert spared.details["test"] and not any("mortally" in n for n in spared.details["notes"])
     done = _attack(rs, state, 15, 1, 1, 2)  # it hits, 1 damage, 1 in 6, two rounds
     _do(state, done)
-    assert "Foe is mortally ill and dies in 2 rounds." in done.details["notes"]
+    line = "Foe is mortally ill and dies in 2 rounds."
+    assert line in done.details["notes"] and rs.roll_cards(done)[0].notes == (line,)
     assert state["entities"]["foe"]["effects"] == {"mortally ill": 2}
     again = _attack(rs, state, 15, 1)  # a second bite neither rolls nor puts it off
     _do(state, again)

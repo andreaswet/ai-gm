@@ -45,6 +45,7 @@ SHEET_KEYS = (
     "_prayed",
     SPELL_RANKS,
     "_spelled",
+    "_lingers",
     SUMMONED,
     "_powers",
     "_fed",
@@ -88,6 +89,15 @@ def _targets(
 ) -> list[str]:
     if not effect.needs_targets:
         return [caster]
+    if effect.target == "foes":
+        if not changes.foes:
+            raise IntentError(f"{effect.name} is for a fight, and there are no foes here")
+        return _suited(effect, changes, changes.foes)
+    if effect.target == "random":  # who it is gets rolled when it works
+        others = [e for e in sorted(here - {caster}) if _creature(changes[e])]
+        if not others:
+            raise IntentError(f"there is no one else here for {effect.name}")
+        return _suited(effect, changes, others)
     raw = named(params)
     if not raw or any(t not in here for t in raw):
         raise IntentError("name the target(s) here (targets)")
@@ -95,9 +105,49 @@ def _targets(
         raise IntentError("name each target once")
     if effect.target == "one" and len(raw) != 1:
         raise IntentError(f"{effect.name} has one target")
+    if effect.most and len(raw) > effect.most:
+        raise IntentError(f"{effect.name} reaches {effect.most} at most")
+    for target in raw:
+        if why := _unsuited(effect, changes, str(target)):
+            raise IntentError(why)
     return [str(t) for t in raw]
 
 
+def _creature(char: JSON) -> bool:
+    return char.get("kind") == "character" and not sheet.is_dead(char)
+
+
+def _suited(effect: Effect, changes: Changes, targets: list[str]) -> list[str]:
+    """Those of a group the effect can work on. Refused, before anything is spent, when
+    there is nobody among them."""
+    why = {t: _unsuited(effect, changes, t) for t in targets}
+    fit = [t for t in targets if not why[t]]
+    if not fit:
+        raise IntentError(why[targets[0]])
+    return fit
+
+
+def _unsuited(effect: Effect, changes: Changes, target: str) -> str:
+    """Why the effect can't work on them, or an empty text."""
+    char, name = changes[target], changes.name(target)
+    if effect.living and (defeat.undead(char) or not _creature(char)):
+        return f"{effect.name} works only on the living, and {name} isn't"
+    if effect.effect != "revive" or not sheet.is_dead(char):
+        return ""
+    died = char.get("died_at")
+    if effect.within and type(died) is int and changes.clock - died > effect.within:
+        return f"{name} died too long ago for {effect.name}"
+    if any(_walks(changes[e]) for e in changes.ids() if changes[e].get(RISEN_FROM) == target):
+        return f"{name}'s body got up and walks"
+    return ""
+
+
+def _walks(risen: JSON) -> bool:
+    return not sheet.is_dead(risen) and (sheet.hp(risen) or 0) > 0
+
+
+RISEN_FROM = "risen_from"
+"""On a foe that got up: whose body it was (as under a curse, D-336)."""
 ON_TARGET = ("harm", "heal", "condition", "lift", "revive", "temp_hp", "boost")
 
 
@@ -120,6 +170,9 @@ def apply(
     if effect.text:
         notes.append(f"{effect.name}: {effect.text}")
     kind = effect.effect
+    if effect.target == "random" and len(targets) > 1:
+        (pick,) = dice.roll(1, len(targets), label=f"{effect.name}: who")
+        targets = [targets[pick - 1]]
     if kind == "note":
         if effect.roll is not None:
             notes.append(f"({amount} {effect.unit})")
@@ -151,8 +204,20 @@ def apply(
             changes, caster, effect.item, sheet.carries(changes[caster], effect.item) + amount
         )
         notes.append(f"{changes.name(caster)} gets {amount} {effect.item}.")
+    given: dict[str, list[str]] = {}
     for eid in targets if kind in ON_TARGET else ():
-        _on_target(effect, pack, changes, eid, amount, dice, party)
+        got = _on_target(effect, pack, changes, eid, amount, dice, party)
+        if got:
+            given.setdefault(got, []).append(changes.name(eid))
+    for condition, names in given.items():  # said once for all who got it
+        many = len(names) > 1
+        who = f"{', '.join(names[:-1])} and {names[-1]}" if many else names[0]
+        if effect.target == "foes" and len(names) > 2:
+            who = f"All {len(names)} foes"
+        time = f" for {_time(amount, effect.unit)}" if effect.roll is not None else ""
+        does = pack.gear.conditions[condition].does
+        does = f": {does}" if does else ""
+        notes.append(f"{who} {'are' if many else 'is'} {condition}{time}{does}.")
 
 
 def _summon(
@@ -201,7 +266,26 @@ def dismiss(changes: Changes, party: list[str], present: list[str]) -> None:
         changes.notes.append(f"{', '.join(gone)} {verb} gone with the dawn.")
 
 
+def _rise(effect: Effect, pack: RulesPack, changes: Changes, body: str, dice: Dice) -> None:
+    """The dead get up as a foe; one who is no hero leaves no body behind (D-368)."""
+    kind, name = pack.gear.foes[effect.rises_as], changes.name(body)
+    up = f"The risen {name.removeprefix('The ').removeprefix('the ')}"
+    eid = free_id(changes, up)
+    changes.create(eid, {"kind": "character", "name": up, RISEN_FROM: body})
+    hp = max(1, sheet.roll(dice, kind.hp, f"{up} HP"))
+    for key, value in fight.foe_values(kind, hp).items():
+        changes.set(eid, key, value)
+    if changes[body].get("companion") or changes[body].get("foe_kind"):
+        changes.deltas.append(StateDelta("remove", SCENE_TARGET, "present", body))
+    changes.deltas.append(StateDelta("add", SCENE_TARGET, "present", eid))
+    changes.notes.append(f"{name} gets up as a foe and attacks.")
+
+
 def _time(amount: int, unit: str) -> str:
+    if unit == "ten minutes":
+        amount, unit = (amount // 6, "hours") if amount % 6 == 0 else (amount * 10, "minutes")
+    if unit == "rounds" and amount == MINUTE:
+        return "1 minute"
     return f"{amount} {unit}" if amount > 1 else f"1 {unit.removesuffix('s')}"
 
 
@@ -220,8 +304,11 @@ def _on_target(
     amount: int,
     dice: Dice,
     party: list[str],
-) -> None:
+) -> str:
+    """Work the effect on one target. Returns the condition it gave them, if any."""
     notes, name = changes.notes, changes.name(eid)
+    if effect.foe_condition and eid in changes.foes:
+        effect = replace(effect, condition=effect.foe_condition)
     if effect.save and effect.effect in ("harm", "condition"):
         mod = (
             sheet.ability(changes[eid], effect.save_ability, changes.clock)
@@ -234,7 +321,7 @@ def _on_target(
         (d20,) = dice.roll(1, 20, label=f"{name} resists {effect.name}")
         if d20 + mod >= dr:
             notes.append(f"{name} resists ({d20 + mod} vs DR {dr}).")
-            return
+            return ""
     if effect.effect == "harm":
         notes.append(f"{name} loses {amount} HP.")
         # The dice are rolled again to reform; a Spirit bonus is not part of them.
@@ -245,15 +332,16 @@ def _on_target(
     elif effect.effect == "condition":
         if features.immune(pack.features, changes[eid], effect.condition):
             notes.append(f"{name} can't be {effect.condition}.")
-            return
+            return ""
         if effect.roll is None:
             fight.give_condition(changes, eid, effect.condition, None, dice)
-            return
+            notes.pop()
+            return effect.condition
         timed = dict(changes[eid].get("effects") or {})
         until = _until(changes, eid, amount, effect.unit)
         timed[effect.condition] = max(until, int(timed.get(effect.condition, 0)))
         changes.set(eid, "effects", timed)
-        notes.append(f"{name} is {effect.condition} for {_time(amount, effect.unit)}.")
+        return effect.condition
     elif effect.effect == "lift":
         held = effects.active(changes[eid], changes.clock)
         if effect.condition in held:
@@ -279,13 +367,15 @@ def _on_target(
     elif effect.effect == "revive":
         if not sheet.is_dead(changes[eid]):
             notes.append(f"{name} isn't dead.")
-            return
+            return ""
+        back = max(1, sheet.max_hp(changes[eid]) or 1) if effect.whole else 1
         changes.set(eid, "dead", False)
-        changes.set(eid, "hp", 1)
+        changes.set(eid, "hp", back)
         changes.set(eid, "bleeding", None)
         if changes[eid].get("returns_at") is not None:  # a waiting relic return is spent
             changes.set(eid, "returns_at", None)
-        notes.append(f"{name} comes back with 1 HP.")
+        notes.append(f"{name} comes back with {back} HP.")
+    return ""
 
 
 def learn(pack: RulesPack, changes: Changes, eid: str, asked: object) -> str:
@@ -588,6 +678,10 @@ def _daily(
     effect, daily, roll = use
     char, who, clock = changes[eid], changes.name(eid), changes.clock
     targets = _targets(effect, eid, params, changes, here)
+    waits = dict(char.get(LINGERS) or {})
+    until = waits.get(name)
+    if type(until) is int and clock < until:  # still there from an earlier try
+        return _try(pack, changes, eid, name, effect, targets, dice, party, over, waits)
     day = (clock - daily.offset) // DAY
     uses = dict(char.get(daily.key) or {})
     if uses.get("day") != day:  # rolled at the first use of the day
@@ -601,7 +695,37 @@ def _daily(
         changes.notes.append(f"{who} has {daily.spent}.")
         return None, None
     changes.set(eid, daily.key, {**uses, "left": int(uses["left"]) - 1})
+    if effect.tries:
+        waits = {**waits, name: clock + effect.tries}
+        return _try(pack, changes, eid, name, effect, targets, dice, party, over, waits)
     return _work(pack, changes, eid, name, effect, targets, dice, party, over, daily.failed)
+
+
+LINGERS = "_lingers"
+"""What was called and has not struck yet, and the clock time until which it stays."""
+
+
+def _try(
+    pack: RulesPack,
+    changes: Changes,
+    eid: str,
+    name: str,
+    effect: Effect,
+    targets: list[str],
+    dice: Dice,
+    party: list[str],
+    over: fight.Overrides | None,
+    waits: dict[str, int],
+) -> tuple[bool, fight.Strike | None]:
+    """One try with something that stays until it strikes or its time is up (D-368)."""
+    left = waits[name] - changes.clock
+    missed = f"It misses but stays {_time(left, 'rounds')}: trying again is free."
+    ok, strike = _work(pack, changes, eid, name, effect, targets, dice, party, over, missed)
+    if ok or (strike is not None and strike.fumble):
+        waits = {k: v for k, v in waits.items() if k != name}
+    if waits != (changes[eid].get(LINGERS) or {}):
+        changes.set(eid, LINGERS, waits or None)
+    return ok, strike
 
 
 def _work(
@@ -620,15 +744,45 @@ def _work(
     changes.acted.add(eid)  # this is their turn: a round-long effect on them lasts their next
     strike = None
     if effect.dr:
-        strike = fight.test(pack, changes, eid, "spirit", effect.dr, dice, [], over)
+        dr = effect.dr
+        if effect.dr_hurt and all(_hurt(changes[t]) for t in targets):
+            dr = effect.dr_hurt
+        strike = fight.test(pack, changes, eid, "spirit", dr, dice, [], over)
         changes.notes.append(f"{name}: d20 {strike.d20} {strike.modifier:+d} vs DR {strike.dr}.")
-        if strike.crit or strike.fumble:
+        ruled = (effect.crit or effect.whole) if strike.crit else effect.backlash or effect.rises_as
+        if (strike.crit or strike.fumble) and not ruled:
             changes.notes.append(f"A natural {strike.d20}: the GM decides what more comes of it.")
         if not strike.hit:
-            changes.notes.append(failed)
+            if strike.fumble and effect.backlash is not None:
+                lost = max(0, sheet.roll(dice, effect.backlash, f"{name} backlash"))
+                changes.notes.append(f"It turns on {changes.name(eid)} for {lost} damage.")
+                spec = effect.backlash
+                sheet.take_damage(changes, eid, lost, dice, pack, pc=eid in party, spec=spec)
+            elif strike.fumble and effect.rises_as and sheet.is_dead(changes[targets[0]]):
+                _rise(effect, pack, changes, targets[0], dice)
+            else:
+                changes.notes.append(effect.failed or failed)
+                if effect.failed:
+                    apply(effect, pack, changes, eid, targets, dice, party)
             return False, strike
+        effect = replace(effect, whole=effect.whole and strike.crit)
+        if effect.passed:
+            changes.notes.append(effect.passed)
     apply(effect, pack, changes, eid, targets, dice, party)
+    if strike is not None and strike.crit and effect.crit is not None and changes.foes:
+        foe = changes.foes[0]
+        if len(changes.foes) > 1:
+            (pick,) = dice.roll(1, len(changes.foes), label=f"{name}: who")
+            foe = changes.foes[pick - 1]
+        lost = max(0, sheet.roll(dice, effect.crit, f"{name} strikes"))
+        changes.notes.append(f"It strikes {changes.name(foe)} for {lost} damage.")
+        sheet.take_damage(changes, foe, lost, dice, pack, pc=False, spec=effect.crit)
     return True, strike
+
+
+def _hurt(char: JSON) -> bool:
+    now, most = sheet.hp(char), sheet.max_hp(char)
+    return now is not None and most is not None and now < most
 
 
 POWERS_USED = "_powers"

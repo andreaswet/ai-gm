@@ -354,7 +354,9 @@ def test_a_helpers_new_day_is_kept_and_a_solo_caster_is_a_pc(rs):
         helper="bob",
     )
     assert _apply(state, done)["entities"]["bob"]["casts"] == {"day": 0, "left": 3}
-    here, pcs = rs._magic_here({**state, "party": []}, "ann")
+    from aigm.rulesets.d20_dr.sheet import Changes
+
+    here, pcs = rs._magic_here({**state, "party": []}, "ann", Changes(state))
     assert pcs == ["ann"]
 
 

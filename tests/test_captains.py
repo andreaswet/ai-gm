@@ -199,7 +199,13 @@ def test_a_newcomer_becomes_a_person_with_bounds_set_by_code() -> None:
 
 @pytest.mark.parametrize(
     "change",
-    [{"name": "ann"}, {"temper": "nice"}, {"vision": ""}, {"description": "word " * 41}],
+    [
+        {"name": "ann"},
+        {"temper": "nice"},
+        {"temper": ["bold"]},
+        {"vision": ""},
+        {"description": "word " * 41},
+    ],
 )
 def test_a_newcomer_code_can_not_use_is_refused(change: dict) -> None:
     state = _with_news("ann")

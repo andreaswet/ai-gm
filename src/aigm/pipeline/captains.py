@@ -25,6 +25,7 @@ from aigm.llm import load_fragment
 from aigm.pipeline.deaths import dead, died_deltas
 from aigm.pipeline.errands import ERRAND
 from aigm.pipeline.extraction import HOME
+from aigm.pipeline.returns import local
 from aigm.ruleset import JSON, StateDelta
 
 CAPTAIN = "captain"
@@ -101,7 +102,7 @@ def new_captain(row: object) -> tuple[JSON, str | None]:
     }:  # fmt: skip
         return {}, "captain has only ship, crew, silver, temper, ambition, vision and feels"
     ship, feels = row.get("ship", 1), row.get("feels", {})
-    if row.get("temper") not in TEMPERS or row.get("ambition") not in AMBITIONS:
+    if row.get("temper") not in [*TEMPERS] or row.get("ambition") not in [*AMBITIONS]:
         return {}, f"captain needs a temper ({', '.join(TEMPERS)}) and an ambition"
     if type(ship) is not int or not 0 <= ship < len(SHIPS):
         return {}, "captain ship is 0 to 3"
@@ -442,7 +443,7 @@ def risen_deltas(
         if not isinstance(value, str) or not 1 <= len(value.split()) <= limit:
             return [], f"a captain needs a {key} of at most {limit} words"
     said = {key: " ".join(data[key].split()) for key in WORDS}
-    if data.get("temper") not in TEMPERS or data.get("ambition") not in AMBITIONS:
+    if data.get("temper") not in [*TEMPERS] or data.get("ambition") not in [*AMBITIONS]:
         return [], "a captain needs a listed temper and ambition"
     taken = {str(e.attrs.get("name", "")).casefold() for e in state.entities.values()}
     if said["name"].casefold() in taken:
@@ -451,7 +452,7 @@ def risen_deltas(
     eid = next(
         i for i in (stem, *(f"{stem}_{n}" for n in range(2, 999))) if i not in state.entities
     )
-    ship = data.get("ship") if data.get("ship") in (1, 2) else 1
+    ship = 2 if data.get("ship") == 2 else 1
     label = f"{BACKGROUND}captains: a newcomer's"
     (hands,), (silver,) = dice.roll(1, 30, f"{label} crew"), dice.roll(1, 600, f"{label} silver")
     record, why = new_captain(
@@ -464,7 +465,7 @@ def risen_deltas(
     tie = data.get("tie") if isinstance(data.get("tie"), dict) else {}
     living = captains(state)
     reason = " ".join(str(tie.get("why") or "").split()[:WHY_WORDS])
-    if tie.get("id") in living and tie.get("kind") in ("friend", "enemy") and reason:
+    if tie.get("id") in [*living] and tie.get("kind") in ("friend", "enemy") and reason:
         other = tie["id"]
         by = 50 if tie["kind"] == "friend" else -50
         record["feels"][other] = by
@@ -494,9 +495,9 @@ def _hears(state: GameState, here: Collection[str]) -> bool:
     home = _home(state)
     if home is None or not here or state.fight:
         return False
-    around = [p for p in state.place_chain(state.scene.location)]
-    near = {p.id for p in state.place_chain(home) if p.scale != "world"}
-    return any(p.id in near or "market" in p.attrs for p in around)
+    if local(state, home) & local(state, state.scene.location):
+        return True
+    return any("market" in p.attrs for p in state.place_chain(state.scene.location))
 
 
 def captains_brief(

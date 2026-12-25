@@ -76,7 +76,7 @@ def return_open(state: GameState, units: Sequence[ClockUnit]) -> bool:
     return day is not None and not state.fight and (state.campaign or {}).get("return_day") != day
 
 
-def _local(state: GameState, pid: object) -> set[str]:
+def local(state: GameState, pid: object) -> set[str]:
     """A place and those around it, up to its nearest region: not the wider world beyond."""
     ids: set[str] = set()
     for place in state.place_chain(pid if isinstance(pid, str) else None):
@@ -88,9 +88,9 @@ def _local(state: GameState, pid: object) -> set[str]:
 
 def _near(state: GameState, eid: str) -> bool:
     """Whether ``eid``'s last place or home shares the party's nearest region."""
-    here = _local(state, state.scene.location)
+    here = local(state, state.scene.location)
     attrs = state.entities[eid].attrs
-    return any(here & _local(state, attrs.get(key)) for key in (LAST_PLACE, HOME))
+    return any(here & local(state, attrs.get(key)) for key in (LAST_PLACE, HOME))
 
 
 def _kind(state: GameState, eid: str, pcs: Collection[str], roll: int) -> str | None:

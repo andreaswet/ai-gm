@@ -495,6 +495,7 @@ from aigm.pipeline.wants import want_deltas
 from aigm.pipeline.watch import watch_deltas, watch_leaves
 from aigm.pipeline.works import (
     open_works,
+    spent_on_works,
     work_deltas,
     work_lines,
     work_schema,
@@ -3106,6 +3107,8 @@ class TurnPipeline:
         spent = spent_by_rules(start, new_state, self._gear(start), self._gear(new_state))
         earned = earned_by_rules(start, new_state, units)  # nor paid twice
         for eid, paid in earned_by_rules(new_state, start, units).items():  # coins they took
+            spent.setdefault(eid, {}).update(paid)
+        for eid, paid in spent_on_works(start, new_state, pcs, units).items():
             spent.setdefault(eid, {}).update(paid)
         got = got_by_rules(start, new_state, self._gear(start), self._gear(new_state))
         beaten, gear = self._beaten(new_state), self._gear(new_state)

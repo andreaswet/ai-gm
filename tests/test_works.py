@@ -32,6 +32,7 @@ from aigm.ruleset import StateDelta
 
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "d20_dr-sample"
 RS = registry.load("d20_dr", SAMPLE)
+D20 = registry.load("d20", SAMPLE.parent / "sample")
 LINES = work_lines()
 UNITS = RS.coin_units()
 SILVER = UNITS["silver"]
@@ -164,13 +165,22 @@ def test_a_pack_s_works_are_checked() -> None:
     assert works_problem([QUAY, QUAY]) and works_problem([]) and works_problem("no")
 
 
-def test_a_turn_pays_once_and_replays() -> None:
+@pytest.mark.parametrize(
+    ("ruleset", "coins", "coin", "left"),
+    [
+        (RS, {"silver": 2000}, "silver", 1900),
+        (D20, {"crown": 20}, "penny", 1900),  # a crown is broken to pay it
+    ],
+)
+def test_a_turn_pays_once_and_replays(ruleset, coins: dict, coin: str, left: int) -> None:
+    units = ruleset.coin_units()
     state = _state()
-    state.clock = 5 * 30 * RS.clock_units()[-1].size
+    state.entities["pc"].attrs["coins"] = coins
+    state.clock = 5 * 30 * ruleset.clock_units()[-1].size
     before = GameState.from_json(json.loads(json.dumps(state.to_json())))
     intent = {"kind": "freeform", "work": {"id": "quay", "give": 100, "ask": "ann"}}
     # The extractor sees the same silver change hands; it isn't taken twice.
-    rows = [{"id": "pc", "item": "silver", "change": "given", "count": 100, "to": "ann"}]
+    rows = [{"id": "pc", "item": coin, "change": "given", "count": 100, "to": "ann"}]
     narrator = FakeProvider([Completion("Silver on the table.", USAGE)])
     with MemoryStore(":memory:") as memory:
         providers = Providers(
@@ -178,14 +188,14 @@ def test_a_turn_pays_once_and_replays() -> None:
             narrator,
             FakeProvider([Completion(json.dumps({"deltas": [], "items": rows}), USAGE)]),
         )
-        pipeline = TurnPipeline(RS, providers, memory, TurnPrompts.load(), "pc")
+        pipeline = TurnPipeline(ruleset, providers, memory, TurnPrompts.load(), "pc")
         result = pipeline.run("I pay 100 silver for the quay and ask Ann to help.", state, 1)
-    assert _purse(result.state) == 1900
+    assert worth(result.state.entities["pc"].attrs["coins"], units) == left
     assert _work(result.state)["gave"] == {PLAYER: 100, "ann": 200}
     assert "Ann agrees to pay" in str(narrator.calls)
     with MemoryStore(":memory:") as scratch:
         again = replay(
-            result.event, before, ruleset=RS, memory=scratch, prompts=TurnPrompts.load(),
+            result.event, before, ruleset=ruleset, memory=scratch, prompts=TurnPrompts.load(),
             player_id="pc",
         )  # fmt: skip
     assert again.state.to_json() == result.state.to_json()

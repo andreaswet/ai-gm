@@ -237,6 +237,27 @@ def work_deltas(
     return deltas, "".join(f"\n{line}" for line in told)
 
 
+def spent_on_works(
+    before: GameState, after: GameState, pcs: Collection[str], units: Mapping[str, int] | None
+) -> dict[str, dict[str, int]]:
+    """What each of ``pcs`` paid into works between the two, as a count of every coin it may
+    be told in: a payment in pennies may have broken a crown, and is not taken twice."""
+
+    def given(state: GameState) -> int:
+        rows = [w for e in state.entities.values() for w in e.attrs.get(WORKS) or []]
+        return sum(w.get("gave", {}).get(PLAYER, 0) for w in rows)
+
+    if not units or given(after) == given(before):
+        return {}
+    lost = {
+        pc: worth(purse(before.entities[pc].attrs, units), units)
+        - worth(purse(after.entities[pc].attrs, units), units)
+        for pc in pcs
+        if pc in before.entities and pc in after.entities
+    }
+    return {pc: {u: n // v for u, v in units.items()} for pc, n in lost.items() if n > 0}
+
+
 def works_upkeep(state: GameState, months: int, dice: Dice) -> list[StateDelta]:
     """The ``months`` the captains just lived: those a begun work suits may add silver to it."""
     out: list[StateDelta] = []

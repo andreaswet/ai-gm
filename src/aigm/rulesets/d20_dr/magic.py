@@ -20,7 +20,10 @@
   action. ``per`` (``night``, ``hour`` or ``day``) limits it to once in that time; powers
   with the same ``group`` share the limit. ``dr`` is a Spirit test, as for prayers.
   ``feeds``: using it counts as the day's meal for a feature with ``hunger``; ``soaks``:
-  using it counts as the day's seawater for a feature that ``dries_out``.
+  using it counts as the day's seawater for a feature that ``dries_out``. ``close``: only on
+  someone they can touch. ``item``: a carried thing it uses up. ``refill``: things to drink
+  that give a used-up power back at once. ``again``: the dice in place of ``roll`` once its
+  feature was taken twice. ``button``: what its button in a fight says (none without it).
 
 Each relic, ritual and mishap does one thing (``effect``), with its numbers:
 
@@ -38,6 +41,7 @@ Each relic, ritual and mishap does one thing (``effect``), with its numbers:
 - ``forget``: the caster forgets the ritual just cast.
 - ``learn``: the caster learns a random ritual it doesn't know.
 - ``raise``: the caster's ``ability`` rises by ``amount`` for good.
+- ``supply``: ``roll`` of ``item`` made from one dead animal, once for each animal.
 - ``summon``: ``roll`` (or one) creatures of the pack's ``foe`` kind come to the caster's
   side until the next dawn. They take orders as the caster's companions and attack with
   their sheet's first attack.
@@ -69,6 +73,7 @@ KINDS = (
     "learn",
     "raise",
     "summon",
+    "supply",
 )
 UNITS = {"rounds": 1, "minutes": 10, "hours": 600, "days": 14_400}
 TARGETS = ("self", "one", "many")
@@ -99,6 +104,11 @@ class Effect:
     group: str = ""
     feeds: bool = False
     soaks: bool = False
+    close: bool = False
+    item: str = ""
+    refill: tuple[str, ...] = ()
+    again: Roll | None = None
+    button: str = ""
 
     @property
     def needs_targets(self) -> bool:
@@ -146,6 +156,9 @@ def _effect(
     abilities = row.get("abilities", [])
     if not isinstance(abilities, list) or any(a not in ABILITY_IDS for a in abilities):
         raise ValueError(f"{where}.abilities: a list of abilities")
+    refill = row.get("refill", [])
+    if not isinstance(refill, list) or (row["effect"] == "supply" and not row.get("item")):
+        raise ValueError(f"{where}: refill is a list of items, and supply needs an item")
     foe = str(row.get("foe", ""))
     if row["effect"] == "summon" and foe not in foes:
         raise ValueError(f"{where}: summon needs a foe kind from [foes], not {foe!r}")
@@ -154,13 +167,13 @@ def _effect(
     if row.get("per", "") not in PERIODS:
         raise ValueError(f"{where}.per is one of {', '.join(p for p in PERIODS if p)}")
     numbers = {k: row.get(k, 0) for k in ("save", "amount", "dr")}
-    flags = {k: row.get(k, False) for k in ("spirit", "once", "passive", "feeds", "soaks")}
+    flags = {k: row.get(k, False) for k in ("spirit", "once", "passive", "feeds", "soaks", "close")}
     if any(type(v) is not int for v in numbers.values()) or any(
         type(v) is not bool for v in flags.values()
     ):
         raise ValueError(
             f"{where}: save, amount and dr are whole numbers; "
-            "spirit, once, passive, feeds and soaks are flags"
+            "spirit, once, passive, feeds, soaks and close are flags"
         )
     if flags["passive"] and row["effect"] != "revive":
         raise ValueError(f"{where}: only a revive relic can be passive")
@@ -178,6 +191,10 @@ def _effect(
         foe=foe,
         per=str(row.get("per", "")),
         group=str(row.get("group", "")),
+        item=str(row.get("item", "")),
+        refill=tuple(str(r) for r in refill),
+        again=roll_of(row["again"], f"{where}.again") if "again" in row else None,
+        button=str(row.get("button", "")),
         **numbers,
         **flags,
     )

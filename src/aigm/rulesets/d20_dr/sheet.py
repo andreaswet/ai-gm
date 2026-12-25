@@ -418,3 +418,12 @@ def carries(char: JSON, item: str) -> int:
     """How many of ``item`` the character carries, matched without case."""
     key = carried_key(char, (item,))
     return char["items"][key] if key is not None else 0
+
+
+INSPIRED = "inspired"
+"""What a leader's words are worth to them: a number for one roll of this fight (D-366)."""
+
+
+def inspired(char: JSON) -> int:
+    value = char.get(INSPIRED)
+    return value if type(value) is int else 0

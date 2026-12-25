@@ -51,6 +51,12 @@ A feature's words are the pack's; code only reads what it changes. ``[features.<
   weapon in hand; with ``follow_up`` each hit makes the next attack hit as well.
 - ``fight_start``: ``{ability, dr, fail, pass}``, a test as each fight starts; the
   condition named by ``fail`` or ``pass`` follows (one that ``fight_only`` ends with it).
+  With ``surprise = true`` a pass takes the foes by surprise, or keeps them from doing so.
+  Or ``{dice, even}``: dice rolled then, and the condition an even total gives.
+- ``inspire``: dice rolled as each fight starts; each of the others may add the number to
+  one roll of that fight (D-366).
+- ``bayonet``: ``{damage, again}``: a blade on their gun, to strike with in the turn they
+  reload it, and its dice once the feature was taken twice.
 
 A character's ``features`` list names them; a name listed twice counts twice.
 """
@@ -88,7 +94,7 @@ _NUMBERS = (
     "morale",
     "attacks",
 )
-_DICE = ("unarmed", "shot_before_damage")
+_DICE = ("unarmed", "shot_before_damage", "inspire")
 
 
 @dataclass(frozen=True)
@@ -129,6 +135,9 @@ class Feature:
     brew: Brew | None = None
     black: int = 0
     red: tuple[Roll, ...] = ()
+    inspire: Roll | None = None
+    bayonet: Roll | None = None
+    bayonet_again: Roll | None = None
 
     @property
     def draws(self) -> bool:
@@ -181,15 +190,23 @@ class Brew:
 
 @dataclass(frozen=True)
 class FightStart:
-    """A test as each fight starts, and the condition that follows a failure or a pass."""
+    """A test as each fight starts, and what follows a failure or a pass; or ``dice``, and
+    the condition an ``even`` total gives."""
 
-    ability: str
-    dr: int
+    ability: str = ""
+    dr: int = 0
     fail: str = ""
     passed: str = ""
+    surprise: bool = False
+    dice: Roll | None = None
+    even: str = ""
 
 
 def _fight_start(row: object, where: str, conditions: dict[str, Condition]) -> FightStart:
+    if isinstance(row, dict) and "dice" in row:
+        if row.get("even") not in conditions:
+            raise ValueError(f"{where}.fight_start: even needs a known condition")
+        return FightStart(dice=roll_of(row["dice"], f"{where}.fight_start"), even=row["even"])
     if not isinstance(row, dict) or row.get("ability") not in ABILITY_IDS:
         raise ValueError(f"{where}.fight_start needs an ability")
     dr, fail, passed = row.get("dr"), row.get("fail", ""), row.get("pass", "")
@@ -198,7 +215,7 @@ def _fight_start(row: object, where: str, conditions: dict[str, Condition]) -> F
     unknown = [c for c in (fail, passed) if c and c not in conditions]
     if unknown:
         raise ValueError(f"{where}.fight_start: unknown condition {unknown}")
-    return FightStart(row["ability"], dr, str(fail), str(passed))
+    return FightStart(row["ability"], dr, str(fail), str(passed), row.get("surprise") is True)
 
 
 def _part(row: JSON, where: str, key: str, numbers: tuple[str, ...], ability: bool) -> JSON:
@@ -232,6 +249,11 @@ def _skills(row: JSON, where: str) -> JSON:
     if brew := _part(row, where, "brew", ("dr",), True):
         servings, damage = (roll_of(brew[k], f"{where}.brew.{k}") for k in ("servings", "damage"))
         out["brew"] = Brew(str(brew["item"]), servings, brew["ability"], brew["dr"], damage)
+    if blade := _part(row, where, "bayonet", (), False):
+        out["bayonet"] = roll_of(blade["damage"], f"{where}.bayonet.damage")
+        out["bayonet_again"] = roll_of(
+            blade.get("again", blade["damage"]), f"{where}.bayonet.again"
+        )
     if deck := _part(row, where, "cards", ("black",), False):
         out["black"] = deck["black"]
         out["red"] = tuple(roll_of(d, f"{where}.cards.red") for d in deck.get("red", ()))
@@ -417,7 +439,16 @@ def reload_actions(known: dict[str, Feature], char: JSON) -> int:
 
 
 def powers(known: dict[str, Feature], char: JSON) -> list[str]:
-    return [p for f, _ in held(known, char) for p in f.powers]
+    """The powers they may use, each as often as its feature was taken."""
+    return [p for f, times in held(known, char) for p in f.powers for _ in range(times)]
+
+
+def bayonet(known: dict[str, Feature], char: JSON) -> Roll | None:
+    """What the blade on their gun deals."""
+    for feature, times in held(known, char):
+        if feature.bayonet is not None:
+            return feature.bayonet_again if times > 1 and feature.bayonet_again else feature.bayonet
+    return None
 
 
 def reform(known: dict[str, Feature], char: JSON) -> Feature | None:

@@ -10,7 +10,8 @@
   at this DR), ``fragile`` (it ends when they attack or are hurt), ``attacks`` (how
   many attacks they make in a turn), ``no_move`` (they can't walk on a fight board),
   ``hurts`` (dice of HP lost at the start of each of their turns in a fight, armor or not),
-  ``armor`` (added to their armor tier) and ``fight_only`` (it ends with the fight). A
+  ``armor`` (added to their armor tier), ``melee_dr`` (added to the DR of their attacks in
+  melee) and ``fight_only`` (it ends with the fight). A
   negative ``dr`` makes every test easier.
 - An ``on_hit`` row on a weapon or a foe's attack: the one hit tests ``ability`` against
   ``dr`` (a creature rolls a plain d20) or suffers ``condition`` (for ``rounds``, or until
@@ -51,6 +52,7 @@ class Condition:
     no_move: bool = False
     hurts: Roll | None = None
     armor: int = 0
+    melee_dr: int = 0
 
 
 @dataclass(frozen=True)
@@ -82,6 +84,7 @@ def read_conditions(data: dict[str, Any]) -> dict[str, Condition]:
                 raise ValueError(f"conditions.{name}.escape needs an ability and a dr")
             escape = (escape["ability"], escape["dr"])
         keys = ("dr", "attack_dr", "hard_to_hit", "damage", "fixed_dr", "attacks", "armor")
+        keys += ("melee_dr",)
         numbers = {k: row.get(k, 0) for k in keys}
         if (
             any(type(v) is not int for v in numbers.values())

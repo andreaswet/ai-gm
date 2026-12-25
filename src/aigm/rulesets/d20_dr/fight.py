@@ -45,6 +45,8 @@ class Overrides:
     dr_shift: int = 0
     max_damage: bool = False
     no_fumble: bool = False
+    inspired: bool = False
+    """Add what a leader's words gave them (D-366)."""
 
 
 @dataclass
@@ -63,6 +65,8 @@ class Strike:
     ranged: bool = False
     sure: bool = False
     """It hit without a roll."""
+    added: int = 0
+    """How much of the modifier a leader's words gave."""
     crit_from: int = 20
     fumbles: bool = True
     ability: str = "strength"
@@ -212,13 +216,13 @@ def _fixed(pack: RulesPack, changes: Changes, own: str) -> tuple[str, int] | Non
 
 
 def _fight_shifts(
-    pack: RulesPack, changes: Changes, own: str, other: str, attacking: bool
+    pack: RulesPack, changes: Changes, own: str, other: str, attacking: bool, melee: bool = False
 ) -> list[tuple[str, int]]:
     """Condition shifts to an attack (``own`` attacks ``other``) or a defence (``own``
     defends against ``other``)."""
     clock = changes.clock
     out = [
-        (c.name, c.attack_dr if attacking else -c.hard_to_hit)
+        (c.name, c.attack_dr + c.melee_dr * melee if attacking else -c.hard_to_hit)
         for c in _now(pack, changes[own], clock)
     ]
     theirs = _now(pack, changes[other], clock)
@@ -346,7 +350,8 @@ def test(
         start = len(rows)
         dr = dr_for(pack, char, ability, dr, changes.clock, rows, situation)
         if other:
-            for name, shift in _fight_shifts(pack, changes, eid, other, ability != "defence"):
+            attacking, melee = ability != "defence", situation == "melee"
+            for name, shift in _fight_shifts(pack, changes, eid, other, attacking, melee):
                 if shift:
                     dr += shift
                     rows.append([name, f"DR {shift:+d}"])
@@ -360,6 +365,8 @@ def test(
     if over.dr_shift:
         dr -= over.dr_shift
         rows.append(["Luck", f"DR -{over.dr_shift}"])
+    heart = sheet.inspired(char)
+    added = heart if over.inspired else 0
     if over.d20 is None:
         label = "defence" if ability == "defence" else pack.abilities[base].name
         (d20,) = dice.roll(1, 20, label=f"{changes.name(eid)} {label}")
@@ -368,8 +375,19 @@ def test(
     fumble = d20 == 1 and not over.no_fumble
     crit_from = features.crit_from(pack.features, char) if other else 20
     crit = d20 >= crit_from
-    hit = hits(d20, modifier, dr, not over.no_fumble, crit_from)
-    return Strike(d20, modifier, dr, hit, crit, fumble, rows=rows, crit_from=crit_from)
+    hit = hits(d20, modifier + added, dr, not over.no_fumble, crit_from)
+    # An ally the player doesn't steer uses it on the first roll in the fight that it saves.
+    if other and heart and not hit and not fumble and char.get(ALLY) is True:
+        if d20 + modifier + heart >= dr:
+            added, hit = heart, True
+            changes.notes.append(f"{changes.name(eid)} takes heart from what was said.")
+    if added:
+        rows.append(["Inspired", f"+{added}"])
+        changes.set(eid, sheet.INSPIRED, 0)
+    modifier += added
+    strike = Strike(d20, modifier, dr, hit, crit, fumble, rows=rows, crit_from=crit_from)
+    strike.added = added
+    return strike
 
 
 def hits(d20: int, modifier: int, dr: int, fumbles: bool = True, crit_from: int = 20) -> bool:
@@ -402,12 +420,14 @@ def player_attack(
     sure: bool = False,
     thrown: bool = False,
     leap: tuple[str, features.Knack] | None = None,
+    stab: Roll | None = None,
 ) -> Strike:
     """A player character attacks with the weapon in hand, or bare-handed. A creature with
     no weapon, such as a summoned one or an ally of the moment, uses its sheet's first attack.
     ``unseen``: the target hasn't noticed them, which some features make more of (D-357);
     ``bout`` is how the fight has gone so far; a ``sure`` attack hits without a roll; one
-    ``thrown`` flies and leaves the hand; one out of a ``leap`` rolls what that skill says."""
+    ``thrown`` flies and leaves the hand; one out of a ``leap`` rolls what that skill says; a
+    ``stab`` is made with the blade on a gun, which deals these dice."""
     over, bout = over or Overrides(), bout or Bout()
     char = changes[actor]
     weapon = weapon_in_hand(pack, char)
@@ -416,6 +436,8 @@ def player_attack(
         if weapon is None and (char.get("attacks") or char.get(ALLY))
         else []
     )
+    if stab is not None:
+        weapon, own = None, [FoeAttack("Bayonet", stab)]
     gun = weapon.gun if weapon is not None else bool(own) and own[0].gun
     throw = weapon.throw if weapon is not None and thrown else None
     ranged = weapon.ranged or throw is not None if weapon is not None else gun
@@ -613,6 +635,8 @@ def end_fight_conditions(pack: RulesPack, changes: Changes, ids: list[str]) -> N
     """Conditions that last only for the fight end with it."""
     conditions = pack.gear.conditions
     for eid in ids:
+        if eid in changes and sheet.inspired(changes[eid]):
+            changes.set(eid, sheet.INSPIRED, 0)
         held = changes[eid].get("conditions") if eid in changes else None
         if not isinstance(held, list):
             continue
@@ -744,6 +768,7 @@ class Defence:
 
     luck: bool = False
     hat: bool = False
+    inspired: bool = False
 
 
 def defend(
@@ -761,7 +786,8 @@ def defend(
     rows: list[list[str]] = []
     dr = changes[foe].get("dr_to_defend")
     dr = dr if type(dr) is int else pack.normal_dr
-    strike = test(pack, changes, defender, "defence", dr, dice, rows, other=foe)
+    over = Overrides(inspired=spend is not None and spend.inspired)
+    strike = test(pack, changes, defender, "defence", dr, dice, rows, over, other=foe)
     bonus = boost(pack, changes[foe], changes.clock, "damage")  # before a fragile one ends
     break_fragile(pack, changes, foe)  # attacking ends it, hit or miss
     row: JSON = {
@@ -772,6 +798,8 @@ def defend(
         "damage": 0,
         "defence": {"d20": strike.d20, "modifier": strike.modifier, "dr": strike.dr},
     }
+    if strike.added:
+        row["defence"]["inspired"] = strike.added
     if strike.hit:
         return row, strike
     name = changes.name(defender)

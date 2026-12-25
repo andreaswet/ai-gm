@@ -3573,6 +3573,23 @@ def test_a_look_from_the_library_outlives_its_campaign(client: TestClient, tmp_p
     assert client.get(f"/looks/{look}/picture").status_code == 404
 
 
+def test_what_a_fight_starts_with_stands_before_the_turns_own_roll(
+    client: TestClient, tmp_path: Path
+) -> None:
+    with sqlite3.connect(_sea_campaign(tmp_path)) as db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        state["entities"]["player"]["features"] = ["bone dice"]
+        state["entities"]["rat"] = {"kind": "character", "name": "Rat", "hp": 20, "max_hp": 20}
+        state["scene"]["present"].append("rat")
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    swing = '{"kind":"attack","params":{"target":"rat"},"foes":[{"id":"rat"}]}'
+    client.post("/campaigns/sea/turn", data={"action": swing, "csrf": login(client)})
+    slip = client.get("/campaigns/sea").text.split('class="roll-slip"')[1].split("</dl>")[0]
+    rows = re.findall(r"<dt>(.*?)</dt>", slip)
+    assert len(rows) > 1 and rows[0].endswith("· bone dice")
+
+
 def test_the_pirate_game_opens_on_its_own_play_screen(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

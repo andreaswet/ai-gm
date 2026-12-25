@@ -6,6 +6,8 @@ extends Node3D
 const SKY := preload("res://light/sky.gdshader")
 
 var _sun := DirectionalLight3D.new()
+var _people_light := 1.0
+var _around := Vector3.ZERO  # where the fight is, x and z, and how wide
 var _air := Environment.new()
 
 
@@ -46,7 +48,10 @@ func show_mood(called: String) -> void:
 	_share("light_haze", _with(_real(mood.haze), mood.thickness))
 	_share("light_glow", _with(_real(mood.glow), mood.warm_edge))
 	_share("light_grade", Vector4(mood.exposure, mood.contrast, mood.richness, mood.rich_shade))
-	_share("light_known", mood.known)
+	_share("light_known", Vector2(mood.known, mood.known_light))
+	_share("light_calm", Vector4(mood.calm, mood.calm_away, mood.light_away, mood.people_rich))
+	_people_light = mood.people_light
+	_gather()
 	_share("light_lamps", mood.lamps)
 
 
@@ -55,6 +60,22 @@ func follow(camera: Camera3D) -> void:
 	var pitch := asin(clampf(camera.global_basis.z.y, -1.0, 1.0)) - deg_to_rad(camera.fov) / 2.0
 	var far := camera.global_position.y / sin(maxf(pitch, 0.15))
 	_sun.directional_shadow_max_distance = clampf(far * 1.1 + 4.0, 30.0, 90.0)
+
+
+## Around these places the fight is, and there the view is at its clearest. It goes there little by
+## little when ``time`` has passed since the last call.
+func gather(people: Array[Vector3], time: float) -> void:
+	var box := AABB(people[0], Vector3.ZERO)
+	for spot in people:
+		box = box.expand(spot)
+	var middle := box.get_center()
+	var there := Vector3(middle.x, middle.z, maxf(box.size.length() / 2.0 + 1.5, 5.0))
+	_around = _around.lerp(there, 1.0 - exp(-2.0 * time)) if _around else there
+	_gather()
+
+
+func _gather() -> void:
+	_share("light_fight", _with(_around if _around else Vector3(0, 0, 999), _people_light))
 
 
 static func _share(called: String, value: Variant) -> void:

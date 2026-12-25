@@ -20,7 +20,9 @@ global uniform sampler2D light_lamps_at : filter_nearest, repeat_disable;  // a 
 global uniform int light_lamps_count;
 global uniform float light_lamps;  // how bright they are at this hour
 global uniform float light_moves;  // 0 for a player who asked for less motion, otherwise 1
-global uniform float light_known;  // of the light worked out beforehand: 0 the day's, 1 the night's
+global uniform vec2 light_known;  // of the light worked out beforehand: 0 the day's, 1 the night's; and how much of it
+global uniform vec4 light_calm;  // how far strong colours step back near the fight, and away from it; the light left there; people's richness
+global uniform vec4 light_fight;  // where it is, along x and z, and how wide; and how much more light people get
 
 #define NOW (TIME * light_moves)
 
@@ -98,6 +100,24 @@ vec3 ungraded(vec3 c) {
 	return 0.18 * pow(max(c, vec3(0.0)) / 0.18, vec3(1.0 / light_grade.y)) / light_grade.x;
 }
 
+/// How far from the fight a place is: 0 there, 1 well away.
+float away_from_fight(vec3 place) {
+	return smoothstep(light_fight.z, light_fight.z * 2.0, distance(place.xz, light_fight.xy));
+}
+
+/// How much of the sun's and the sky's light a place keeps. Away from the fight that is less, but
+/// lamps keep all of theirs (D-377).
+float kept_light(vec3 place) {
+	return mix(1.0, light_calm.z, away_from_fight(place));
+}
+
+/// The place steps back behind the people who fight in it: its strong colours become quieter.
+vec3 calmed(vec3 c, vec3 place) {
+	float most = max(c.r, max(c.g, c.b));
+	float strong = smoothstep(0.45, 0.95, 1.0 - min(c.r, min(c.g, c.b)) / max(most, 0.0001));
+	return mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), mix(light_calm.x, light_calm.y, away_from_fight(place)) * strong);
+}
+
 /// Hides the steps between one screen colour and the next in skies and haze.
 vec3 dithered(vec3 c, vec2 pixel) {
 	float grain = fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715)))) - 0.5;
@@ -143,7 +163,7 @@ struct Surface {
 	float open;  // how much of the sky it sees, 0 to 1
 	float rough;
 	float metal;
-	float rim;  // light along the outline, 0 to 1
+	float rim;  // light along the outline, 0 to 1; whatever has some is a person
 	float skin;  // 1 lets light in and gives it back red
 	float stroke;  // -0.5 to 0.5, breaks up the edge of the shade along the brush strokes
 	vec3 through;  // the light that a leaf or a sail lets through from behind
@@ -161,6 +181,9 @@ struct Extra {
 /// `seen` ATTENUATION.
 /// The shares for skin, strokes and hollows come from the painted characters (D-320).
 vec3 lit(Surface s, Extra e, vec3 to_eye, vec3 sun, float seen) {
+	float person = step(0.001, s.rim);
+	float more = mix(kept_light(s.place), light_fight.w, person);
+	sun *= more;
 	float far = length(to_eye);
 	vec3 way = to_eye / far;
 	vec3 to_sun = light_sun.xyz;
@@ -187,7 +210,7 @@ vec3 lit(Surface s, Extra e, vec3 to_eye, vec3 sun, float seen) {
 	around += light_glow.rgb * 0.16 * (dot(s.normal, normalize(vec3(to_sun.x, 0.15, to_sun.z))) * 0.5 + 0.5);
 	float o = s.open;
 	around *= max(vec3(o), ((s.paint * 2.0404 - 0.3324) * o + (-4.7951 * s.paint + 0.6417)) * o * o + (2.7552 * s.paint + 0.6903) * o);
-	around = mix(around, e.around.rgb * mix(1.0, o, 0.55), e.around.a);
+	around = mix(around, e.around.rgb * mix(1.0, o, 0.55), e.around.a) * more;
 	// Paint looks richer, not greyer, where the sun doesn't reach.
 	float grey = dot(s.paint, vec3(0.2126, 0.7152, 0.0722));
 	vec3 paint = max(mix(vec3(grey), s.paint, 1.0 + (light_grade.w - 1.0) * (1.0 - clear.g * direct.g)), vec3(0.0));
@@ -203,11 +226,13 @@ vec3 lit(Surface s, Extra e, vec3 to_eye, vec3 sun, float seen) {
 	c += _glint(mirror, rough, s.normal, way, to_sun) * g * nl * sun * clear;
 	c += _glint(mirror, rough, s.normal, way, e.lamp_way) * 0.25 * max(dot(s.normal, e.lamp_way), 0.0) * e.lamps;
 	vec3 back = reflect(-way, s.normal);
-	vec3 seen_there = mix(mix(light_ground * 0.7, air(vec3(back.x, max(back.y, 0.0), back.z)), smoothstep(-0.1 - rough, 0.1 + rough, back.y)), around, rough * 0.6);
+	vec3 seen_there = mix(mix(light_ground * 0.7, air(vec3(back.x, max(back.y, 0.0), back.z)), smoothstep(-0.1 - rough, 0.1 + rough, back.y)) * more, around, rough * 0.6);
 	c += seen_there * o * (mirror + (max(vec3(1.0 - rough), mirror) - mirror) * pow(flat_on, 5.0));
 
 	// Along the outline, so that someone stands out from the ground behind them.
-	c += s.rim * pow(flat_on, 3.0) * (0.6 + 0.4 * s.normal.y) * o * (s.paint * 0.7 + 0.3) * (light_sky + 0.25 * sun);
+	c += s.rim * pow(flat_on, 3.0) * (0.6 + 0.4 * s.normal.y) * o * (s.paint * 0.7 + 0.3) * (light_sky * more + 0.25 * sun);
 
+	vec3 rich = max(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, light_calm.w), vec3(0.0));
+	c = mix(calmed(c, s.place), rich, person);
 	return graded(mix(air(-way), c, exp(-light_haze.a * far)));
 }

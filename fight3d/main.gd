@@ -512,12 +512,16 @@ func _is_tap() -> bool:
 	return _slid <= (10.0 if _touch else 6.0) * DisplayServer.screen_get_scale()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	_rate()
-	if light:
-		light.follow(camera)
+	var people: Array[Vector3] = []
 	for who: Figure in figures.values():
 		who.wading = ground.depth_at(who.position)
+		people.append(who.position)
+	if light:
+		light.follow(camera)
+		if people and not Builder.before:
+			light.gather(people, delta)
 	if fight.is_empty() or not (_moved or camera.moving()):
 		return
 	_moved = false

@@ -1313,6 +1313,45 @@ class CaptainShips(Protocol):
         ...
 
 
+UNDER = "under"
+"""On a ship's place that the party sails but doesn't command: ``{"captain", "to"}``, who does
+and the place IDs they let it sail to (D-382)."""
+
+
+@dataclass(frozen=True)
+class Payday:
+    """What a captain shared out in port (D-382)."""
+
+    earned: int
+    """What the ship had earned, in silver."""
+    share: int
+    """Each hero's part, already in their purse."""
+    captain: int
+    """The captain's part, for the engine to keep."""
+    deltas: list[StateDelta]
+
+
+@runtime_checkable
+class Berths(Protocol):
+    """Optional: the heroes can be hands on a captain's ship (D-382). For rules that are also
+    :class:`CaptainShips`."""
+
+    def sign_on(self, state: JSON, captain: str, size: int, manned: float, ship: str | None,
+                dice: Dice) -> tuple[str, list[StateDelta]]:  # fmt: skip
+        """The captain's ship, moored where the party is, with the party as hands: the one last
+        seen, or a new one of ``size``. Raises :class:`IntentError` when no ship can lie here."""
+        ...
+
+    def pay_off(self, state: JSON, ship: str) -> Payday | None:
+        """What the captain does with the ship and her takings in port, or ``None`` when there
+        is nothing to do or she is at sea."""
+        ...
+
+    def sign_off(self, state: JSON, ship: str) -> list[StateDelta]:
+        """The party are no hands on it any more, and it goes its own way."""
+        ...
+
+
 @dataclass(frozen=True)
 class ShipHold:
     """What another ship carries, as far as the GM needs it (D-264, D-268)."""

@@ -18,4 +18,4 @@
 
 **Why:** a second town gives voyages somewhere to go. It also tests, on a small scale, whether a new town can be made at the first one's quality and whether trade is fun, before a whole economy or a big city depends on either. This rules out starting the simulated economy first, and preparing another adventure along with the town.
 
-**Status:** accepted; the wait for the first island lifted by D-352
+**Status:** accepted; the wait for the first island lifted by D-352; hidden plans and named people in Nassau amended by D-364

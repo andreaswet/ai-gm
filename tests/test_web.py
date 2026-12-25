@@ -18,6 +18,7 @@ from threading import Event as ThreadEvent
 
 import pytest
 from fastapi.testclient import TestClient
+from fights3d import sea_fight
 from httpx import Response
 
 from aigm import web
@@ -3088,46 +3089,40 @@ def _sea_campaign(tmp_path: Path) -> Path:
 
 
 def test_the_play_page_draws_a_sea_fight_on_hexes(client: TestClient, tmp_path: Path) -> None:
-    path = _sea_campaign(tmp_path)
-    with sqlite3.connect(path) as db:
-        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
-        state = json.loads(raw)
-        for sid, name in (("gull", "The Gull"), ("raven", "The Raven")):
-            state["entities"][sid] = {
-                "kind": "place",
-                "name": name,
-                "scale": "area",
-                "ship": {"type": "cog"},
-            }
-        rows = ["." * 8] * 6
-        rows[2] = "..#....."
-        rows[4], rows[5] = "...R....", "LLLLLLLL"
-        tags = {"L": "land", "R": "reef"}
-        state["fight"] = {
-            "sea": True,
-            "round": 1,
-            "board": {"rows": rows, "tags": tags, "closed": ["land", "reef"]},
-            "ships": {"gull": {"at": "B4", "facing": 1}, "raven": {"at": "F4", "facing": 4}},
-            "party_ship": "gull",
-            "foes": ["raven"],
-            "wind": 3,
-            "weather": {"effect": "fog"},
-        }
-        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    sea_fight(tmp_path / "campaigns", "sea", foes=2, broken=True, hp=9)
     login(client)
     page = client.get("/campaigns/sea")
-    assert page.status_code == 200 and "<summary>Sea fight</summary>" in page.text
-    assert page.text.count('class="b-open b-hex"') == 39  # a reef lies in water
-    assert page.text.count('class="b-land b-hex"') == 8
+    assert page.status_code == 200 and "stage at-sea" in page.text
+    assert page.text.count('class="s-hex"') == 48  # the grid lies over the land too
+    assert page.text.count("/static/ships/reef.webp") == 1
+    assert page.text.count("/static/ships/rocks.webp") == 1
+    coast = re.search(r'id="s-shore" d="([^"]*)"', page.text)
+    assert coast and coast[1].count("M") == (12 + 8 + 12) * (1 + 12)  # on past three edges
     assert "<title>D5: reef</title>" in page.text and "<title>C3: rocks</title>" in page.text
     assert "North is up." in page.text and "Reef at D5. Rocks at C3." in page.text
-    assert [w for w in ("land", "reef", "rocks") if f'class="key tag {w}"' in page.text] == [
-        "land", "reef", "rocks",
-    ]  # fmt: skip
     assert "The Gull at B4, facing north-east" in page.text
     assert "The Raven at F4, facing south-west" in page.text
-    assert "Wind from the south (fog). Land lies to the south." in page.text
-    assert ">G</text>" in page.text and ">R</text>" in page.text  # not a "T" for "The" on each
+    assert "Wind from the south (fair). Land lies to the south." in page.text
+    drawn = re.findall(r'<g class="ship .*?/ships/([a-z0-9-]+)\.webp', page.text)
+    assert drawn == ["brigantine-up-3", "brigantine-up-1", "brigantine-down-4"]  # far to near
+
+
+def test_the_ships_in_a_sea_fight_stand_on_the_worlds_edges(
+    client: TestClient, tmp_path: Path
+) -> None:
+    """Each hull once: the party's beside its crew, the enemies' in the strip (D-354)."""
+    sea_fight(tmp_path / "campaigns", "sea", foes=2, broken=True, hp=9)
+    login(client)
+    page = unescape(client.get("/campaigns/sea").text)
+    strip = page.split('aria-label="Enemy ships"')[1].split("</ol>")[0]
+    assert [strip.count(f">{mark}</span>") for mark in "RHG"] == [1, 1, 0]
+    assert "Surrendered</span>" in strip and "9 / 40 hull, " in strip and "Gull" not in strip
+    party = page.split('aria-label="Your party"')[1].split("</ul>")[0]
+    assert "40/40 hull" in party and "Raven" not in party
+    assert party.index("The Gull") < party.index("Wren")
+    bar = re.findall(r'class="plate-line"><strong>([^<]*)<', page)
+    assert bar == ["Broadside", "Close in", "Board", "Ram", "Repair", "Break away"]
+    assert 'class="dial' not in page  # a press plays the whole round (D-295)
 
 
 def test_a_refused_action_shows_the_rules_reason(client: TestClient, tmp_path: Path) -> None:

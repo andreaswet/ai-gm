@@ -228,8 +228,18 @@ def _title(sail: Sail, sid: str) -> str:
     return sail.changes.name(sid)
 
 
-def _hull(sid: str, name: str, block: JSON, detail: str = "") -> PanelRow:
-    return PanelRow(sid, name, detail, bar=Bar("hull", block["hp"], block["max_hp"]))
+def _hull(sid: str, name: str, block: JSON, state: str = "", detail: str = "") -> PanelRow:
+    bar = Bar("hull", block["hp"], block["max_hp"])
+    return PanelRow(sid, name, detail, bar=bar, state=state)
+
+
+def _state(sail: Sail, sid: str) -> str:
+    """What keeps a ship from sailing on, in a word, or empty."""
+    if sail.derelict(sid):
+        return "derelict"
+    if sid != sail.fight["party_ship"] and sail.block(sid).get("broken"):
+        return "surrendered"
+    return "at anchor" if sail.spot(sid).get("anchored") else ""
 
 
 def _how_far(sail: Sail, foe: str) -> str:
@@ -242,10 +252,6 @@ def _how_far(sail: Sail, foe: str) -> str:
     words = [f"{far} {'hex' if far == 1 else 'hexes'} {side}"]
     if BROADSIDES in _fires(sail, End([], at, facing), foe):
         words.append("guns bear")
-    if sail.derelict(foe):
-        words.append("derelict")
-    elif sail.block(foe).get("broken"):
-        words.append("surrendered")
     return " · ".join(words)
 
 
@@ -277,6 +283,7 @@ def _aimed(
         roll=words[0] if len(words) == 1 else "",
         option_rolls=words,
         group="attack",
+        icon=way,
     )
 
 
@@ -327,10 +334,11 @@ def _buttons(sail: Sail, actor: str) -> tuple[Button, ...]:
             not sound,
             mend,
             roll="the guns" if block["misfired"] else "",
+            icon="repair",
         )
     )
     clear = "clear this round" if _way_out(sail) else ""
-    out.append(Button(AWAY, "Break away", roll=clear))
+    out.append(Button(AWAY, "Break away", roll=clear, icon="away"))
     return tuple(out)
 
 
@@ -345,12 +353,12 @@ def panel(pack: RulesPack, state: JSON, actor: str, aboard: Sequence[str]) -> Pa
     party = fight_now["party_ship"]
     block = sail.block(party)
     there = _nearest(sail, [f for f in fight_now["foes"] if sail.afloat(f)])
-    lies = "derelict" if sail.derelict(party) else ""
-    lies = lies or ("at anchor" if sail.spot(party).get("anchored") else "")
-    rows = [_hull(party, _title(sail, party), block, lies)]
-    rows += [_hull(f, _title(sail, f), sail.block(f), _how_far(sail, f)) for f in there]
+    rows = [_hull(party, _title(sail, party), block, _state(sail, party))]
+    rows += [
+        _hull(f, _title(sail, f), sail.block(f), _state(sail, f), _how_far(sail, f)) for f in there
+    ]
     if sail.derelict(party) or not aboard:
-        buttons: tuple[Button, ...] = (Button(BUTTON + "wait", "Wait"),)
+        buttons: tuple[Button, ...] = (Button(BUTTON + "wait", "Wait", icon="rest"),)
     else:
         buttons = _buttons(sail, actor if actor in aboard else aboard[0])
     worse = voyage.worse(sea, block, changes.clock)

@@ -48,6 +48,20 @@ def _buttons(panel: Panel) -> dict[str, str]:
     return {b.label: b.reason for b in panel.buttons}
 
 
+@pytest.mark.parametrize(
+    ("mine", "theirs", "words"),
+    [
+        ({}, {}, ["", ""]),
+        ({"hp": 0}, {"broken": True}, ["derelict", "surrendered"]),
+        ({"broken": True}, {"broken": True, "hp": 0}, ["", "derelict"]),
+    ],
+)
+def test_what_keeps_a_ship_from_sailing_on_is_said_in_a_word(rs, mine, theirs, words):
+    state = _met(rs, mine, theirs)
+    state["fight"] = _touching(rs, state)
+    assert [r.state for r in _panel(rs, state).rows] == words
+
+
 def test_a_ship_alongside_is_attacked_with_a_button(rs):
     state = _met(rs, theirs={"hp": 25})
     panel = _panel(rs, state)

@@ -3866,18 +3866,23 @@ class D20DR:
         if not isinstance(fight_now, dict) or not fight_now.get("sea"):
             return None
         party = fight_now.get("party_ship")
-        markers = {
+        markers: dict[str, JSON] = {
             sid: {"at": spot["at"], "facing": int(spot.get("facing", 0)), "party": sid == party}
             for sid, spot in fight_now.get("ships", {}).items()
             if not spot.get("sunk") and not spot.get("gone")
         }
+        for sid, marker in markers.items():
+            block = ships.block(state["entities"].get(sid) or {}, self.pack.ships)
+            if block is not None:
+                marker["look"] = ships.look(self.pack.ships[block["type"]])
         note = ""
         if "wind" in fight_now:
             weather = (fight_now.get("weather") or {}).get("effect", "fair")
             note = f"Wind from the {hexes.FACINGS[int(fight_now['wind']) % 6]} ({weather})."
         land = waters.land_lies(hexes.HexBoard.from_json(fight_now["board"]))
         note = " ".join(filter(None, (note, land)))
-        return {"board": fight_now["board"], "markers": markers, "note": note}
+        lost = [sid for sid in fight_now.get("ships", {}) if sid not in markers]
+        return {"board": fight_now["board"], "markers": markers, "note": note, "lost": lost}
 
     def panel(self, actor: str, state: JSON) -> Panel | None:
         return panel.panel(self, actor, state)

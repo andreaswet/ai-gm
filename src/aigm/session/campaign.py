@@ -496,6 +496,8 @@ class HexMarker:
     party: bool
     hex: tuple[int, int]
     facing: int
+    look: str = ""
+    """What to draw: "small" or "large" for a ship, "beast" or "fort"."""
 
 
 @dataclass(frozen=True)
@@ -1946,16 +1948,20 @@ class CampaignSession:
             data = self.ruleset.hex_board(state.to_json())
         if data is None:
             return None
+        there = data["markers"]
+        # With those that are gone, so that a mark stays the same (as in ``board_view``).
+        fleet = {*there, *data.get("lost", ())}
+        names = {e: entity_title(at.attrs) or e for e, at in state.entities.items() if e in fleet}
+        marks = _marks(names, {eid for eid, m in there.items() if m.get("party")})
         markers = []
-        for eid, m in data["markers"].items():
+        for eid, m in there.items():
             at = hexes.parse_hex(str(m.get("at", "")))
-            if at is None:
+            if at is None or eid not in names:
                 continue
-            name = entity_title(state.entities[eid].attrs) if eid in state.entities else ""
-            name = name or eid
-            party = bool(m.get("party"))
-            mark = name.removeprefix("The ")[:1].upper()
-            markers.append(HexMarker(eid, name, mark, party, at, int(m["facing"])))
+            party, look = bool(m.get("party")), str(m.get("look") or "")
+            markers.append(
+                HexMarker(eid, names[eid], marks[eid], party, at, int(m["facing"]), look)
+            )
         board = HexBoard.from_json(data["board"])
         return HexView(board, tuple(markers), str(data.get("note") or ""))
 

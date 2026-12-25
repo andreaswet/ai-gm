@@ -176,6 +176,90 @@ for (const kind of ["pointerover", "focusin"]) {
   });
 }
 
+// -- the water of a sea fight -------------------------------------------------------------------
+
+const water = document.querySelector(".sea-svg");
+const spot = (ship) => ship.dataset.at.split(" ").map(Number);
+const framed = water?.getAttribute("viewBox").split(" ").map(Number);
+
+// The picture keeps clear of the party and the bar however high they stand, and of the folded
+// story's last lines: above them or beside them, where the ships come out larger. The ships'
+// letters stay as large as the page's other words.
+function fit() {
+  const sea = water.parentElement.getBoundingClientRect();
+  const lines = document.querySelector("#pane-last").getBoundingClientRect();
+  let foot = document.querySelector(".world-foot").offsetHeight;
+  let side = 0;
+  if (lines.height && lines.left < sea.right) {
+    const [below, beside] = [sea.bottom - lines.top, sea.right - lines.left];
+    const size = (wide, high) => Math.min(wide / framed[2], high / framed[3]);
+    const above = Math.max(foot, below);
+    if (size(sea.width, sea.height - above) < size(sea.width - beside, sea.height - foot)) side = beside;
+    else foot = above;
+  }
+  water.parentElement.style.setProperty("--foot", `${foot}px`);
+  water.parentElement.style.setProperty("--side", `${side}px`);
+  water.style.setProperty("--pixel", 1 / water.getScreenCTM().a);
+}
+
+// A line from the party's ship to the one that a press pointed at is aimed at.
+function aim(event) {
+  const from = ".action-bar form[data-option]";
+  const form = event.target.closest?.(from) ?? document.activeElement?.closest(from);
+  const to = form && water.querySelector(`[data-ship="${CSS.escape(form.dataset.option)}"]`);
+  const line = water.querySelector(".s-aim");
+  for (const ship of water.querySelectorAll(".aimed")) ship.classList.toggle("aimed", ship === to);
+  to?.classList.add("aimed");
+  line.toggleAttribute("hidden", !to);
+  if (!to) return;
+  const [[ax, ay], [bx, by]] = [water.querySelector(".ours"), to].map(spot);
+  const far = Math.hypot(bx - ax, by - ay);
+  const [x, y] = [(bx - ax) / far, (by - ay) / far];
+  const over = (ay + by) / 2 - far * 0.2; // high above the water, as a ball flies
+  const ends = `${ax + x * 14} ${ay + y * 10}Q${(ax + bx) / 2} ${over}`;
+  for (const path of line.children) path.setAttribute("d", `M${ends} ${bx - x * 14} ${by - y * 10}`);
+}
+
+// The ships sail from where the last page showed them to where they lie now.
+function sail() {
+  const key = `ships:${window.location.pathname}`;
+  const ships = [...water.querySelectorAll(".ship")];
+  const turn = Number(water.parentElement.dataset.round);
+  const before = JSON.parse(kept(key) ?? "null");
+  keep(key, JSON.stringify({ turn, frame: framed, at: Object.fromEntries(ships.map((s) => [s.dataset.ship, spot(s)])) }));
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (still || !before || turn <= before.turn || turn > before.turn + 2) return;
+  const start = performance.now();
+  const step = (time) => {
+    const part = Math.min(1, Math.max(0, time - start) / 1100);
+    const left = (1 - part) ** 3; // of the way, slower towards the end
+    const at = (from, to) => to + (from - to) * left;
+    water.setAttribute("viewBox", framed.map((to, n) => at(before.frame[n], to)).join(" "));
+    for (const ship of ships) {
+      const [x, y, turned] = spot(ship);
+      const [oldX, oldY, old] = before.at[ship.dataset.ship] ?? [x, y, turned];
+      const short = turned + ((old - turned + 540) % 360) - 180; // round the short way
+      ship.setAttribute("transform", `translate(${at(oldX, x)} ${at(oldY, y)})`);
+      const now = at(short, turned);
+      for (const part of ship.querySelectorAll(".s-turn")) part.setAttribute("transform", `rotate(${now})`);
+      const picture = ship.querySelector("image"); // there is one for each of the six headings
+      const heading = (Math.round(now / 60) + 6) % 6;
+      picture?.setAttribute("href", picture.getAttribute("href").replace(/\d(?=\.webp)/, heading));
+    }
+    fit();
+    if (part < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+if (water) {
+  const watch = new ResizeObserver(fit);
+  for (const one of [water.parentElement, ...document.querySelectorAll(".world-foot, #pane-last")]) watch.observe(one);
+  fit();
+  document.addEventListener("pointerover", aim);
+  document.addEventListener("focusin", aim);
+  sail();
+}
+
 // A number presses the picture that shows it, and Escape shuts what is open.
 document.addEventListener("keydown", (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey) return;

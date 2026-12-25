@@ -296,7 +296,7 @@
   <link rel="stylesheet" href="{{ url_for('static', path='/stage.css').path }}?v={{ asset_version }}">
   <link rel="stylesheet" href="{{ url_for('static', path='/' ~ look ~ '.css').path }}?v={{ asset_version }}">
 {% endif %}{% endblock %}
-{% block body_attributes %} class="single-page {{ 'stage' if look else 'reading-page pinned-play web-play' }}"{% endblock %}
+{% block body_attributes %} class="single-page {{ ('stage at-sea' if sea_svg else 'stage') if look else 'reading-page pinned-play web-play' }}"{% endblock %}
 {% set active_tab = "play" %}
 {% block menu_icon %}{% if look %}{{ line_icon("menu") }}{% else %}{{ super() }}{% endif %}{% endblock %}
 {% block settings %}
@@ -405,24 +405,6 @@
           {% endif %}
           {% if scene and scene.threat %}<p class="threat-line">{{ scene.threat }}</p>{% endif %}
         </header>
-        {% endif %}
-        {% if hex_svg %}
-        <details class="fight-board" open>
-          <summary>Sea fight</summary>
-          <figure class="board-figure">
-            <div class="board-scroll">{{ hex_svg }}</div>
-            <figcaption class="board-legend">
-              <span><i class="key party"></i>party</span>
-              <span><i class="key foe"></i>foes</span>
-              {% for ground in hex_grounds %}
-              <span><i class="key tag {{ ground|replace(" ", "-") }}"></i>{{ ground }}</span>
-              {% endfor %}
-              <span>the line points to the bow</span>
-              <span>north is up</span>
-              {% if hex_note %}<span>{{ hex_note }}</span>{% endif %}
-            </figcaption>
-          </figure>
-        </details>
         {% endif %}
         {% if board_floors and not look %}
         <details class="fight-board" id="fight-board" tabindex="-1" open>
@@ -636,7 +618,7 @@
         </form>
       </section>
       {% else %}
-      {% if panel and not (look and fight) %}
+      {% if panel and not (look and in_fight) %}
       {% set locked = panel.buttons|rejectattr("enabled")|list %}
       {% set me = panel_actor or turn_of %}
       {% set heading = ("Fight · " if turn_of else "") ~ panel.heading %}
@@ -687,7 +669,7 @@
               <span class="fight-name">{% if turn_of and row.id == turn_of %}<span class="visually-hidden">Acting now: </span>{% endif %}{{ row.name }}</span>
               {% if row.detail == "dead" %}<span class="fight-hp down">Dead</span>
               {% else %}
-              {% if row.detail %}<span class="fight-detail">{{ row.detail }}</span>{% endif %}
+              {% if row.detail or row.state %}<span class="fight-detail">{{ [row.state, row.detail]|select|join(" · ") }}</span>{% endif %}
               {% if row.hp %}<span class="fight-hp{% if row.hp[0] == 0 %} down{% endif %}">{{ row.hp[0] }} / {{ row.hp[1] }} HP</span>{% endif %}
               {# A pool nothing else on the page shows, such as a ship's hull (D-295). #}
               {% if row.bar %}<span class="cast-health fight-bar{% if row.bar.current == 0 %} down{% endif %}"><meter min="0" max="{{ row.bar.maximum }}" value="{{ row.bar.current }}" aria-label="{{ row.name }} {{ row.bar.label }}"></meter><span>{{ row.bar.current }}/{{ row.bar.maximum }} {{ row.bar.label }}</span></span>{% endif %}

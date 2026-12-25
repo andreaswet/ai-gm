@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -45,6 +46,13 @@ def test_the_pack_reads_ship_types(rs):
     cog = rs.pack.ships["cog"]
     assert (cog.hp, cog.armor, cog.speed, cog.crew_max, cog.cargo) == (40, 1, 3, 20, 8)
     assert str(cog.broadsides) == "2d6" and rs.pack.ships["skiff"].broadsides is None
+
+
+def test_the_play_page_draws_a_ship_by_its_kind(rs):
+    skiff = rs.pack.ships["skiff"]
+    assert ships.look(skiff) == "small" and ships.look(rs.pack.ships["cog"]) == "large"
+    assert ships.look(replace(skiff, traits=frozenset({"monster"}))) == "beast"
+    assert ships.look(replace(skiff, speed=0)) == "fort"
 
 
 def test_a_bad_ship_type_is_refused(tmp_path):

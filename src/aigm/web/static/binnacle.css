@@ -43,6 +43,13 @@
   --bar-ink: 0 1px 2px #000, 0 0 4px #000;
   --scene-ink: 0 2px 4px #000, 0 0 24px #000; /* under words that stand on the scene itself */
   --drop: 0 3px 10px #0009;
+  --sea: url("sea.webp");
+  --sea-far: #050b0ecc;
+  --sea-line: #f4cf8b2e;
+  --surf: #a9c4c4;
+  --shore: #1c241c;
+  --sand: #8a7f66;
+  --stone: #8d8571;
   --pane-lift: -10px 0 34px #00000061;
 }
 
@@ -74,6 +81,8 @@
 .party-hero .cast-health meter::-moz-meter-bar { background: var(--health); }
 .party-hero .cast-health.extra-bar meter::-webkit-meter-optimum-value { background: var(--reserve); }
 .party-hero .cast-health.extra-bar meter::-moz-meter-bar { background: var(--reserve); }
+.party-ship .cast-health.extra-bar meter::-webkit-meter-optimum-value { background: var(--health); }
+.party-ship .cast-health.extra-bar meter::-moz-meter-bar { background: var(--health); }
 
 /* Eight-sided plates with a thin brass edge. */
 .tool-plate, .pane-fold, .stage .settings > summary { color: var(--red); }
@@ -117,6 +126,27 @@
 .dial .dial-use { stroke: var(--ink); }
 .dial:is(:hover, :focus-visible) .dial-face { fill: var(--card); }
 .dial:active .dial-face { fill: var(--lit); }
+
+/* The sea by moonlight. The party's ship lies in brass, an enemy in a broken red ring. */
+.world-sea { background: radial-gradient(90% 80% at 50% 42%, transparent, var(--sea-far)), var(--sea) center / 44rem; }
+.s-hex { stroke: var(--sea-line); stroke-width: .5; }
+.s-surf { fill: none; stroke: var(--surf); stroke-width: 15; stroke-linejoin: round; stroke-opacity: .5; }
+.s-sand { fill: none; stroke: var(--sand); stroke-width: 9; stroke-linejoin: round; }
+.s-land { fill: url("#s-wood") var(--shore); stroke: var(--shore); stroke-width: 1; }
+.s-fort { fill: var(--stone); stroke: var(--paper); stroke-width: 1; }
+.s-bow { fill: var(--gold-hi); }
+.foe .s-bow { fill: var(--bad); }
+.s-ring { stroke: var(--gold-hi); stroke-width: 1; }
+.foe .s-ring { stroke: var(--bad); stroke-dasharray: 3.5 2.5; }
+.foe.aimed .s-ring { stroke-width: 2; stroke-dasharray: none; }
+.s-mark { fill: var(--paper); stroke: var(--bad); stroke-width: calc(1.5px * var(--pixel, .3)); }
+.s-word { fill: var(--ink); font-family: var(--serif); font-weight: 600; }
+.s-aim path { stroke: var(--paper); stroke-width: 3; }
+.s-aim path + path { stroke: var(--gold-hi); stroke-width: 1.3; }
+.world .face:has(> img) { background: var(--sea) center / 12rem; }
+.ship-mark { border: 1.5px solid var(--bad); background: var(--paper); color: var(--ink); font: 600 .85rem/1 var(--serif); }
+.sea-note, .ship-state { font: 500 1rem/1.35 var(--serif); text-shadow: var(--scene-ink); }
+.turn-order .ship-state { padding-inline: .5rem; background: linear-gradient(90deg, transparent, var(--glass-edge) .5rem calc(100% - .5rem), transparent); color: var(--bad); }
 
 /* The turn order on a strip of glass, marked like the pane's edge. */
 .world .turn-order { background: linear-gradient(90deg, transparent, var(--glass-edge) 2.5rem calc(100% - 2.5rem), transparent) 0 0 / 100% calc(100% - .45rem) no-repeat, repeating-linear-gradient(90deg, var(--gold) 0 1px, transparent 1px 12px) 50% 100% / calc(100% - 4rem) .4rem no-repeat; }

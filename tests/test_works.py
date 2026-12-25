@@ -16,6 +16,7 @@ from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, replay
 from aigm.pipeline.captains import CAPTAIN, CAPTAINS, new_captain
 from aigm.pipeline.extraction import check_extracted
+from aigm.pipeline.items import item_deltas
 from aigm.pipeline.works import (
     PLAYER,
     WORKS,
@@ -203,3 +204,24 @@ def test_a_turn_pays_once_and_replays(ruleset, coins: dict, coin: str, left: int
             player_id="pc",
         )  # fmt: skip
     assert again.state.to_json() == result.state.to_json()
+
+
+@pytest.mark.parametrize(
+    ("rows", "left"),
+    [
+        ([("penny", 100)], 1900),
+        ([("crown", 1)], 1900),
+        ([("penny", 100), ("crown", 1)], 1800),  # the second is a gift of its own
+        ([("crown", 2)], 1800),
+        ([("penny", 60), ("mark", 5)], 1890),
+    ],
+)
+def test_silver_paid_in_counts_once_whatever_coins_it_is_told_in(rows: list, left: int) -> None:
+    units = D20.coin_units()
+    state = _state()
+    state.entities["pc"].attrs["coins"] = {"crown": 19}
+    told = [{"id": "pc", "item": c, "change": "given", "count": n, "to": "ann"} for c, n in rows]
+    deltas, _ = item_deltas({"items": told}, state, ["pc"], units, paid_in={"pc": 100})
+    for delta in deltas:
+        state = apply_delta(state, delta)
+    assert worth(state.entities["pc"].attrs["coins"], units) == left

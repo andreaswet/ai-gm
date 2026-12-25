@@ -495,7 +495,7 @@ from aigm.pipeline.wants import want_deltas
 from aigm.pipeline.watch import watch_deltas, watch_leaves
 from aigm.pipeline.works import (
     open_works,
-    spent_on_works,
+    paid_into_works,
     work_deltas,
     work_lines,
     work_schema,
@@ -3106,10 +3106,10 @@ class TurnPipeline:
         units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
         spent = spent_by_rules(start, new_state, self._gear(start), self._gear(new_state))
         earned = earned_by_rules(start, new_state, units)  # nor paid twice
+        paid_in = paid_into_works(start, new_state, pcs, units)
         for eid, paid in earned_by_rules(new_state, start, units).items():  # coins they took
-            spent.setdefault(eid, {}).update(paid)
-        for eid, paid in spent_on_works(start, new_state, pcs, units).items():
-            spent.setdefault(eid, {}).update(paid)
+            if eid not in paid_in:  # counted by worth instead, in whatever coin it is told
+                spent.setdefault(eid, {}).update(paid)
         got = got_by_rules(start, new_state, self._gear(start), self._gear(new_state))
         beaten, gear = self._beaten(new_state), self._gear(new_state)
         # Here at the start of the turn: died since, or left behind as the party moved on.
@@ -3119,7 +3119,7 @@ class TurnPipeline:
         limits = [r.details["pays_most"] for r in done_now if "pays_most" in r.details]
         moved, bad_items = item_deltas(
             *(output, new_state, pcs, units, spent, earned),
-            *(beaten, gear, bodies, special, got, sum(limits) if limits else None),
+            *(beaten, gear, bodies, special, got, sum(limits) if limits else None, paid_in),
         )
         unseen += [why for why in told_refusals(bad_items) if why not in stopped]
         found = found_delta(new_state, claims, bad_items)  # only pieces the party got

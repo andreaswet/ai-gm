@@ -2203,6 +2203,9 @@ class _TwoSteps:
     def join_late(self, sheet: dict, state: dict, dice: object) -> tuple[dict, list]:
         return sheet, []
 
+    def play_on(self, sheet: dict) -> dict | None:
+        return sheet
+
 
 def test_characters_are_made_step_by_step_before_the_first_turn(
     client: TestClient, web_config: Path, monkeypatch: pytest.MonkeyPatch

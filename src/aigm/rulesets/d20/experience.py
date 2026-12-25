@@ -593,7 +593,7 @@ def train(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         raise IntentError("name the skill to learn")
     char, name, teacher = changes[action.actor], changes.name(action.actor), changes.name(who)
     level = char["skills"].get(skill, 0)
-    _, theirs = rules._target(changes[who], skill, teacher, npc=True)
+    _, theirs = rules._target(changes[who], skill, teacher)
     if theirs < rule.teacher or theirs <= level:
         return Resolution(False, f"{teacher} doesn't know {skill} well enough to teach {name}")
     if who in (char.get("taught") or {}).get(skill, []):

@@ -211,6 +211,16 @@ def test_paralysis_and_panic_consume_the_next_turn_then_roll_to_recover(
     assert recovered.deltas[0].op == "remove"
 
 
+def test_panic_with_no_way_to_move_still_spends_the_turn() -> None:
+    state, _, _ = _attack(_state(in_fight=True), SEEDS[7])
+    now = state.to_json()
+    now["entities"]["pc"]["movement"] = 0
+    result = RULES.resolve_compelled(Action("hold", "pc"), now, Dice(1))
+    assert result is not None and result.details["fear_turn"]
+    assert "panics but can't run" in result.summary
+    assert any(d.path == "fear_effect" for d in result.deltas)
+
+
 def test_compelled_freeform_turn_replays_without_the_player_cooperating() -> None:
     state, _, _ = _attack(_state(), SEEDS[6])
     with MemoryStore(":memory:") as memory:

@@ -558,7 +558,7 @@
       <section class="play-on" aria-labelledby="play-on-heading">
         <h2 id="play-on-heading">Your characters have fallen</h2>
         {% if error %}<p class="notice" role="alert">{{ error }}</p>{% endif %}
-        <p>The story stays readable above. To play on, take over a companion or make a new character who joins the story.</p>
+        <p>The story stays readable above. To play on, {{ "take over a companion or " if successors }}make a new character who joins the story.</p>
         <form method="post" action="{{ url_for('play_on', name=name).path }}" class="play-on-form">
           <input type="hidden" name="csrf" value="{{ session.csrf }}">
           {% for eid, who in successors %}

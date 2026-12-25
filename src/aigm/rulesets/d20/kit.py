@@ -474,8 +474,8 @@ def reel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     strength = rules.pack.strength
     if not strength:
         raise IntentError("this rules pack has no strength attribute")
-    _, mine = rules._target(char, strength, who, npc=strength not in char)
-    _, theirs = rules._target(foe, strength, foe_name, npc=strength not in foe)
+    _, mine = rules._target(char, strength, who)
+    _, theirs = rules._target(foe, strength, foe_name)
     pull = roll_under(mine, [], [], dice, f"{who} {strength}")
     hold = roll_under(theirs, [], [], dice, f"{foe_name} {strength}")
     slip = [[who, f"{pull.kept} against {mine}"], [foe_name, f"{hold.kept} against {theirs}"]]

@@ -76,6 +76,16 @@ def test_monsters_see_in_the_dark_unless_their_sheet_says_not() -> None:
     assert surroundings.in_dark(fight, {"creature": "humanoid"}, None)
 
 
+def test_a_monster_that_sees_in_the_dark_can_shoot_in_it() -> None:
+    state = _state(apart=10, light={"is": "dark", "reason": "no light"})
+    state["entities"]["rook"].update(creature="monster", weapon="Sling")
+    del state["entities"]["rook"]["foe_kind"]
+    action = RS.press("p", "hold", None, state)
+    result = RS.resolve_attacks(action, Resolution(True, "", [], {}), state, Scripted(5))
+    assert "groping" not in result.details
+    assert [a["name"] for a in result.details["attacks"]] == ["Rook"]
+
+
 def test_a_foe_in_the_dark_must_find_its_target_first() -> None:
     state = _state(light={"is": "dark", "reason": "no light"})
     action = RS.press("p", "hold", None, state)

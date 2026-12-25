@@ -183,7 +183,7 @@ def _resist(rules: D20, changes: _Changes, eid: str, pc: bool) -> tuple[int, lis
     char, name = changes[eid], changes.name(eid)
     poison = rules.pack.poison
     if pc or poison is None:
-        attribute, chance = rules._target(char, rules.pack.hp_attribute, name, npc=True)
+        attribute, chance = rules._target(char, rules.pack.hp_attribute, name)
         return chance, rules._condition_banes(char, attribute)
     tough = list(char.get("abilities") or []).count(poison.robust) if poison.robust else 0
     top = char.get("max_hp", char.get("hp", 1))
@@ -311,7 +311,7 @@ def expose(
         return {**row, "line": f"{name} is kept safe from {disease} by {guard}"}
     own = virulence is not None
     virulence = virulence if virulence is not None else pack.diseases[disease]
-    attribute, chance = rules._target(char, rules.pack.hp_attribute, name, npc=True)
+    attribute, chance = rules._target(char, rules.pack.hp_attribute, name)
     banes = rules._condition_banes(char, attribute)
     mine, theirs = _open(
         dice, (chance, [], banes), virulence, f"{name} resists {disease}", f"{disease} virulence"
@@ -414,16 +414,14 @@ def _daily_roll(rules: D20, changes: _Changes, eid: str, sick: JSON, dice: Dice)
     if who and who in changes._entities and not changes[who].get("dead"):
         carer = changes[who]
         skill = (rules.pack.rest or rules.pack.death).heal_skill  # type: ignore[union-attr]
-        attribute, chance = rules._target(carer, skill, changes.name(who), npc=True)
+        attribute, chance = rules._target(carer, skill, changes.name(who))
         banes = rules._condition_banes(carer, attribute, skill)
         herbs = pack.herbs
         if herbs and any(k.lower() == herbs.lower() for k in _items(carer)):
             boons.append(herbs)
         label = f"{changes.name(who)} tends against {sick['disease']}"
     else:
-        attribute, chance = rules._target(
-            changes[eid], rules.pack.hp_attribute, changes.name(eid), npc=True
-        )
+        attribute, chance = rules._target(changes[eid], rules.pack.hp_attribute, changes.name(eid))
         banes = rules._condition_banes(changes[eid], attribute)
         label = f"{changes.name(eid)} fights the {sick['disease']}"
     mine, theirs = _open(dice, (chance, boons, banes), virulence, label, "disease virulence")
@@ -454,7 +452,7 @@ def upkeep(rules: D20, state: JSON, changes: _Changes, dice: Dice, harm: list[JS
             if poisoned.get("once") or changes[eid].get("hp", 0) == 0:
                 changes.set(eid, "poisoned", None)
             continue
-        attribute, chance = rules._target(char, rules.pack.hp_attribute, name, npc=True)
+        attribute, chance = rules._target(char, rules.pack.hp_attribute, name)
         banes = rules._condition_banes(char, attribute)
         roll = roll_under(chance, [], banes, dice, f"{name} fights the poison")
         if poisoned["kind"] == "paralysing":

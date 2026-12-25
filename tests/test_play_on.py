@@ -14,7 +14,7 @@ from aigm import registry
 from aigm.core import PARTY_TARGET, DeltaError, Entity, GameState, Scene, apply_delta
 from aigm.core.state import WAS_HERO
 from aigm.dice import Dice
-from aigm.ruleset import StateDelta
+from aigm.ruleset import CharacterCreation, StateDelta
 from aigm.rulesets.d20 import D20, _Changes
 from aigm.rulesets.d20 import fight as fights
 from aigm.session import CampaignSession, fake_providers
@@ -91,6 +91,62 @@ def test_a_living_companion_can_take_up_the_tale(tmp_path: Path) -> None:
 def test_a_dead_companion_cannot_take_over(tmp_path: Path) -> None:
     path, data = _campaign(tmp_path, dead=True, hp=0)
     assert _open(path, data).successors() == ()
+
+
+FOE = {"name": "Grub", "hp": 9, "max_hp": 9, "skills": {"Spears": 11}, "creature": "humanoid"}
+
+
+def _only(path: Path, record: dict[str, object]) -> None:
+    """The companion's whole record is ``record``."""
+    with sqlite3.connect(path) as db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        state["entities"]["mara"] = {"kind": "character", "companion": True, **record}
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+
+
+def test_a_companion_with_a_foes_numbers_gets_a_heros(tmp_path: Path) -> None:
+    path, data = _campaign(tmp_path)
+    _only(path, FOE)
+    session = _open(path, data)
+    session.take_over("mara")
+    hero = _open(path, data)._state.entities["mara"].attrs
+    pack, rules = RS.pack, RS.pack.npc
+    assert rules is not None
+    assert hero[pack.hp_attribute] == 9  # read from the max HP they had
+    assert all(hero[a] >= 1 for a in pack.attributes)
+    assert hero["hp"] == hero["max_hp"] == 9 and hero["wp"] == hero["max_wp"]
+    assert hero["skills"]["Spears"] == 11  # what they had stays
+    assert set(hero["skills"]) >= set(pack.common_skills())
+    assert not set(hero["skills"]) & set(pack.schools)
+    down = {**hero, "hp": 0, "death": {"ok": 0, "fail": 0}}
+    state = {"entities": {"mara": down}, "scene": {"present": ["mara"]}, "party": ["mara"]}
+    assert RS.upkeep(state, Dice(1)) is not None  # a death roll no longer fails
+
+
+def test_a_fallen_companion_with_a_foes_numbers_rolls_for_death() -> None:
+    down = {"kind": "character", "companion": True, **FOE, "hp": 0}
+    down["death"] = {"ok": 0, "fail": 0, "fresh": False}
+    state = {"entities": {"grub": down}, "scene": {"present": ["grub"]}, "party": ["pc"]}
+    result = RS.upkeep(state, Dice(1))
+    assert result is not None
+    assert any(d.target == "grub" and d.path == "death" for d in result.deltas)
+
+
+def test_no_animal_takes_up_the_tale(tmp_path: Path) -> None:
+    path, data = _campaign(tmp_path)
+    for creature in ("animal", "monster"):
+        _only(path, {**FOE, "creature": creature})
+        assert _open(path, data).successors() == ()
+
+
+def test_a_pirate_companion_who_never_fought_can_be_hurt() -> None:
+    rules = registry.load("d20_dr", SAMPLE.parent / "d20_dr-sample")
+    assert isinstance(rules, CharacterCreation)
+    hero = rules.play_on({"label": "the cook", "companion": True, "agility": 2})
+    assert hero is not None and "name" not in hero
+    assert hero["hp"] == hero["max_hp"] == 6 and hero["agility"] == 2 and hero["strength"] == 0
+    assert rules.play_on({"label": "Ann's dog", "pet_of": "player"}) is None
 
 
 def test_a_new_character_is_made_and_joins_in_one_turn(tmp_path: Path) -> None:

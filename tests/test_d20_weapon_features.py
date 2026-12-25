@@ -454,6 +454,23 @@ def test_a_rage_with_an_unloaded_reload_weapon_spends_it_reloading(rules: D20) -
     assert StateDelta("set", "pc", equipment.UNLOADED, None) in result.deltas
 
 
+def test_a_fall_or_a_miss_in_the_dark_spends_the_rage(rules: D20) -> None:
+    from aigm.rulesets.d20 import fear
+
+    state = _state(rules, "Sword")
+    state["fight"].update(ground={"is": "rough", "reason": "scree"}, distance={"orc": 8})
+    fell = fear._rage(rules, state, "pc", "orc", Scripted(19), npc=False, defer_damage=False)
+    assert not fell.success and "falls on the rough ground" in fell.summary
+    fight = next(d.value for d in fell.deltas if d.target == "@fight")
+    assert fight["prone"] == ["pc"] and fight["pcs"] == ["pc"]
+    assert not any(d.target == "orc" for d in fell.deltas)
+
+    state = _state(rules, "Sword")
+    state["entities"]["pc"]["blind_until"] = 99
+    missed = fear._rage(rules, state, "pc", "orc", Scripted(19), npc=False, defer_damage=False)
+    assert not missed.success and "swings at nothing" in missed.summary and not missed.deltas
+
+
 def test_an_armed_monster_row_carries_its_weapons_hit_effects(rules: D20) -> None:
     state = _state(rules, "Sword", skills={"Blades": 18})
     state["entities"]["pc"].update(hp=30, max_hp=30)

@@ -321,7 +321,7 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice, hold: bool = False
     else:
         school = magic.school_of(pack.magic, spell, char.get("skills") or {})
         assert school is not None
-        attribute, target = rules._target(char, school, who, npc=actor not in _party(state))
+        attribute, target = rules._target(char, school, who)
         banes = rules._condition_banes(char, attribute, school)
         if again:
             banes.append("a second spell at once")

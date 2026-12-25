@@ -255,7 +255,7 @@ def _roll(
 ) -> D20Roll:
     from aigm.rulesets.d20 import roll_under
 
-    attribute, chance = rules._target(char, skill, name, npc=not party)
+    attribute, chance = rules._target(char, skill, name)
     boon, bane = level_reasons(power, spell)
     banes = rules._condition_banes(char, attribute, skill) + bane
     return roll_under(chance, [*boon, *(extra or [])], banes, dice, f"{name} {skill} roll")
@@ -487,7 +487,7 @@ def react(
     level = f" at power level {power}" if spell.power else ""
     slip = [["Spell", f"{who}: {name}{level}, {cost} WP"]]
     if school is not None and not spell.trick:
-        attribute, chance = rules._target(char, school, who, npc=not pc)
+        attribute, chance = rules._target(char, school, who)
         banes = rules._condition_banes(char, attribute, school)
         boons = treasure.item_boons(char, school, changes.found)
         roll = roll_under(chance, boons, banes, dice, f"{who} {school} roll")

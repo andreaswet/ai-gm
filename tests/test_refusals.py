@@ -31,6 +31,13 @@ def test_a_name_is_put_in_as_it_is() -> None:
     assert _readable("pc is out of reach", state) == "Wren\\mage \\1 is out of reach"
 
 
+def test_a_title_already_in_the_reason_is_not_named_twice() -> None:
+    state = _state()
+    state.add(Entity("guard", "character", {"label": "the guard"}))
+    assert _readable("the guard doesn't carry 1 rope", state) == "the guard doesn't carry 1 rope"
+    assert _readable("The guard is dead; ask guard", state) == "The guard is dead; ask the guard"
+
+
 def test_a_raw_id_left_in_the_reason_is_a_model_slip() -> None:
     assert _readable("no helper 'npc_7'", _state()) is None
     assert _readable("unknown skill 'Juggling'", _state()) == "unknown skill 'Juggling'"

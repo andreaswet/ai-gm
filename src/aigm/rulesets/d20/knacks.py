@@ -124,7 +124,7 @@ def see_through(rules: D20, action: Action, state: JSON, dice: Dice) -> Resoluti
         raise IntentError("this disguise has no roll to see through it")
     watcher, name = chars[onlooker], entity_title(chars[onlooker]) or onlooker
     who = entity_title(chars[target]) or target
-    attribute, chance = rules._target(watcher, skill, name, npc=True)
+    attribute, chance = rules._target(watcher, skill, name)
     banes = rules._condition_banes(watcher, attribute, skill)
     boons = treasure.item_boons(watcher, skill, records(state))  # D-137
     roll = roll_under(chance, boons, banes, dice, f"{name} {skill} to see through")

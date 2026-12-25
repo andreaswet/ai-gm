@@ -35,7 +35,7 @@ def aim(rules: D20, row: MonsterAttack, options: list[str], changes: _Changes) -
         value = char.get(row.target)
         if isinstance(value, int):
             return value
-        return rules._target(char, row.target, changes.name(eid), npc=True)[1]
+        return rules._target(char, row.target, changes.name(eid))[1]
 
     return max(options, key=score)
 
@@ -412,11 +412,10 @@ def grip(
     from aigm.rulesets.d20 import STRETCH, lasting, roll_under
 
     char, name, foe = changes[target], changes.name(target), changes.name(eid)
-    pc = rules._party(fight, target, char)
     log = out.setdefault("log", [])
     if row.effect == "held":
         if row.avoid is not None:
-            attribute, chance = rules._target(char, row.avoid, name, npc=not pc)
+            attribute, chance = rules._target(char, row.avoid, name)
             banes = rules._condition_banes(char, attribute, row.avoid)
             boons = treasure.item_boons(char, row.avoid, changes.found)
             roll = roll_under(chance, boons, banes, dice, f"{name} {row.avoid} to avoid it")
@@ -448,7 +447,7 @@ def grip(
             log.append(f"{name} is carried {meters} m into the air")
     elif row.effect == "possess":
         wp = rules.pack.wp_attribute
-        attribute, chance = rules._target(char, wp, name, npc=not pc)
+        attribute, chance = rules._target(char, wp, name)
         banes = [*rules._condition_banes(char, attribute), "possession"]
         roll = roll_under(chance, [], banes, dice, f"{name} resists possession")
         out.setdefault("slip", []).append([name, f"{wp} {roll.kept} against {chance}"])
@@ -571,7 +570,7 @@ def thaw(rules: D20, state: JSON, changes: _Changes, dice: Dice) -> list[str]:
             changes.set(eid, FROZEN, None)
             continue
         name = changes.name(eid)
-        attribute, chance = rules._target(char, skill, name, npc=True)
+        attribute, chance = rules._target(char, skill, name)
         banes = rules._condition_banes(char, attribute, skill)
         boons = treasure.item_boons(char, skill, changes.found)  # D-137
         if roll_under(chance, boons, banes, dice, f"{name} {skill} to move").success:

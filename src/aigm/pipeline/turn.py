@@ -574,11 +574,15 @@ def _readable(reason: str, state: GameState) -> str | None:
     a field name such as ``instead_of``, or a reason about the shape of the action's
     fields (IDs, lists, objects).
     """
-    for entity_id in sorted(state.entities, key=len, reverse=True):
-        if entity_id in reason and (title := entity_title(state.entities[entity_id].attrs)):
-            reason = re.sub(
-                rf"(?<![\w-]){re.escape(entity_id)}(?![\w-])", lambda _, t=title: t, reason
-            )
+    said: dict[str, str] = {}
+    for entity_id, entity in state.entities.items():
+        if entity_id in reason and (title := entity_title(entity.attrs)):
+            said[entity_id] = title
+            # A title already there stays whole: "guard" is an ID and part of "the guard".
+            said |= {t: t for t in (title, title[:1].upper() + title[1:]) if t != entity_id}
+    if said:
+        longest = "|".join(re.escape(s) for s in sorted(said, key=len, reverse=True))
+        reason = re.sub(rf"(?<![\w-])(?:{longest})(?![\w-])", lambda m: said[m[0]], reason)
     slip = (
         re.search(r"'[\w-]*[_\d][\w-]*'", reason)
         or re.search(r"\b[a-z]+_\w+", reason)  # a field name, such as instead_of

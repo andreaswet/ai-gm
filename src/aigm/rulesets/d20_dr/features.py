@@ -19,6 +19,8 @@ A feature's words are the pack's; code only reads what it changes. ``[features.<
 - ``dawn_ritual``: at each dawn a random ritual comes to them, cast once with no Spirit
   test and no daily cast spent; if it is still unused at the next dawn they lose these
   dice of HP.
+- ``surprise``: ``{dr, damage}`` for an attack on a foe who hasn't noticed them as a fight
+  begins (D-357): a DR shift and dice of extra damage. Taking it again adds nothing yet.
 - ``dries_out``: they die after 1 + Toughness days (at least 1) without using a power
   that ``soaks``.
 - ``fight_start``: ``{ability, dr, fail, pass}``, a test as each fight starts; the
@@ -67,6 +69,8 @@ class Feature:
     dawn_ritual: Roll | None = None
     fight_start: FightStart | None = None
     dries_out: bool = False
+    surprise_dr: int = 0
+    surprise_damage: Roll | None = None
 
 
 @dataclass(frozen=True)
@@ -108,6 +112,9 @@ def read(
             raise ValueError(f"{where}.weapons: unknown {unknown}")
         numbers = {k: row.get(k, 0) for k in ("damage", "reload")}
         most = row.get("most", 1)
+        unseen = row.get("surprise", {})
+        if not isinstance(unseen, dict) or type(unseen.get("dr", 0)) is not int:
+            raise ValueError(f"{where}.surprise takes dr, a whole number, and damage")
         if any(type(v) is not int or v < 0 for v in numbers.values()) or type(most) is not int:
             raise ValueError(f"{where}: damage, reload and most are whole numbers")
         out[name] = Feature(
@@ -127,6 +134,8 @@ def read(
             roll_of(row["dawn_ritual"], f"{where}.dawn_ritual") if "dawn_ritual" in row else None,
             _fight_start(row["fight_start"], where, conditions) if "fight_start" in row else None,
             row.get("dries_out") is True,
+            unseen.get("dr", 0),
+            roll_of(unseen["damage"], f"{where}.surprise.damage") if "damage" in unseen else None,
         )
     return out
 
@@ -155,6 +164,12 @@ def dr_shifts(
 
 def damage_bonus(known: dict[str, Feature], char: JSON, weapon: str | None) -> int:
     return sum(f.damage * t for f, t in held(known, char) if _fits(f, weapon))
+
+
+def by_surprise(known: dict[str, Feature], char: JSON, weapon: str | None) -> list[Feature]:
+    """The features that help an attack on a foe who hasn't noticed the character."""
+    found = [f for f, _ in held(known, char) if f.surprise_dr or f.surprise_damage]
+    return [f for f in found if _fits(f, weapon)]
 
 
 def reload_actions(known: dict[str, Feature], char: JSON) -> int:

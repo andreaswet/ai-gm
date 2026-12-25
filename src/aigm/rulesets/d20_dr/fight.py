@@ -345,9 +345,11 @@ def player_attack(
     target_is_pc: bool,
     close: bool = False,
     over: Overrides | None = None,
+    unseen: bool = False,
 ) -> Strike:
     """A player character attacks with the weapon in hand, or bare-handed. A creature with
-    no weapon, such as a summoned one or an ally of the moment, uses its sheet's first attack."""
+    no weapon, such as a summoned one or an ally of the moment, uses its sheet's first attack.
+    ``unseen``: the target hasn't noticed them, which some features make more of (D-357)."""
     over = over or Overrides()
     char = changes[actor]
     weapon = weapon_in_hand(pack, char)
@@ -363,6 +365,11 @@ def player_attack(
     dr = changes[target].get("dr_to_hit")
     dr = dr if type(dr) is int else pack.normal_dr
     kind = "ranged" if ranged else "melee"
+    armed = weapon.name if weapon else None
+    tricks = features.by_surprise(pack.features, char, armed) if unseen else []
+    for trick in tricks:
+        dr += trick.surprise_dr
+        rows.append([trick.name, f"DR {trick.surprise_dr:+d}"])
     strike = test(pack, changes, actor, ability, dr, dice, rows, over, kind, target)
     strike.ranged = ranged
     bonus = boost(pack, char, changes.clock, "damage")  # before a fragile one ends
@@ -380,6 +387,10 @@ def player_attack(
     name = changes.name(actor)
     damage = damage_roll(dice, spec, f"{name} damage", over.max_damage)
     damage += features.damage_bonus(pack.features, char, weapon.name if weapon else None)
+    for trick in tricks:
+        if trick.surprise_damage is not None:
+            label = f"{name} {trick.name}"
+            damage += damage_roll(dice, trick.surprise_damage, label, over.max_damage)
     damage = max(0, damage + bonus)
     if strike.crit:
         damage *= 2

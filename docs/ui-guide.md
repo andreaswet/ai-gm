@@ -22,6 +22,12 @@ Then fix this guide in the same PR.
   once, as the answer to a sent line, never on a plain page load.
 - The 3D fight page has no story column: there the board takes its place, and the words
   stand on panels at its edges (section 6, D-259).
+- On the pirate game's play screens (D-354) the world fills the window and the story is a pane
+  over its right side, about 29% wide and never under 26rem. Nothing covers the pane but a
+  drawer or pop-up the player opened. The party and the bar stand on the world's edges, and
+  drawers, pop-ups and the roll card open over the world, beside the pane. The player may fold
+  the pane: the text field, the latest result and the latest sentence stay. It opens by itself
+  only when a roll waits or the campaign has ended.
 - After a result, the player reads what happened first and acts second.
 
 ## 2. Order of information
@@ -65,7 +71,8 @@ sections, Bonds and Portrait sit behind tabs, one at a time (D-168).
   travels with the party has a profile too.
 - A hero's portrait picks who acts this turn: a thicker red frame marks the pick (D-203), and a
   note above the tool row names them ("Tamsin acts"). Tapping again goes back
-  to whoever the words name. Modal drawers such as this one and the Sheet may cover the
+  to whoever the words name. On the pirate play screens, where red means only harm and foes, the
+  pick is a second ring in the look's own colour, and the note shows only for a pick. Modal drawers such as this one and the Sheet may cover the
   story while open.
 - With a party of two or more and no fight or waiting roll, an Orders button
   opens a drawer with one field per hero ("Send orders"). The orders go as one
@@ -86,6 +93,8 @@ breaks between words unless one word is wider than the column.
 | Choice explanation | One line per choice. |
 | Button sub-line | One line. Reasons show where the button opens its targets, or in a fold for buttons pressed directly (D-287). |
 | A job in the Jobs list | One line: goal, state and steps done; a pinned one adds its next step (D-287). |
+| The story pane (D-354) | The latest exchange from its first line, or the last two when both fit. |
+| The bar at the foot of the world (D-354) | 6 buttons, then one fold with its count. |
 | Cut-off content | Never. If something can overflow, it scrolls with a visible edge, or it folds. |
 
 On the Inventory page a tile's name keeps three lines and may then end in "…": the full name
@@ -106,7 +115,8 @@ characters.
 - Verb first, then the target: "Attack [Marsh orc]". When every button in a fight group aims at the same one target, the group heading names it once ("Attacks on Marsh orc") and the group is labelled by that heading for screen readers (D-200).
 - Each choice says in one plain line what it does and what it costs. The safe
   or usual choice looks like the default button; the risky one does not.
-- Each condition or effect says what it harms: "Worn: Might rolls".
+- Each condition or effect says what it harms: "Worn: Might rolls". By a hero's name on the
+  pirate play screens stands only what it is called; the Sheet says what it does.
 - Name each thing the same way on every screen.
 - A button press shows in the story as a small label ("Wren · Turn 3 ·
   Attack"), not in the big italic used for typed words.
@@ -128,6 +138,11 @@ characters.
   so the fight panel fits beside the story (D-190).
 - Buttons that open drawers sit in one row. No floating edge tabs: Dice is in the tool row
   on every screen (D-190).
+- On the pirate play screens that row is the bar at the foot of the world: Sheet, Inventory, Map,
+  Abilities, Jobs and the ruleset's panel, as pictures whose names show when pointed at or
+  focused, and always on a touch screen. There are no tabs: People, Story, Dice, Data and Undo
+  are in the menu, and Orders stands above the text field. The menu picks the screen, one choice
+  per browser. Below 64rem the world is not drawn and the pane is the page.
 - In the story, a turn's rolls open from a die button inside its result box; its name for
   screen readers is "Show the dice". Result boxes share one width so the die buttons line up.
   From 80rem a fight shows one "Turn order" section (one line per fighter: name and position,
@@ -328,7 +343,9 @@ characters.
   foes. IM Fell English is for names and headings, Source Serif 4 for the story and every
   number. Only icons and buttons have outlines. A screen not yet rebuilt keeps the rules above,
   and so do the other settings. The play screen gets two looks of its own instead, The
-  Binnacle and Black Ink (D-354); until they are finished, Play opens as the book.
+  Binnacle and Black Ink (D-354); until they are finished, Play opens as the book, and a fight
+  shows as the book whatever was picked. Their shared arrangement is in `stage.css`; each look
+  keeps its colours and lettering, light and dark, at the top of a file of its own.
 - Shape as well as colour tells who is who on the 3D board: a double ring for the hero who
   acts, a single one for friends, a broken one for foes (D-322).
 - Check every changed screen in both themes.

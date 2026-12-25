@@ -7,6 +7,7 @@
 {% from "_portrait.html" import portrait_controls, profile_opener, person_profile with context %}
 {% from "_waiting.html" import waiting_panel with context %}
 {% from "_abilities.html" import abilities_drawer with context %}
+{% from "_line_icon.html" import line_icon %}
 {% macro last_time() %}{% if recap %}
             {% set mine = summary.jobs|selectattr("status", "equalto", "accepted")|sort(attribute="pinned", reverse=true)|list %}
             <aside class="recap" id="recap" aria-labelledby="recap-heading" data-recap-turn="{{ summary.turn }}" hidden>
@@ -260,9 +261,30 @@
 {% endmacro %}
 {% block title %}{{ name|replace("-", " ") }} · AI Game Master{% endblock %}
 {% block viewport %}, viewport-fit=cover, interactive-widget=resizes-content{% endblock %}
-{% block body_attributes %} class="single-page reading-page pinned-play web-play"{% endblock %}
+{# The pirate game's play screens (D-354) are this same page, arranged by stage.css and styled
+   by a file per look. #}
+{% block styles %}{% if look %}
+  <link rel="stylesheet" href="{{ url_for('static', path='/stage.css').path }}?v={{ asset_version }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='/' ~ look ~ '.css').path }}?v={{ asset_version }}">
+{% endif %}{% endblock %}
+{% block body_attributes %} class="single-page {{ 'stage' if look else 'reading-page pinned-play web-play' }}"{% endblock %}
 {% set active_tab = "play" %}
+{% block menu_icon %}{% if look %}{{ line_icon("menu") }}{% else %}{{ super() }}{% endif %}{% endblock %}
 {% block settings %}
+  {% if look %}
+  {% if summary %}<li><button class="button secondary dice-open" type="button" data-dice-turn aria-controls="dice-panel" aria-haspopup="dialog">Dice</button></li>{% endif %}
+  {% if summary and testing %}<li><button class="button secondary" id="open-data" type="button" aria-controls="diagnostics" aria-haspopup="dialog">Data</button></li>{% endif %}
+  {% endif %}
+  {% if screens %}
+  <li>
+    <form class="screen-pick" method="post" action="{{ url_for('play_screen').path }}" role="group" aria-label="Screen">
+      Screen
+      <input type="hidden" name="csrf" value="{{ session.csrf }}">
+      <input type="hidden" name="name" value="{{ name }}">
+      {% for id, title in [("", "Book")] + screens.items()|list %}<button class="chip" name="screen" value="{{ id }}" aria-pressed="{{ 'true' if id == screen else 'false' }}">{{ title }}</button>{% endfor %}
+    </form>
+  </li>
+  {% endif %}
   <li>
     <form method="post" action="{{ url_for('testing_mode').path }}">
       <input type="hidden" name="csrf" value="{{ session.csrf }}">
@@ -279,9 +301,19 @@
 {% block page %}
   {% set rest_panel = panel and not turn_of and not in_fight and not panel.docked %}
   {% set orders_each = summary and summary.party|length > 1 and not in_fight and not turn_of and not waiting and not ended %}
-  <div class="wrapper">
-    <div class="folio single-play">
-      {% if scene and (scene.present or (scene.player and scene.player.health is not none)) %}
+  {% if look %}{% include "_stage.html" %}{% endif %}
+  <div class="{{ 'pane' if look else 'wrapper' }}">
+    {% if look %}<button class="pane-fold" id="pane-fold" type="button" aria-expanded="true" aria-controls="pane-story" aria-label="Fold the story">{{ line_icon("fold") }}</button>{% endif %}
+    <div class="{{ 'pane-sheet' if look else 'folio' }} single-play">
+      {% if look %}
+      {% set chain = scene.place_chain if scene and scene.place_chain else [] %}
+      <header class="pane-head">
+        <h1>{{ chain[0].title if chain else name }}</h1>
+        {% if chain[1:] or (scene and scene.clock) %}<p>{{ chain[1].title if chain[1:] }}{% if chain[1:] and scene.clock %} · {% endif %}{% if scene.clock %}{{ scene.clock }}{% endif %}</p>{% endif %}
+        {% if scene and scene.threat %}<p class="threat-line">{{ scene.threat }}</p>{% endif %}
+        {{ self.storage_notice() }}
+      </header>
+      {% elif scene and (scene.present or (scene.player and scene.player.health is not none)) %}
       {% set party_ids = summary.party|map(attribute=0)|list if summary else [] %}
       <aside class="scene-rail" aria-labelledby="cast-heading">
         {# The left page of the open book on wide screens (D-190): the place and the opening
@@ -308,7 +340,10 @@
         </ul>
       </aside>
       {% endif %}
-      <main class="play-scroll" tabindex="0">
+      <main class="play-scroll" tabindex="0"{% if look %} id="pane-story"{% endif %}>
+        {% if look %}
+        {% if scene and scene.location and scene.location.description and not arrived_here %}<p class="place-description">{{ scene.location.description }}</p>{% endif %}
+        {% else %}
         {{ self.storage_notice() }}
         <header class="scene-overview">
           {# The wider place and the time on one line above the name, as on the left page (D-200). #}
@@ -324,6 +359,7 @@
           {% endif %}
           {% if scene and scene.threat %}<p class="threat-line">{{ scene.threat }}</p>{% endif %}
         </header>
+        {% endif %}
         {% if hex_svg %}
         <details class="fight-board" open>
           <summary>Sea fight</summary>
@@ -397,7 +433,7 @@
             {% if not loop.first and not (loop.previtem.result and turn.result) %}<div class="ornament" aria-hidden="true"><span class="imprint"></span></div>{% endif %}
             {% if loop.last and not waiting %}{{ last_time() }}{% endif %}
             <article class="turn" aria-label="Turn {{ turn.turn }}"{% if loop.last and not waiting %} id="latest-turn" tabindex="-1"{% endif %}>
-              {{ story_turn(turn, summary.player_name, dice=true, open_question=loop.last and not waiting and summary.open_question) }}
+              {{ story_turn(turn, summary.player_name, dice=true, faces=look, open_question=loop.last and not waiting and summary.open_question) }}
             </article>
           {% endfor %}
           {% if telling_due %}
@@ -417,7 +453,7 @@
             {% if history %}<div class="ornament" aria-hidden="true"><span class="imprint"></span></div>{% endif %}
             {{ last_time() }}
             <article class="turn waiting-turn" aria-label="Turn {{ waiting.turn.turn }}, waiting" id="latest-turn" tabindex="-1">
-              {{ story_turn(waiting.turn, summary.player_name, dice=true) }}
+              {{ story_turn(waiting.turn, summary.player_name, dice=true, faces=look) }}
             </article>
           {% endif %}
           {% if asked %}
@@ -551,6 +587,7 @@
         {% endif %}
         {% endif %}
       </main>
+      {% if look %}<p class="pane-last" id="pane-last" hidden></p>{% endif %}
       {% if waiting %}
       {{ waiting_panel(waiting, name, error) }}
       {% elif ended and telling_due and not tell_error %}
@@ -747,9 +784,11 @@
           {% if summary and summary.party %}
           {# Picked by tapping a hero's portrait; empty means whoever the words name. #}
           <input type="hidden" id="actor" name="actor" value="{{ speaker }}">
-          {% if summary.party|length > 1 %}<p class="acts-note" id="acts-note" aria-live="polite">Tap a portrait to pick who acts</p>{% endif %}
+          {% if summary.party|length > 1 %}<p class="acts-note" id="acts-note" aria-live="polite">{% if not look %}Tap a portrait to pick who acts{% endif %}</p>{% endif %}
           {% endif %}
           {% if orders_each %}<button class="button secondary" id="open-orders" type="button" aria-controls="orders" aria-haspopup="dialog">Orders</button>{% endif %}
+          {# On the pirate game's play screens these stand in the bar and the menu (D-354). #}
+          {% if not look %}
           {% if summary and summary.abilities %}<button class="button secondary" id="open-abilities" type="button" aria-controls="abilities" aria-haspopup="dialog">Abilities</button>{% endif %}
           {% if summary and (summary.jobs or summary.rumors) %}<button class="button secondary" id="open-jobs" type="button" aria-controls="jobs" aria-haspopup="dialog">Jobs<span class="badge" id="jobs-news" aria-hidden="true" hidden></span></button>{% endif %}
           {# Dice sits in the tool row on every screen (D-190). #}
@@ -757,19 +796,21 @@
           {% if rest_panel %}<button class="button secondary" id="open-rest" type="button" aria-controls="rest" aria-haspopup="dialog">{{ panel.heading }}</button>{% endif %}
           {% if testing %}<button class="button secondary" id="open-data" type="button" aria-controls="diagnostics" aria-haspopup="dialog">Data</button>{% endif %}
           <span class="visually-hidden" id="jobs-news-status" role="status"></span>
+          {% endif %}
         </div>
         <label class="visually-hidden" for="action">What do you do?</label>
         <div class="say-box">
+          {% if look %}{{ line_icon("quill") }}{% endif %}
           <textarea id="action" name="action" rows="2" maxlength="8000" placeholder="What do you do?" required>{{ action }}</textarea>
-          <button class="button" type="submit">Send turn</button>
+          <button class="button" type="submit">{% if look %}{{ line_icon("send") }}<span class="visually-hidden">Send turn</span>{% else %}Send turn{% endif %}</button>
         </div>
         <p class="composer-foot">
           <span id="thinking" class="thinking" role="status"></span>
         </p>
       </form>
-      {% if latest or (summary and summary.sailed) %}{{ undo_fold() }}{% endif %}
+      {% if not look and (latest or (summary and summary.sailed)) %}{{ undo_fold() }}{% endif %}
       {% endif %}
-      {% if (waiting or ended) and summary %}
+      {% if (waiting or ended) and summary and not look %}
       {# No composer here, so Abilities, Dice and Data get their own row (D-175, D-190). #}
       <div class="composer-tools">
         {% if summary and summary.abilities %}<button class="button secondary" id="open-abilities" type="button" aria-controls="abilities" aria-haspopup="dialog">Abilities</button>{% endif %}
@@ -907,7 +948,7 @@
       {% endif %}
       {% set diced = (diced + [waiting.turn]) if waiting else diced %}
       {% set carded = diced|selectattr("cards")|list %}
-      {% if carded %}
+      {% if carded and not look %}
       {% set last = carded[-1] %}
       <aside class="dice-dock" aria-labelledby="dice-dock-heading">
         <h2 class="kicker" id="dice-dock-heading">Latest rolls · turn {{ last.turn }}</h2>
@@ -953,5 +994,6 @@
 {% endblock %}
 {% block scripts %}
   <script src="{{ url_for('static', path='/play.js').path }}?v={{ asset_version }}" defer></script>
+  {% if look %}<script src="{{ url_for('static', path='/stage.js').path }}?v={{ asset_version }}" defer></script>{% endif %}
   <script src="{{ url_for('static', path='/dice.js').path }}?v={{ asset_version }}" defer></script>
 {% endblock %}

@@ -120,6 +120,7 @@ from aigm.ruleset import (
     Panel,
     Pets,
     Pick,
+    PlayScreens,
     Resolution,
     RollCard,
     RollPreview,
@@ -2564,6 +2565,11 @@ class CampaignSession:
     def has_inventory(self) -> bool:
         """Whether the ruleset gives its heroes an Inventory page (D-250)."""
         return isinstance(self.ruleset, Inventory)
+
+    @property
+    def play_screens(self) -> tuple[str, ...]:
+        """The play screens the player may switch to beside the book (D-354)."""
+        return self.ruleset.play_screens() if isinstance(self.ruleset, PlayScreens) else ()
 
     def inventory(self) -> InventoryView | None:
         """The Inventory page of each hero, or ``None`` when the ruleset has none (D-250)."""

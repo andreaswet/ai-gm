@@ -874,6 +874,14 @@ def _turn_wind(sail: Sail, party: str, order: JSON) -> None:
     sail.changes.notes.append(f"The wind turns to blow from the {side}.")
 
 
+def call_wind(sail: Sail, party: str, side: object) -> None:
+    """A prayer turns the wind to ``side``, or with none asked for to right behind the ship."""
+    if side not in hexes.FACINGS:
+        side = hexes.FACINGS[(int(sail.spot(party).get("facing", 0)) + 3) % 6]
+    sail.fight["wind"] = hexes.FACINGS.index(str(side))
+    sail.changes.notes.append(f"The wind turns to blow from the {side}.")
+
+
 def _alongside(sail: Sail, party: str, target: object, order: str) -> str | None:
     """The enemy ship touching the party's ship that ``order`` is aimed at. One that has
     struck its colours is boarded, not rammed."""

@@ -11,7 +11,12 @@ const KINDS := {
 	"laid_on": preload("res://surfaces/laid_on.gdshader"),
 	"rock": preload("res://surfaces/rock.gdshader"),
 	"turf": preload("res://surfaces/turf.gdshader"),
+	"flame": preload("res://surfaces/flame.gdshader"),
+	"lamp_glass": preload("res://surfaces/lamp_glass.gdshader"),
+	"window": preload("res://surfaces/window.gdshader"),
 }
+const BURNING := ["flame", "lamp_glass", "window"]  ## They stand in no lamp's way, nor in the sun's.
+const HALO := preload("res://surfaces/halo.gdshader")
 const MOST_LAMPS := 24  ## The nearest ones light a board; each costs time at every corner of every shape.
 const FILE := "/place.zip"  ## Where the page puts it.
 const FOLDER := "res://place/"
@@ -69,7 +74,33 @@ func _draw() -> void:
 		var shape := MeshInstance3D.new()
 		shape.mesh = load(FOLDER + "shapes/" + file)
 		shape.material_override = paints[called]
+		if _about.looks.get(called, {}).get("kind") in BURNING:
+			shape.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(shape)
+	_draw_halos()
+
+
+## The glow in the air round every lamp, all in one draw.
+func _draw_halos() -> void:
+	var lamps: Array = _about.get("lamps", [])
+	var halos := MultiMesh.new()
+	halos.transform_format = MultiMesh.TRANSFORM_3D
+	halos.use_colors = true
+	halos.mesh = QuadMesh.new()
+	halos.instance_count = lamps.size()
+	for at in lamps.size():
+		var lamp: Dictionary = lamps[at]
+		var size: float = 1.07 * sqrt(lamp.strength)
+		var where := Vector3(lamp.at[0], lamp.at[1], lamp.at[2])
+		halos.set_instance_transform(at, Transform3D(Basis.from_scale(Vector3.ONE * size), where))
+		halos.set_instance_color(at, Color(lamp.colour as String).srgb_to_linear() * 0.4)
+	var paint := ShaderMaterial.new()
+	paint.shader = HALO
+	var drawn := MultiMeshInstance3D.new()
+	drawn.multimesh = halos
+	drawn.material_override = paint
+	drawn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(drawn)
 
 
 ## A look is its ``kind`` and the names and values of that shader's own settings. A text is a colour,
@@ -78,11 +109,16 @@ func _draw() -> void:
 func _paint(look: Dictionary) -> ShaderMaterial:
 	var out := ShaderMaterial.new()
 	out.shader = KINDS[look.get("kind", "solid")]
+	var types := {}
+	for setting in out.shader.get_shader_uniform_list():
+		types[setting.name] = setting.type
 	for setting: String in look:
 		var value: Variant = look[setting]
 		if setting in ["picture", "turf"]:
 			out.set_shader_parameter(setting, _picture(value))
 			out.set_shader_parameter("slopes" if setting == "picture" else "turf_slopes", _picture(value + "_slopes"))
+		elif value is Array and types.get(setting) == TYPE_COLOR:  # only a Color is turned into light on a desktop
+			out.set_shader_parameter(setting, Color(value[0], value[1], value[2]))
 		elif value is Array:
 			out.set_shader_parameter(setting, Vector3(value[0], value[1], value[2]))
 		elif setting != "kind":

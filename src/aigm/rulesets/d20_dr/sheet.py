@@ -43,6 +43,8 @@ class Changes:
         """Rolls made on the way, such as a test as a fight starts, for the dice panel."""
         self.struck_back: dict[str, str] = {}
         """Foes hurt by the one they attacked, and by whom."""
+        self.foes: list[str] = []
+        """The foes still up in the fight going on, for magic that reaches them all."""
         self.blows: list[tuple[str, str, bool]] = []
         """Allies' attacks at the end of a round and free attacks in defence: who struck, at
         whom, and whether it was a shot."""

@@ -234,6 +234,16 @@ def _fight_shifts(
     return out
 
 
+def _shake_off(pack: RulesPack, changes: Changes, who: Collection[str], dice: Dice) -> None:
+    """A natural 1 ends what can't bear one, such as a spirit in a body (D-368)."""
+    for eid in who:
+        for condition in _now(pack, changes[eid], changes.clock):
+            if condition.fumble_ends:
+                sheet.lift_condition(changes, eid, condition.name)
+                changes.notes.append(f"{changes.name(eid)} is no longer {condition.name}.")
+                give_condition(changes, eid, condition.fumble_ends, Roll(0, 1, 1), dice)
+
+
 def _merge(rows: list[list[str]]) -> list[list[str]]:
     """One ``DR ±n`` row per name: a condition that shifts a DR twice shows the sum."""
     out: list[list[str]] = []
@@ -414,6 +424,8 @@ def test(
     else:
         d20 = over.d20
     fumble = d20 == 1 and not over.no_fumble
+    if fumble and other:
+        _shake_off(pack, changes, (eid, other), dice)
     crit_from = features.crit_from(pack.features, char) if other else 20
     crit = d20 >= crit_from
     hit = hits(d20, modifier + added, dr, not over.no_fumble, crit_from)

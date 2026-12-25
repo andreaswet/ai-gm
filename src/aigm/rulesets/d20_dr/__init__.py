@@ -808,10 +808,17 @@ class D20DR:
                 {
                     "description": "Say a prayer the character knows, from the day's "
                     "prayers. It takes the action; some need a Spirit test. Name the targets "
-                    "when it has any.",
+                    "when it has any. In a sea fight only one that turns the wind; side is "
+                    "where it should blow from.",
                     "properties": {
                         "kind": {"const": "pray"},
-                        "params": {"properties": {"prayer": prayer, "targets": targets}},
+                        "params": {
+                            "properties": {
+                                "prayer": prayer,
+                                "targets": targets,
+                                "side": {"enum": list(hexes.FACINGS)},
+                            }
+                        },
                     },
                 },
                 {
@@ -1131,6 +1138,7 @@ class D20DR:
             isinstance(fight_now, dict)
             and fight_now.get("sea")
             and action.kind not in SEA_FIGHT_ACTIONS
+            and self._wind_prayer(action) is None
         ):
             who = changes.name(action.actor)
             return Resolution(False, f"{who} is in a sea fight: give the ship's turn (D-124)")
@@ -1317,6 +1325,7 @@ class D20DR:
         here = panel.party_here(state, action.actor)
         bout = self._bout(changes, state.get("fight"), here, action.actor, target, action.foes)
         up = sheet.can_fight(changes[target], changes.clock)
+        changes.acted.add(action.actor)  # what a natural 1 does to them lasts their next turn
         strike = fight.player_attack(
             self.pack,
             changes,
@@ -2188,7 +2197,10 @@ class D20DR:
         guns.shift(changes, here, self.pack.ships[block["type"]], sea, block, action.params)
         return self._done(here, "cannons", changes)
 
-    def _magic_here(self, state: JSON, actor: str) -> tuple[set[str], list[str]]:
+    def _magic_here(self, state: JSON, actor: str, changes: Changes) -> tuple[set[str], list[str]]:
+        fight_now = state.get("fight")
+        if fight_now and not fight_now.get("sea"):
+            changes.foes = self._still_up(state, changes)
         here = {*((state.get("scene") or {}).get("present") or ()), actor}
         return here, self._pcs(state, actor)
 
@@ -2225,7 +2237,7 @@ class D20DR:
     ) -> Resolution:
         if self.pack.magic is not None:
             self._ready_targets(action, changes, dice, self.pack.magic.relics)
-        here, party = self._magic_here(state, action.actor)
+        here, party = self._magic_here(state, action.actor, changes)
         ok, strike = casting.use_relic(
             self.pack, changes, action.actor, action.params, dice, here, party, over
         )
@@ -2244,7 +2256,7 @@ class D20DR:
             raise IntentError("in a fight a ritual takes an action, not a minute or an hour")
         if self.pack.magic is not None:
             self._ready_targets(action, changes, dice, self.pack.magic.rituals)
-        here, party = self._magic_here(state, action.actor)
+        here, party = self._magic_here(state, action.actor, changes)
         ok, strike = casting.cast(
             self.pack, changes, action.actor, action.params, dice, here, party, over
         )
@@ -2266,18 +2278,76 @@ class D20DR:
     ) -> Resolution:
         if self.pack.magic is not None:
             self._ready_targets(action, changes, dice, self.pack.magic.prayers)
-        here, party = self._magic_here(state, action.actor)
+        wind, fight_now = self._wind_prayer(action), state.get("fight") or {}
+        at_sea = bool(fight_now.get("sea"))
+        if wind is not None and at_sea and "wind" not in fight_now:
+            raise IntentError("this sea fight is played without the wind rules")
+        here, party = self._magic_here(state, action.actor, changes)
         ok, strike = casting.pray(
             self.pack, changes, action.actor, action.params, dice, here, party, over
         )
         who = changes.name(action.actor)
-        summary = (
-            f"{who} has no prayers left today"
-            if ok is None
-            else f"{who} prays" + ("" if ok else ", unanswered")
-        )
+        if ok is None:
+            summary = f"{who} has no prayers left today"
+        else:
+            unheard = casting.PRAYERS.failed in changes.notes
+            summary = f"{who} prays" + (", unanswered" if unheard else "")
         name = casting.find(self.pack.magic.prayers, action.params.get("prayer")) or "Prayer"
-        return self._daily_result(ok, summary, changes, strike, name)
+        if ok and wind is not None and at_sea:
+            self._call_wind(action, state, changes, dice, wind, strike)
+        self._newcomers(state, changes)
+        did = _did(who, name, changes) if ok is not None else []
+        return self._daily_result(ok, _with(summary, did), changes, strike, name, did)
+
+    def _wind_prayer(self, action: Action) -> Effect | None:
+        """The prayer said, if it is one that turns the wind."""
+        known = self.pack.magic.prayers if self.pack.magic is not None else {}
+        name = casting.find(known, action.params.get("prayer")) if action.kind == "pray" else None
+        return known[name] if name is not None and known[name].effect == "wind" else None
+
+    def _call_wind(
+        self,
+        action: Action,
+        state: JSON,
+        changes: Changes,
+        dice: Dice,
+        prayer: Effect,
+        strike: fight.Strike | None,
+    ) -> None:
+        """A sea fight's wind turns for a prayer, and a natural 20 strikes an enemy ship."""
+        here, _ = self._own_ship(action, state, changes)
+        sail = seafight.Sail(self.pack, self.pack.sea, changes, copy.deepcopy(state["fight"]), dice)
+        seafight.call_wind(sail, here, action.params.get("side"))
+        up = [f for f in sail.fight["foes"] if sail.able(f)]
+        if strike is not None and strike.crit and prayer.crit is not None and up:
+            (pick,) = dice.roll(1, len(up), label=f"{prayer.name}: who")
+            harm = max(0, sheet.roll(dice, prayer.crit, f"{prayer.name} strikes"))
+            sail.hurt(up[pick - 1], harm, f"The forces of {prayer.name}")
+            self._beaten_ships(sail, state, action.actor)
+        ended = seafight.over(sail)
+        changes.deltas.append(StateDelta("set", "@fight", "", None if ended else sail.fight))
+        if ended:
+            changes.notes.append("The sea fight is over.")
+
+    def _beaten_ships(self, sail: seafight.Sail, state: JSON, actor: str) -> None:
+        """Nations and hunters hear of each enemy ship the party has beaten, once."""
+        for foe in sail.fight["foes"]:
+            if foe in sail.changes and not sail.able(foe) and not sail.spot(foe).get("gone"):
+                notoriety.beaten(sail.sea, sail.changes, foe, self._pcs(state, actor))
+
+    def _newcomers(self, state: JSON, changes: Changes) -> None:
+        """Whoever a failed prayer raised joins the fight going on, against the party. With no
+        fight, one starts: the risen strike first, before the party's next turn."""
+        fight_now = state.get("fight")
+        up = [
+            e
+            for e in changes.ids()
+            if e not in state["entities"] and changes[e].get(casting.RISEN_FROM)
+        ]
+        if up:
+            fight_now = fight_now or {"first": "foes", "round": 1}
+            foes = [*(fight_now.get("foes") or ()), *up]
+            changes.deltas.append(StateDelta("set", "@fight", "", {**fight_now, "foes": foes}))
 
     def _cast_spell(
         self,
@@ -2294,17 +2364,19 @@ class D20DR:
             ranks = magic.spells[name]
             now = {name: ranks[max(1, min(rank, len(ranks))) - 1]}
             self._ready_targets(action, changes, dice, now)
-        here, party = self._magic_here(state, action.actor)
+        here, party = self._magic_here(state, action.actor, changes)
         ok, strike = casting.cast_spell(
             self.pack, changes, action.actor, action.params, dice, here, party, over
         )
         who = changes.name(action.actor)
-        summary = (
-            f"{who} has no spells left until the next sunset"
-            if ok is None
-            else f"{who} casts a spell" + ("" if ok else ", and it fizzles")
-        )
-        return self._daily_result(ok, summary, changes, strike, name or "Spell")
+        if ok is None:
+            summary = f"{who} has no spells left until the next sunset"
+        else:
+            fizzled = casting.SPELLS.failed in changes.notes
+            summary = f"{who} casts a spell" + (", and it fizzles" if fizzled else "")
+        name = name or "Spell"
+        did = _did(who, name, changes) if ok is not None else []
+        return self._daily_result(ok, _with(summary, did), changes, strike, name, did)
 
     def _use_power(
         self,
@@ -2316,7 +2388,7 @@ class D20DR:
     ) -> Resolution:
         if self.pack.magic is not None:
             self._ready_targets(action, changes, dice, self.pack.magic.powers)
-        here, party = self._magic_here(state, action.actor)
+        here, party = self._magic_here(state, action.actor, changes)
         self._touch(action, state, changes)
         said = len(changes.notes)
         ok, strike = casting.use_power(
@@ -2329,9 +2401,8 @@ class D20DR:
             if ok is None
             else f"{who} uses {name}" + ("" if ok else ", and it fails")
         )
-        if ok:  # what it did, without the pack's words about it
-            did = [n[:-1] for n in changes.notes[said:] if not n.startswith(f"{name}: ")]
-            summary = ". ".join([summary, *did]) if did else summary
+        if ok:
+            summary = _with(summary, _did(who, name, changes, said))
         return self._daily_result(ok, summary, changes, strike, name)
 
     def _touch(self, action: Action, state: JSON, changes: Changes) -> None:
@@ -2357,14 +2428,20 @@ class D20DR:
         changes: Changes,
         strike: fight.Strike | None,
         name: str,
+        did: Sequence[str] = (),
     ) -> Resolution:
-        """A prayer or spell: the slip names it, not the day's roll, and shows its test."""
+        """A prayer or spell: the slip names it, not the day's roll, and shows its test and
+        what it ``did``."""
         done = self._magic_result(bool(ok), summary, changes, strike)
         done.details["test_label"] = name
+        slip = []
         if strike is not None:
             spirit = self.pack.abilities["spirit"].name
-            row = [spirit, f"{strike.d20 + strike.modifier} against DR {strike.dr}"]
-            done.details["slip"] = [row]
+            slip.append([spirit, f"{strike.d20 + strike.modifier} against DR {strike.dr}"])
+        if did:
+            slip.append(["Effect", " ".join(did)])
+        if slip:
+            done.details["slip"] = slip
         return done
 
     def _learn_ritual(
@@ -2413,6 +2490,7 @@ class D20DR:
         pcs = [pc for pc in panel.party_here(state, action.actor) if pc in changes]
         ok = shanty.sing(sea, changes, here, block, pcs, action.params, dice, sail)
         if sail is not None:
+            self._beaten_ships(sail, state, action.actor)
             ended = seafight.over(sail)  # a song can end it; no round passes
             changes.deltas.append(StateDelta("set", "@fight", "", None if ended else sail.fight))
             if ended:
@@ -2637,9 +2715,7 @@ class D20DR:
                 seafight.enemy_turn(sail, foe, here)
         going = seafight.end_round(sail)
         convoy.rescue(changes, state, here, self._pcs(state, action.actor), self.pack.ships)
-        for foe in sail.fight["foes"]:
-            if foe in changes and not sail.able(foe) and not sail.spot(foe).get("gone"):
-                notoriety.beaten(sea, changes, foe, self._pcs(state, action.actor))
+        self._beaten_ships(sail, state, action.actor)
         changes.tick(1)
         changes.deltas.append(StateDelta("set", "@fight", "", sail.fight if going else None))
         if not going and not sail.fight.get("boarded"):
@@ -3170,6 +3246,7 @@ class D20DR:
                 self._see(changes, ground)
                 if not able:
                     continue
+            changes.acted.add(ally)
             strike = fight.player_attack(self.pack, changes, ally, target, dice, target_is_pc=False)
             self._blow(changes, ally, target, strike)
             changes.blows.append((ally, target, strike.ranged))
@@ -4010,6 +4087,19 @@ class D20DR:
             elif attack.attacker != hands.CREW:
                 cards.append(RollCard(f"{attack.attacker} → {attack.target}", "Attack"))
         return [*cards, *extras[1]]
+
+
+def _did(who: str, name: str, changes: Changes, said: int = 0) -> list[str]:
+    """What a prayer, spell or power did, without the pack's words about it and the count of
+    how often it can be used today."""
+    skip = [f"{name}: "]
+    for use in (casting.PRAYERS, casting.SPELLS):
+        skip += [use.failed, f"{who} can {use.can}"]
+    return [n for n in changes.notes[said:] if not n.startswith(tuple(skip))]
+
+
+def _with(summary: str, did: Sequence[str]) -> str:
+    return ". ".join([summary, *(n.removesuffix(".") for n in did)])
 
 
 def _test_card(title: str, outcome: str, good: bool, test: JSON) -> RollCard:

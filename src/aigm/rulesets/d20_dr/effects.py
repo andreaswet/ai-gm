@@ -13,7 +13,8 @@
   ``armor`` (added to their armor tier), ``melee_dr`` (added to the DR of their attacks in
   melee), ``fight_only`` (it ends with the fight), ``kills`` (whoever still has it when
   its rounds are over dies) and ``fumble_ends`` (a natural 1 in an attack or defence by or
-  against them ends it, and gives them that condition for a round). ``does`` is what it
+  against them ends it, and gives them that condition for a round). ``around`` (such as a
+  light they carry): its ``attack_dr`` counts for every attack where they are. ``does`` is what it
   changes in a few words, for when a prayer or spell gives it. A negative ``dr``
   makes every test easier.
 - An ``on_hit`` row on a weapon or a foe's attack: the one hit tests ``ability`` against
@@ -60,6 +61,7 @@ class Condition:
     kills: bool = False
     fumble_ends: str = ""
     does: str = ""
+    around: bool = False
 
 
 @dataclass(frozen=True)
@@ -112,6 +114,7 @@ def read_conditions(data: dict[str, Any]) -> dict[str, Condition]:
             no_move=row.get("no_move") is True,
             kills=row.get("kills") is True,
             does=str(row.get("does", "")),
+            around=row.get("around") is True,
             fumble_ends=str(row.get("fumble_ends", "")),
             hurts=roll_of(row["hurts"], f"conditions.{name}.hurts") if "hurts" in row else None,
             **numbers,

@@ -17,9 +17,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 from aigm.core.delta import SCENE_TARGET
+from aigm.core.state import LAST_PLACE
 from aigm.dice import Dice
 from aigm.ruleset import JSON, IntentError, StateDelta
-from aigm.rulesets.d20_dr import defeat, effects, features, fight, sheet
+from aigm.rulesets.d20_dr import defeat, effects, features, fight, rites, sheet
 from aigm.rulesets.d20_dr.magic import UNITS, Effect, Magic
 from aigm.rulesets.d20_dr.pack import RulesPack
 from aigm.rulesets.d20_dr.pets import free_id
@@ -99,7 +100,10 @@ def _targets(
             raise IntentError(f"there is no one else here for {effect.name}")
         return _suited(effect, changes, others)
     raw = named(params)
-    if not raw or any(t not in here for t in raw):
+    if effect.met:
+        if not raw or any(t not in here and not _met(changes, t) for t in raw):
+            raise IntentError("name someone the party has met (targets)")
+    elif not raw or any(t not in here for t in raw):
         raise IntentError("name the target(s) here (targets)")
     if len(set(raw)) != len(raw):
         raise IntentError("name each target once")
@@ -107,10 +111,17 @@ def _targets(
         raise IntentError(f"{effect.name} has one target")
     if effect.most and len(raw) > effect.most:
         raise IntentError(f"{effect.name} reaches {effect.most} at most")
+    if effect.effect == "sway" and any(t in (caster, *changes.party) for t in raw):
+        raise IntentError(f"{effect.name} is for someone the player doesn't play")
     for target in raw:
         if why := _unsuited(effect, changes, str(target)):
             raise IntentError(why)
     return [str(t) for t in raw]
+
+
+def _met(changes: Changes, target: object) -> bool:
+    """Code keeps a last known place for everyone who has been in a scene with the party."""
+    return isinstance(target, str) and target in changes and bool(changes[target].get(LAST_PLACE))
 
 
 def _creature(char: JSON) -> bool:
@@ -148,7 +159,7 @@ def _walks(risen: JSON) -> bool:
 
 RISEN_FROM = "risen_from"
 """On a foe that got up: whose body it was (as under a curse, D-336)."""
-ON_TARGET = ("harm", "heal", "condition", "lift", "revive", "temp_hp", "boost")
+ON_TARGET = ("harm", "heal", "condition", "lift", "revive", "temp_hp", "boost", "sway")
 
 
 def apply(
@@ -160,22 +171,36 @@ def apply(
     dice: Dice,
     party: list[str],
     ritual: str = "",
+    wind: object = None,
 ) -> None:
-    """Work one relic, ritual or mishap's effect."""
+    """Work one relic, ritual or mishap's effect. ``wind`` is what the caster asks of it."""
     notes, clock = changes.notes, changes.clock
-    amount = sheet.roll(dice, effect.roll, effect.name) if effect.roll is not None else 0
+    kind = effect.effect
+    # How long a love lasts is rolled only for someone who falls in love.
+    rolls = kind != "sway" or any(rites.smitten(pack, changes, t) for t in targets)
+    amount = sheet.roll(dice, effect.roll, effect.name) if effect.roll and rolls else 0
     if effect.spirit:
         amount += sheet.ability(changes[caster], "spirit", clock)
     amount = max(0, amount)
     if effect.text:
         notes.append(f"{effect.name}: {effect.text}")
-    kind = effect.effect
+    if effect.count is not None and len(targets) > 1:
+        most = sheet.roll(dice, effect.count, f"{effect.name}: how many")
+        if effect.count_spirit:
+            most += sheet.ability(changes[caster], "spirit", clock)
+        spared = [changes.name(t) for t in targets[max(1, most) :]]
+        targets = targets[: max(1, most)]
+        if spared:
+            rest = " and ".join([", ".join(spared[:-1]), spared[-1]] if spared[1:] else spared)
+            notes.append(f"It reaches {len(targets)} and spares {rest}.")
     if effect.target == "random" and len(targets) > 1:
         (pick,) = dice.roll(1, len(targets), label=f"{effect.name}: who")
         targets = [targets[pick - 1]]
     if kind == "note":
         if effect.roll is not None:
-            notes.append(f"({amount} {effect.unit})")
+            lasts = not effect.name.startswith("Mishap ")  # a mishap's roll may count anything
+            time = _time(amount, effect.unit)
+            notes.append(f"It lasts {time}." if lasts else f"({amount} {effect.unit})")
         return
     if kind == "self_harm":
         spec = effect.roll
@@ -197,6 +222,14 @@ def apply(
         notes.append(f"{changes.name(caster)}'s {effect.ability} rises from {now}.")
     elif kind == "summon":
         _summon(effect, pack, changes, caster, max(1, amount) if effect.roll else 1, dice)
+    elif kind == "weather":
+        until = _until(changes, caster, amount, effect.unit)
+        notes.append(
+            f"The weather obeys {changes.name(caster)} for {_time(max(1, amount), effect.unit)}."
+        )
+        rites.command_wind(effect, changes, caster, until, wind)
+    elif kind == "call":
+        rites.call(effect, pack, changes, caster)
     elif kind == "supply":
         (body,) = targets
         changes.set(body, BUTCHERED, True)
@@ -223,7 +256,11 @@ def apply(
 def _summon(
     effect: Effect, pack: RulesPack, changes: Changes, caster: str, count: int, dice: Dice
 ) -> None:
-    """``count`` creatures of the effect's foe kind, at the caster's side until dawn."""
+    """``count`` creatures of the effect's foe kind, at the caster's side until dawn or
+    sunset."""
+    until = _dawn(changes.clock)
+    if effect.dusk:
+        until = _dawn(changes.clock - DAY // 2) + DAY // 2
     kind = pack.gear.foes[effect.foe]
     made = []
     for _ in range(count):
@@ -233,19 +270,19 @@ def _summon(
         hp = max(1, sheet.roll(dice, kind.hp, f"{name} HP"))
         for key, value in fight.foe_values(kind, hp).items():
             changes.set(eid, key, value)
-        changes.set(eid, SUMMONED, {"by": caster, "until": _dawn(changes.clock)})
+        changes.set(eid, SUMMONED, {"by": caster, "until": until})
         changes.deltas.append(StateDelta("add", SCENE_TARGET, "present", eid))
         made.append(name)
     changes.notes.append(
         f"{', '.join(made)} {'comes' if count == 1 else 'come'} to "
-        f"{changes.name(caster)}'s side until dawn."
+        f"{changes.name(caster)}'s side until {'sunset' if effect.dusk else 'dawn'}."
     )
 
 
 def dismiss(changes: Changes, party: list[str], present: list[str]) -> None:
     """Summoned creatures whose time is up leave the scene; one the player took over
     after the party fell stays as the new party."""
-    gone = []
+    gone, when = [], "dawn"
     for eid in changes.ids():
         record = changes[eid].get(SUMMONED)
         if not isinstance(record, dict) or type(record.get("until")) is not int:
@@ -261,9 +298,10 @@ def dismiss(changes: Changes, party: list[str], present: list[str]) -> None:
         changes.deltas.append(StateDelta("remove", SCENE_TARGET, "present", eid))
         if not sheet.is_dead(changes[eid]):
             gone.append(changes.name(eid))
+            when = "sunset" if record["until"] % DAY else when
     if gone:
         verb = "is" if len(gone) == 1 else "are"
-        changes.notes.append(f"{', '.join(gone)} {verb} gone with the dawn.")
+        changes.notes.append(f"{', '.join(gone)} {verb} gone with the {when}.")
 
 
 def _rise(effect: Effect, pack: RulesPack, changes: Changes, body: str, dice: Dice) -> None:
@@ -320,7 +358,7 @@ def _on_target(
             dr = fight.dr_for(pack, changes[eid], effect.save_ability, dr, changes.clock, [])
         (d20,) = dice.roll(1, 20, label=f"{name} resists {effect.name}")
         if d20 + mod >= dr:
-            notes.append(f"{name} resists ({d20 + mod} vs DR {dr}).")
+            notes.append(f"{name} resists ({d20 + mod} against DR {dr}).")
             return ""
     if effect.effect == "harm":
         notes.append(f"{name} loses {amount} HP.")
@@ -342,6 +380,13 @@ def _on_target(
         timed[effect.condition] = max(until, int(timed.get(effect.condition, 0)))
         changes.set(eid, "effects", timed)
         return effect.condition
+    elif effect.effect == "sway":
+        got = rites.sway(effect, pack, changes, eid, dice)
+        if got:
+            timed = {**(changes[eid].get("effects") or {})}
+            timed[got] = _until(changes, eid, amount, effect.unit)
+            changes.set(eid, "effects", timed)
+        return got
     elif effect.effect == "lift":
         held = effects.active(changes[eid], changes.clock)
         if effect.condition in held:
@@ -551,11 +596,16 @@ def cast(
         changes.notes.append(f"A natural {strike.d20}: the GM decides what more comes of it.")
     if strike.hit:
         changes.set(eid, "casts", {**casts, "left": int(casts["left"]) - 1})
-        apply(ritual, pack, changes, eid, targets, dice, party, ritual=name)
+        wind = params.get("wind")
+        apply(ritual, pack, changes, eid, targets, dice, party, ritual=name, wind=wind)
         return True, strike
     changes.set(eid, "casts", casts)
     changes.set(eid, "rituals_locked", {**(char.get("rituals_locked") or {}), name: dawn})
-    mishap(magic, pack, changes, eid, dice, party, name)
+    if ritual.rebound:
+        changes.notes.append(f"It turns on {who}.")
+        apply(ritual, pack, changes, eid, [eid], dice, party, ritual=name)
+    else:
+        mishap(magic, pack, changes, eid, dice, party, name)
     return False, strike
 
 
@@ -580,7 +630,8 @@ def _gifted(
     changes.acted.add(eid)
     changes.set(eid, GIFT, None)
     changes.notes.append(f"{name}: the spirits cast it through {changes.name(eid)}, then leave.")
-    apply(ritual, pack, changes, eid, targets, dice, party, ritual=name)
+    wind = params.get("wind")
+    apply(ritual, pack, changes, eid, targets, dice, party, ritual=name, wind=wind)
     return True
 
 

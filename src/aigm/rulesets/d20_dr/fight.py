@@ -226,11 +226,20 @@ def _fight_shifts(
     """Condition shifts to an attack (``own`` attacks ``other``) or a defence (``own``
     defends against ``other``)."""
     clock = changes.clock
+    mine, theirs = (
+        [c for c in _now(pack, changes[e], clock) if not c.around] for e in (own, other)
+    )
     out = [
-        (c.name, c.attack_dr + c.melee_dr * melee if attacking else -c.hard_to_hit)
-        for c in _now(pack, changes[own], clock)
+        (c.name, c.attack_dr + c.melee_dr * melee if attacking else -c.hard_to_hit) for c in mine
     ]
-    theirs = _now(pack, changes[other], clock)
+    shed = {  # a light one of them carries falls on all, once
+        c.name: c.attack_dr
+        for e in {own, other, *changes.present}
+        if e in changes
+        for c in _now(pack, changes[e], clock)
+        if c.around
+    }
+    out += [(name, shift if attacking else -shift) for name, shift in sorted(shed.items())]
     if attacking:
         out += [(c.name, c.hard_to_hit) for c in theirs]
     else:  # a foe whose attacks are eased is harder to defend against

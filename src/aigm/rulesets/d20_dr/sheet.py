@@ -33,6 +33,8 @@ class Changes:
         self._entities: dict[str, JSON] = state["entities"]
         self.clock: int = int(state.get("clock", 0))
         self._copies: dict[str, JSON] = {}
+        self.present: tuple[str, ...] = tuple((state.get("scene") or {}).get("present") or ())
+        self.party: tuple[str, ...] = tuple(state.get("party") or ())
         self.deltas: list[StateDelta] = []
         self.notes: list[str] = []
         """Facts for the narrator, in order, such as the 0-HP roll's result."""

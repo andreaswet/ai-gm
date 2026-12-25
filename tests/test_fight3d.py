@@ -345,8 +345,8 @@ def test_the_speed_test_has_twenty_figures_that_walk_on_open_ground(site: Site) 
 
 def test_the_speed_test_shows_every_light_the_view_has(site: Site) -> None:
     for light in fight3d.LIGHTS:
-        assert fight_of(site.page("/fight3d/test", light=light))["light"] == light
+        assert fight_of(site.page("/fight3d/test", light=light))["scene"]["light"] == light
         if light != "before":
             assert (PROJECT / "light" / f"{light}.tres").is_file()
-    assert fight_of(site.page("/fight3d/test"))["light"] == "day"
-    assert fight_of(site.page("/fight3d/test", light="green"))["light"] == "day"
+    assert fight_of(site.page("/fight3d/test"))["scene"]["light"] == "day"
+    assert fight_of(site.page("/fight3d/test", light="green"))["scene"]["light"] == "day"

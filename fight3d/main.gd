@@ -65,7 +65,7 @@ func _ready() -> void:
 		_host.ready()
 
 
-## Puts the light of the fight's hour in place. "before" is the look the view had until its
+## Puts the light of the story's hour in place. "before" is the look the view had until its
 ## overhaul began, kept to compare with.
 func _light(called: String) -> void:
 	if called == _lit:
@@ -131,7 +131,7 @@ func _settle(now: Dictionary) -> void:
 		_draw_marks()
 		return
 	fight = now
-	_light(str(now.get("light", "day")))
+	_light(str((now.get("scene", {}) as Dictionary).get("light", "day")))
 	_build(now)
 	var here := {}
 	for seen: Dictionary in now.figures:

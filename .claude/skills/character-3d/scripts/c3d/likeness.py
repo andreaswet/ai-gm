@@ -103,6 +103,7 @@ class Hairs:
         a, b, d = (nd.gaussian_filter(q, broad) for q in (gx * gx, gy * gy, gx * gy))
         turn = 0.5 * np.arctan2(2 * d, a - b) + np.pi / 2
         self.way = np.stack([np.cos(turn), np.sin(turn)], 2)
+        self.clear = np.sqrt((a - b) ** 2 + 4 * d * d) / np.maximum(a + b, 1e-3)  # 1 where all hairs run one way, 0 where they cross
         high = c[..., :3].max(2)
         self.hair = (c[..., 3] > 200) & (nd.gaussian_filter((high - c[..., :3].min(2)) / np.maximum(high, 1), 2) < 0.36)
         self.light = nd.gaussian_filter(light, 2.0) / 255
@@ -111,6 +112,12 @@ class Hairs:
         x, y = q.T
         i, j = np.clip(y, 0, self.hair.shape[0] - 1).astype(int), np.clip(x, 0, self.hair.shape[1] - 1).astype(int)
         return signed(region, x, y) > 0, self.hair[i, j]
+
+    def at(self, q):
+        """At places in the picture: which way hairs run there, how clearly it shows hair, 0 to 1, and how light it is."""
+        i = np.clip(np.asarray(q)[:, ::-1].round().astype(int), 0, np.array(self.way.shape[:2]) - 1)
+        i = i[:, 0], i[:, 1]
+        return self.way[i], self.hair[i] * np.clip(self.clear[i] / 0.5, 0, 1) ** 2, self.light[i]
 
     def seeds(self, region, gap, rng, bare=False):
         """Roots spread evenly over a region, where the picture shows hair."""

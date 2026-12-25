@@ -8,6 +8,8 @@ const Figure := preload("res://figure.gd")
 const PARTY := Color("7fd0e8")
 const FOE := Color("ff7a5c")
 const ACTING := Color("ffd36b")
+const EDGE := Color(0.08, 0.07, 0.1, 0.7)  # round rings and ways, so that they show on pale sand too
+const EDGE_WIDTH := 0.03
 const LIFT := 0.05  # above the ground, so the two never flicker
 
 var _paints := {}
@@ -26,7 +28,7 @@ func rings(figures: Dictionary, actor: String, lit: Array) -> void:
 		var colour := ACTING if who.id == actor else PARTY if who.party else FOE
 		_ring(who, 0.5, 0.58, colour, not who.party)
 		if who.id == actor or who.id in lit:
-			_ring(who, 0.64, 0.74, colour, not who.party)
+			_ring(who, 0.65, 0.75, colour, not who.party)
 
 
 ## The squares one can walk to, tinted; ``ways`` is the fight data's reach.
@@ -42,12 +44,21 @@ func path(ground: Ground, squares: Array) -> void:
 	var spots: Array[Vector3] = []
 	for square: String in squares:
 		spots.append(ground.place(Ground.parse(square)))
+	_draw(_way(ground, squares, spots, 0.07 + EDGE_WIDTH), EDGE)
+	_draw(_way(ground, squares, spots, 0.07), Color(ACTING, 0.9))
+	var end := PackedVector3Array()
+	_tile(ground, Ground.parse(squares[-1]), end)
+	_draw(end, Color(ACTING, 0.5))
+	_draw(_frame(ground, Ground.parse(squares[-1])), EDGE)
+
+
+func _way(ground: Ground, squares: Array, spots: Array[Vector3], half: float) -> PackedVector3Array:
 	var points := PackedVector3Array()
 	for at in spots.size() - 1:
 		var from := spots[at]
 		var to := spots[at + 1]
 		var flat := Vector3(to.x - from.x, 0, to.z - from.z)
-		var side := flat.cross(Vector3.UP).normalized() * 0.07
+		var side := flat.cross(Vector3.UP).normalized() * half
 		var last := from
 		for step in range(1, 7):
 			var next := from.lerp(to, step / 6.0)
@@ -55,13 +66,12 @@ func path(ground: Ground, squares: Array) -> void:
 				next.y = ground.height_at(next.x, next.z)
 			_quad(points, last - side, last + side, next + side, next - side)
 			last = next
-	_draw(points, Color(ACTING, 0.9))
-	var end := PackedVector3Array()
-	_tile(ground, Ground.parse(squares[-1]), end)
-	_draw(end, Color(ACTING, 0.5))
+	return points
 
 
 func _ring(who: Figure, inner: float, outer: float, colour: Color, broken: bool) -> void:
+	if colour != EDGE:
+		_ring(who, inner - EDGE_WIDTH, outer + EDGE_WIDTH, EDGE, broken)
 	var key := [inner, broken]
 	if not _rings.has(key):
 		var points := PackedVector3Array()
@@ -74,7 +84,7 @@ func _ring(who: Figure, inner: float, outer: float, colour: Color, broken: bool)
 		_rings[key] = _mesh(points)
 	var ring := MeshInstance3D.new()
 	ring.mesh = _rings[key]
-	ring.material_override = _paint(colour, true)
+	ring.material_override = _paint(colour, colour != EDGE)
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ring)
 	# It follows the figure without turning or tipping with it.
@@ -87,16 +97,36 @@ func _ring(who: Figure, inner: float, outer: float, colour: Color, broken: bool)
 	ring.tree_exited.connect(tie.queue_free)
 
 
+## The edge of a square's tile.
+func _frame(ground: Ground, square: Vector3i) -> PackedVector3Array:
+	var points := PackedVector3Array()
+	for tile: Array in [[0.03, 0.06, 0.03, 0.97], [0.94, 0.97, 0.03, 0.97], [0.06, 0.94, 0.03, 0.06], [0.06, 0.94, 0.94, 0.97]]:
+		_patch(ground, square, tile, points)
+	return points
+
+
 ## A square's tile, lying on its slopes.
 func _tile(ground: Ground, square: Vector3i, points: PackedVector3Array) -> void:
-	var steps := [0.06, 0.25, 0.5, 0.75, 0.94]
+	_patch(ground, square, [0.06, 0.94, 0.06, 0.94], points)
+
+
+## A part of a square, from west to east and from north to south, each from 0 to 1. It is cut where
+## the ground's own mesh is, or it would run through a slope.
+func _patch(ground: Ground, square: Vector3i, part: Array, points: PackedVector3Array) -> void:
 	var at := func(u: float, v: float) -> Vector3:
 		var x := (square.x + u) * Ground.SIDE
 		var z := (square.y + v) * Ground.SIDE
 		return Vector3(x, ground.top(square) if square.z else ground.height_at(x, z), z)
-	for u in 4:
-		for v in 4:
-			_quad(points, at.call(steps[u], steps[v]), at.call(steps[u + 1], steps[v]), at.call(steps[u + 1], steps[v + 1]), at.call(steps[u], steps[v + 1]))
+	var across := _cuts(part[0], part[1])
+	var down := _cuts(part[2], part[3])
+	for u in across.size() - 1:
+		for v in down.size() - 1:
+			_quad(points, at.call(across[u], down[v]), at.call(across[u + 1], down[v]), at.call(across[u + 1], down[v + 1]), at.call(across[u], down[v + 1]))
+
+
+func _cuts(from: float, to: float) -> Array:
+	var between := range(1, Ground.CELLS).map(func(cell: int) -> float: return float(cell) / Ground.CELLS)
+	return [from] + between.filter(func(cut: float) -> bool: return cut > from and cut < to) + [to]
 
 
 func _quad(points: PackedVector3Array, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
@@ -132,6 +162,7 @@ func _paint(colour: Color, through: bool) -> StandardMaterial3D:
 		paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		paint.cull_mode = BaseMaterial3D.CULL_DISABLED
 		paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		paint.render_priority = 0 if colour == EDGE else 1
 		if through:
 			var faint: StandardMaterial3D = paint.duplicate()
 			faint.albedo_color.a = 0.3

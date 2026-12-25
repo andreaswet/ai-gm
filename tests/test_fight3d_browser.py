@@ -5,12 +5,13 @@ was made (``python fight3d/build.py``). Skipped as :mod:`test_browser` is."""
 from __future__ import annotations
 
 import json
+from base64 import b64encode
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
-from fights3d import duel, stand_in
+from fights3d import duel, finished_place, stand_in
 from test_browser import PASSWORD, Watch, _shot, browser, serving  # noqa: F401
 
 from aigm.core.board import parse_square
@@ -58,6 +59,8 @@ def real_fights(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
         duel(folder, ruleset, ruleset, hp=1)
     duel(folder, "d20_dr-still", "d20_dr", hp=1)
     duel(folder, "d20_dr-touch", "d20_dr", hp=40)
+    duel(folder, "d20-place", "d20", hp=40, setting="forest-road")
+    finished_place(folder, "forest-road", "forest_road")
     with _server(folder, BUILT) as address:
         yield address
 
@@ -477,6 +480,35 @@ def test_the_real_view_is_played_with_the_mouse(real_page: object, ruleset: str)
         page.wait_for_function(IDLE)
     page.get_by_role("heading", name="The fight is over").wait_for()
     _shot(page, "desktop", f"fight3d-real-{ruleset}")
+
+
+def _colour(page: object, spot: tuple[float, float]) -> list[int]:
+    """Red, green and blue in the window there."""
+    clip = {"x": spot[0], "y": spot[1], "width": 4, "height": 4}
+    picture = b64encode(page.screenshot(clip=clip)).decode()
+    return page.evaluate(
+        """async (picture) => {
+          const image = new Image();
+          image.src = `data:image/png;base64,${picture}`;
+          await image.decode();
+          const flat = new OffscreenCanvas(1, 1).getContext("2d");
+          flat.drawImage(image, 0, 0, 1, 1);
+          return [...flat.getImageData(0, 0, 1, 1).data].slice(0, 3);
+        }""",
+        picture,
+    )
+
+
+@real
+def test_a_fight_stands_in_its_finished_place(real_page: object) -> None:
+    """The place's own ground is drawn, and the squares lie on it."""
+    page = real_page
+    _open(page, "d20-place")
+    red, green, blue = _colour(page, _find(page, "D3"))
+    assert red > 1.2 * green and blue > 1.2 * green  # the slab is violet
+    page.mouse.click(*_find(page, "C1"))
+    page.wait_for_function("document.querySelector('#f3-said').textContent.includes('on C1')")
+    _shot(page, "desktop", "fight3d-real-place")
 
 
 def _fingers(page: object, *ways: tuple[tuple[float, float], tuple[float, float]]) -> None:

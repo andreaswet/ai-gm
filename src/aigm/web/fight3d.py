@@ -1,4 +1,5 @@
-"""The 3D fight page (D-236, D-259): what it shows, the built view's files and its test scene.
+"""The 3D fight page (D-236, D-259): what it shows, the built view's files, the finished places
+of a setting and the test scene.
 
 The view itself is the Godot project in ``fight3d/``. It draws the fight data (D-254) and says
 what the mouse points at; every word and every button is HTML made here, and every click ends
@@ -19,6 +20,9 @@ JSON = dict[str, object]
 BUILD = Path(__file__).parent / "fight3d"
 """Where ``fight3d/build.py`` puts the built view. It is made, never committed."""
 MEDIA = {".js": "text/javascript", ".wasm": "application/wasm", ".pck": "application/octet-stream"}
+PLACES = "places3d"
+"""The folder in the data folder with each setting's finished places, ``<setting>/<place>.zip``.
+They are far larger than a setting pack, so they lie beside the settings, not in them."""
 AT_ONCE = 6
 """Buttons shown at once, folds and all (UI guide, section 4)."""
 
@@ -37,6 +41,24 @@ def built(folder: Path = BUILD) -> Build | None:
     if not {"index.js", "index.wasm", "index.pck"} <= files.keys():
         return None
     return Build(files, sha256(b"".join(p.read_bytes() for p in files.values())).hexdigest()[:12])
+
+
+def place_file(data_dir: Path, setting: str, place: str) -> tuple[Path, str] | None:
+    """The finished place with this ID, which the view can draw a fight in (#1097), and its
+    version. The file is looked up, so no name from outside becomes a path."""
+    for file in (data_dir / PLACES).glob("*/*.zip"):
+        if (file.parent.name, file.stem) == (setting, place):
+            found = file.stat()
+            return file, f"{found.st_mtime_ns:x}-{found.st_size:x}"
+    return None
+
+
+def place_model(data_dir: Path, data: JSON) -> dict[str, str] | None:
+    """The smallest place the party is in that has a file, as its address needs it (D-347)."""
+    for place in data["scene"]["places"]:
+        if found := place_file(data_dir, data["setting"], place["id"]):
+            return {"setting": data["setting"], "place": place["id"], "version": found[1]}
+    return None
 
 
 def media_type(file: str) -> str:

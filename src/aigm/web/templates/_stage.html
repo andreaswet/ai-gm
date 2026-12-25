@@ -1,0 +1,74 @@
+{# The world and what stands on its edges on the pirate game's play screens (D-354): who is
+   here at the top left, the party at the bottom left and the tools beside it. #}
+{% from "_line_icon.html" import line_icon %}
+{% from "_room_plan.html" import room_plan %}
+{% macro oval(entity) %}{% if entity.id in portraits %}<img class="plate-portrait{% if not portraits[entity.id].own %} look-face{% endif %}" src="{{ portraits[entity.id].url }}" alt="">{% else %}<span class="face" aria-hidden="true">{{ entity.title|initial }}</span>{% endif %}{% endmacro %}
+{% macro pool(title, label, current, maximum, words="") %}
+    <div class="cast-health{% if label != "HP" %} extra-bar{% endif %}">
+      <meter min="0" max="{{ maximum }}" value="{{ current }}" aria-label="{{ title }} {{ label }}"></meter>
+      <span>{{ words or current ~ "/" ~ maximum ~ " " ~ label }}</span>
+    </div>
+{% endmacro %}
+{% macro hero(entity, acts) %}
+  {# Only what each condition is called; what it does is on the sheet. #}
+  {% set ails = [] %}
+  {% for sheet in summary.sheets if sheet.id == entity.id %}{% for line in sheet.view.conditions %}{% set _ = ails.append(line.split(": ")[0]) %}{% endfor %}{% endfor %}
+  <li class="party-hero{% if entity.dead or (entity.health and entity.health[0] == 0) %} down{% endif %}">
+    {% if acts %}<button class="acts-pick" type="button" data-acts="{{ entity.id }}" aria-pressed="false" aria-label="{{ entity.title }} acts">{{ oval(entity) }}</button>
+    {% elif entity.id in profiles %}{{ profile_opener(entity.id, entity.title, false) }}
+    {% else %}{{ oval(entity) }}{% endif %}
+    {% if ails %}<span class="hero-harm">{{ line_icon("harm") }}<span class="visually-hidden">{{ ails|join(", ") }}</span></span>{% endif %}
+    <strong class="edge-name">{{ entity.title }}{% if ails %}<span class="edge-role" aria-hidden="true">{{ ails|join(", ") }}</span>{% endif %}</strong>
+    {% if entity.health %}{{ pool(entity.title, "HP", *entity.health, words="Dead" if entity.dead else "Down" if entity.health[0] == 0) }}{% endif %}
+    {% for bar in entity.bars %}{{ pool(entity.title, bar.label, bar.current, bar.maximum) }}{% endfor %}
+  </li>
+{% endmacro %}
+{% macro bystander(entity) %}
+  <li class="bystander{% if entity.foe %} foe{% endif %}">
+    {% if entity.id in profiles %}{{ profile_opener(entity.id, entity.title, false) }}{% else %}{{ oval(entity) }}{% endif %}
+    <strong class="edge-name">{{ entity.title }}{% if entity.foe %} <span class="foe-tag">Foe</span>{% elif entity.role %} <span class="edge-role">{{ entity.role }}</span>{% endif %}</strong>
+  </li>
+{% endmacro %}
+<section class="world" aria-label="Where you are">
+  {% if world and world.plan %}
+  <div class="world-plan">{{ room_plan(world.plan, world.name, url_for("campaign_map", name=name).path) }}</div>
+  {% elif world and not world.found %}
+  {# The map until the 3D view can show the place (#1097), with the party's own spot in view. #}
+  {% set aboard = ship and not ship.remedy and not world.place %}
+  {% set spot = ship.at if aboard else (world.marker.x, world.marker.y) if world.marker else none %}
+  <div class="world-map"{% if spot %} style="--x: {{ spot[0] }}%; --y: {{ spot[1] }}%"{% endif %}>
+    <img src="{{ url_for('map_picture', name=name).path }}{% if world.place %}?place={{ world.place|urlencode }}{% endif %}" alt="Map of {{ world.name }}">
+    {% if spot %}<span class="map-marker" aria-hidden="true"><span class="map-pin"></span></span>{% endif %}
+  </div>
+  {% endif %}
+  {% set party_ids = summary.party|map(attribute=0)|list if summary else [] %}
+  {% set heroes, others = [], [] %}
+  {% if scene and scene.player and scene.player.health is not none %}{% set _ = heroes.append(scene.player) %}{% endif %}
+  {% for entity in (scene.present if scene else []) if not heroes or entity.id != heroes[0].id %}
+  {% set _ = (heroes if entity.id in party_ids or entity.companion else others).append(entity) %}
+  {% endfor %}
+  {% if others %}
+  <div class="here">
+    <h2 class="visually-hidden">Also here</h2>
+    <ul>{% for entity in others[:8] %}{{ bystander(entity) }}{% endfor %}</ul>
+    {% if others|length > 8 %}
+    <details><summary>More here ({{ others|length - 8 }})</summary><ul>{% for entity in others[8:] %}{{ bystander(entity) }}{% endfor %}</ul></details>
+    {% endif %}
+  </div>
+  {% endif %}
+  <div class="world-foot">
+    {% if heroes %}
+    <ul class="party-row" aria-label="Your party">{% for entity in heroes %}{{ hero(entity, entity.id in party_ids) }}{% endfor %}</ul>
+    {% endif %}
+    {% set open = not waiting and not ended %}
+    <nav class="tool-bar" aria-label="Tools">
+      {% if summary %}<a class="tool-plate" href="{{ url_for('play', name=name).path }}#sheet" data-open-sheet>{{ line_icon("sheet") }}<span class="tool-name">Sheet</span></a>{% endif %}
+      {% if has_inventory %}<a class="tool-plate" href="{{ url_for('inventory', name=name).path }}">{{ line_icon("inventory") }}<span class="tool-name">Inventory</span></a>{% endif %}
+      {% if has_map %}<a class="tool-plate" href="{{ url_for('campaign_map', name=name).path }}">{{ line_icon("map") }}<span class="tool-name">Map</span></a>{% endif %}
+      {% if summary and summary.abilities %}<button class="tool-plate" id="open-abilities" type="button" aria-controls="abilities" aria-haspopup="dialog">{{ line_icon("abilities") }}<span class="tool-name">Abilities</span></button>{% endif %}
+      {% if open and summary and (summary.jobs or summary.rumors) %}<button class="tool-plate" id="open-jobs" type="button" aria-controls="jobs" aria-haspopup="dialog">{{ line_icon("jobs") }}<span class="tool-name">Jobs</span><span class="badge" id="jobs-news" aria-hidden="true" hidden></span></button>{% endif %}
+      {% if open and rest_panel %}<button class="tool-plate" id="open-rest" type="button" aria-controls="rest" aria-haspopup="dialog">{{ line_icon("rest") }}<span class="tool-name">{{ panel.heading }}</span></button>{% endif %}
+      <span class="visually-hidden" id="jobs-news-status" role="status"></span>
+    </nav>
+  </div>
+</section>

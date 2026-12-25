@@ -7,28 +7,47 @@ import gzip
 import json
 import shutil
 import sqlite3
+import struct
+import zipfile
 from contextlib import closing
 from pathlib import Path
 
 from test_fight_data import BORG, DRAGONS, _state
 
 from aigm.session import CampaignSession, fake_providers
+from aigm.web import fight3d
 
 RULES = Path(__file__).resolve().parents[1] / "playtests" / "rules"
+SETTINGS = RULES.parent / "settings"
 GRID = "P......\n.#..r..\n......F"
 RULESETS = {"d20": (DRAGONS, "sample"), "d20_dr": (BORG, "d20_dr-sample")}
 
 
 def duel(
-    data: Path, name: str, ruleset: str, foes: int = 1, hp: int = 4, mate: bool = False
+    data: Path,
+    name: str,
+    ruleset: str,
+    foes: int = 1,
+    hp: int = 4,
+    mate: bool = False,
+    setting: str | None = None,
 ) -> Path:
     """A campaign in the middle of a fight on a small board: Wren, with Tam as her ``mate`` or
-    alone, against orcs."""
+    alone, against orcs, nowhere special or where the ``setting`` starts."""
     rs, pack = RULESETS[ruleset]
     shutil.copytree(RULES / pack, data / "rules" / pack, dirs_exist_ok=True)
+    if setting:
+        shutil.copytree(SETTINGS / setting, data / "settings" / setting, dirs_exist_ok=True)
     path = data / f"{name}.sqlite3"
     CampaignSession.create(
-        path, ruleset, "Wren", 5, providers_factory=fake_providers, rules_pack=pack, data_dir=data
+        path,
+        ruleset,
+        "Wren",
+        5,
+        providers_factory=fake_providers,
+        setting_id=setting,
+        rules_pack=pack,
+        data_dir=data,
     )
     board = {"objects": [{"at": "D1", "name": "crate"}], "counts_as": {"crate": "half_wall"}}
     with closing(sqlite3.connect(path)) as db, db:
@@ -59,6 +78,24 @@ def duel(
             fight["board"]["party"] = ["player", "tam"]
         state["fight"] = fight
         db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    return path
+
+
+def finished_place(data: Path, setting: str, place: str) -> Path:
+    """A place of one large violet slab, 3 m high, that has the duel's board (#1097)."""
+    path = data / fight3d.PLACES / setting / f"{place}.zip"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    about = {
+        "looks": {"slab": {"tint": "#c030ff"}},
+        "boards": {"yard": {"at": [40, -20]}},
+    }
+    slab = '[gd_resource type="BoxMesh" format=3]\n\n[resource]\nsize = Vector3(200, 6, 200)\n'
+    rows = GRID.split("\n")
+    corners = ((len(rows[0]) + 10) * 4 + 1) * ((len(rows) + 10) * 4 + 1)
+    with zipfile.ZipFile(path, "w") as file:
+        file.writestr("place/place.json", json.dumps(about))
+        file.writestr("place/shapes/slab.tres", slab)
+        file.writestr("place/boards/yard.heights", struct.pack("<f", 3.0) * corners)
     return path
 
 

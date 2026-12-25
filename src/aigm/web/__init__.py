@@ -143,6 +143,12 @@ TELL_ERROR_MESSAGE = "The GM could not tell it. Your moves are saved."
 STORY_PAGE_SIZE = 50
 TESTING_COOKIE = "aigm_testing"
 """Browser cookie for testing mode (D-020): display only, for every campaign."""
+SCREEN_COOKIE = "aigm_screen"
+"""Browser cookie for the play screen the player picked (D-354): display only. A game whose
+ruleset doesn't name that screen shows the book."""
+SCREENS = {"binnacle": "The Binnacle"}
+"""The play screens beside the book: the ID a ruleset gives (and the style sheet's name) to
+the name the player reads."""
 TESTING_SECONDS = 365 * 24 * 60 * 60
 LOG = logging.getLogger(__name__)
 QUESTION_LIMIT = 2000
@@ -704,9 +710,21 @@ def create_app(
             else None
         )
         portraits = faces(request, name, session)
+        screens = {key: SCREENS[key] for key in session.play_screens if key in SCREENS}
+        picked = request.cookies.get(SCREEN_COOKIE)
+        # Nothing to rest from before turn 1; a start in a fight keeps its panel (#452).
+        panel = session.panel(panel_actor) if history or session.turn_of() else None
+        # Fights and other docked panels keep the book until these screens can show them (#1152).
+        busy = session.in_fight() or sea is not None or (panel is not None and panel.docked)
+        world = session.map_view()
         return render(
             request,
             "play.html",
+            screens=screens,
+            screen=picked if picked in screens else "",
+            look=picked if picked in screens and not busy else None,
+            world=world,
+            ship=ship,
             board=board,
             board_floors=board_floors(board, art, portraits) if board is not None else [],
             hex_svg=hex_svg(sea) if sea is not None else None,
@@ -728,8 +746,7 @@ def create_app(
             tell_error=tell_error,
             overfull=overfull,
             successors=session.successors(),
-            # Nothing to rest from before turn 1; a start in a fight keeps its panel (#452).
-            panel=session.panel(panel_actor) if history or session.turn_of() else None,
+            panel=panel,
             panel_actor=panel_actor,
             speaker=speaker if speaker in party_ids else "",
             first_moves=not history and summary.scene == OPENING_SCENE,
@@ -754,7 +771,7 @@ def create_app(
             ),
             profiles={p.id: p for p in session.people() if p.id in {e.id for e in scene.present}},
             scene_now=scene.display(),
-            has_map=session.map_view() is not None,
+            has_map=world is not None,
             has_inventory=session.has_inventory,
             course=ship.held if ship is not None else None,
             portraits=portraits,
@@ -765,29 +782,34 @@ def create_app(
             bond_levels=list(BOND_LEVELS),
         )
 
-    @app.post("/testing-mode")
-    def testing_mode(
-        request: Request, enabled: Field = "", name: Field = "", csrf: Field = ""
-    ) -> Response:
-        """Show or hide the play page's diagnostics. Changes nothing but display. See D-020."""
+    def kept_choice(request: Request, cookie: str, value: str, name: str, csrf: str) -> Response:
+        """Keep a display choice in this browser, or drop it when empty; back to the play page."""
         verify_form(request, csrf)
         if CAMPAIGN_NAME.fullmatch(name):
             location = request.url_for("play", name=name).path
         else:
             location = request.url_for("campaigns").path
         response = RedirectResponse(location, status_code=303)
-        if enabled == "on":
-            response.set_cookie(
-                TESTING_COOKIE,
-                "on",
-                max_age=TESTING_SECONDS,
-                secure=True,
-                httponly=True,
-                samesite="lax",
-            )
+        rules = {"secure": True, "httponly": True, "samesite": "lax"}
+        if value:
+            response.set_cookie(cookie, value, max_age=TESTING_SECONDS, **rules)
         else:
-            response.delete_cookie(TESTING_COOKIE, secure=True, httponly=True, samesite="lax")
+            response.delete_cookie(cookie, **rules)
         return response
+
+    @app.post("/testing-mode")
+    def testing_mode(
+        request: Request, enabled: Field = "", name: Field = "", csrf: Field = ""
+    ) -> Response:
+        """Show or hide the play page's diagnostics. Changes nothing but display. See D-020."""
+        return kept_choice(request, TESTING_COOKIE, "on" if enabled == "on" else "", name, csrf)
+
+    @app.post("/screen")
+    def play_screen(
+        request: Request, screen: Field = "", name: Field = "", csrf: Field = ""
+    ) -> Response:
+        """Pick the play screen for this browser (D-354). Changes nothing but display."""
+        return kept_choice(request, SCREEN_COOKIE, screen if screen in SCREENS else "", name, csrf)
 
     @app.get("/campaigns/{name}")
     def play(
@@ -1008,6 +1030,9 @@ def create_app(
     ) -> Response:
         """The 3D fight page (D-259), with what happened after turn ``since`` to act out."""
         since = session.summary().turn if since is None else since
+        shown = fight3d.hud(session, since, actor)
+        if model := fight3d.place_model(data_dir, shown["data"]):
+            shown["data"]["model"] = request.url_for("place_model", **model).path
         return render(
             request,
             "fight.html",
@@ -1015,7 +1040,7 @@ def create_app(
             error=error,
             tell_error=tell_error,
             status_code=status_code,
-            **fight3d.hud(session, since, actor),
+            **shown,
         )
 
     @app.get("/campaigns/{name}/fight/3d")
@@ -1049,6 +1074,14 @@ def create_app(
             media_type=fight3d.media_type(file),
             headers={"Content-Encoding": "gzip"},
         )
+
+    @app.get("/fight3d/places/{setting}/{place}/{version}.zip")
+    def place_model(setting: str, place: str, version: str) -> Response:
+        """A finished place for the 3D view (#1097). A new version has a new address."""
+        found = fight3d.place_file(data_dir, setting, place)
+        if found is None or found[1] != version:
+            raise HTTPException(404, "No such place.")
+        return FileResponse(found[0], media_type="application/zip")
 
     @app.get("/campaigns/{name}/map")
     def campaign_map(request: Request, name: str, whole: bool | None = None) -> Response:

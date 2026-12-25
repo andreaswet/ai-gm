@@ -1,0 +1,205 @@
+/* The play page as the pirate game's own screens (D-354): the world fills the window and the
+   story is a pane over its right side. This file arranges the page; a file per look, loaded
+   after it, holds the colours, the type and the shapes. */
+.stage {
+  --pane: clamp(26rem, 29vw, 34rem);
+  --slide: .45s cubic-bezier(.4, 0, .2, 1);
+  position: fixed;
+  inset: var(--viewport-top, 0px) 0 auto;
+  block-size: 100vh;
+  block-size: var(--viewport-height, 100dvh);
+  overflow: hidden;
+}
+
+.line-icon {
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The menu stands in the pane's top corner, and in the window's when the pane is folded. */
+.stage .masthead { position: absolute; z-index: 3; inset: .9rem .9rem auto auto; border: 0; background: none; }
+.stage .masthead-inner { display: block; min-block-size: 0; margin: 0; padding: 0; }
+.stage .settings ul { max-block-size: calc(100dvh - 5.5rem); margin-block-start: var(--space-2); overflow: auto; }
+.stage .settings-undo { display: list-item; }
+
+/* --- the world and its edges */
+.world { position: absolute; inset: 0 var(--pane) 0 0; overflow: hidden; transition: inset var(--slide); }
+/* A map is drawn at twice the size of its frame and grows from the party's own spot, so that
+   spot stays in view and no edge of the picture shows. */
+.world-map { --x: 50%; --y: 50%; position: absolute; inset: 0; }
+.world-map img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  object-position: var(--x) var(--y);
+  transform: scale(1.7);
+  transform-origin: var(--x) var(--y);
+}
+/* Over the look's shade. */
+.world-map .map-marker { z-index: 1; }
+.world-plan { position: absolute; inset: 6rem 2rem 10rem; display: grid; place-items: center; container-type: size; }
+/* As large as fits both ways; the plan is 1.4 times as wide as it is high. */
+.world-plan .room-plan { inline-size: min(100cqi, 60rem, 140cqb); min-inline-size: 0; border: 0; background: none; box-shadow: none; }
+
+.world ul { display: flex; margin: 0; padding: 0; list-style: none; }
+.world :is(.face, .plate-portrait) { display: grid; border-radius: 50%; object-fit: cover; object-position: center 20%; }
+.world :is(.acts-pick, .profile-open) { display: block; inline-size: auto; padding: 0; border: 0; background: none; cursor: pointer; }
+.party-hero, .bystander { position: relative; }
+
+.here { position: absolute; inset: .9rem 1.4rem auto; display: flex; flex-wrap: wrap; align-items: start; gap: .75rem 1rem; }
+.here ul { flex-wrap: wrap; gap: .75rem 1rem; }
+.here summary { min-block-size: 2.75rem; align-content: center; white-space: nowrap; }
+.here details[open] ul { margin-block-start: .5rem; }
+.bystander :is(.face, .plate-portrait) { inline-size: 2.75rem; block-size: 3.45rem; font-size: 1.3rem; }
+
+.world-foot {
+  position: absolute;
+  inset: auto 1.4rem 1.2rem;
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) auto minmax(0, 1fr);
+  align-items: end;
+  gap: 1.5rem;
+  pointer-events: none;
+}
+.world-foot > * { pointer-events: auto; }
+.party-row { gap: .75rem; }
+.party-hero { inline-size: 5rem; }
+.party-hero :is(.face, .plate-portrait) { inline-size: 5rem; block-size: 6.25rem; font-size: 2.4rem; }
+.party-hero .cast-health { display: grid; margin-block-start: .15rem; line-height: 1.25rem; }
+.party-hero .cast-health > * { grid-area: 1 / 1; min-inline-size: 0; text-align: center; }
+.party-hero .cast-health meter { inline-size: 100%; block-size: 1.25rem; border-radius: 0; }
+.party-hero .cast-health meter::-webkit-meter-bar { grid-row: 1 / -1; border-radius: 0; }
+.party-hero .cast-health meter::-webkit-meter-optimum-value { border-radius: 0; }
+.party-hero .cast-health span { position: relative; }
+.hero-harm { position: absolute; z-index: 1; inset: -.1rem -.35rem auto auto; display: grid; place-items: center; inline-size: 1.75rem; block-size: 1.75rem; border-radius: 50%; }
+.hero-harm .line-icon { inline-size: 1.1rem; block-size: 1.1rem; }
+
+.tool-bar { grid-column: 2; display: flex; gap: .75rem; }
+.tool-plate {
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: 3.65rem;
+  block-size: 3.65rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-decoration: none;
+}
+.tool-plate .line-icon { z-index: 1; inline-size: 1.9rem; block-size: 1.9rem; }
+.tool-plate .badge { position: absolute; z-index: 1; inset: -.3rem -.3rem auto auto; }
+
+/* A name shows when its picture is pointed at or has the focus; a touch screen, where nothing
+   can be pointed at, always shows it. */
+.edge-name, .tool-name {
+  position: absolute;
+  z-index: 2;
+  inset: auto auto calc(100% + .5rem) 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .14s;
+}
+.party-hero .edge-name, .bystander:first-child .edge-name { inset-inline-start: 0; transform: none; }
+/* A hero's name with the conditions under it. */
+.party-hero .edge-name { inline-size: max-content; max-inline-size: 20rem; white-space: normal; }
+/* From the fourth on it grows to the left, so that it never runs under the pane. */
+.party-hero:nth-child(n+4) .edge-name { inset-inline: auto 0; }
+.party-hero .edge-role { display: block; }
+.party-hero .edge-role::first-letter { text-transform: uppercase; }
+.bystander .edge-name { inset-block: calc(100% + .4rem) auto; }
+:is(.party-hero, .bystander, .tool-plate):is(:hover, :focus-visible, :focus-within) > :is(.edge-name, .tool-name) { opacity: 1; }
+@media (hover: none) {
+  .edge-name, .tool-name { position: static; display: block; transform: none; opacity: 1; overflow: hidden; text-align: center; text-overflow: ellipsis; }
+  .party-hero .edge-name { inline-size: auto; white-space: nowrap; }
+  .edge-name .edge-role { display: none; }
+  .bystander { inline-size: 5rem; }
+  .bystander :is(.face, .plate-portrait) { margin-inline: auto; }
+  .tool-plate { inline-size: 4.6rem; block-size: 4.4rem; align-content: center; }
+}
+
+/* --- the story's pane */
+.pane { position: absolute; z-index: 2; inset: 0 0 0 auto; inline-size: var(--pane); pointer-events: none; }
+.pane-sheet { position: relative; display: flex; flex-direction: column; block-size: 100%; }
+.pane-sheet > *, .pane-fold { pointer-events: auto; }
+.pane-sheet::before { content: ""; position: absolute; z-index: -1; inset: 0; pointer-events: auto; }
+.pane-sheet::before, .pane-head, .stage .play-scroll { transition: transform var(--slide), visibility 0s; }
+.pane-head { padding: 1.2rem 4.5rem .8rem 2rem; }
+.pane-head .notice { margin-block-start: var(--space-2); }
+.stage .play-scroll { position: relative; display: flex; flex-direction: column; padding: .5rem 2rem 1rem; overscroll-behavior: contain; scrollbar-width: thin; }
+/* A short story stands at the foot of the pane, by the text field. */
+.stage .play-scroll > :first-child { margin-block-start: auto; }
+/* Text that runs on under the head or the foot fades out instead of being cut. */
+.stage .play-scroll { mask-image: linear-gradient(transparent, #000 1.5rem calc(100% - 1rem), transparent); }
+.stage .play-scroll:focus-visible { outline-offset: -3px; }
+.stage .pane-sheet > :is(.composer, .waiting-panel, .play-on) { margin: 0; padding: .75rem 1.75rem 1.25rem; border: 0; }
+.stage .waiting-panel { max-block-size: 50dvh; }
+.stage .composer.tour-here { outline-offset: -3px; }
+.drawer .sheet-heading + p { margin-block-start: var(--space-2); }
+.stage .composer > .notice { margin-block-end: var(--space-2); }
+.stage .composer-tools { flex-wrap: nowrap; min-block-size: 0; margin: 0; align-items: center; justify-content: space-between; }
+.stage .composer-tools .button { order: 2; margin-inline-start: auto; }
+.stage .acts-note { text-align: start; }
+.stage .say-box { align-items: center; }
+.stage .say-box > .line-icon { flex: none; }
+.stage .say-box textarea { field-sizing: content; max-block-size: 22dvh; min-block-size: 0; }
+.stage .composer-foot:has(.thinking:empty) { display: none; }
+.stage .thinking { flex: 1; text-align: end; }
+.stage form[data-turn] button:disabled { opacity: .6; cursor: wait; }
+
+.pane-fold { position: absolute; z-index: 1; inset: calc(50% - 2.25rem) 100% auto auto; display: grid; place-items: center; inline-size: 1.75rem; block-size: 4.5rem; padding: 0; border: 0; background: none; transition: inset var(--slide); }
+/* Easier to hit than it looks. */
+.pane-fold::after { content: ""; position: absolute; inset: 0 -.6rem 0 -1rem; }
+[data-folded] .pane-fold { inset-inline-end: 0; }
+[data-folded] .pane-fold .line-icon { transform: scaleX(-1); }
+[data-unread] .pane-fold::before { box-shadow: none; }
+.pane-last { align-self: stretch; margin: 0 1.75rem; }
+.pane-last:has(+ .waiting-panel) { margin: 0; padding-inline: 1.75rem; }
+.last-result { display: flex; align-items: center; gap: .6rem; margin-block: .1rem .3rem; }
+
+[data-folded] .world { inset-inline-end: 0; }
+[data-folded] .pane-sheet::before, [data-folded] :is(.pane-head, .play-scroll) { transform: translateX(105%); visibility: hidden; transition: transform var(--slide), visibility 0s .45s; }
+
+/* Drawers and pop-ups open over the world, beside the pane. */
+.stage :is(.drawer, .roll-show, .ask-first, .brings) { inset-inline-end: var(--pane); }
+[data-folded] :is(.drawer, .roll-show, .ask-first, .brings) { inset-inline-end: 0; }
+.stage .drawer[open] { animation: come-up .22s ease-out; }
+@keyframes come-up { from { opacity: 0; transform: translateX(1.5rem); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .stage, .stage *, .stage *::before, .stage *::after { transition: none !important; }
+  .stage .drawer[open] { animation: none; }
+}
+
+/* A narrower world has the party over the tools instead of beside them. */
+@media (max-width: 79.99rem) {
+  .world-foot { grid-template-columns: 1fr; gap: .9rem; }
+  .tool-bar { grid-column: 1; }
+}
+
+/* Too narrow for a world beside the story: the pane is the page (D-234), with the party and
+   the tools in a row above it. */
+@media (max-width: 63.99rem) {
+  .stage { display: flex; flex-direction: column; }
+  .stage :is(.world, .pane) { position: static; inline-size: auto; }
+  .world { flex: none; }
+  .world :is(.world-map, .world-plan, .here), .pane-fold { display: none; }
+  .world-foot { position: static; display: flex; gap: 1rem; padding: .6rem 4rem .5rem .9rem; overflow-x: auto; }
+  .party-hero, .party-hero :is(.face, .plate-portrait) { inline-size: 3.4rem; }
+  .party-hero :is(.face, .plate-portrait) { block-size: 4rem; }
+  .party-hero .cast-health { font-size: .75rem; }
+  .pane { flex: 1; min-block-size: 0; }
+  .pane-head { padding: .5rem 1rem .25rem; }
+  .stage .play-scroll { padding-inline: 1rem; }
+  .stage .pane-sheet > :is(.composer, .waiting-panel, .play-on) { padding-inline: .75rem; }
+  .stage :is(.drawer, .roll-show, .ask-first, .brings) { inset-inline-end: 0; }
+  .pane-last { display: none; }
+  [data-folded] .pane-sheet::before, [data-folded] :is(.pane-head, .play-scroll) { transform: none; visibility: visible; }
+}

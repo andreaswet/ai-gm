@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% set campaign_title = name|replace("-", " ") %}
+{% from "_room_plan.html" import room_plan %}
 {% from "_torn_map.html" import torn_map %}
 {% block title %}Map · {{ campaign_title }} · AI Game Master{% endblock %}
 {% block body_attributes %} class="single-page reading-page map-page{% if sea %} sea-page wide-map{% elif campaign_map.plan %} plan-page wide-map{% endif %}"{% endblock %}
@@ -43,18 +44,7 @@
   {% set plan = campaign_map.plan %}
   <figure class="campaign-map">
     <div class="room-scroll">
-      <div class="map-picture room-plan">
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-          {% for line in plan.lines %}<line x1="{{ line[0] }}" y1="{{ line[1] }}" x2="{{ line[2] }}" y2="{{ line[3] }}"/>{% endfor %}
-          {% for line in plan.stubs %}<line class="room-stub" x1="{{ line[0] }}" y1="{{ line[1] }}" x2="{{ line[2] }}" y2="{{ line[3] }}"/>{% endfor %}
-        </svg>
-        {% for line in plan.stubs %}<span class="room-end" aria-hidden="true" style="--x: {{ line[2] }}%; --y: {{ line[3] }}%"></span>{% endfor %}
-        <ul aria-label="Rooms found in {{ campaign_map.name }}">
-          {% for room in plan.rooms %}
-          <li><a class="map-room" href="#map-place-{{ room.id }}"{% if room.here %} aria-current="location"{% endif %} style="--x: {{ room.x }}%; --y: {{ room.y }}%">{% if room.here %}<span class="map-pin" aria-hidden="true"></span>{% endif %}<span>{{ room.name }}{% if room.here %}<span class="visually-hidden">, you are here</span>{% endif %}</span></a></li>
-          {% endfor %}
-        </ul>
-      </div>
+      {{ room_plan(plan, campaign_map.name) }}
     </div>
     <figcaption class="map-details">
       {% for room in plan.rooms %}
@@ -171,7 +161,6 @@
             {% if point.held and point.pieces[0] < point.pieces[1] %}<ul class="map-pieces">{% for piece in point.held %}<li>{{ piece }}</li>{% endfor %}</ul>{% endif %}
             {% endif %}
             <p>{{ point.description }}</p>
-            {% if point.places %}<p>Places: {% for place, here in point.places %}{% if here %}<span class="map-pin" aria-hidden="true"></span>&nbsp;{% endif %}{{ place }}{% if here %}<span class="visually-hidden">, you are here</span>{% endif %}{{ "" if loop.last else ", " }}{% endfor %}</p>{% endif %}
             {% for line in point.trade %}<p>{{ line }}</p>{% endfor %}
             {% for goal in campaign_map.jobs.get(point.id, ()) %}<p class="map-job-goal">Job: {{ goal }}</p>{% endfor %}
           </article>

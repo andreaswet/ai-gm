@@ -8,6 +8,8 @@ const Figure := preload("res://figure.gd")
 const PARTY := Color("7fd0e8")
 const FOE := Color("ff7a5c")
 const ACTING := Color("ffd36b")
+const EDGE := Color(0.08, 0.07, 0.1, 0.55)  # round rings and ways, so that they show on pale sand too
+const EDGE_WIDTH := 0.03
 const LIFT := 0.05  # above the ground, so the two never flicker
 
 var _paints := {}
@@ -26,7 +28,7 @@ func rings(figures: Dictionary, actor: String, lit: Array) -> void:
 		var colour := ACTING if who.id == actor else PARTY if who.party else FOE
 		_ring(who, 0.5, 0.58, colour, not who.party)
 		if who.id == actor or who.id in lit:
-			_ring(who, 0.64, 0.74, colour, not who.party)
+			_ring(who, 0.65, 0.75, colour, not who.party)
 
 
 ## The squares one can walk to, tinted; ``ways`` is the fight data's reach.
@@ -42,12 +44,20 @@ func path(ground: Ground, squares: Array) -> void:
 	var spots: Array[Vector3] = []
 	for square: String in squares:
 		spots.append(ground.place(Ground.parse(square)))
+	_draw(_way(ground, squares, spots, 0.07 + EDGE_WIDTH), EDGE)
+	_draw(_way(ground, squares, spots, 0.07), Color(ACTING, 0.9))
+	var end := PackedVector3Array()
+	_tile(ground, Ground.parse(squares[-1]), end)
+	_draw(end, Color(ACTING, 0.5))
+
+
+func _way(ground: Ground, squares: Array, spots: Array[Vector3], half: float) -> PackedVector3Array:
 	var points := PackedVector3Array()
 	for at in spots.size() - 1:
 		var from := spots[at]
 		var to := spots[at + 1]
 		var flat := Vector3(to.x - from.x, 0, to.z - from.z)
-		var side := flat.cross(Vector3.UP).normalized() * 0.07
+		var side := flat.cross(Vector3.UP).normalized() * half
 		var last := from
 		for step in range(1, 7):
 			var next := from.lerp(to, step / 6.0)
@@ -55,13 +65,12 @@ func path(ground: Ground, squares: Array) -> void:
 				next.y = ground.height_at(next.x, next.z)
 			_quad(points, last - side, last + side, next + side, next - side)
 			last = next
-	_draw(points, Color(ACTING, 0.9))
-	var end := PackedVector3Array()
-	_tile(ground, Ground.parse(squares[-1]), end)
-	_draw(end, Color(ACTING, 0.5))
+	return points
 
 
 func _ring(who: Figure, inner: float, outer: float, colour: Color, broken: bool) -> void:
+	if colour != EDGE:
+		_ring(who, inner - EDGE_WIDTH, outer + EDGE_WIDTH, EDGE, broken)
 	var key := [inner, broken]
 	if not _rings.has(key):
 		var points := PackedVector3Array()
@@ -74,7 +83,7 @@ func _ring(who: Figure, inner: float, outer: float, colour: Color, broken: bool)
 		_rings[key] = _mesh(points)
 	var ring := MeshInstance3D.new()
 	ring.mesh = _rings[key]
-	ring.material_override = _paint(colour, true)
+	ring.material_override = _paint(colour, colour != EDGE)
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ring)
 	# It follows the figure without turning or tipping with it.
@@ -132,6 +141,7 @@ func _paint(colour: Color, through: bool) -> StandardMaterial3D:
 		paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		paint.cull_mode = BaseMaterial3D.CULL_DISABLED
 		paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		paint.render_priority = 0 if colour == EDGE else 1
 		if through:
 			var faint: StandardMaterial3D = paint.duplicate()
 			faint.albedo_color.a = 0.3

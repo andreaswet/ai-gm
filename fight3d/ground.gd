@@ -170,7 +170,7 @@ func build(fresh: Dictionary, setting: String, model: PackedFloat32Array) -> voi
 	if model:
 		_across = (columns + 2 * RIM) * CELLS + 1
 		_heights = model
-		_floors[0].add_child(_lines())
+		_lines()
 		return
 	_floors[0].add_child(_land())
 	for up in range(1, _floors.size()):
@@ -277,15 +277,20 @@ func _land() -> MeshInstance3D:
 	return out
 
 
-## The lines between the squares, over ground that a finished place draws.
-func _lines() -> MeshInstance3D:
+## The lines between the squares, over ground that a finished place draws. Each is dark with a pale
+## line along it, so that it shows on dark stone and on pale sand.
+func _lines() -> void:
+	for ink: Array in [[Color(0, 0, 0, 0.32), -0.025, 0.012], [Color(1, 0.97, 0.88, 0.2), 0.012, 0.03]]:
+		_floors[0].add_child(_line_mesh(ink[0], ink[1], ink[2]))
+
+
+func _line_mesh(colour: Color, near: float, far: float) -> MeshInstance3D:
 	var points := PackedVector3Array()
-	var half := 0.02
 	for along in 2:  # first the lines that go from west to east
 		for line in ([rows, columns][along] as int) + 1:
 			for step in ([columns, rows][along] as int) * CELLS:
 				var ends: Array[Vector3] = []
-				for corner: Vector2 in [Vector2(0, -half), Vector2(1, -half), Vector2(1, half), Vector2(0, half)]:
+				for corner: Vector2 in [Vector2(0, near), Vector2(1, near), Vector2(1, far), Vector2(0, far)]:
 					var spot := Vector2((step + corner.x) * SIDE / CELLS, line * SIDE + corner.y)
 					if along:
 						spot = Vector2(spot.y, spot.x)
@@ -299,7 +304,7 @@ func _lines() -> MeshInstance3D:
 	out.mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	out.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var ink := StandardMaterial3D.new()
-	ink.albedo_color = Color(0, 0, 0, 0.3)
+	ink.albedo_color = colour
 	ink.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	ink.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	ink.cull_mode = BaseMaterial3D.CULL_DISABLED

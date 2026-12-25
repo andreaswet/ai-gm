@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from aigm import registry
 from aigm.core import Entity, GameState, Scene
 from aigm.core.delta import apply_deltas
@@ -178,7 +180,7 @@ def _fought(**more: object) -> tuple[GameState, GameState]:
 
 def test_who_stood_there_when_a_fight_ended_keeps_it_and_the_foe_does_not() -> None:
     before, after = _fought()
-    deltas = shared_deltas(before, after, ["pc"], "You and Tova beat Ulf.")
+    deltas = shared_deltas(before, before.scene, after, ["pc"], "You and Tova beat Ulf.")
     assert [d.target for d in deltas] == ["tova"]
     state = apply_deltas(after, deltas)
     (row,) = shared(state, "tova")
@@ -195,60 +197,70 @@ def test_a_fight_won_in_its_first_round_counts_and_any_rules_foes_are_left_out()
         Resolution(True, "", [StateDelta("set", "@fight", "", f)]) for f in (fight, None)
     )
     rest = (["pc"], "Ulf gave up.")
-    deltas = shared_deltas(before, after, *rest, [begun, None, over])
+    deltas = shared_deltas(before, before.scene, after, *rest, [begun, None, over])
     assert [d.target for d in deltas] == ["tova"]
     after.fight = fight  # still going on
-    assert shared_deltas(before, after, *rest, [begun]) == []
+    assert shared_deltas(before, before.scene, after, *rest, [begun]) == []
     # A hero who falls while another fights on is a loss they share, and no foe.
     for state in (before, after):
         state.add(Entity("kit", "character", {"name": "Kit"}))
         state.scene.present.append("kit")
     before.fight = after.fight = {**fight, "fighters": [*fight["fighters"], "kit"]}
     after.entities["kit"].attrs["dead"] = True
-    lost = shared_deltas(before, after, ["pc", "kit"], "Kit died.")
+    lost = shared_deltas(before, before.scene, after, ["pc", "kit"], "Kit died.")
     assert [d.target for d in lost] == ["tova"]
 
 
 def test_an_ordinary_turn_a_stranger_or_no_words_leaves_nothing() -> None:
     before, after = _fought()
-    assert shared_deltas(before, after, ["pc"], None) == []
+    assert shared_deltas(before, before.scene, after, ["pc"], None) == []
     before.fight = None
-    assert shared_deltas(before, after, ["pc"], "You talk.") == []
+    assert shared_deltas(before, before.scene, after, ["pc"], "You talk.") == []
     before, after = _fought(knows_player=None)
-    assert shared_deltas(before, after, ["pc"], "You win.") == []
+    assert shared_deltas(before, before.scene, after, ["pc"], "You win.") == []
 
 
 def test_a_death_and_a_finished_job_are_shared_too() -> None:
     before, after = _fought()
     before.fight = None
     after.entities["ulf"].attrs["dead"] = True
-    assert [d.target for d in shared_deltas(before, after, ["pc"], "Ulf died.")] == ["tova"]
+    assert [d.target for d in shared_deltas(before, before.scene, after, ["pc"], "Ulf died.")] == [
+        "tova"
+    ]
     before, after = _fought()
     before.fight = None
     for state, status in ((before, "accepted"), (after, "done")):
         state.add(Entity("job_1", "job", {"status": status}))
-    done = shared_deltas(before, after, ["pc"], "The mill is safe.")
+    done = shared_deltas(before, before.scene, after, ["pc"], "The mill is safe.")
     assert [d.target for d in done] == ["tova", "ulf"]
 
 
 def test_who_saw_it_and_left_or_stayed_behind_keeps_it_too() -> None:
     before, after = _fought()
     after.scene = Scene("mill", ["pc"])  # the heroes moved on when the fight was over
-    (won,) = shared_deltas(before, after, ["pc"], "You beat Ulf.")
+    (won,) = shared_deltas(before, before.scene, after, ["pc"], "You beat Ulf.")
     assert (won.target, won.value[0]["place"]) == ("tova", "dock")
     # A job may be done on arrival, so those left behind did not see it.
     before.fight = None
     for state, status in ((before, "accepted"), (after, "done")):
         state.add(Entity("job_1", "job", {"status": status}))
-    assert shared_deltas(before, after, ["pc"], "The mill is safe.") == []
+    assert shared_deltas(before, before.scene, after, ["pc"], "The mill is safe.") == []
     after.scene = Scene("dock", ["pc"])  # done where they all were, and Tova walked off
-    done = shared_deltas(before, after, ["pc"], "The dock is safe.")
+    done = shared_deltas(before, before.scene, after, ["pc"], "The dock is safe.")
     assert [d.target for d in done] == ["tova", "ulf"]
+    # Who came in before it was told saw it as well, but no fight that was over by then.
+    here, elsewhere = Scene("dock", ["pc", "tova"]), Scene("mill", ["pc", "tova"])
+    before.scene = Scene("dock", ["pc"])
+    came = shared_deltas(before, here, after, ["pc"], "The dock is safe.")
+    assert [d.target for d in came] == ["tova"]
+    before.fight, after.scene = {"foes": ["ulf"]}, elsewhere
+    assert shared_deltas(before, elsewhere, after, ["pc"], "You beat Ulf.") == []
 
 
-def test_a_whole_turn_keeps_what_they_went_through() -> None:
+@pytest.mark.parametrize("arrives", [False, True])
+def test_a_whole_turn_keeps_what_they_went_through(arrives: bool) -> None:
     ruleset = registry.load("d20_dr", Path(__file__).parents[1] / "playtests/rules/d20_dr-sample")
-    state = GameState(scene=Scene(None, ["pc", "tova", "ulf"]))
+    state = GameState(scene=Scene(None, ["pc", "ulf"] if arrives else ["pc", "tova", "ulf"]))
     for eid, name in (("pc", "Ash"), ("tova", "Tova"), ("ulf", "Ulf")):
         sheet = {k: v for k, v in ruleset.new_character({"name": name}).items() if k != "kind"}
         state.add(Entity(eid, "character", {**sheet, "knows_player": {"how": "met"}}))
@@ -258,7 +270,8 @@ def test_a_whole_turn_keeps_what_they_went_through() -> None:
         "deaths": [{"id": "ulf", "cause": "a fever"}],
         "happened": "Ulf died of his fever while you and Tova sat with him.",
     }
-    replies = ('{"kind":"freeform"}', "Ulf breathes out, and is still.", json.dumps(report))
+    intent = {"kind": "freeform", **({"arrivals": [{"id": "tova"}]} if arrives else {})}
+    replies = (json.dumps(intent), "Ulf breathes out, and is still.", json.dumps(report))
     providers = Providers(*(FakeProvider([Completion(t, Usage(0, 0, 0.0))]) for t in replies))
     with MemoryStore(":memory:") as memory:
         pipeline = TurnPipeline(ruleset, providers, memory, TurnPrompts.load(), "pc")

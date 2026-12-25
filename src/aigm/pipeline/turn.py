@@ -2898,6 +2898,7 @@ class TurnPipeline:
         )
         narration = self._call("narrator", narrator_messages, calls).text
         told = set(new_state.entities)  # everyone code had made when the turn was told
+        told_scene = replace(new_state.scene, present=list(new_state.scene.present))
 
         # 6. Extract new facts; each must validate and apply or it is dropped. The extractor
         # sees full records only for the scene and what memory search finds (D-032).
@@ -3361,7 +3362,7 @@ class TurnPipeline:
 
         # What those who were there went through with the heroes, if it was big (D-375).
         lived = shared_deltas(
-            *(start, new_state, pcs, fact_in(output, extracted)),
+            *(start, told_scene, new_state, pcs, fact_in(output, extracted)),
             (*presses, resolution, *parts),
         )
         new_state = _apply_scene(self.ruleset, new_state, lived, turn, extracted, dropped)

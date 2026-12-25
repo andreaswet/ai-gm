@@ -506,6 +506,11 @@ def test_a_fight_stands_in_its_finished_place(real_page: object) -> None:
     _open(page, "d20-place")
     red, green, blue = _colour(page, (720, 640))  # below the board, where nothing is marked
     assert red > 1.2 * green and blue > 1.2 * green  # the slab is violet
+    flame = _find(page, "C2", start=(410, 386))
+    page.mouse.move(720, 640)  # the square pointed at is marked
+    page.wait_for_timeout(500)
+    red, green, blue = _colour(page, flame)
+    assert red > green > 1.2 * blue  # a flame at dusk
     page.mouse.click(*_find(page, "C1"))
     page.wait_for_function("document.querySelector('#f3-said').textContent.includes('on C1')")
     _shot(page, "desktop", "fight3d-real-place")

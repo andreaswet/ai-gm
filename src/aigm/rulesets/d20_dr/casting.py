@@ -442,8 +442,11 @@ def cast(
     rows: list[list[str]] = []
     strike = fight.test(pack, changes, eid, "spirit", dr, dice, rows, over)
     if helper is not None and not strike.hit:  # the other caster's test can carry it
-        strike = fight.test(pack, changes, helper, "spirit", dr, dice, rows, over)
-        if strike.hit:  # their cast is spent; a failure locks the ritual for them too
+        # What a leader's words add is the caster's own to spend, on the caster's own roll.
+        alone = replace(over, inspired=False) if over is not None else None
+        second = fight.test(pack, changes, helper, "spirit", dr, dice, rows, alone)
+        if second.hit:  # their cast is spent; a failure locks the ritual for them too
+            strike = second
             changes.set(helper, "casts", {**theirs, "left": int(theirs["left"]) - 1})
         else:
             changes.set(helper, "casts", theirs)

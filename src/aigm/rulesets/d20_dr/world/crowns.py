@@ -34,8 +34,12 @@ from aigm.core.standing import (
     nations,
     price,
 )
-from aigm.llm import load_fragment
-from aigm.pipeline.captains import (
+from aigm.pipeline.deaths import dead
+from aigm.pipeline.extraction import HOME
+from aigm.pipeline.relations import relationship, start
+from aigm.ruleset import JSON, StateDelta
+from aigm.rulesets.d20_dr.prompts import load_fragment
+from aigm.rulesets.d20_dr.world.captains import (
     CAPTAIN,
     at_hand,
     captains,
@@ -44,10 +48,6 @@ from aigm.pipeline.captains import (
     news_delta,
     person_deltas,
 )
-from aigm.pipeline.deaths import dead
-from aigm.pipeline.extraction import HOME
-from aigm.pipeline.relations import relationship, start
-from aigm.ruleset import JSON, StateDelta
 
 CROWN = "crown"
 """The intent's field, and a development's."""

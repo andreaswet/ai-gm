@@ -12,6 +12,9 @@ The first standalone `---` line divides the Markdown into system instructions
 and the user message. Use `$slot` for substitutions in the user message and
 `$$` for a literal dollar sign in the user message.
 
+A game keeps the prompts that only it uses beside its code, such as
+`src/aigm/rulesets/d20_dr/prompts/` (D-383).
+
 Only the version each role loads is kept; git has the history of earlier ones
 (D-034). Add a new version instead of editing a prompt in place (D-009).
 

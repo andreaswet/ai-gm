@@ -14,7 +14,8 @@ from aigm.core import GameState
 from aigm.core.delta import apply_recorded_delta
 from aigm.core.state import IN_SIGHT_OF
 from aigm.pipeline import deeds
-from aigm.pipeline.captains import (
+from aigm.ruleset import JSON, CaptainShips, Coming, Ruleset, StateDelta
+from aigm.rulesets.d20_dr.world.captains import (
     CAPTAIN,
     CREW,
     ENTRANCES,
@@ -26,8 +27,7 @@ from aigm.pipeline.captains import (
     lived,
     record_of,
 )
-from aigm.pipeline.developments import AT_SEA, FIGHT, come_deltas, stale
-from aigm.ruleset import JSON, CaptainShips, Coming, Ruleset, StateDelta
+from aigm.rulesets.d20_dr.world.developments import AT_SEA, FIGHT, come_deltas, stale
 
 
 def waiting(

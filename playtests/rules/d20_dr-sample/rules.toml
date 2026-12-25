@@ -305,10 +305,17 @@ text = "Luck is with them: easier to strike in melee, harder to defend."
 melee_dr = -2
 hard_to_hit = -2
 fight_only = true
+[conditions."mortally ill"]
+text = "Only a cure in time saves them."
+kills = true
 [conditions.steady]
 text = "Fear sharpened into focus: attacks are 2 easier to land. Ends with the fight."
 attack_dr = -2
 fight_only = true
+
+[weapons."Rat bite"]
+damage = "d2"
+on_hit = { one_in = 6, condition = "mortally ill", rounds = "d4" }
 
 [weapons."Sleep darts"]
 damage = "d4"
@@ -769,6 +776,27 @@ bayonet = { damage = "d4", again = "d6" }
 text = "Makes a meal of anything."
 most = 2
 powers = ["Eat smoked fish", "Smoke the meat"]
+
+# Bodies unlike others (D-367).
+[features."hard living"]
+text = "Weathered by years in the wild: tougher, and never ill or poisoned."
+gain = { toughness = 1, hp = "d4" }
+immune = ["poisoned", "mortally ill"]
+about = { subjects = ["living off the land"], dr = 0, again = -4 }
+most = 2
+
+[features."tortoise back"]
+text = "A shell under the shirt."
+soak = "d2"
+
+[features."night legs"]
+text = "Quick in the dark, and poorly in the sun."
+night_pace = 40
+about = { subjects = ["bearing direct sunlight"], dr = 2 }
+
+[features."angry ghosts"]
+text = "The dead look after their own."
+avenged = "The dead close in on the killer."
 
 [features."gun belt"]
 text = "Draws one cannon after another."

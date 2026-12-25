@@ -10,6 +10,7 @@ off each hit, except against guns; a hat takes its soak off after that.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass, field, replace
 
 from aigm.dice import Dice
@@ -130,11 +131,11 @@ def soak(pack: RulesPack, changes: Changes, eid: str, dice: Dice, pierce: int = 
     char = changes[eid]
     worn = max(tier(char), features.armor(pack.features, char))
     worn += boost(pack, char, changes.clock, "armor") - pierce
-    sides = ARMOR_DIE[min(max(worn, 0), max(ARMOR_DIE))]
-    if not sides:
-        return 0
-    (rolled,) = dice.roll(1, sides, label=f"{changes.name(eid)} armor")
-    return rolled
+    sides, name = ARMOR_DIE[min(max(worn, 0), max(ARMOR_DIE))], changes.name(eid)
+    off = dice.roll(1, sides, label=f"{name} armor")[0] if sides else 0
+    for skill, spec in features.soaks(pack.features, char):
+        off += max(0, sheet.roll(dice, spec, f"{name} {skill}"))
+    return off
 
 
 def dr_for(
@@ -291,6 +292,46 @@ def suffer(pack: RulesPack, changes: Changes, eid: str, dice: Dice, *, pc: bool)
                 "slip": True,
             }
         )
+
+
+def _dies(
+    changes: Changes, eid: str, cause: str, told: str, good: bool, outcome: str = "Dies"
+) -> None:
+    """A card for a death, or one that is near, that no roll on the screen explains (D-367)."""
+    card = {"title": f"{changes.name(eid)} · {cause}", "outcome": outcome, "good": good}
+    changes.cards.append({**card, "notes": [told], "slip": True})
+
+
+def perish(
+    pack: RulesPack,
+    changes: Changes,
+    who: Collection[str],
+    later: int = 0,
+    heroes: Collection[str] | None = None,
+) -> None:
+    """Those whose deadly condition has run its rounds die (D-367); ``later`` looks that many
+    rounds ahead, for a round about to end. With the ``heroes`` named, each death has a card."""
+    for eid in who:
+        timed = changes[eid].get("effects") if eid in changes else None
+        if not isinstance(timed, dict) or sheet.is_dead(changes[eid]):
+            continue
+        for name, until in timed.items():
+            rule = pack.gear.conditions.get(name)
+            if rule is None or not rule.kills or type(until) is not int:
+                continue
+            if changes.clock + later >= until:
+                slay(changes, eid)
+                sheet.lift_condition(changes, eid, name)
+                changes.notes.append(f"{changes.name(eid)} was {name} and dies.")
+                if heroes is not None:
+                    _dies(changes, eid, name, "No cure came in time.", eid not in heroes)
+                break
+
+
+def slay(changes: Changes, eid: str) -> None:
+    """Dead at once, whatever HP are left."""
+    changes.set(eid, "hp", 0)
+    sheet.kill(changes, eid)
 
 
 def held(pack: RulesPack, char: JSON, clock: int) -> str | None:
@@ -610,6 +651,19 @@ def befall(
     if sheet.is_dead(char):
         return False
     name = changes.name(eid)
+    rule = pack.gear.conditions.get(hit.condition)
+    deadly = rule is not None and rule.kills
+    if deadly and hit.condition in effects.active(char, changes.clock):
+        return False  # no second bite puts it off
+    if hit.one_in > 1:
+        label = f"{name}: {hit.condition or 'more'} on a 1 in {hit.one_in}"
+        if dice.roll(1, hit.one_in, label=label)[0] > 1:
+            return False
+    if hit.condition and features.immune(pack.features, char, hit.condition):
+        changes.notes.append(f"{name} can't be {hit.condition}.")
+        if hit.damage is None:
+            return False
+        hit = replace(hit, condition="")
     if hit.ability:
         modifier = sheet.ability(char, hit.ability, changes.clock) if pc else 0
         # A player character's own penalties (bleeding, conditions, armor) count here too.
@@ -623,7 +677,10 @@ def befall(
         changes.notes.append(f"{name}: {hit.text}")
     if hit.condition:
         did = hit.rounds is not None or hit.condition not in (char.get("conditions") or ())
-        give_condition(changes, eid, hit.condition, hit.rounds, dice)
+        lasts = "and dies in" if deadly else "for"
+        left = give_condition(changes, eid, hit.condition, hit.rounds, dice, lasts)
+        if deadly and left and rule is not None:
+            _dies(changes, eid, rule.name, rule.text, not pc, f"Dies in {left}")
     if hit.damage is not None:
         extra = max(0, sheet.roll(dice, hit.damage, f"{name} extra damage"))
         sheet.take_damage(changes, eid, extra, dice, pack, pc=pc, spec=hit.damage)
@@ -664,20 +721,23 @@ def give_condition(
     condition: str,
     rounds: Roll | None,
     dice: Dice,
-) -> None:
-    """Give a lasting condition, or a timed one for some rounds."""
+    lasts: str = "for",
+) -> str:
+    """Give a lasting condition, or a timed one for some rounds. Returns how long, if timed."""
     name = changes.name(eid)
     if rounds is None:
         held = [c for c in changes[eid].get("conditions") or () if c != condition]
         changes.set(eid, "conditions", [*held, condition])
         changes.notes.append(f"{name} is {condition}.")
-        return
+        return ""
     count = max(1, sheet.roll(dice, rounds, f"{name} {condition} rounds"))
     timed = dict(changes[eid].get("effects") or {})
     late = 1 if eid in changes.acted else 0
     timed[condition] = max(changes.clock + count + late, timed.get(condition, 0))
     changes.set(eid, "effects", timed)
-    changes.notes.append(f"{name} is {condition} for {count} round{'s' * (count > 1)}.")
+    long = f"{count} round{'s' * (count > 1)}"
+    changes.notes.append(f"{name} is {condition} {lasts} {long}.")
+    return long
 
 
 def _fire(changes: Changes, eid: str, weapon: Weapon, pack: RulesPack) -> None:
@@ -832,6 +892,11 @@ def defend(
     if attack.on_hit is not None and not ignored:  # a hat that takes the blow takes it all
         if befall(pack, changes, defender, attack.on_hit, dice, pc=pc):
             row["effect"] = True
+    ghost = features.avenged(pack.features, changes[defender])
+    if ghost and sheet.is_dead(changes[defender]) and not sheet.is_dead(changes[foe]):
+        slay(changes, foe)
+        changes.notes.append(f"{name}'s {ghost.name}: {ghost.avenged} {changes.name(foe)} dies.")
+        _dies(changes, foe, f"{name}'s {ghost.name}", ghost.avenged, True)
     return row, strike
 
 

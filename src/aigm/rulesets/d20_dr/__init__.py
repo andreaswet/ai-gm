@@ -1120,6 +1120,7 @@ class D20DR:
             return Resolution(False, f"{who} is in a sea fight: give the ship's turn (D-124)")
         self._watch(state, changes, action.actor)
         sheet.bleed_out(changes)
+        fight.perish(self.pack, changes, changes.ids())
         reason = self._cannot_act(action.actor, changes)
         if action.kind == "rest" and not sheet.is_dead(changes[action.actor]):
             reason = None  # time passes for those out cold, so they can wake
@@ -1503,7 +1504,14 @@ class D20DR:
                 return self._stands(changes, eid)
             return self._standing(changes, eid)
 
-        return Ground(move, fight_now, party, up)
+        pace = {}
+        if sheet.is_night(changes.clock):
+            pace = {
+                e: features.night_pace(self.pack.features, changes[e])
+                for e in party
+                if e in changes
+            }
+        return Ground(move, fight_now, party, up, pace)
 
     def steps_left(self, changes: Changes, ground: Ground, eid: str) -> int:
         """Squares ``eid`` can still walk this round: none while a condition holds them."""
@@ -2938,6 +2946,9 @@ class D20DR:
         if ground is not None:
             fight_now = ground.into(fight_now)
         if phase == "after" and fight_now:
+            if not going:  # the round is over
+                near = (state.get("scene") or {}).get("present") or ()
+                fight.perish(self.pack, changes, near, later=1, heroes=_heroes(state))
             standing = [f for f in foes if self._standing(changes, f.id)]
             if not going and fight_now["first"] != "foes":  # their next turn
                 self._party_suffers(changes, state, here, foes, dice, later=1)
@@ -3780,6 +3791,7 @@ class D20DR:
         if lead is not None:
             self._watch(state, changes, lead)
         sheet.bleed_out(changes)
+        fight.perish(self.pack, changes, changes.ids())
         defeat.freed(changes, state, _heroes(state))
         present = (state.get("scene") or {}).get("present") or []
         casting.dismiss(changes, _party(state), list(present))

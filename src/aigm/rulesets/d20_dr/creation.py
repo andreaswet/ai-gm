@@ -35,6 +35,7 @@ class's own numbers are used. Rows may roll a further ``table`` as usual.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -435,7 +436,9 @@ def apply(c: Creation, pack: Any, draft: JSON, step: str, choice: str, dice: Dic
             raise CreationError("Roll the abilities first.")
         if draft.get("kit"):
             raise CreationError("The gear is already rolled.")
-        draft["kit"] = _kit(c, pack, klass, draft["abilities"], dice, _calling_rows(c, draft))
+        kit = _kit(c, pack, klass, draft["abilities"], dice, _calling_rows(c, draft))
+        draft["abilities"] = kit.pop("abilities", draft["abilities"])
+        draft["kit"] = kit
         return draft
     if step.startswith("trait:") and step[6:] in c.traits:
         table = c.tables[step[6:]]
@@ -590,12 +593,22 @@ def _kit(
             kit["spells"][spell] = 1
             kit["lines"].append(f"Spell: {spell}")
     _magic_finds(pack, kit, dice)
+    known = [pack.features[f] for f in dict.fromkeys(kit["features"]) if f in pack.features]
+    raised = Counter[str]()
+    for feature in known:
+        raised.update(feature.gain)
+    if raised:  # what a feature adds counts from the start (D-367)
+        low, high = pack.ability_range
+        abilities = {a: max(low, min(high, n + raised[a])) for a, n in abilities.items()}
+        kit["abilities"] = abilities
+        kit["lines"] += [f"{pack.abilities[a].name} now {abilities[a]:+d}" for a in raised]
     weapon = pack.gear.weapons.get(kit.get("weapon", ""))
     if weapon is not None and weapon.gun and pack.gear.shot:
         shot = max(0, c.shot + abilities.get("presence", 0))
         kit["items"][pack.gear.shot] = kit["items"].get(pack.gear.shot, 0) + shot
         kit["lines"].append(f"{shot} {pack.gear.shot}")
     hp = abilities.get("toughness", 0) + _count(dice, klass.hp, "HP")
+    hp += sum(_count(dice, f.gain_hp, f"{f.name} HP") for f in known if f.gain_hp)
     kit["hp"] = max(1, hp)
     (luck,) = dice.roll(1, klass.luck_die, label="luck")
     kit["luck"] = luck

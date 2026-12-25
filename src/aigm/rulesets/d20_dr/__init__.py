@@ -2302,17 +2302,20 @@ class D20DR:
         return self._daily_result(ok, summary, changes, strike, name)
 
     def _touch(self, action: Action, state: JSON, changes: Changes) -> None:
-        """On a board, walk to the one a power that needs a touch is for."""
+        """On a board, walk to the one a power that needs a touch is for, if it can be used."""
         name = casting.find(
             self.pack.magic.powers if self.pack.magic else {}, action.params.get("power")
         )
         ground = self.ground(changes, state.get("fight"), panel.party_here(state, action.actor))
         if name is None or ground is None or not self.pack.magic.powers[name].close:
             return
+        if casting.why_not(self.pack, changes[action.actor], name, changes.clock):
+            return
         for target in action.params.get("targets") or ():
             if target != action.actor and target in ground.at:
                 self._get_at(changes, ground, action.actor, target, None, touch=True)
         self._see(changes, ground)
+        changes.deltas.append(StateDelta("set", "@fight", "", ground.into(state["fight"])))
 
     def _daily_result(
         self,

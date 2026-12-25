@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 from test_d20_dr_bouts import _attack, _do, _state, rs  # noqa: F401
-from test_d20_dr_ground import Script
+from test_d20_dr_ground import Script, _apply
 from test_d20_dr_ground import _state as _field
 
 from aigm.dice import Dice
@@ -188,6 +188,11 @@ def test_on_a_board_a_breath_needs_someone_close(rs):  # noqa: F811
     action = rs.press("pc", "power:Breathe on them", "foe", state)
     done = rs.resolve(action, state, Script())
     assert "Hero closes in on Thug." in done.details["notes"]
+    state = _apply(state, done)
+    assert state["fight"]["moved"]["pc"] == 1 and state["fight"]["board"]["at"]["pc"] != [0, 0]
+    state["fight"]["board"]["at"]["pc"] = [0, 0]
+    late = rs.resolve(action, state, Script())  # used this hour, so nobody walks for it
+    assert not late.success and not late.details["notes"][0].startswith("Hero closes in")
 
 
 def test_a_blade_on_the_gun_strikes_while_they_reload(rs):  # noqa: F811

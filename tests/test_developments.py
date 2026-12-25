@@ -222,6 +222,14 @@ def test_an_old_wrong_is_settled_once_and_known_even_when_the_deed_is_long_gone(
     back = _row(who="cat", others=["ann"], because=["d2"], settles=["d2"], days_ago=0)
     state, bad = _told(state, back, day=NOW + 3)
     assert not bad and light(state)["cat"]["remembers"][0]["repaid"] is True
+    again, bad = _told(state, back, day=NOW + 6)
+    assert "settled already" in bad[0]
+    assert light(again) == light(state) and captains(again) == captains(state)
+    # A friend may act on it, but the score isn't theirs to settle.
+    friend = {**back, "who": "dee"}
+    known = _told(_state(), _row())[0]
+    assert "was not done to dee" in _told(known, friend, day=NOW + 9)[1][0]
+    assert not _told(known, {**friend, "settles": []}, day=NOW + 9)[1]
 
 
 def test_one_death_in_a_few_days_and_the_dead_do_nothing_more() -> None:

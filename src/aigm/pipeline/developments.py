@@ -600,12 +600,15 @@ class _World:
                 _need(own or knows_of(by_id[ref], who, when), f"{who} can't know of {ref}")
         for ref in _ids(row, "settles"):
             _need(ref in because, "a deed that is settled must be one it grows out of")
-            _need(ref not in self.paid_back, f"{ref} is settled already")
             if ref in self.of_player:
+                _need(ref not in self.paid_back, f"{ref} is settled already")
                 self.paid_back.add(ref)
-            for memory in self.all[who].get("remembers", []):
-                if memory.get("deed") == ref:
-                    memory["repaid"] = True
+                continue
+            mine = [m for m in self.all[who].get("remembers", []) if m.get("deed") == ref]
+            _need(mine, f"{ref} was not done to {who}, who can't settle it")
+            _need(not any(m.get("repaid") for m in mine), f"{ref} is settled already")
+            for memory in mine:
+                memory["repaid"] = True
 
     def changes(self, row: JSON, cast: Sequence[str], what: str, days: int) -> None:
         rows = row.get("changes") or []

@@ -15,7 +15,7 @@ How to choose:
 - Judge the moment. How the heroes are doing is listed below. After losses or hard days, give them room: something small, kind or odd. After a long calm, let something prepared come due. Look at who has waited longest and what is ready. Holding back is a choice too: some people never come back, and some things stay unresolved.
 
 What is true:
-- A captain knows only what is listed as known to them or known to all, and what they saw. When somebody acts on an earlier deed, list its ID in `because`. When it is now paid back, list it in `settles` too. Code refuses a captain who acts on what they can't know.
+- A captain knows only what is listed as known to them or known to all, and what they saw. When somebody acts on an earlier deed, list its ID in `because`. When the one it was done to has now paid it back, list it in `settles` too. That happens once. Code refuses a captain who acts on what they can't know.
 - Never decide what the heroes do, own or suffer, and never tell of a meeting with them. A captain may prepare something against them or for them, as an `aim`.
 - `what`: what happened and how it ended, as one or two plain sentences with the captains' names. `why`: the reason in the captain's own heart. `days_ago`: when it ended.
 - `toward`: whether it was good or bad for `others`. They will remember it.

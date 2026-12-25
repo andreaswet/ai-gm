@@ -27,6 +27,7 @@ from aigm.rulesets.d20_dr import (
     captain,
     captives,
     effects,
+    features,
     fight,
     hands,
     port,
@@ -41,6 +42,8 @@ if TYPE_CHECKING:
     from aigm.rulesets.d20_dr import D20DR
 
 Options = tuple[tuple[str, str], ...]
+
+NO_RUN_UP = "Too close for a run-up."
 
 
 def luck_bar(char: JSON) -> tuple[Bar, ...]:
@@ -182,6 +185,20 @@ def buttons(
             why = "" if at else f"No foe within {far} {UNIT} and in sight."
             label = f"Throw the {weapon.name}"
             out.append(Button("attack_thrown", label, not why, why, at or up, group="attack"))
+        leaps = features.leap(rules.pack.features, char) and not (weapon and weapon.ranged)
+        if leaps:
+            near = None if ground is None else fight.hand_feet(rules.pack, ground.move, char)
+            at = tuple(
+                f
+                for f in (targets if not reason else ())
+                if ground is None
+                or ground.moved.get(actor)
+                or not ground.in_range(actor, f[0], near)
+            )
+            why = "" if at else reason or NO_RUN_UP
+            out.append(
+                Button("attack_leap", "Leap at them", not why, why, at or up, group="attack")
+            )
         if ground is not None:  # code knows who is close, so one attack button is enough
             out.extend(_move_buttons(rules, ground, actor, state, up))
         elif weapon is not None and weapon.close is not None and not unloaded:
@@ -313,10 +330,12 @@ def press(rules: D20DR, actor: str, button: str, option: str | None, state: JSON
         button, _, target = str(option).partition(":")
         option = target or None
     foes = tuple(Foe(eid) for eid in foes_up(rules, state)) if state.get("fight") else ()
-    if button in ("attack", "attack_close", "attack_thrown"):
+    if button in ("attack", "attack_close", "attack_thrown", "attack_leap"):
         params: JSON = {"target": option, "close": button == "attack_close"}
         if button == "attack_thrown":
             params["thrown"] = True
+        if button == "attack_leap":
+            params["leap"] = True
         return Action("attack", actor, params, foes)
     if button == WALK_TO:
         return Action("move", actor, {"to": option or ""}, foes)

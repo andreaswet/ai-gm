@@ -3,7 +3,10 @@ features, traits and the figures :meth:`D20DR.sheet_facts` works out."""
 
 from __future__ import annotations
 
+from collections import Counter
+
 from aigm.ruleset import JSON, SheetBox, SheetRow, SheetSection, SheetView
+from aigm.rulesets.d20_dr import features as known_features
 from aigm.rulesets.d20_dr.pack import ABILITIES, RulesPack
 
 TERMS = {
@@ -39,8 +42,14 @@ def view(pack: RulesPack, character: JSON, facts: tuple[tuple[str, str], ...]) -
     klass = pack.creation.classes.get(str(character.get("class", "")))
     texts = character.get("feature_text")
     texts = texts if isinstance(texts, dict) else {}
+    held = Counter(_strings(character.get("features")))
     features = tuple(
-        SheetRow(f, note=str(texts.get(f, ""))) for f in _strings(character.get("features"))
+        SheetRow(
+            f"{f} ×{times}" if times > 1 else f,
+            note=f"{texts.get(f, '')}{f' Now: {more}.' if more else ''}".strip(),
+        )
+        for f, times in held.items()
+        for more in [known_features.now(pack.features, character, f)]
     )
     traits = tuple(
         SheetRow(t["text"])

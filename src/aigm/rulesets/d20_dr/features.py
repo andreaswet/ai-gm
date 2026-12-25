@@ -20,7 +20,21 @@ A feature's words are the pack's; code only reads what it changes. ``[features.<
   test and no daily cast spent; if it is still unused at the next dawn they lose these
   dice of HP.
 - ``surprise``: ``{dr, damage}`` for an attack on a foe who hasn't noticed them as a fight
-  begins (D-357): a DR shift and dice of extra damage. Taking it again adds nothing yet.
+  begins (D-357): a DR shift and dice of extra damage.
+- ``about``: ``{subjects, dr, again}``: a DR shift to tests about these things, such as
+  traps, and what each further time the feature is taken adds to it.
+- ``ambush``: ``{ability, dr, again}``: before an attack on a foe who hasn't noticed them, a
+  test that makes it a sure critical hit; failed, they attack as usual.
+- ``leap``: ``{ability, dr, damage, again}``: an attack out of a leap, which rolls this
+  ability against this DR in place of the weapon's and adds the damage.
+- ``luck_back``: ``{card, again, jokers}``: each point of luck spent draws a card, and one
+  this high gives it back. A joker rolls a d20 on ``jokers``, rows of ``{to}`` with ``add``
+  or ``set`` for the luck, or ``dies``, and a ``text``.
+- ``brew``: ``{item, servings, ability, dr, damage}``: servings brewed at each dawn; while
+  one is left, a melee hit uses it, and the one hit tests or loses this HP too.
+- ``cards``: ``{black, red}``: taken again, the feature draws a card. Each black one adds
+  ``black`` to the DR of its surprise or brew, each red one takes the next dice from ``red``
+  for its damage, and a joker does both (D-365).
 - ``dries_out``: they die after 1 + Toughness days (at least 1) without using a power
   that ``soaks``.
 - ``crit_from``: the lowest d20 that is a critical hit, attacking or defending.
@@ -44,10 +58,11 @@ A character's ``features`` list names them; a name listed twice counts twice.
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from aigm.ruleset import JSON
+from aigm.rulesets.d20_dr import cards
 from aigm.rulesets.d20_dr.bouts import Bout
 from aigm.rulesets.d20_dr.effects import ABILITY_IDS, Condition
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
@@ -107,6 +122,61 @@ class Feature:
     morale: int = 0
     attacks: int = 0
     follow_up: bool = False
+    about: About | None = None
+    ambush: Knack | None = None
+    leap: Knack | None = None
+    luck_back: LuckBack | None = None
+    brew: Brew | None = None
+    black: int = 0
+    red: tuple[Roll, ...] = ()
+
+    @property
+    def draws(self) -> bool:
+        """Taken again, it draws a card."""
+        return bool(self.black or self.red)
+
+
+@dataclass(frozen=True)
+class About:
+    subjects: tuple[str, ...]
+    dr: int
+    again: int = 0
+
+
+@dataclass(frozen=True)
+class Knack:
+    """A test that goes with an attack. ``again`` is what each further time the feature is
+    taken adds: to the DR of an ambush, to the damage of a leap."""
+
+    ability: str
+    dr: int
+    damage: int = 0
+    again: int = 0
+
+
+@dataclass(frozen=True)
+class Joker:
+    to: int
+    text: str
+    add: int = 0
+    set: int | None = None
+    dies: bool = False
+
+
+@dataclass(frozen=True)
+class LuckBack:
+    card: int
+    again: int
+    jokers: tuple[Joker, ...]
+
+
+@dataclass(frozen=True)
+class Brew:
+    item: str
+    servings: Roll
+    ability: str
+    dr: int
+    damage: Roll
 
 
 @dataclass(frozen=True)
@@ -129,6 +199,43 @@ def _fight_start(row: object, where: str, conditions: dict[str, Condition]) -> F
     if unknown:
         raise ValueError(f"{where}.fight_start: unknown condition {unknown}")
     return FightStart(row["ability"], dr, str(fail), str(passed))
+
+
+def _part(row: JSON, where: str, key: str, numbers: tuple[str, ...], ability: bool) -> JSON:
+    """The table ``key`` of a feature with its whole numbers read, or an empty one."""
+    part = row.get(key, {})
+    if not isinstance(part, dict) or any(type(part.get(n, 0)) is not int for n in numbers):
+        raise ValueError(f"{where}.{key}: {', '.join(numbers)} are whole numbers")
+    if part and ability and (part.get("ability") not in ABILITY_IDS or not part.get("dr")):
+        raise ValueError(f"{where}.{key} needs an ability and a dr")
+    return {**part, **{n: part.get(n, 0) for n in numbers}} if part else {}
+
+
+def _skills(row: JSON, where: str) -> JSON:
+    """The skills that need more than a number (D-365)."""
+    out: JSON = {}
+    if about := _part(row, where, "about", ("dr", "again"), False):
+        out["about"] = About(
+            tuple(str(s) for s in about.get("subjects", ())), about["dr"], about["again"]
+        )
+    for key in ("ambush", "leap"):
+        if knack := _part(row, where, key, ("dr", "damage", "again"), True):
+            out[key] = Knack(knack["ability"], knack["dr"], knack["damage"], knack["again"])
+    if back := _part(row, where, "luck_back", ("card", "again"), False):
+        jokers = tuple(
+            Joker(j["to"], str(j["text"]), j.get("add", 0), j.get("set"), j.get("dies") is True)
+            for j in back.get("jokers", ())
+        )
+        if not jokers or jokers[-1].to != 20:
+            raise ValueError(f"{where}.luck_back.jokers must cover a d20")
+        out["luck_back"] = LuckBack(back["card"], back["again"], jokers)
+    if brew := _part(row, where, "brew", ("dr",), True):
+        servings, damage = (roll_of(brew[k], f"{where}.brew.{k}") for k in ("servings", "damage"))
+        out["brew"] = Brew(str(brew["item"]), servings, brew["ability"], brew["dr"], damage)
+    if deck := _part(row, where, "cards", ("black",), False):
+        out["black"] = deck["black"]
+        out["red"] = tuple(roll_of(d, f"{where}.cards.red") for d in deck.get("red", ()))
+    return out
 
 
 def read(
@@ -179,6 +286,7 @@ def read(
             unseen.get("dr", 0),
             roll_of(unseen["damage"], f"{where}.surprise.damage") if "damage" in unseen else None,
             follow_up=row.get("follow_up") is True,
+            **_skills(row, where),
             **plain,
             **dice,
         )
@@ -211,10 +319,95 @@ def damage_bonus(known: dict[str, Feature], char: JSON, weapon: str | None) -> i
     return sum(f.damage * t for f, t in held(known, char) if _fits(f, weapon))
 
 
-def by_surprise(known: dict[str, Feature], char: JSON, weapon: str | None) -> list[Feature]:
-    """The features that help an attack on a foe who hasn't noticed the character."""
+def _dealt(feature: Feature, char: JSON, dr: int, damage: Roll | None) -> tuple[int, Roll | None]:
+    """A DR and dice once the cards drawn for the feature have changed them."""
+    black, red = cards.drawn(char, feature.name)
+    better = feature.red[min(red, len(feature.red)) - 1] if red and feature.red else damage
+    return dr + feature.black * black, better
+
+
+def by_surprise(
+    known: dict[str, Feature], char: JSON, weapon: str | None
+) -> list[tuple[str, int, Roll | None]]:
+    """What helps an attack on a foe who hasn't noticed the character: a name, a DR shift and
+    extra damage each."""
     found = [f for f, _ in held(known, char) if f.surprise_dr or f.surprise_damage]
-    return [f for f in found if _fits(f, weapon)]
+    return [
+        (f.name, *_dealt(f, char, f.surprise_dr, f.surprise_damage))
+        for f in found
+        if _fits(f, weapon)
+    ]
+
+
+def about(known: dict[str, Feature], char: JSON, subject: object) -> list[tuple[str, int]]:
+    """The DR shifts to a test on ``subject``."""
+    return [
+        (f.name, f.about.dr + f.about.again * (times - 1))
+        for f, times in held(known, char)
+        if f.about and subject in f.about.subjects
+    ]
+
+
+def subjects(known: dict[str, Feature]) -> list[str]:
+    """Everything a test can be about, for some feature of the pack."""
+    return sorted({s for f in known.values() if f.about for s in f.about.subjects})
+
+
+def ambush(known: dict[str, Feature], char: JSON) -> tuple[str, Knack] | None:
+    for f, times in held(known, char):
+        if f.ambush:
+            return f.name, replace(f.ambush, dr=f.ambush.dr + f.ambush.again * (times - 1))
+    return None
+
+
+def leap(known: dict[str, Feature], char: JSON) -> tuple[str, Knack] | None:
+    for f, times in held(known, char):
+        if f.leap:
+            return f.name, replace(f.leap, damage=f.leap.damage + f.leap.again * (times - 1))
+    return None
+
+
+def luck_back(known: dict[str, Feature], char: JSON) -> tuple[str, LuckBack] | None:
+    for f, times in held(known, char):
+        if f.luck_back:
+            card = f.luck_back.card + f.luck_back.again * (times - 1)
+            return f.name, replace(f.luck_back, card=card)
+    return None
+
+
+def brew(known: dict[str, Feature], char: JSON) -> Brew | None:
+    for f, _ in held(known, char):
+        if f.brew:
+            dr, damage = _dealt(f, char, f.brew.dr, f.brew.damage)
+            return replace(f.brew, dr=dr, damage=damage or f.brew.damage)
+    return None
+
+
+def now(known: dict[str, Feature], char: JSON, name: str) -> str:
+    """What a feature taken more than once gives by now, in a few words for the sheet."""
+    times = next((t for f, t in held(known, char) if f.name == name), 0)
+    if times < 2:
+        return ""
+    f, said = known[name], []
+    if f.surprise_dr or f.surprise_damage:
+        dr, damage = _dealt(f, char, f.surprise_dr, f.surprise_damage)
+        said.append(f"DR {dr:+d}" + (f" and {damage} extra damage" if damage else ""))
+    if f.about:
+        said.append(f"DR {f.about.dr + f.about.again * (times - 1):+d}")
+    if knack := f.ambush and ambush(known, char):
+        said.append(f"DR {knack[1].dr}")
+    if knack := f.leap and leap(known, char):
+        said.append(f"+{knack[1].damage} damage")
+    if back := f.luck_back and luck_back(known, char):
+        said.append(f"a card of {back[1].card} or higher")
+    if made := f.brew and brew(known, char):
+        said.append(f"DR {made.dr} or −{made.damage} HP")
+    said += [f"{word.capitalize()} DR {shift * times:+d}" for word, shift in f.dr.items()]
+    if f.damage:
+        said.append(f"+{f.damage * times} damage")
+    if f.shot_before_damage:
+        said.append(f"DR {f.shot_before:+d} and {f.shot_before_damage} extra damage")
+    return "; ".join(said).replace("-", "−")
 
 
 def reload_actions(known: dict[str, Feature], char: JSON) -> int:

@@ -80,6 +80,7 @@ def test_d20_dr_sheet_shows_signed_abilities_and_its_facts_as_notes() -> None:
 
     class Pack:
         abilities: dict = {}
+        features: dict = {}
 
         class creation:  # noqa: N801
             classes: dict = {}

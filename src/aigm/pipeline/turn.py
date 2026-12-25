@@ -733,6 +733,7 @@ class TurnPrompts:
     voices: str = field(default_factory=lambda: load_fragment("voices", 1))
     """Whose turn it is among the companions, and small moments, one line each (D-274)."""
     repay: str = field(default_factory=lambda: load_fragment("repay", 1))
+    deed_back: str = field(default_factory=lambda: load_fragment("deed_back", 1))
     """Someone present may pay the player back for what they did (D-273)."""
     undone: str = field(default_factory=lambda: load_fragment("undone", 1))
     """A failed roll last turn's story showed as a success, among what was refused (D-272)."""
@@ -2448,7 +2449,7 @@ class TurnPipeline:
         )
         stall_count, move_due = stall_counted(state, calm)
         came_back, return_text = return_deltas(
-            new_state, new_state.pcs(self.player_id), units, dice, quiet
+            new_state, new_state.pcs(self.player_id), units, dice, quiet, self.prompts.deed_back
         )
         new_state = _apply_scene(self.ruleset, new_state, came_back, turn, laid, dropped)
         # A try at a task here, counted and paid by code (D-145).

@@ -16,6 +16,10 @@ global uniform vec4 light_glow;  // what is added to the air towards the sun, an
 global uniform vec3 light_below;  // around the board, seen from above
 global uniform vec4 light_sun;  // the way to the sun or the moon, and how much clouds take of it
 global uniform vec4 light_grade;  // exposure, contrast, richness of colour, richness in the shade
+global uniform sampler2D light_lamps_at : filter_nearest, repeat_disable;  // a column for each lamp: its place and strength, and its colour
+global uniform int light_lamps_count;
+global uniform float light_lamps;  // how bright they are at this hour
+global uniform float light_known;  // of the light worked out beforehand: 0 the day's, 1 the night's
 
 vec3 to_real(vec3 c) {
 	return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
@@ -92,6 +96,38 @@ vec3 dithered(vec3 c, vec2 pixel) {
 	return max(c + grain * (0.0006 + 0.0075 * sqrt(max(c, vec3(0.0)))), vec3(0.0));
 }
 
+/// Lamplight on what moves: it falls off with the distance, but nothing stands in its way.
+vec3 lamp_light(vec3 place) {
+	vec3 all = vec3(0.0);
+	for (int i = 0; i < light_lamps_count; i++) {
+		vec4 lamp = texelFetch(light_lamps_at, ivec2(i, 0), 0);
+		vec3 to = lamp.xyz - place;
+		all += texelFetch(light_lamps_at, ivec2(i, 1), 0).rgb * lamp.w / (dot(to, to) + 0.1);
+	}
+	return all * light_lamps;
+}
+
+/// The way that most of the lamps' light comes from, for the shape and the shine it gives.
+vec3 lamp_way(vec3 place) {
+	vec3 way = vec3(0.0, 0.001, 0.0);
+	for (int i = 0; i < light_lamps_count; i++) {
+		vec4 lamp = texelFetch(light_lamps_at, ivec2(i, 0), 0);
+		vec3 to = lamp.xyz - place;
+		float d = dot(to, to);
+		way += to / sqrt(d) * lamp.w / (d * d + 0.02);
+	}
+	return normalize(way);
+}
+
+/// The shine of a light in a rough surface.
+vec3 _glint(vec3 mirror, float rough, vec3 normal, vec3 way, vec3 to_light) {
+	float a = rough * rough;
+	vec3 between = normalize(way + to_light);
+	float nh = clamp(dot(normal, between), 0.0, 1.0);
+	float d = nh * nh * (a * a - 1.0) + 1.0;
+	return (mirror + (1.0 - mirror) * pow(1.0 - clamp(dot(way, between), 0.0, 1.0), 5.0)) * a * a / (d * d);
+}
+
 struct Surface {
 	vec3 paint;  // its colour, as real light
 	vec3 normal;  // in the world
@@ -105,10 +141,18 @@ struct Surface {
 	vec3 through;  // the light that a leaf or a sail lets through from behind
 };
 
+/// Light that was worked out beforehand, or that only some surfaces get.
+struct Extra {
+	vec4 around;  // from the sky and from everything around; a is how much of it counts
+	vec3 lamps;  // from the lamps
+	vec3 lamp_way;  // where most of that comes from
+	float lets_in;  // how much sun reaches the back of a thin sheet although the sheet stands in its way
+};
+
 /// All the light on a surface, graded. `to_eye` is the way to the camera, `sun` LIGHT_COLOR / PI and
 /// `seen` ATTENUATION.
 /// The shares for skin, strokes and hollows come from the painted characters (D-320).
-vec3 lit(Surface s, vec3 to_eye, vec3 sun, float seen) {
+vec3 lit(Surface s, Extra e, vec3 to_eye, vec3 sun, float seen) {
 	float far = length(to_eye);
 	vec3 way = to_eye / far;
 	vec3 to_sun = light_sun.xyz;
@@ -122,7 +166,9 @@ vec3 lit(Surface s, vec3 to_eye, vec3 sun, float seen) {
 	vec3 direct = clamp((facing + s.stroke * (1.0 - 0.5 * abs(facing)) + reach) / (1.0 + reach), 0.0, 1.0);
 	direct = mix(direct, smoothstep(vec3(0.05), vec3(0.85), direct), 0.35);
 	direct *= clamp(facing + 2.0 * s.open * s.open, 0.0, 1.0);
-	vec3 bright = sun * (direct + s.through * max(-facing, 0.0)) * clear;
+	vec3 bright = sun * direct * clear;
+	bright += sun * s.through * max(-facing, 0.0) * mix(clear, vec3(through_clouds(s.place) * s.open), e.lets_in);
+	bright += e.lamps * (clamp(dot(s.normal, e.lamp_way) * 0.8 + 0.35, 0.0, 1.0) + s.through);
 	// Where light turns into shadow it is warmest.
 	bright += sun * light_glow.rgb * light_glow.a * 4.0 * clear * (1.0 - clear) * max(facing, 0.0);
 
@@ -133,24 +179,21 @@ vec3 lit(Surface s, vec3 to_eye, vec3 sun, float seen) {
 	around += light_glow.rgb * 0.16 * (dot(s.normal, normalize(vec3(to_sun.x, 0.15, to_sun.z))) * 0.5 + 0.5);
 	float o = s.open;
 	around *= max(vec3(o), ((s.paint * 2.0404 - 0.3324) * o + (-4.7951 * s.paint + 0.6417)) * o * o + (2.7552 * s.paint + 0.6903) * o);
+	around = mix(around, e.around.rgb * mix(1.0, o, 0.55), e.around.a);
 	// Paint looks richer, not greyer, where the sun doesn't reach.
 	float grey = dot(s.paint, vec3(0.2126, 0.7152, 0.0722));
 	vec3 paint = max(mix(vec3(grey), s.paint, 1.0 + (light_grade.w - 1.0) * (1.0 - clear.g * direct.g)), vec3(0.0));
 	vec3 c = paint * (1.0 - s.metal) * (bright + around);
 
-	// The shine of the sun, and the sky as the surface mirrors it.
+	// The shine of the sun and the lamps, and the sky as the surface mirrors it.
 	float rough = clamp(s.rough, 0.06, 1.0);
-	float a = rough * rough;
 	vec3 mirror = mix(vec3(0.04), s.paint, s.metal);
-	vec3 between = normalize(way + to_sun);
-	float nh = clamp(dot(s.normal, between), 0.0, 1.0);
 	float nv = max(1.0 - flat_on, 0.001);
 	float nl = max(facing, 0.0);
-	float d = nh * nh * (a * a - 1.0) + 1.0;
 	float k = (rough + 1.0) * (rough + 1.0) / 8.0;
 	float g = 1.0 / (4.0 * (nv * (1.0 - k) + k) * (nl * (1.0 - k) + k));
-	vec3 glint = mirror + (1.0 - mirror) * pow(1.0 - clamp(dot(way, between), 0.0, 1.0), 5.0);
-	c += glint * a * a / (d * d) * g * nl * sun * clear;
+	c += _glint(mirror, rough, s.normal, way, to_sun) * g * nl * sun * clear;
+	c += _glint(mirror, rough, s.normal, way, e.lamp_way) * 0.25 * max(dot(s.normal, e.lamp_way), 0.0) * e.lamps;
 	vec3 back = reflect(-way, s.normal);
 	vec3 seen_there = mix(mix(light_ground * 0.7, air(vec3(back.x, max(back.y, 0.0), back.z)), smoothstep(-0.1 - rough, 0.1 + rough, back.y)), around, rough * 0.6);
 	c += seen_there * o * (mirror + (max(vec3(1.0 - rough), mirror) - mirror) * pow(flat_on, 5.0));

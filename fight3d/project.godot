@@ -59,3 +59,19 @@ light_grade={
 "type": "vec4",
 "value": Vector4(1, 1.1, 1.08, 1.25)
 }
+light_known={
+"type": "float",
+"value": 0.0
+}
+light_lamps={
+"type": "float",
+"value": 0.0
+}
+light_lamps_at={
+"type": "sampler2D",
+"value": ""
+}
+light_lamps_count={
+"type": "int",
+"value": 0
+}

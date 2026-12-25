@@ -504,7 +504,7 @@ def test_a_fight_stands_in_its_finished_place(real_page: object) -> None:
     """The place's own ground is drawn, and the squares lie on it."""
     page = real_page
     _open(page, "d20-place")
-    red, green, blue = _colour(page, _find(page, "D3"))
+    red, green, blue = _colour(page, (720, 640))  # below the board, where nothing is marked
     assert red > 1.2 * green and blue > 1.2 * green  # the slab is violet
     page.mouse.click(*_find(page, "C1"))
     page.wait_for_function("document.querySelector('#f3-said').textContent.includes('on C1')")

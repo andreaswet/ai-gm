@@ -46,6 +46,8 @@ func show_mood(called: String) -> void:
 	_share("light_haze", _with(_real(mood.haze), mood.thickness))
 	_share("light_glow", _with(_real(mood.glow), mood.warm_edge))
 	_share("light_grade", Vector4(mood.exposure, mood.contrast, mood.richness, mood.rich_shade))
+	_share("light_known", mood.known)
+	_share("light_lamps", mood.lamps)
 
 
 ## Spends the shadows' detail on what the camera sees: the nearer it is, the finer they are.

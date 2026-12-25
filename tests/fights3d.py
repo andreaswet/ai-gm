@@ -86,7 +86,7 @@ def finished_place(data: Path, setting: str, place: str) -> Path:
     path = data / fight3d.PLACES / setting / f"{place}.zip"
     path.parent.mkdir(parents=True, exist_ok=True)
     about = {
-        "looks": {"slab": {"tint": "#c030ff"}},
+        "looks": {"slab": {"colour": "#c030ff", "hue": [0, 0, 0], "grime": 0}},
         "boards": {"yard": {"at": [40, -20]}},
     }
     slab = '[gd_resource type="BoxMesh" format=3]\n\n[resource]\nsize = Vector3(200, 6, 200)\n'

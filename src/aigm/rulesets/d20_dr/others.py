@@ -13,11 +13,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from itertools import pairwise
 
-from aigm.core.standing import FLAG, friendly
+from aigm.core.standing import FLAG
 from aigm.core.state import HUNTING, IN_SIGHT_OF, SIGHTED
 from aigm.core.terrain import Point, Terrain, along, bearing, distance
 from aigm.ruleset import JSON, StateDelta
-from aigm.rulesets.d20_dr import ships, yard
+from aigm.rulesets.d20_dr import nations, ships, yard
 from aigm.rulesets.d20_dr.sea import HEADINGS, Sea
 from aigm.rulesets.d20_dr.sheet import DAY, HOUR, Changes
 from aigm.rulesets.d20_dr.ships import ShipType
@@ -66,7 +66,7 @@ class Other:
         unit = (held["unit"][0], held["unit"][1])
         speed = 0 if block.get("sunk") or block.get("broken") else block["speed"]
         mind, flag = held["mind"], changes[eid].get(FLAG)
-        if mind == "hunts" and flag in changes and friendly(changes[flag]):
+        if mind == "hunts" and flag in changes and nations.lets_be(changes[flag]):
             mind = "holds"  # its nation has become a friend since (D-256)
         ship = (eid, changes.name(eid), mind, held["heading"], way, held["since"])
         return cls(*ship, unit, speed, types[block["type"]].wind != "none", block)

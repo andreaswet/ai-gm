@@ -22,7 +22,7 @@ from string import Template
 from aigm.coins import purse, worth
 from aigm.core import CAMPAIGN_TARGET, GameState
 from aigm.core.names import entity_title
-from aigm.core.standing import ADJECTIVE, PORTS, RELATIONSHIP, nations
+from aigm.core.standing import ADJECTIVE, LETTERS, PORTS, RELATIONSHIP, WANTED, kept, nations
 from aigm.dice import BACKGROUND, Dice
 from aigm.llm import load_fragment
 from aigm.pipeline.deaths import dead
@@ -372,6 +372,19 @@ def _hears(state: GameState, here: Collection[str]) -> bool:
     return any("market" in p.attrs for p in state.place_chain(state.scene.location))
 
 
+def papers(state: GameState, eid: str) -> list[str]:
+    """What nations have settled about a captain: a price on their head, a letter of marque."""
+    held, out = nations({e.id: e.attrs for e in state.entities.values()}), []
+    for nid, nation in held.items():
+        name = captains_name(state, nid)
+        if wanted := kept(nation, WANTED).get(eid):
+            out.append(f"{name} pays {wanted['silver']} silver for their head ({wanted['why']})")
+        if letter := kept(nation, LETTERS).get(eid):
+            enemy = captains_name(state, letter["against"])
+            out.append(f"sails under a letter of marque from {name} against {enemy}")
+    return out
+
+
 def seen_as(party: int, captain: JSON) -> str:
     """How a captain takes a party that counts for ``party``."""
     mine = captain_weight(captain)
@@ -433,6 +446,7 @@ def captains_brief(
         facts = [f"is aboard {captain[VESSEL]['id']}, in sight"] if eid in afloat else []
         facts += [f"{captain['temper']}, has {SHIPS[captain['ship']]}"]
         facts.append(f"wants {AMBITIONS[captain['ambition']]}")
+        facts += papers(state, eid)
         if captain.get("vision"):
             facts.append(f"sees this place as {captain['vision']}")
         feels = [(n, c) for c, n in sorted(captain["feels"].items()) if c in living]

@@ -4,13 +4,16 @@ The setting pack says which nations there are and what they hold; ``aigm.core.st
 that. The numbers are the rules pack's, all optional, in ``[sea.nations]``:
 
 - ``beaten``: how a nation's standing changes when the party beats a ship under its flag, and
-  ``rivals``: how its rivals' does.
+  ``rivals``: how its rivals' does, and that of those it is at war with.
+- ``letter``: the silver a nation owes the party for each ship of the enemy its letter of marque
+  names (D-376).
 - ``shipwright``: what a nation that is Friendly or better asks for a shipwright's work, in
   percent.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
@@ -31,6 +34,7 @@ KNOWS = "nation_knows"
 class Nations:
     beaten: int = -20
     rivals: int = 8
+    letter: int = 100
     shipwright: int = 75
 
 
@@ -58,18 +62,19 @@ def shut(nation: JSON) -> bool:
     return standing.group_score(nation) <= standing.DISLIKES
 
 
+def lets_be(nation: JSON) -> bool:
+    """Whether a nation's ships don't hunt the party: Friendly, with no price on its head."""
+    return standing.friendly(nation) and not standing.price(nation)
+
+
 def coldest(changes: Changes) -> str | None:
-    """The nation that likes the party least, or ``None`` when even that one is Friendly."""
+    """The nation that pays most for the party's heads, or else likes it least; ``None`` when
+    even that one lets the party be."""
     held = _all(changes)
-    nid = min(held, key=lambda n: standing.group_score(held[n]), default=None)
-    return None if nid is None or standing.friendly(held[nid]) else nid
-
-
-def friend_against(changes: Changes, ship: str) -> str | None:
-    """A Friendly nation that is glad to see the ship beaten: a rival its own nation lists."""
-    held = _all(changes)
-    rivals = held.get(changes[ship].get(FLAG, ""), {}).get(standing.RIVALS, ())
-    return next((nid for nid in rivals if nid in held and standing.friendly(held[nid])), None)
+    nid = min(
+        held, key=lambda n: (-standing.price(held[n]), standing.group_score(held[n])), default=None
+    )
+    return None if nid is None or lets_be(held[nid]) else nid
 
 
 def beaten(numbers: Nations, changes: Changes, ship: str) -> bool:
@@ -81,10 +86,37 @@ def beaten(numbers: Nations, changes: Changes, ship: str) -> bool:
         return False
     changes.set(ship, KNOWS, True)
     _move(changes, place[FLAG], numbers.beaten)
-    for rival in nation.get(standing.RIVALS, ()):
+    for rival in {**dict.fromkeys(nation.get(standing.RIVALS, ())), **_wars(nation)}:
         if rival in held:
             _move(changes, rival, numbers.rivals)
+    _letter(numbers, changes, place[FLAG])
     return True
+
+
+def _wars(nation: JSON) -> dict[str, JSON]:
+    return standing.kept(nation, standing.WARS)
+
+
+def _letter(numbers: Nations, changes: Changes, beaten: str) -> None:
+    """What the party's letter of marque makes of a beaten ship: silver for the enemy's, and an
+    end to the letter for another nation's. Pirates and beasts fly no flag and never get here."""
+    for nid, nation in _all(changes).items():
+        letters = {**standing.kept(nation, standing.LETTERS)}
+        letter = letters.get(standing.HEROES)
+        if letter is None or letter.get("over"):
+            continue
+        name = changes.name(nid)
+        if letter["against"] == beaten:
+            owed = letter["owed"] + numbers.letter
+            letters[standing.HEROES] = {**letter, "owed": owed}
+            changes.notes.append(f"{name} owes you {owed:,} silver, paid in its ports.")
+        else:
+            del letters[standing.HEROES]
+            changes.notes.append(
+                f"That ship was not {changes.name(letter['against'])}'s: your letter of marque "
+                f"from {name} is void, with all it owed you."
+            )
+        changes.set(nid, standing.LETTERS, letters)
 
 
 def _move(changes: Changes, nid: str, points: int) -> None:
@@ -144,10 +176,22 @@ def prices(sea: Sea, changes: Changes, ship: str) -> Sea:
     return replace(sea, repair=repair, upgrades=upgrades)
 
 
-def means(nation: JSON) -> str:
-    """What the nation's standing means for the party now, for the player, or empty."""
+def means(nation: JSON, names: Mapping[str, str]) -> tuple[str, ...]:
+    """What the nation's standing means for the party now, and what it has settled about it and
+    other nations (D-376), for the player, a line each. ``names`` are the nations', by ID."""
+    lines, silver = [], standing.price(nation)
     if shut(nation):
-        return "Its ports are shut to your ship."
-    if standing.friendly(nation):
-        return "Its shipwrights charge you less, and its ships don't hunt you."
-    return ""
+        lines.append("Its ports are shut to your ship.")
+    elif standing.friendly(nation):
+        hunts = "." if silver else ", and its ships don't hunt you."
+        lines.append(f"Its shipwrights charge you less{hunts}")
+    if silver:
+        lines.append(f"Price on your head: {silver:,} silver")
+    if letter := standing.kept(nation, standing.LETTERS).get(standing.HEROES):
+        if not letter.get("over"):
+            lines.append(f"Letter of marque against {names[letter['against']]}")
+        if letter["owed"]:
+            lines.append(f"Owes you {letter['owed']:,} silver, paid in its ports")
+    if wars := [names[n] for n in _wars(nation) if n in names]:
+        lines.append(f"At war with: {', '.join(wars)}")
+    return tuple(lines)

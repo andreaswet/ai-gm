@@ -41,9 +41,11 @@ def rs() -> D20DR:
     return with_rules_pack(SAMPLE)
 
 
-def _world(state: dict, score: int = 0) -> dict:
+def _world(state: dict, score: int = 0, price: int = 0) -> dict:
     state["entities"] |= copy.deepcopy({"north": NORTH, "south": SOUTH})
     state["entities"]["north"]["standing"] = {"score": score}
+    if price:
+        state["entities"]["north"]["prices_on_heads"] = {"player": {"silver": price}}
     if "raven" in state["entities"]:
         state["entities"]["raven"]["nation_flag"] = "north"
     return state
@@ -84,8 +86,8 @@ def test_a_ship_taken_on_deck_counts_once(rs):
     assert _scores(_after(rs, after, press)) == (-40, 8)
 
 
-def _in_port(rs: D20DR, score: int) -> dict:
-    state = _world(_at_sea(rs, mine={"hp": 10}), score)
+def _in_port(rs: D20DR, score: int, price: int = 0) -> dict:
+    state = _world(_at_sea(rs, mine={"hp": 10}), score, price)
     haven = {"kind": "place", "name": "Gullhaven", "scale": "location", "inside": "sea"}
     state["entities"]["gullhaven"] = haven
     state["entities"]["gull"]["inside"] = "gullhaven"
@@ -125,7 +127,7 @@ def test_a_friendly_nations_shipwrights_ask_less(rs):
     assert cost(40).endswith("for 3200 silver, paid.")
 
 
-def _met(pack, rules, score: int, fame: int = 0):  # noqa: F811
+def _met(pack, rules, score: int, price: int = 0):  # noqa: F811
     """Voyages on which the sample's patrol, the only meeting left, is met."""
     sea = rules.pack.sea
     only = tuple(m for m in sea.meetings if m.id == "patrol")
@@ -135,8 +137,8 @@ def _met(pack, rules, score: int, fame: int = 0):  # noqa: F811
     for nid, nation in (("north", NORTH), ("south", SOUTH)):
         attrs = {k: v for k, v in nation.items() if k != "kind"}
         state.entities[nid] = Entity(nid, "faction", {**attrs, "standing": {"score": score}})
-    if fame:
-        state.entities["ann"].attrs["notoriety"] = fame
+    if price:
+        state.entities["north"].attrs["prices_on_heads"] = {"player": {"silver": price}}
     corner = pack.atlas.maps["isles"].point((13, 0))
     held = _course(pack, rules, state, None, corner, (100000, 100000), corner)
     for seed in range(40):
@@ -255,8 +257,8 @@ def test_a_campaign_shows_its_nations_and_an_old_one_gets_them(tmp_path):
         data_dir=tmp_path,
     )
     assert [(n.name, n.step, n.means) for n in game.nations()] == [
-        ("The North", "Neutral", ""),
-        ("The South", "Neutral", ""),
+        ("The North", "Neutral", ()),
+        ("The South", "Neutral", ()),
     ]
     setting = load_setting_pack(folder)
     known = dict.fromkeys((p.id for p in (*setting.places, *setting.people)), False)

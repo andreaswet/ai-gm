@@ -9,11 +9,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from aigm.core.standing import FLAG, friendly
+from aigm.core.standing import FLAG
 from aigm.core.state import HUNTING, IN_SIGHT_OF, SIGHTED
 from aigm.dice import Dice
 from aigm.ruleset import JSON, StateDelta
-from aigm.rulesets.d20_dr import convoy, fight, others, ships, voyage, yard
+from aigm.rulesets.d20_dr import convoy, fight, nations, others, ships, voyage, yard
 from aigm.rulesets.d20_dr.sheet import Changes
 
 if TYPE_CHECKING:
@@ -36,7 +36,7 @@ def hunters(pack: RulesPack, changes: Changes, ship: str) -> list[str]:
         block, flag = ships.block(place, pack.ships), place.get(FLAG)
         if block is None or block["hp"] <= 0 or any(map(block.get, ("sunk", "broken", "boarded"))):
             continue
-        if flag not in changes or not friendly(changes[flag]):
+        if flag not in changes or not nations.lets_be(changes[flag]):
             out.append(eid)
     return out
 

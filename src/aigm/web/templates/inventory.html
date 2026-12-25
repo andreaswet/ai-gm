@@ -2,7 +2,7 @@
 {% macro picture(item, size) %}<img src="{{ url_for('static', path='/items/' ~ art_of(item.name, item.kind) ~ '.webp').path }}?v={{ asset_version }}" alt="" width="{{ size }}" height="{{ size }}" draggable="false">{% endmacro %}
 {% macro called(item) %}{{ item.name[0]|upper }}{{ item.name[1:] }}{% endmacro %}
 {% macro at(key) %}{{ url_for('inventory', name=name).path }}?hero={{ hero.id|urlencode }}&amp;item={{ key|urlencode }}{% endmacro %}
-{% macro face(id, who) %}<span class="ring">{% if id in portraits %}<img src="{{ url_for('portrait', name=name, character=id).path }}" alt="">{% else %}<span class="face">{{ who|initial }}</span>{% endif %}</span><span class="face-name">{{ short[id] }}</span>{% endmacro %}
+{% macro face(id, who) %}<span class="ring">{% if id in portraits %}<img{% if not portraits[id].own %} class="look-face"{% endif %} src="{{ portraits[id].url }}" alt="">{% else %}<span class="face">{{ who|initial }}</span>{% endif %}</span><span class="face-name">{{ short[id] }}</span>{% endmacro %}
 {% macro thing(key, item) %}
 <a class="thing{% if item.state %} is-worse{% endif %}" href="{{ at(key) }}" data-key="{{ key }}" data-name="{{ item.name }}"{% if key == chosen %} aria-current="true"{% endif %} draggable="true">
   {{ picture(item, 96) }}

@@ -2,7 +2,7 @@
    here at the top left, the party at the bottom left and the tools beside it. #}
 {% from "_line_icon.html" import line_icon %}
 {% from "_room_plan.html" import room_plan %}
-{% macro oval(entity) %}{% if entity.id in portraits %}<img class="plate-portrait" src="{{ url_for('portrait', name=name, character=entity.id).path }}" alt="">{% else %}<span class="face" aria-hidden="true">{{ entity.title|initial }}</span>{% endif %}{% endmacro %}
+{% macro oval(entity) %}{% if entity.id in portraits %}<img class="plate-portrait{% if not portraits[entity.id].own %} look-face{% endif %}" src="{{ portraits[entity.id].url }}" alt="">{% else %}<span class="face" aria-hidden="true">{{ entity.title|initial }}</span>{% endif %}{% endmacro %}
 {% macro pool(title, label, current, maximum, words="") %}
     <div class="cast-health{% if label != "HP" %} extra-bar{% endif %}">
       <meter min="0" max="{{ maximum }}" value="{{ current }}" aria-label="{{ title }} {{ label }}"></meter>

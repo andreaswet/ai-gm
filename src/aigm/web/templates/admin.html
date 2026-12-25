@@ -49,6 +49,41 @@
       <button class="button" type="submit">Upload rules pack</button>
     </form>
   </section>
+  <section class="campaign-section flow" aria-labelledby="looks-heading">
+    <h2 id="looks-heading">Figures for new characters</h2>
+    {% if look_done %}<p role="status">{{ look_done }}</p>{% endif %}
+    <form method="post" enctype="multipart/form-data" action="{{ url_for('upload_look').path }}">
+      {% if upload_errors and upload_kind == "look" %}<p role="alert" class="notice" tabindex="-1" autofocus>{{ upload_errors[0] }}</p>{% endif %}
+      <input type="hidden" name="csrf" value="{{ session.csrf }}">
+      <label class="field-label" for="look-picture">Picture</label>
+      <input id="look-picture" name="picture" type="file" accept="image/png,image/jpeg,image/webp" aria-describedby="look-help" required>
+      <p class="section-note" id="look-help">The whole figure, standing, in an upright picture (2:3), up to 2 MB, with the head near the top and in the middle.</p>
+      <label class="field-label" for="look-game">Game</label>
+      <select id="look-game" name="ruleset">{% for id, title in games.items() %}<option value="{{ id }}"{% if id == look_typed.ruleset %} selected{% endif %}>{{ title }}</option>{% endfor %}</select>
+      <label class="field-label" for="look-words">What you see</label>
+      <input id="look-words" name="words" maxlength="160" value="{{ look_typed.words }}" placeholder="Red coat, short grey hair, a scar on the chin" required>
+      <label class="field-label" for="look-group">Group, to filter by (optional)</label>
+      <input id="look-group" name="group" maxlength="24" value="{{ look_typed.group }}">
+      <button class="button" type="submit">Add figure</button>
+    </form>
+    {% if looks %}
+      <h3>In the library</h3>
+      {% if looks|length > 8 %}<details class="look-fold"{% if look_done %} open{% endif %}><summary>Show all ({{ looks|length }})</summary>{% endif %}
+      <ul class="look-list">
+        {% for look in looks %}
+          <li>
+            <span class="look-tile"><img src="{{ url_for('look_picture', look=look.id).path }}" alt="" loading="lazy"></span>
+            <p>{{ look.words }}<br><span class="section-note">{{ [games.get(look.ruleset, look.ruleset), look.group]|select|join(" · ") }}</span></p>
+            <form method="post" action="{{ url_for('delete_look').path }}">
+              <input type="hidden" name="csrf" value="{{ session.csrf }}">
+              <button class="button secondary" name="look" value="{{ look.id }}" aria-label="Remove: {{ look.words }}" data-confirm="Remove this figure? Heroes who have it lose their picture.">Remove</button>
+            </form>
+          </li>
+        {% endfor %}
+      </ul>
+      {% if looks|length > 8 %}</details>{% endif %}
+    {% endif %}
+  </section>
   <section class="campaign-section flow" aria-labelledby="storage-heading">
     <h2 id="storage-heading">Server storage</h2>
     {% if storage %}
@@ -79,4 +114,7 @@
       <p>The 3D view is not built on this server.</p>
     {% endif %}
   </section>
+{% endblock %}
+{% block scripts %}
+  <script src="{{ url_for('static', path='/creator.js').path }}?v={{ asset_version }}" defer></script>
 {% endblock %}

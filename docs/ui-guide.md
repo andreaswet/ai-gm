@@ -136,6 +136,10 @@ characters.
   `min-width: 80rem` the play page is an open book, with the place, opening and people
   on the left page and the story on the right; in a fight the people stay a narrow list
   so the fight panel fits beside the story (D-190).
+- The character creator's Figure page shows whole figures on one plain ground: cards on the left,
+  one 2:3 frame on the right that never changes size, with its button in view (D-358). "No figure"
+  comes first and is the way back. Cards show no name, since the name is the player's. Filters
+  appear from 9 looks in two or more groups. Small pictures of a figure show its head, which stands near the top and in the middle.
 - Buttons that open drawers sit in one row. No floating edge tabs: Dice is in the tool row
   on every screen (D-190).
 - On the pirate play screens that row is the bar at the foot of the world: Sheet, Inventory, Map,

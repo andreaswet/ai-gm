@@ -43,6 +43,12 @@
   --shadow: #3a221040;
   --red: #8a2119;
   --red-dark: #6b1812;
+  /* The plain soft ground a look from the library stands on (D-358). */
+  --look-tile: radial-gradient(ellipse at 50% 35%, #e9eeea, #c3cfca);
+  --on-look-tile: #6b1812;
+  --look-turn: #fffc;
+  --look-turn-hover: #fff;
+  --on-look-turn: #2b1f15;
   --on-red: #fbf2dc;
   --gold: #a87e2e;
   --gold-hi: #e2c06e;
@@ -104,6 +110,7 @@
 /* The dark look: theme.js sets data-theme from the saved choice or the device setting. */
 [data-theme="dark"] {
   color-scheme: dark;
+  --look-tile: radial-gradient(ellipse at 50% 35%, #a9b5b0, #75837e);
   --canvas: #15100c;
   --paper: #2a2119;
   --facing-paper: #221a13;
@@ -2307,6 +2314,28 @@ details[open] > summary.group-head::after { content: "–"; }
 .option:hover, .option[aria-current] { background: color-mix(in srgb, var(--card) 55%, transparent); }
 .option.picked { background: var(--card); border-color: var(--gold); box-shadow: 0 1px 2px var(--shadow); }
 .glyph { color: var(--ink); font: 500 3rem/1.05 var(--display); }
+/* The library of looks (D-358): figures on one plain ground, whole, standing on one line. */
+.look-tile, .look-frame { display: grid; place-items: center; overflow: hidden; aspect-ratio: 2 / 3; border-radius: calc(var(--radius) * 2); background: var(--look-tile); }
+.look-tile { inline-size: 100%; }
+:is(.look-tile, .look-frame) img { display: block; inline-size: 100%; block-size: 100%; min-block-size: 0; object-fit: contain; }
+.look-initial { color: var(--on-look-tile); font: 600 3.4rem/1 var(--display); }
+.option.look { block-size: auto; padding: var(--space-1) var(--space-1) var(--space-2); }
+.look-grid.few { grid-template-columns: repeat(var(--cards), minmax(0, 16rem)); }
+.look-large { display: grid; justify-items: center; gap: var(--space-3); }
+.look-frame { position: relative; inline-size: min(100%, 20rem); }
+.look-frame.small { inline-size: 100%; }
+.look-frame.small + .plate { display: none; }
+.look-turn { position: absolute; inset-block-start: 50%; display: grid; place-items: center; inline-size: 2.75rem; block-size: 2.75rem; border-radius: 50%; background: var(--look-turn); color: var(--on-look-turn); font: 600 1.8rem/1 var(--serif); text-decoration: none; transform: translateY(-50%); }
+.look-turn:hover { background: var(--look-turn-hover); }
+.look-chips .chip { min-inline-size: 2.75rem; min-block-size: 2.75rem; }
+.look-turn.previous { inset-inline-start: var(--space-2); }
+.look-turn.next { inset-inline-end: var(--space-2); }
+.look-choose { display: grid; place-items: center; min-block-size: 2.75rem; }
+/* A whole figure as a small picture shows its head; browsers without the box show the top. */
+img.look-face { object-fit: cover; object-position: 50% 0; object-view-box: inset(1% 26% 65% 26%); background: var(--look-tile); }
+.look-fold > summary { display: flex; align-items: center; min-block-size: 2.75rem; cursor: pointer; }
+.look-list { display: grid; gap: var(--space-3); padding: 0; list-style: none; }
+.look-list li { display: grid; grid-template-columns: 4rem minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); }
 /* A picture from the rules pack (D-121) stands in for the initial; creator.js drops one that fails. */
 /* Every picture sits in a frame of one size: scaled to fit whole, standing on the frame's
    bottom, and fading out over its own bottom 10%, whatever its shape. A card picture may be
@@ -2456,6 +2485,10 @@ details[open] > summary.group-head::after { content: "–"; }
   }
   .option-grid { grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr)); }
   .to-list { display: none; }
+  /* The figure takes the height the page has left, so its button never needs scrolling. */
+  .creator-right:has(.look-large) { display: grid; }
+  .look-large { grid-template-rows: minmax(0, 1fr) auto; min-block-size: 0; }
+  .look-large .look-frame { inline-size: auto; block-size: 100%; max-inline-size: 100%; }
   .creator-bar { position: static; gap: var(--space-5); padding-block: var(--space-3) 0; }
   .hero-stats { display: flex; }
   .hero .face { display: grid; }

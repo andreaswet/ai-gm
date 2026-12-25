@@ -50,7 +50,7 @@ from aigm.core.clock import clock_label, clock_part, is_dark
 from aigm.core.delta import apply_deltas, apply_recorded_delta, apply_recorded_in_place
 from aigm.core.hexes import HexBoard
 from aigm.core.standing import group_score, nations, step
-from aigm.core.state import WAS_HERO
+from aigm.core.state import LOOK_ID, WAS_HERO
 from aigm.dice import BACKGROUND, Dice
 from aigm.finds import IN_USE, in_use
 from aigm.llm import load_prompt
@@ -137,6 +137,7 @@ from aigm.ruleset import (
 from aigm.session.fight_data import fight_data
 from aigm.session.inventory import HeroGear, InventoryView, sentence_with
 from aigm.session.legs import as_leg
+from aigm.session.looks import LOOK, Look
 from aigm.session.loot import FindView, LootView, carried_finds, loot_view
 from aigm.session.past import PAST, bring_in, checked
 from aigm.session.sailing import AT_SEA, CourseView, Order, Sea, SeaView, VoyageView, passage_text
@@ -162,6 +163,7 @@ CREATION = "creation"
 """A player character's unfinished creation: the ruleset's draft and the dice used (#223)."""
 HIDDEN = (
     "notes",
+    LOOK_ID,
     FACTS,  # shown in the sheet's Details tab only (D-201)
     "sheet",
     "sheet_tries",
@@ -415,6 +417,8 @@ class CreationView:
     of: int
     past: tuple[JSON, ...] = ()
     """The people from their past so far: ``kind``, ``name`` and ``line`` (D-276)."""
+    look: str = ""
+    """The look picked from the library, or empty (D-358)."""
 
     @property
     def open(self) -> int:
@@ -1155,21 +1159,45 @@ class CampaignSession:
             first = None if record is None else record["pc"]
         return first
 
-    def creation(self, pc: str) -> CreationView:
-        """What the creator page shows for ``pc``."""
+    def creation(self, pc: str, *, looks: bool = False) -> CreationView:
+        """What the creator page shows for ``pc``. ``looks``: the library has looks for this
+        game, so there is an optional page to pick one (D-358)."""
         with self._open() as store:
             successor = self._successor_record(store, pc)
             record = successor or self._record(pc)
             assert isinstance(self.ruleset, CharacterCreation)
             steps = tuple(self.ruleset.creation_steps(record["draft"]))
             past = () if successor else tuple(record.get(PAST, ()))
+            if looks:
+                steps += (CreationStep(LOOK, "Figure"),)
             if not successor:  # an optional last page, whatever the ruleset (D-276)
                 named = tuple(person["name"] for person in past)
                 steps += (CreationStep(PAST, "Your past", picked=named),)
             pcs = [pc] if successor else self._state.party or [self._player_id]
+            name, look = record["draft"].get("name") or HERO, record.get(LOOK, {})
             return CreationView(
-                pc, record["draft"].get("name") or HERO, steps, pcs.index(pc) + 1, len(pcs), past
+                pc, name, steps, pcs.index(pc) + 1, len(pcs), past, look.get("id", "")
             )
+
+    def set_look(self, pc: str, look: Look | None) -> None:
+        """Give the unfinished ``pc`` a look from the library, or none (D-358)."""
+        with self._open() as store:
+            successor = self._successor_record(store, pc)
+            record = {**(successor or self._record(pc))}
+            record.pop(LOOK, None)
+            if look is not None:
+                record[LOOK] = {"id": look.id, "words": look.words}
+            if successor:
+                store.set_successor_draft(record)
+            else:
+                self._state.entities[pc].attrs[CREATION] = record
+                store.replace_initial_state(self._state)
+
+    def looks(self) -> dict[str, str]:
+        """Which look of the library each character has, by character ID."""
+        with self._open():
+            held = {eid: e.attrs.get(LOOK_ID) for eid, e in self._state.entities.items()}
+            return {eid: look for eid, look in held.items() if isinstance(look, str)}
 
     def set_past(self, pc: str, rows: Sequence[tuple[str, str, str]]) -> None:
         """Keep the people from ``pc``'s past, each ``(kind, name, line)`` (D-276). Raises
@@ -1298,6 +1326,7 @@ class CampaignSession:
             elif action == "start_over":
                 old = record["draft"]
                 record.pop(PAST, None)
+                record.pop(LOOK, None)
                 named = any(s.id == "name" for s in self.ruleset.creation_steps({}))
                 name = old.get("name") or (None if named else entity.attrs["name"])
                 record["draft"] = {
@@ -1310,7 +1339,8 @@ class CampaignSession:
                 goal = self.setting.goal if self.setting is not None else None
                 given = carried(entity.attrs).get(goal.item, 0) if goal is not None else 0
                 gifts = record.get("gifts", {})  # and what the start gave, such as a ship
-                entity.attrs = {**self.ruleset.finish(record["draft"]), **gifts}
+                sheet = _with_look(self.ruleset.finish(record["draft"]), record)
+                entity.attrs = {**sheet, **gifts}
                 bring_in(self._state, pc, record.get(PAST, ()), self.ruleset.clock_units())
                 if goal is not None and given:
                     items = entity.attrs.setdefault(ITEMS, {})
@@ -1343,8 +1373,9 @@ class CampaignSession:
             record["draft"] = self.ruleset.roll_rest(record["draft"], dice)
         elif action == "start_over":
             record["draft"] = {"name": record["draft"].get("name") or pc}
+            record.pop(LOOK, None)
         elif action == "finish":
-            sheet = self.ruleset.finish(record["draft"])
+            sheet = _with_look(self.ruleset.finish(record["draft"]), record)
             dice = Dice(turn_seed(self._campaign_seed, turn + 1))
             sheet, lines = self.ruleset.join_late(sheet, self._state.to_json(), dice)
             name = entity_title(sheet) or pc
@@ -2912,6 +2943,15 @@ def _bond_views(state: GameState) -> tuple[tuple[str, str, str, str, str], ...]:
                 name = entity_title(state.entities[other].attrs) or other
                 rows.append((pc, other, name, step(bond.get("score", 0)), bond.get("line", "")))
     return tuple(rows)
+
+
+def _with_look(sheet: JSON, record: JSON) -> JSON:
+    """The finished ``sheet`` with the look that was picked (D-358): its ID, and what is seen
+    for the GM, unless the player wrote their own."""
+    look = record.get(LOOK)
+    if not look:
+        return sheet
+    return {**sheet, LOOK_ID: look["id"], "looks": sheet.get("looks") or look["words"]}
 
 
 def _bond_side(attrs: JSON) -> str:

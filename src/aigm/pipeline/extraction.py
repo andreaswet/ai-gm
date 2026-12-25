@@ -15,7 +15,7 @@ from aigm.core.delta import ENTITY_ID, PlaceLinkError
 from aigm.core.events import delta_to_json
 from aigm.core.names import entity_title
 from aigm.core.standing import STANDING
-from aigm.core.state import HUNTING, IN_SIGHT_OF, LAST_PLACE, SIGHTED
+from aigm.core.state import HUNTING, IN_SIGHT_OF, LAST_PLACE, LOOK_ID, SIGHTED
 from aigm.pipeline.apply import _apply_checked, _is_place_create
 from aigm.ruleset import (
     ALLY,
@@ -65,6 +65,7 @@ CODE_ONLY = (
     FIGHTS_AS,
     FOE_WHEN,
     "risen_from",  # a foe that got up under a curse (D-336)
+    LOOK_ID,  # a hero's look in the library (D-358)
     "was_hero",  # a fallen hero another took over from (D-336)
     "withdrawn",  # a place's foe that is gone until its hours return (D-335)
     FOE_PURPOSE,
@@ -678,7 +679,7 @@ EXTRACTOR_SHEET = ("wants", "secret", "step")
 
 
 def _for_extractor(record: JSON) -> JSON:
-    shown = {k: v for k, v in record.items() if k != "position"}
+    shown = {k: v for k, v in record.items() if k not in ("position", LOOK_ID)}
     sheet = shown.get("sheet")
     if isinstance(sheet, dict):
         shown["sheet"] = {k: sheet[k] for k in EXTRACTOR_SHEET if k in sheet}

@@ -190,3 +190,12 @@ def test_a_gift_passed_on_in_one_turn_keeps_both_hands() -> None:
     moves = [Move(RING, "tess", "pc", False), Move(RING, "pc", "nell", False)]
     (delta,) = past_deltas(RULES, state, after, ["pc", "bo"], moves)
     assert "taken" not in delta.value[RING][0]
+
+
+def test_a_thing_shown_and_handed_back_in_one_turn_keeps_its_past_as_it_was() -> None:
+    state = _hand(_state(), "tess", "pc")
+    rows = [{"id": "pc", "item": RING, "change": "given", "to": "nell"}]
+    rows += [{"id": "pc", "item": RING, "change": "gained", "from": "nell"}]
+    after = _told(state, rows, [])
+    assert pasts(after.entities["pc"].attrs) == pasts(state.entities["pc"].attrs)
+    assert pasts(after.entities["nell"].attrs) == {}

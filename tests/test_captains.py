@@ -366,6 +366,25 @@ def test_a_captain_talks_of_what_the_player_did_and_the_others_listen() -> None:
     assert told
 
 
+def test_a_light_captain_keeps_what_they_heard_until_they_are_met() -> None:
+    row = {**TAMSIN, "ship": 1}
+    for seed in range(30):
+        state = _wronged(300)
+        state.entities["ann"].attrs["knows_player"] = {"how": "met"}
+        risen, _ = risen_deltas(json.dumps({CAPTAINS: [row]}), state, 0, Dice(3), LINES)
+        state = _apply(state, risen)
+        light(state)["tamsin_oake"]["feels"]["ann"] = 90
+        after = _apply(state, live(state, 10, (), Dice(seed), LINES, 200, DAY)[0])
+        if after.entities["ann"].attrs[REMEMBERS][0].get("repaid"):
+            break
+    heard = light(after)["tamsin_oake"]["relationship"]
+    assert heard["score"] < 0
+    later = _apply(after, live(after, 40, (), Dice(1), LINES, 200, DAY)[0])
+    assert light(later)["tamsin_oake"]["relationship"] == heard
+    person = _apply(later, in_port_deltas(later)).entities["tamsin_oake"].attrs
+    assert person["relationship"] == heard and "relationship" not in person[CAPTAIN]
+
+
 def test_in_a_party_of_several_the_hero_who_did_it_is_named() -> None:
     state = _wronged(300)
     state.add(Entity("pc2", "character", {"name": "Moss"}))

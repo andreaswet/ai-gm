@@ -686,6 +686,7 @@ def _rounds(
         if c not in busy
     }
     thinks = {c: rel for c in owed if (rel := relationship(state, c)) is not None}
+    thinks |= {c: r[RELATIONSHIP] for c, r in unknown.items() if RELATIONSHIP in r}
     names = {c: captains_name(state, c) for c in known}
     names |= {c: r["name"] for c, r in unknown.items()}
     homes = {c: state.entities[c].attrs.get(HOME) for c in known}
@@ -698,6 +699,9 @@ def _rounds(
     for count in range(after["lived"] + 1, after["lived"] + due + 1):
         life.day = count * ROUND
         life.turn()
+    for c, rel in life.thinks.items():
+        if c in unknown:  # what a light one has heard of the player waits for when they meet
+            free[c][RELATIONSHIP] = rel
     left = {
         c: free.get(c, r)
         for c, r in unknown.items()
@@ -850,8 +854,10 @@ def in_port_deltas(state: GameState) -> list[StateDelta]:
         return sum(abs(n) for c, n in sea[eid]["feels"].items() if c in known)
 
     eid = max(sea, key=lambda c: (ties(c), captain_weight(sea[c])))
-    kept = {k: v for k, v in sea[eid].items() if k not in ("name", HOME)}
+    kept = {k: v for k, v in sea[eid].items() if k not in ("name", HOME, RELATIONSHIP)}
     person = {"name": sea[eid]["name"], "label": "a ship's captain", HOME: here, CAPTAIN: kept}
+    if RELATIONSHIP in sea[eid]:
+        person[RELATIONSHIP] = sea[eid][RELATIONSHIP]
     return [
         StateDelta("remove", ROSTER, eid),
         StateDelta("create", eid, "", {"kind": "character", **person}),

@@ -810,7 +810,7 @@ def create_app(
         """The play screen picked in this browser, else the game's first, or "" (D-354)."""
         screens = [key for key in session.play_screens if key in SCREENS]
         picked = request.cookies.get(SCREEN_COOKIE)
-        return picked if picked in screens else next(iter(screens), "")
+        return picked if picked in screens else next(iter(screens), "binnacle")
 
     def kept_choice(request: Request, cookie: str, value: str, name: str, csrf: str) -> Response:
         """Keep a display choice in this browser, or drop it when empty; back to the play page."""

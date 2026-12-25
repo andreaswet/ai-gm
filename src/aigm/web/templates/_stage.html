@@ -42,8 +42,7 @@
     {% for row in panel.rows %}
     {# A turn that waits isn't saved yet, but the board shows its blows (D-259). #}
     {% set hp = data.figures|selectattr("id", "equalto", row.id)|map(attribute="hp")|first or row.hp %}
-    {# The same letter or number as on the flat board. #}
-    {% set mark = (board.markers if board else [])|selectattr("id", "equalto", row.id)|map(attribute="mark")|first %}
+    {% set mark = marks[row.id] %}
     <li class="{{ 'foe' if row.id in foes }}{{ ' acted' if row.acted }}{{ ' down' if hp and hp[0] == 0 }}" data-who="{{ row.id }}"{% if row.id == (turn_of or actor) %} aria-current="true"{% endif %}>
       {% if mark and row.id not in portraits %}<span class="face" aria-hidden="true">{{ mark }}</span>{% else %}{{ oval({"id": row.id, "title": row.name}) }}{% endif %}
       {% if hp %}<meter min="0" max="{{ hp[1] }}" value="{{ hp[0] }}" aria-hidden="true"></meter>{% endif %}

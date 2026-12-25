@@ -14,7 +14,7 @@ why-{{ button.id|replace(":", "-")|replace(" ", "_") }}{% if at is not none %}-{
 {% for value, label in button.options %}{% set why = button.option_whys[loop.index0] if button.option_whys else "" %}
 {% if why and lines.rows.setdefault(why, []).append(label) %}{% endif %}{% endfor %}
 {% for why, labels in lines.rows.items() %}
-<p class="fight-why" id="{{ reason_id(button, button.option_whys.index(why)) }}">{% if labels|length < button.options|length %}<strong>{{ labels|join(", ") }}</strong> · {% endif %}{{ why }}</p>
+<p class="fight-why" id="{{ reason_id(button, button.option_whys.index(why)) }}">{# Many options that share a reason would only repeat their names. #}{% if labels|length < 4 and labels|length < button.options|length %}<strong>{{ labels|join(", ") }}</strong> · {% endif %}{{ why }}</p>
 {% endfor %}
 {% endmacro %}
 {# The fold for buttons that are pressed directly. #}

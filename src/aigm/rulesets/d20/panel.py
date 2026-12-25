@@ -8,7 +8,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from aigm.core.names import entity_title
-from aigm.ruleset import JSON, AbilityRow, Action, Button, Panel, PanelRow
+from aigm.ruleset import JSON, AbilityRow, Action, Bar, Button, Panel, PanelRow
 from aigm.rulesets.d20 import (
     abilities,
     casting,
@@ -27,11 +27,25 @@ if TYPE_CHECKING:
 
 # How the fight panel groups its buttons (D-200); every other button is listed last.
 PANEL_GROUPS = {
+    "attack": "attack",
+    **dict.fromkeys(("shoot", "topple", "weak_spot", "disarm", "grapple"), "special_attacks"),
+    **dict.fromkeys(("move_in", "dash_in", "move_away", "dash_away", "crouch", "stand"), "move"),
     **dict.fromkeys(
-        ("attack", "shoot", "topple", "weak_spot", "disarm", "grapple", "attack_close"), "attack"
+        ("pick_up", "draw", "stow", "drop", "pick_up_item", "take_off", "put_on"), "gear"
     ),
-    **dict.fromkeys(("move_away", "dash_away", "crouch", "escape"), "defend"),
     "hold": "end",
+}
+"""Where a fight's buttons stand; one with a ranged weapon in hand shoots instead of attacking."""
+ICONS = {
+    "attack": "strike",
+    "shoot": "shoot",
+    "special_attacks": "blades",
+    "gear": "inventory",
+    "escape": "away",
+    "rally": "rally",
+    "save_life": "treat",
+    "wait": "wait",
+    "rest_round": "rest",
 }
 
 
@@ -183,6 +197,7 @@ def panel(rules: D20, actor: str, state: JSON) -> Panel | None:
     no_dash = no_move if not rules.pack.movement or prone else no_act
     char = chars[actor]
     partner, held = maneuvers.partner(state, actor)
+    tied = why or ("Not while grappling." if partner else "")
     unarmed = rules.pack.weapons.get(rules.pack.unarmed)
     weapon = unarmed if partner else rules._wielded(char)
     span, steps = rules._reach(weapon), 0 if prone else left  # moving first is free
@@ -252,6 +267,7 @@ def panel(rules: D20, actor: str, state: JSON) -> Panel | None:
         if up and not acts
         else why
         or unusable
+        or (f"{who} is held: break free first." if held else "")
         or (
             f"{who} has no weapon in hand and no unarmed attack."
             if weapon is None
@@ -282,16 +298,16 @@ def panel(rules: D20, actor: str, state: JSON) -> Panel | None:
     free_hand = (not weapon or weapon.grip == 1) and not (
         rules._weapon(char) and char.get("shield")
     )
-    no_topple = no_attack if rules.pack.evade_skill else "This rules pack has no topple."
+    no_topple = tied or no_attack if rules.pack.evade_skill else "This rules pack has no topple."
     piercing = bool(weapon and weapon.piercing)
-    no_weak = no_attack if piercing else "Only a piercing weapon can find a weak spot."
+    no_weak = tied or no_attack if piercing else "Only a piercing weapon can find a weak spot."
     no_wait = f"{who} has already started their turn." if started else no_wait
     free = [
         Button(
             kind,
             {"crouch": "Crouch", "stand": "Stand up"}[kind],
-            up and not partner and kind not in used["free"] and prone != (kind == "crouch"),
-            why
+            up and not partner and kind not in used["free"],
+            tied
             or (
                 f"{who} can do that only once a turn."
                 if kind in used["free"]
@@ -370,8 +386,17 @@ def panel(rules: D20, actor: str, state: JSON) -> Panel | None:
         )
     buttons = (
         Button("attack", "Attack", can_hit, no_attack, strikes),
+        *(
+            (
+                Button("escape", "Break free", acts, no_act)
+                if held
+                else Button("release", "Release", up, why),
+            )
+            if partner
+            else ()
+        ),
+        *rules._death_buttons(actor, state),
         *ability_buttons,
-        Button("shoot", "Shoot or throw", can_shoot, no_shot, options(kinds, shot)),
         Button(
             "topple",
             "Topple",
@@ -390,25 +415,17 @@ def panel(rules: D20, actor: str, state: JSON) -> Panel | None:
             "disarm",
             "Disarm",
             can_hit and not partner and bool(disarm),
-            "Requires an armed foe in reach that isn't a monster.",
+            tied or "Requires an armed foe in reach that isn't a monster.",
             disarm,
         ),
         Button(
             "grapple",
             "Grapple",
             acts and not partner and free_hand and bool(grapple) and bool(rules.pack.unarmed),
-            "Requires a free hand and a foe you can grapple.",
+            tied or "Requires a free hand and a foe you can grapple.",
             grapple,
         ),
-        *(
-            (
-                Button("escape", "Break free", acts, no_act)
-                if held
-                else Button("release", "Release", up, why),
-            )
-            if partner
-            else ()
-        ),
+        Button("shoot", "Shoot or throw", can_shoot, no_shot, options(kinds, shot)),
         Button("move_in", "Move closer", can_move and bool(far), no_far(can_move, no_move), far),
         Button("dash_in", "Dash closer", can_dash and bool(far), no_far(can_dash, no_dash), far),
         Button("move_away", "Move away", can_move, no_move),
@@ -423,7 +440,7 @@ def panel(rules: D20, actor: str, state: JSON) -> Panel | None:
             and (char.get("weapon_away") or 0) <= rules._left(fight, actor, char),
             no_act
             if up and not acts
-            else why
+            else tied
             or (
                 f"The weapon lies {char['weapon_away']} m away: not enough movement left."
                 if char.get("dropped_weapon") and char.get("weapon_away")
@@ -431,12 +448,12 @@ def panel(rules: D20, actor: str, state: JSON) -> Panel | None:
             ),
         ),
         *free,
-        *gear.buttons(rules, char, state, up and not partner, acts and not partner, why),
+        *gear.buttons(rules, char, state, up and not partner, acts and not partner, tied),
         Button(
             "wait",
             "Wait",
             up and not partner and not started and bool(later),
-            why or no_wait,
+            tied or no_wait,
             later,
         ),
         Button("hold", "End my turn" if started else "End turn", can, why),
@@ -445,10 +462,18 @@ def panel(rules: D20, actor: str, state: JSON) -> Panel | None:
             if rules.pack.rest
             else ()
         ),
-        *rules._death_buttons(actor, state),
     )
-    buttons = tuple(replace(b, group=PANEL_GROUPS.get(b.id, "")) for b in buttons)
-    return Panel(f"Round {fight['round']}", rows, buttons, tuple(fight.get("log", [])))
+    groups = PANEL_GROUPS | ({"attack": "special_attacks", "shoot": "attack"} if bow else {})
+    shown = []
+    for button in buttons:
+        special = button.id.startswith("attack_ability:")
+        group = "special_attacks" if special else groups.get(button.id, "")
+        icon = ICONS.get(group) or ICONS.get(button.id, "")
+        shown.append(replace(button, group=group, icon=icon))
+    most = left + used["moved"]
+    moves = Bar("m", left, most) if up and most else None
+    log = tuple(fight.get("log", []))
+    return Panel(f"Round {fight['round']}", rows, tuple(shown), log, moves=moves)
 
 
 def ability_rows(rules: D20, actor: str, state: JSON) -> tuple[AbilityRow, ...]:

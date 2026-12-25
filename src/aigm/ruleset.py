@@ -294,8 +294,9 @@ class Button:
     """What each option adds to ``why``, in the order of ``options`` (D-165)."""
     group: str = ""
     """Where the fight panel lists it: ``"attack"``, ``"defend"``, ``"move"``, ``"end"`` for the
-    one that ends the turn (D-259) or ``""`` for anything else (D-200). The ruleset decides; the
-    engine only sorts and styles by it."""
+    one that ends the turn (D-259) or ``""`` for anything else (D-200). Buttons with another
+    word, such as ``"special_attacks"``, stand behind one picture with that name, as the moves
+    do (D-354). The ruleset decides; the engine only sorts and styles by it."""
     icon: str = ""
     """What it does, in one word, for its picture on the play screens (D-354), such as
     ``"shoot"`` or ``"ram"``. The web app draws what it knows and a plain mark for the rest."""

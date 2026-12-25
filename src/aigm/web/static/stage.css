@@ -177,7 +177,7 @@
 .action-bar .fight-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; }
 .pick-form, #walk { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .5rem; max-inline-size: 100%; white-space: nowrap; }
 :is(.pick-form, #walk) select { inline-size: auto; max-inline-size: 100%; }
-.f3-sheet-name { flex-basis: 100%; margin: 0; text-align: center; }
+.f3-sheet-name, .not-now { flex-basis: 100%; margin: 0; text-align: center; }
 .action-bar .tool-name { display: none; }
 
 /* The bar leaves while the figures act, and everything does for a close shot. */

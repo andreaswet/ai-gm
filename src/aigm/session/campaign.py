@@ -761,7 +761,7 @@ def rules_choices(data_dir: Path) -> list[RulesChoice]:
     return choices
 
 
-def _marks(names: Mapping[str, str], party: Collection[str]) -> dict[str, str]:
+def fighter_marks(names: Mapping[str, str], party: Collection[str]) -> dict[str, str]:
     """What stands on each marker: the initial, or for a foe who shares it with someone a
     number that no other foe has. "Sailor 4" has its 4 already."""
     firsts = Counter(initial(name) for name in names.values())
@@ -1952,7 +1952,7 @@ class CampaignSession:
         # With those that are gone, so that a mark stays the same (as in ``board_view``).
         fleet = {*there, *data.get("lost", ())}
         names = {e: entity_title(at.attrs) or e for e, at in state.entities.items() if e in fleet}
-        marks = _marks(names, {eid for eid, m in there.items() if m.get("party")})
+        marks = fighter_marks(names, {eid for eid, m in there.items() if m.get("party")})
         markers = []
         for eid, m in there.items():
             at = hexes.parse_hex(str(m.get("at", "")))
@@ -1980,7 +1980,7 @@ class CampaignSession:
         # In an order that no turn changes and with the fallen, so that a mark stays the same.
         there = {*positions, *party, *(data.get("lying") or {})}
         names = {e: entity_title(at.attrs) or e for e, at in state.entities.items() if e in there}
-        marks = _marks(names, party)
+        marks = fighter_marks(names, party)
         reach = data.get("reach") or {}
         markers = [
             BoardMarker(eid, names[eid], marks[eid], eid in party, square, eid in reach)

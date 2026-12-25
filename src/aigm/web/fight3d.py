@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 
-from aigm.session import Button, CampaignSession, Panel, TurnView, square_name
+from aigm.session import Button, CampaignSession, Panel, TurnView, fighter_marks, square_name
 
 JSON = dict[str, object]
 
@@ -23,6 +23,8 @@ MEDIA = {".js": "text/javascript", ".wasm": "application/wasm", ".pck": "applica
 PLACES = "places3d"
 """The folder in the data folder with each setting's finished places, ``<setting>/<place>.zip``.
 They are far larger than a setting pack, so they lie beside the settings, not in them."""
+GROUPS = ("", "attack", "defend", "end")
+"""The groups whose buttons each stand alone; the buttons of any other share one picture."""
 AT_ONCE = 6
 """Buttons shown at once, folds and all (UI guide, section 4)."""
 
@@ -85,8 +87,8 @@ def bar(buttons: tuple[Button, ...], walk: bool = False, beside: int = 0) -> lis
     is room for. ``beside`` is how many more buttons stand in the same bar."""
     live = [b for b in buttons if b.enabled]
     attacks, defences, others, end = (
-        tuple(b for b in live if b.group in kinds)
-        for kinds in (("attack",), ("defend",), ("", "move"), ("end",))
+        tuple(b for b in live if (b.group if b.group in GROUPS else "") == kind)
+        for kind in ("attack", "defend", "", "end")
     )
     if len(live) + walk + beside <= AT_ONCE:
         groups = [Group("", (*attacks, *defences, *others), walk), Group("", end)]
@@ -108,31 +110,39 @@ def _fold(title: str, buttons: tuple[Button, ...], walk: bool = False) -> Group:
 
 @dataclass(frozen=True)
 class Plate:
-    """One picture in the action bar of the pirate game's play screens (D-354): a button, or
-    all the ways to move. With no ``buttons`` it can't be pressed now, and ``why`` says why."""
+    """One picture in the action bar of the play screens (D-354): a button, or a whole group
+    such as all the ways to move (``fold``). With no ``buttons`` it can't be pressed now, and
+    ``why`` says why. ``locked`` are those of the group that can't."""
 
     icon: str
     title: str
     buttons: tuple[Button, ...]
     walk: bool = False
     why: str = ""
+    fold: bool = False
+    locked: tuple[Button, ...] = ()
 
 
 def plates(buttons: tuple[Button, ...], walk: bool = False) -> list[Plate]:
     """The bar's pictures: the attack and moving first, so that they keep their keys, and the
     rest in the ruleset's order. What can't be pressed keeps its place."""
-    out = []
+    out, seen = [], {"end"}
     main = next((b for b in buttons if b.icon in ("strike", "shoot")), None)
-    moves = [b for b in buttons if b.group == "move"]
     for button in sorted(buttons, key=lambda b: b is not main and b.group != "move"):
-        if button.group == "end" or button in moves[1:]:
+        group, fold = button.group, button.group not in GROUPS
+        if group in seen:
             continue
-        same = moves if button.group == "move" else [button]
+        same = [b for b in buttons if b.group == group] if fold else [button]
+        if fold:
+            seen.add(group)
         live = tuple(b for b in same if b.enabled)
-        moving = button.group == "move"
-        title = "Move" if moving else button.label
-        icon = "move" if moving else button.icon or button.group
-        out.append(Plate(icon, title, live, moving and walk, "" if live else button.reason))
+        title = group.replace("_", " ").capitalize() if fold else button.label
+        why = "" if live else button.reason
+        locked = tuple(b for b in same if not b.enabled) if live else ()
+        plate = Plate(
+            button.icon or group, title, live, walk and group == "move", why, fold, locked
+        )
+        out.append(plate)
     return out
 
 
@@ -161,7 +171,17 @@ def on_stage(
         "plates": plates(panel.buttons, bool(data["reach"])) if panel else [],
         "ending": next((b for b in panel.buttons if b.group == "end"), None) if panel else None,
         "chances": _chances(data),
+        "marks": _strip_marks(session, panel) if panel else {},
     }
+
+
+def _strip_marks(session: CampaignSession, panel: Panel) -> dict[str, str]:
+    """The letter or number of everyone in the turn order: the ones on the flat board, or the
+    same made up here in a fight without one."""
+    if board := session.board_view():
+        return {marker.id: marker.mark for marker in board.markers}
+    party = {pc for pc, _, _ in session.summary().party}
+    return fighter_marks({row.id: row.name for row in panel.rows}, party)
 
 
 def hud(session: CampaignSession, since: int | None, actor: str | None) -> dict[str, object]:

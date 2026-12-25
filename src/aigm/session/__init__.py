@@ -57,6 +57,7 @@ from aigm.session.campaign import (
     campaign_rules_pack,
     create_campaign,
     delete_campaign,
+    fighter_marks,
     load_ruleset,
     rules_choices,
 )
@@ -182,6 +183,7 @@ __all__ = [
     "delete_campaign",
     "delete_portraits",
     "fake_providers",
+    "fighter_marks",
     "install_rules_archive",
     "install_setting_archive",
     "list_rules_packs",

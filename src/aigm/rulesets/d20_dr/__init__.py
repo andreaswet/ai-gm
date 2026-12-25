@@ -2298,10 +2298,17 @@ class D20DR:
             (pick,) = dice.roll(1, len(up), label=f"{prayer.name}: who")
             harm = max(0, sheet.roll(dice, prayer.crit, f"{prayer.name} strikes"))
             sail.hurt(up[pick - 1], harm, f"The forces of {prayer.name}")
+            self._beaten_ships(sail, state, action.actor)
         ended = seafight.over(sail)
         changes.deltas.append(StateDelta("set", "@fight", "", None if ended else sail.fight))
         if ended:
             changes.notes.append("The sea fight is over.")
+
+    def _beaten_ships(self, sail: seafight.Sail, state: JSON, actor: str) -> None:
+        """Nations and hunters hear of each enemy ship the party has beaten, once."""
+        for foe in sail.fight["foes"]:
+            if foe in sail.changes and not sail.able(foe) and not sail.spot(foe).get("gone"):
+                notoriety.beaten(sail.sea, sail.changes, foe, self._pcs(state, actor))
 
     def _newcomers(self, state: JSON, changes: Changes) -> None:
         """Whoever a failed prayer raised joins the fight going on, against the party. With no
@@ -2458,6 +2465,7 @@ class D20DR:
         pcs = [pc for pc in panel.party_here(state, action.actor) if pc in changes]
         ok = shanty.sing(sea, changes, here, block, pcs, action.params, dice, sail)
         if sail is not None:
+            self._beaten_ships(sail, state, action.actor)
             ended = seafight.over(sail)  # a song can end it; no round passes
             changes.deltas.append(StateDelta("set", "@fight", "", None if ended else sail.fight))
             if ended:
@@ -2682,9 +2690,7 @@ class D20DR:
                 seafight.enemy_turn(sail, foe, here)
         going = seafight.end_round(sail)
         convoy.rescue(changes, state, here, self._pcs(state, action.actor), self.pack.ships)
-        for foe in sail.fight["foes"]:
-            if foe in changes and not sail.able(foe) and not sail.spot(foe).get("gone"):
-                notoriety.beaten(sea, changes, foe, self._pcs(state, action.actor))
+        self._beaten_ships(sail, state, action.actor)
         changes.tick(1)
         changes.deltas.append(StateDelta("set", "@fight", "", sail.fight if going else None))
         if not going and not sail.fight.get("boarded"):

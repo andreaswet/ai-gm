@@ -8,6 +8,7 @@ from dataclasses import replace
 import pytest
 from test_d20_dr_seafight import SAMPLE, Script, _alongside
 from test_d20_dr_seafight import _state as _at_sea
+from test_nations import _after, _world
 
 from aigm.dice import Dice
 from aigm.ruleset import Action, Foe, IntentError, Pick, RulesPackError
@@ -295,6 +296,16 @@ def test_a_prayer_turns_the_wind_in_a_sea_fight(rs):
     del state["fight"]["wind"]
     with pytest.raises(IntentError, match="without the wind rules"):
         pray(12)
+
+
+def test_nations_hear_of_a_ship_a_prayer_beats(rs):
+    state = _world(_at_sea(rs, theirs={"hp": 1}))
+    state["entities"]["ann"].update(prayers=["Fair wind"], _prayed={"day": 0, "left": 5}, spirit=0)
+    state["fight"] = {**_alongside(rs, state), "wind": 0, "weather": {"effect": "fair"}}
+    done = rs.resolve(Action("pray", "ann", {"prayer": "Fair wind"}), state, Script(20, 1, 9))
+    after = _after(rs, state, done)
+    assert after.get("fight") is None and after["entities"]["ann"]["notoriety"] == 10
+    assert "Your notoriety rises to 10 of 100" in done.summary
 
 
 def test_harm_never_strikes_at_random(tmp_path):

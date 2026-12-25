@@ -2,6 +2,28 @@
 
 Versions follow `major.minor.patch`: major when old recipes stop working, minor for a new method, look or limit (Andreas approves these first), patch for bug fixes. One pull request per version. To go back, revert that pull request; the approved models of every version stay in the project files under `3d-characters/benchmark/`.
 
+## 1.3.0 · 2026-12-25
+
+New moves for every character. Andreas approved them on 25 December 2026 ("Yes, for every new character"), D-353. The guide is `references/moves.md`.
+
+**New**
+- First and last steps, turns on the spot, drawing and putting up, a parry and a parried cut, all worked out from the standing poses and the gaits (`steps.py`).
+- A second set for grim settings (`grounded.py`). The setting's style file says which set its characters get (`"moves"`). A character may have a `moves.py` of its own; the captain is the example.
+- `godot/actor.gd` and `godot/pose.gd` play the moves in the game: feet stay put, also on a slope, moves run into each other, figures walk to a square and look at each other. `act_film.py` films small scenes with them.
+- Coats, cloaks, sashes and hair lie on the measured body (`cloth.py`) and swing on after a move.
+- The hand closes round the hilt, measured on the finished skin (`hold.py`). The report says how long a hilt it needs, and `weapons.py hilt=0.127 sword` makes that sword.
+- The dead lie flat on any ground, whatever their build (`lying.py`). The body rests on its flesh; belly, belt, cuffs and hat give way under it. Coats and cloaks come to lie over them.
+- `rebake.py` fits the moves to a figure that is finished already, in about a minute. `cuts.py` measures where cloth cuts through a body.
+
+**Fixed for everyone**
+- A foot that slid at every change of move, boots that folded, a run that stopped as if against a wall.
+- Blades that went through a neck, and a heavy blow that fell short because whoever had been hit stood 12 cm behind his square from then on.
+- A fall in which the body hovered, a leg whipped round, and a stout man ended up in an arch over his own belt buckle (Andreas saw it, 25 December).
+
+**Not solved yet**
+- When the sword leans in the hand, the handle can cut the tip of the little finger, and the thumb stands off.
+- The grounded set has no shot, no spell and nothing for two hands. Those stay lively.
+
 ## 1.2.1 · 2026-12-25
 
 The first weapons for the real game, in the look and the way of building that Andreas approved. No new method, look or limit.

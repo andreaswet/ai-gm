@@ -1,6 +1,7 @@
 {
   "name": "Dragonbane: painted storybook",
   "picture_style": "flat painted storybook illustration with clean shapes, warm light from the upper left, three tones per colour, dark brown shadows, no outlines",
+  "moves": "lively",
   "shader": {"light_edge": 0.60, "shade_edge": 0.42, "half_tone": 0.50, "softness": 0.010, "crease": 0.50, "fold_shade": 0.38, "shadow_tint": [0.65, 0.585, 0.565], "fill": 0.55, "fill_edge": 0.84, "rim": 0.08, "gloss": 0.45, "outline": 0.0},
   "light": {"sun_colour": [1.0, 0.985, 0.955], "background": [0.62, 0.66, 0.70]},
   "weapons": {"steel": "#c9ccd0", "steel_dark": "#8e939b", "gold": "#d08f3e", "leather": "#5a3526", "wood": "#7a5233", "string": "#e6d6b8", "fletch": "#b43626", "cord": "#a07a50"}

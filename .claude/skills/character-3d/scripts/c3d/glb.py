@@ -82,6 +82,13 @@ def add_clips(path, rig, clips, scale, fps=30, tol=0.0012):
         doc["accessors"].append(acc)
         return len(doc["accessors"]) - 1
 
+    for b in rig.order:  # hold.py has put the sockets where a hilt touches the palm
+        if b.endswith("Grip"):
+            q = rig.parent[b]
+            up = rig.rest(q).T
+            doc["nodes"][node[b]].update(translation=(up @ (rig.joint[b] - rig.joint[q]) * scale).tolist(), rotation=quats((up @ rig.rest(b))[None])[0].tolist())
+    # a weapon that turns inside the hand needs its own track, and then in every move, or it keeps the turn of the move before
+    slips = {b for b in rig.order if b.endswith("Grip") and any(np.abs(g[b] - g[rig.parent[b]]).max() > 1e-6 for _, frames, _ in clips for g, _ in frames)}
     doc.setdefault("animations", [])
     for name, frames, face in clips:
         turn, hips = local(rig, frames, scale)
@@ -98,7 +105,7 @@ def add_clips(path, rig, clips, scale, fps=30, tol=0.0012):
             anim["channels"].append({"sampler": len(anim["samplers"]) - 1, "target": {"node": target, "path": prop}})
 
         for b in rig.order:
-            if not b.endswith("Grip"):
+            if not b.endswith("Grip") or b in slips:
                 track(node[b], "rotation", quats(turn[b]), "VEC4", tol)
         track(node["Hips"], "translation", hips, "VEC3", 0.0006)
         if shapes:  # also when the face rests, so that it lets go of the look an interrupted move left on it

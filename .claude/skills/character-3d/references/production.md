@@ -11,7 +11,7 @@ Times are Claude's own, including looking and fixing. NPC and variant times are 
 
 ## What is always shared
 
-Skeleton, twelve moves, weapons, shader, import script, checks, and the base body with heads and hands. Never make these again for one character. A new weapon or move goes into the shared library.
+Skeleton, 23 moves, weapons, shader, import script, checks, and the base body with heads and hands. Never make these again for one character. A new weapon or move goes into the shared library.
 
 ## What to reuse from other recipes
 

@@ -2,6 +2,14 @@
 
 Versions follow `major.minor.patch`: major when old recipes stop working, minor for a new method, look or limit (Andreas approves these first), patch for bug fixes. One pull request per version. To go back, revert that pull request; the approved models of every version stay in the project files under `3d-characters/benchmark/`.
 
+## 1.3.1 · 2026-12-25
+
+Two faults that Andreas saw on the captain ("The captain's shirt collar is floating, and the beard is missing spots."), repaired in the way beards and collars are built, so that no later character inherits them. No new look or limit.
+
+- `beard.py`: a beard is one closed coat of hair, planted all over the skin, also under the chin and where neither picture sees it. Moustaches and fur use the same.
+- `dress.collar`: a shirt collar in one piece, sewn to the shirt round the whole opening. `rig.Sewn` holds a broad piece by its own stretch of the seam (`over`, `soft`), so it no longer tears at the back of the neck in a strike.
+- The captain's recipe uses both. He is a test piece and was not built anew as a whole.
+
 ## 1.3.0 · 2026-12-25
 
 New moves for every character. Andreas approved them on 25 December 2026 ("Yes, for every new character"), D-353. The guide is `references/moves.md`.

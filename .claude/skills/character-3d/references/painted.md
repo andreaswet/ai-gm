@@ -44,6 +44,18 @@ Each lock is an S that begins under the cloth and ends in a point that turns out
 
 Loose ends make hair look like hair: the last quarter of a lock splits into strands with gaps (`fig.cut = ("hair",)`, the see-through channel). A beard needs shorn hair on the skin under it (`shave`), or it looks stuck on.
 
+## A beard is one closed coat
+
+Andreas on the captain's first beard: "the beard is missing spots." It was made of locks along lines traced from two pictures, so bare skin showed wherever the front picture ended and the side picture began, and under the chin, which neither shows. `beard.py` plants the hair the other way round, for beards, moustaches and fur alike:
+
+1. **Where it grows** is one closed outline on the skin, from ear to ear and down to the throat (`skin_of`).
+2. **Which way it lies** comes from the pictures where they see the skin squarely, and runs on evenly in between (`drawn`, `Flow`).
+3. **Roots are spread over the skin itself**, equally close on every side (`Flow.roots`).
+4. **Three layers** (`grown`): a dark undercoat like tiles, the locks one sees, and thin single hairs. The edge thins out into the cheek with short ones.
+5. **Where hairs swirl or part**, such as at the angle of the jaw and under the nose, they run away from each other and leave a hole. `Flow.torn` finds these places, and a second undercoat runs across them. Only there: everywhere else it looks like a woven basket.
+
+Good when no skin shows inside its outline from the front, both sides, three quarters and **from below**, in both copies, and when moustache and beard run into each other without loose pieces. `sides=3` for single hairs and a few points less per lock save a quarter of the triangles, and nobody sees it. An undercoat with three sides does show gaps.
+
 ## Eyes and mouth
 
 - **Lids follow drawn lines, not a formula.** Trace the upper and lower edge and the iris in the front picture, and how far forward the eyeball lies in the side picture. `Lids(me, eyes, front)` does the rest.
@@ -61,6 +73,8 @@ Heavy cloth falls on *everything* it is given. A shirt that is later cut open mu
 ## What is sewn on
 
 A braid, a button or a collar that takes its weights from the nearest bone tears off in the first strong move. Give it `bones=Sewn(("coat",), seam)`: it goes with the cloth along that line and stays in one piece across it. Lay one braid along the whole edge (`joined_edges`) and never two that meet. On a lapel the cloth is turned over, so the gold goes on *beyond* the edge there. Laid on top it faces inwards and vanishes.
+
+**A shirt collar is one piece**, sewn to the shirt from one end of the opening round the neck to the other (`dress.collar`): up from the seam, over a rounded fold, down to the free edge, with a notch cut into it. The captain's first one was a stand and two loose flaps that touched at one point, and Andreas saw at once that it floats. Good when the seam lies on the shirt all the way, both sides end together at the bottom of the opening, and nothing is seen through between collar and shirt. Its hold is `Sewn(("shirt",), fold, low, over=sheet, soft=0.03)`: every place goes with its own piece of the seam. By nearness alone the left and the right shoulder pull at neighbouring points at the back of the neck, and the collar tears there when he strikes.
 
 Cloth that meets at a seam turns in on both sides and overlaps by 4 to 5 mm.
 
@@ -127,10 +141,10 @@ Thin things need the size of a point on the page: a line narrower than that brea
 The critic's list from the captain, most harmful first. He is a test piece, so it was not worked off on him. **The first character of the real game starts from it.**
 
 1. **Nothing comes through cloth, and no cloth has holes, in any move.** Good when no scrap, shard or hole shows in coat, shirt or trim, in every picture of every move, from all sides, in both copies. The holes in the gold band came with the cure for the leg that came through the coat, so look there first.
-2. **The collar stays on the neck.** Good when no sky shows between collar, shirt and neck while he is hit or falls. It needs cloth under it all round.
+2. **The collar stays on the neck.** The shirt's collar holds together now, the coat's is unchanged. Good when no sky shows between collar, shirt and neck while he is hit or falls. It needs cloth under it all round.
 3. **A hand that touches the body lies on it.** Good when all fingers of a hand on the hip are whole and visible from behind. A long sword handle must not cut into the little finger, and the thumb closes round it.
 4. **Hair and beard keep their light far away.** Good when at 100 pixels tall they are a calm shape, about as light as close up, by day and at dusk. The same for skin in the shade: measure it with `compare.py` before the full build.
-5. **The beard in the light copy.** Good when no bare patch or edge shows under it at face distance.
+5. **The beard in the light copy.** Built anew as one closed coat, but the critic hasn't seen it yet. Good when no bare patch or edge shows under it at face distance.
 6. **Hair in soft clumps, not in ribbed bands.** Good when no lock has parallel grooves from end to end, no end is cut off and no bend is a corner. The rim of the ear stays readable.
 7. **No beads on cloth in low sun.** Good when at dusk every fold of a hanging cloth is one smooth ridge.
 8. **Folds in the shape and not only in the paint.** Good when the plain grey shape shows pull folds at chest, armpit and buttons.

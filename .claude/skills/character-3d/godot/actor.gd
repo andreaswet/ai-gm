@@ -38,6 +38,7 @@ var _share := 1.0  # and this is how much of it he needs
 var _pastimes: Array[String] = []  # what he does now and then while he stands at ease with nothing to look at
 var _until := 0.0  # when he will
 var _enough := INF  # seconds of this move that are enough
+var _begun := 0  # how many moves he has begun
 
 
 ## model: his figure. report: what its maker wrote down about it, with his moves and the bones that hang loose.
@@ -75,6 +76,7 @@ func place(where: Vector3, heading: float) -> void:
 func go(spots: Array[Vector3], run := fighting) -> bool:
 	if fallen or spots.size() < 2:
 		return false
+	_halt()
 	var way := _rounded(spots)
 	var ahead := way.sample_baked(0.35)
 	if run != fighting and not await stance(run, run):  # the blade is still on its way when the first foot leaves
@@ -110,6 +112,7 @@ func face(place_: Vector3) -> bool:
 	if absf(by) < 0.12:
 		_heading = rotation.y + by
 		return true
+	_halt()
 	while absf(by) > 0.05:
 		var part := clampf(by, -PI * 0.6, PI * 0.6)
 		var clip := ("" if fighting else "idle_") + ("turn_left" if part > 0.0 else "turn_right")
@@ -126,6 +129,7 @@ func face(place_: Vector3) -> bool:
 func stance(ready_: bool, soon := false) -> bool:
 	if ready_ == fighting or fallen:
 		return not fallen
+	_halt()
 	fighting = ready_
 	if soon:
 		return await _play("draw", -1.0, 0.0, 0.66)
@@ -137,6 +141,9 @@ func stance(ready_: bool, soon := false) -> bool:
 
 ## A cut at somebody, or at the air. Emits `landed` when the blade is there. parried: the other one's blade will be in the way.
 func strike(at: Vector3, heavy := false, parried := false) -> void:
+	if fallen:
+		return
+	_halt()
 	if await stance(true) and await face(at):
 		if await _play(blow(heavy, parried)):
 			_stand()
@@ -189,9 +196,10 @@ func _stand(blend := 0.2) -> void:
 ## Whether he got through it: false if something else came between.
 func _play(what: String, blend := -1.0, from := 0.0, until := INF) -> bool:
 	_begin(what, BLEND.get(what, 0.2) if blend < 0.0 else blend, from, until)
+	var mine := _begun
 	while true:
 		await done
-		if move != what:
+		if _begun != mine:
 			return false
 		if _at >= _end():
 			return true
@@ -204,6 +212,7 @@ func _begin(what: String, blend: float, from: float, until := INF) -> void:
 		var q: Quaternion = pose.bones().get_bone_pose_rotation(pose.bones().find_bone("Root"))
 		rotation.y += 2.0 * atan2(q.y, q.w) * float(pose.root_turn)
 	move = what
+	_begun += 1
 	_turning = facts[what].get("turns", 0) != 0
 	pose.root_turn = _share if _turning else 1.0
 	pose.whole_turn = deg_to_rad(float(facts[what].get("turns", 0)))

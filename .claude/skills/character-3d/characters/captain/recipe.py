@@ -15,6 +15,8 @@ import math
 
 import numpy as np
 from c3d import human
+from c3d.beard import Flow, grown, skin_of
+from c3d.beard import drawn as drawn_hair
 from c3d.clumps import gradient
 from c3d.drape import drape
 from c3d.dress import (
@@ -73,6 +75,7 @@ BROW = ["#1f1815", "#332a25", "#4c413a", "#746960", "#a89e95"]
 IRIS = ["#140b07", "#2a190e", "#452d18", "#644624", "#7d5c34"]
 UNDER = Painted(["#2b2420", "#352d28", "#463d36", "#574c43"], long=0.040, wide=0.0045, way=((0, 0.3, -1), (0, -0.3, -1)), vary=0.2)
 SHORN = Painted(["#4a4036", "#62564a", "#7b6e5e", "#948774"], long=0.030, wide=0.0026, way=((0, 0.8, -0.6), (0, 0.9, -0.3)), vary=0.25)
+LIP_GROUND = Painted(["#2c2621", "#39322b", "#463e35", "#544b40"], long=0.030, wide=0.0045, way=((0, 0.5, -1), (0, -0.4, -1)), vary=0.22)
 STUBBLE = Painted(["#54473a", "#6b5c4c", "#827260", "#998874"], long=0.030, wide=0.0045, way=((0, 0.5, -1), (0, -0.4, -1)), vary=0.22)
 FELT = Painted(
     ["#382114", "#472d1b", "#563822", "#684429", "#815735"],
@@ -549,7 +552,7 @@ BEARD_SIDE = [
 ]
 TEMPLE = [(540, 470), (620, 380), (690, 330), (726, 330), (722, 470), (697, 545), (684, 650), (640, 690), (600, 690), (588, 600), (545, 540)]
 TEMPLE_EDGE = [(250, 690), (330, 700), (400, 710), (470, 710), (540, 692), (640, 678), (700, 670)]  # where hair ends in front, from the side: row, column
-MOUSTACHE = [(538, 706), (547, 704), (610, 716), (662, 752), (712, 794), (762, 802), (812, 806), (764, 824), (700, 832), (640, 800), (590, 778), (547, 768), (538, 760)]
+MOUSTACHE = [(538, 714), (547, 712), (610, 718), (662, 750), (705, 784), (752, 806), (800, 812), (756, 824), (700, 826), (640, 800), (590, 778), (547, 768), (538, 760)]
 PARTING = [(545, 704), (596, 711), (600, 752), (545, 752)]
 CHIN_LOW = [(478, 925), (547, 915), (616, 925), (596, 985), (560, 1030), (534, 1030), (498, 985)]
 BEARD_EDGE = [
@@ -566,10 +569,10 @@ BEARD_EDGE = [
     (650, 625),
     (610, 610),
 ]  # where the beard thins out into the cheek
-CHIN = [(884, 36, 962, 800), (916, 66, 996, 716), (940, 90, 1016, 724), (980, 76, 1021, 762), (1010, 46, 1016, 836), (1036, 20, 1005, 912), (1056, 6, 996, 956)]
+CHIN = [(884, 40, 962, 800), (916, 84, 992, 730), (940, 108, 1010, 726), (980, 106, 1021, 765), (1010, 84, 1018, 806), (1040, 50, 1008, 880), (1066, 25, 1002, 935), (1088, 8, 997, 975)]
 # where hair grows on the face: seen from the side, and from the front
-GROWS_SIDE = [(600, 545), (658, 545), (668, 650), (690, 740), (740, 805), (800, 835), (850, 780), (1100, 740), (1100, 1180), (900, 1080), (800, 1010), (700, 950), (625, 890), (588, 800), (596, 660)]
-GROWS_FRONT = [(180, 520), (286, 520), (296, 690), (314, 780), (352, 822), (408, 820), (420, 845), (436, 872), (464, 893), (494, 878), (522, 838), (547, 812)]
+GROWS_SIDE = [(584, 545), (658, 545), (668, 650), (690, 740), (740, 805), (800, 835), (850, 780), (1100, 740), (1100, 1180), (900, 1085), (812, 1002), (700, 952), (612, 895), (578, 800), (580, 660)]
+GROWS_FRONT = [(180, 520), (286, 520), (296, 690), (314, 780), (352, 822), (408, 820), (420, 845), (436, 872), (464, 892), (492, 876), (514, 842), (528, 814), (547, 803)]
 
 
 def shave(me):
@@ -591,12 +594,14 @@ def shave(me):
 
 def stubble(me):
     """How thick the beard grows on the skin, 0 to 1: more and more from its edge inwards."""
-    grows, low = shave(me)[2], me.grown(me.eyes[None])[0, 2] - 0.02
+    _, skin, grows = shave(me)
+    lip, low = lip_hair(me, skin)[0], me.grown(me.eyes[None])[0, 2] - 0.02
 
     def dense(q, n):
         out = np.zeros(len(q))
         i = np.flatnonzero((q[:, 2] < low) & (q[:, 2] > low - 0.16) & (q[:, 1] < me.j["Head"][1] + 0.02))
-        out[i] = np.clip((grows(me.bare(q[i])) - 0.0005) / 0.013 + 0.5 * cloudy(q[i] / 0.004, 3), 0, 1) * 0.92
+        p = me.bare(q[i])
+        out[i] = np.clip(np.maximum((grows(p) - 0.0005) / 0.009, (lip(p) + 0.0005) / 0.003) + 0.5 * cloudy(q[i] / 0.004, 3), 0, 1) * 0.96
         return out
 
     return dense
@@ -620,14 +625,15 @@ def whiskers(me):
         return np.maximum(d, np.maximum(lo - q[:, 2], q[:, 2] - hi))
 
     def gather(at, rng):  # the hairs run together towards the tip, into a few wisps
-        low = np.clip((lo + 0.030 - at[..., 2]) / 0.042, 0, 1) ** 1.3
-        wisp = rng.integers(0, 5, len(at))
-        x, y = np.array([-0.0035, -0.0012, 0.0010, 0.0030, 0.0002])[wisp], np.array([0.001, -0.003, 0.003, -0.001, 0.005])[wisp]
+        low = np.clip((lo + 0.034 - at[..., 2]) / 0.042, 0, 1) ** 1.6
+        past = np.clip((lo + 0.006 - at[..., 2]) / 0.012, 0, 1)
+        wisp = rng.integers(0, 7, len(at))
+        x, y = np.array([-0.0085, -0.0050, -0.0012, 0.0012, 0.0046, 0.0080, 0.0002])[wisp], np.array([0.003, -0.002, -0.004, 0.003, -0.002, 0.002, 0.006])[wisp]
         h = -np.clip(at[..., 2], lo, hi).ravel()
         middle = ((front(h) + back(h)) / 2).reshape(low.shape)
         out = at.copy()
-        out[..., 0] += (x[:, None] - at[..., 0]) * low * 0.85
-        out[..., 1] += (middle + y[:, None] - at[..., 1]) * low * 0.75
+        out[..., 0] += (x[:, None] * (1 - 0.6 * past) - at[..., 0]) * low * (0.70 + 0.24 * past)
+        out[..., 1] += (middle + y[:, None] * (1 - 0.6 * past) - at[..., 1]) * low * (0.60 + 0.3 * past)
         return out
 
     return lambda q: smin(ground(q), mass(q), 0.008), skin, gather
@@ -676,6 +682,91 @@ def chin(lines, rng):
     return np.stack([lines[..., 0], y], -1)
 
 
+def grey(a):
+    """The tone of a lock of beard, from how light it is in the picture."""
+    return np.clip(0.63 + (a - 0.50) * 0.85, 0.40, 0.84)
+
+
+def whole_beard(me, mass, skin, gather, rng):
+    """Beard and moustache, planted all over the skin where they grow. Both pictures say which way the hairs run.
+    Gives back the locks one sees and, apart, a dark undercoat like tiles, so that no skin shows between them."""
+    grows, s = shave(me)[2], me.face.pose[3] * 1000
+    front, side = me.drawn
+    tip = np.array([0, me.beside.centre[1] - (985 - me.beside.pose[4]) / s, me.face.centre[2] - (1088 - me.face.pose[5]) / s])
+    # under the lip the hairs fan out, further down they run together
+    down = lambda at: np.c_[(at[:, 0] - 547) * np.interp(at[:, 1], [860, 930], [0.02, -0.0015]), np.ones(len(at))]
+    ahead = lambda at: np.c_[np.full(len(at), 0.45), np.ones(len(at))]
+    field = lambda q: np.minimum(mass(q), skin(q))  # the mass begins under the skin, and hair on top of it
+    c = me.eyes + vec(0, 0.045, -0.055)
+    v, f, n, inside_ = skin_of(*surface(field, c - vec(0.085, 0.080, 0.095), c + vec(0.085, 0.080, 0.080), 0.0022), field, grows, 0.004)
+    a, b = drawn_hair(me.face.project, front, down, v, n), drawn_hair(me.beside.project, side, ahead, v, n, mirrored=True)
+    flow = Flow(v, f, n, [a[:2], b[:2]], unit(tip - v) + [0, 0, -0.3])
+    light = cKDTree(v), np.clip((a[1] * a[2] + b[1] * b[2] + 0.02 * 0.45) / (a[1] + b[1] + 0.02), 0.2, 0.8)
+    tone = lambda q: grey(light[1][light[0].query(q, k=12)[1]].mean(1))
+    deep = lambda q: np.clip(grows(q) / 0.012, 0, 1)  # thin at its edge
+    low = lambda q: me.face.project(q)[:, 1]
+    beyond = lambda q: np.clip((tip[2] + 0.006 - q[:, 2]) / 0.010, 0, 1)
+    # it hangs a little over its edge, and at the tip some hairs further than others
+    within = lambda q: np.minimum(grows(q) + 0.005, q[:, 2] - tip[2] + 0.007 + 0.005 * np.sin(q[:, 0] * 2100 + q[:, 1] * 1300))
+    way = dict(shape=gather, free=beyond, within=within)
+    r = flow.roots(0.0028, rng, np.clip(inside_ / 0.0015, 0, 1))
+    under = [grown(flow, field, r, rng.uniform(0.012, 0.022, len(r)), 0.0027 * (0.7 + 0.3 * deep(r)), (-0.0005, 0.0005), tone(r) - 0.17, rng, n=5, under=True, **way)]
+    r = flow.roots(0.0024, rng, np.clip(0.35 + inside_ / 0.006, 0, 1))
+    long = np.interp(low(r), [640, 800, 880, 960, 1060], [0.018, 0.026, 0.046, 0.056, 0.026]) * rng.uniform(0.7, 1.3, len(r)) * (0.5 + 0.5 * deep(r))
+    out = [grown(flow, field, r, long, 0.0012 * rng.uniform(0.6, 1.5, len(r)) * (0.45 + 0.55 * deep(r)), (-0.0006, 0.0030), tone(r) + rng.normal(0, 0.05, len(r)), rng, wander=0.20, **way)]
+    # thin single hairs over them
+    r = flow.roots(0.0038, rng)
+    long = np.interp(low(r), [640, 800, 880, 960, 1060], [0.016, 0.026, 0.048, 0.060, 0.030]) * rng.uniform(0.8, 1.3, len(r))
+    out.append(grown(flow, field, r, long, 0.00036, (0.0, 0.0042), tone(r) + 0.08, rng, n=7, wander=0.30, **way))
+    # the edge thins out into the cheek
+    edge_ = np.clip(1 - np.abs(inside_ - 0.0005) / 0.0035, 0, 1) * (low(v) < 900)
+    r = flow.roots(0.0021, rng, edge_)
+    out.append(grown(flow, skin, r, rng.uniform(0.006, 0.013, len(r)), 0.00030, (-0.0003, 0.0010), tone(r) - 0.06, rng, n=4, wander=0.5))
+    return out, under
+
+
+def lip_hair(me, skin):
+    """Where the moustache grows, metres inside its edge, and the skin with its mass on it."""
+    s, nose = me.face.pose[3] * 1000, me.p.v[POINTS["nose.base"]]
+    both = MOUSTACHE + [(1094 - x, y) for x, y in MOUSTACHE[::-1]]
+
+    def grows(q):  # up to the nose, not on it
+        high = nose[2] + np.interp(np.abs(q[:, 0]), [0, 0.014, 0.022, 0.030], [-0.0005, -0.0008, 0.0, 0.02]) - q[:, 2]
+        return np.where(q[:, 1] < me.beside.centre[1], np.minimum(signed(both, *me.face.project(q).T) / s, high), -1.0)
+
+    return grows, lambda q: skin(q) - 0.0062 * np.interp(np.abs(q[:, 0]), [0.018, 0.036, 0.052], [1, 0.72, 0.15]) * np.sin(np.pi / 2 * np.clip((grows(q) + 0.0010) / 0.0065, 0, 1))
+
+
+def whole_moustache(me, skin, rng):
+    """From the middle outwards over the lip and past the corners of the mouth, down to where it lies on the beard."""
+    front, side = me.drawn
+    grows, full = lip_hair(me, skin)
+    c = me.eyes + vec(0, 0.02, -0.055)
+    v, f = surface(full, c - vec(0.060, 0.075, 0.035), c + vec(0.060, 0.060, 0.035), 0.0018)
+    v, f, n, _ = skin_of(v, f, full, grows, 0.0012)
+    aside = lambda at: np.c_[np.sign(at[:, 0] - 547) * 1.0, np.full(len(at), 0.55)]
+    back = lambda at: np.c_[np.full(len(at), -1.0), np.full(len(at), 0.8)]
+    a, b = drawn_hair(me.face.project, front, aside, v, n), drawn_hair(me.beside.project, side, back, v, n, mirrored=True)
+    flow = Flow(v, f, n, [a[:2], (b[0], 0.5 * b[1])], np.c_[np.sign(v[:, 0]), 0.5 + 0 * v[:, 0], -0.6 + 0 * v[:, 0]])
+    tree = cKDTree(v)
+    tone = lambda q: grey(a[2][tree.query(q, k=12)[1]].mean(1))
+    middle = lambda q: np.clip(1 - np.abs(q[:, 0]) / 0.040, 0, 1)
+    within = lambda q: grows(q) + np.interp(np.abs(q[:, 0]), [0.010, 0.022, 0.036], [0.0020, 0.0035, 0.020])  # it leaves the mouth free
+    slim_ = lambda q: np.interp(np.abs(q[:, 0]), [0.028, 0.050], [1, 0.45])  # it runs out to a point
+    r = flow.roots(0.0028, rng)
+    under = [grown(flow, full, r, rng.uniform(0.014, 0.022, len(r)), 0.0025 * slim_(r), (-0.0005, 0.0003), tone(r) - 0.24, rng, n=6, under=True, within=within)]
+    r = np.concatenate([flow.roots(0.0021, rng), flow.roots(0.0021, rng, (np.abs(v[:, 0]) < 0.014) * 1.0)])  # denser at the parting, where the locks run away from each other
+    long = (0.030 + 0.034 * middle(r)) * rng.uniform(0.75, 1.2, len(r))
+    out = [
+        grown(
+            flow, full, r, long, 0.0011 * rng.uniform(0.6, 1.5, len(r)) * slim_(r), (-0.0006, 0.0024), tone(r) - 0.10 + rng.normal(0, 0.05, len(r)), rng, n=11, thick=0.30, wander=0.12, within=within
+        )
+    ]
+    r = flow.roots(0.0036, rng)
+    out.append(grown(flow, full, r, (0.026 + 0.036 * middle(r)) * rng.uniform(0.8, 1.2, len(r)), 0.00036, (0.0, 0.0030), tone(r), rng, n=10, wander=0.2, within=within))
+    return out, under, (v, f[:, [0, 1, 2, 2]])
+
+
 def hairs(fig, me):
     """Hair in broad locks with thinner ones over them, and a beard, a moustache and brows along the hairs of the head sheet."""
     skull, cap, middle, r = me.hair
@@ -684,6 +775,7 @@ def hairs(fig, me):
     c = me.eyes + vec(0, 0.045, -0.055)
     v, f = surface(field, c - vec(0.085, 0.080, 0.095), c + vec(0.085, 0.080, 0.080), 0.0022)
     v, f = largest_piece(v, f[(skin(v) > -0.0030)[f].all(1)])  # it rises out of the skin where the beard is thick, painted alike
+    v = v - (0.0012 if fig.fine < 2 else 0) * gradient(field, v)  # with few points it is coarser and must not come through the hair
     fig.add("shave", me.grown(v), f, me.flesh, tris=1500, bones="Head", density=0.7, sheet="skin", occlude=0.3, morphs=human.carried(me, me.grown(v)))
     v, f = surface(cap, middle - vec(0.14, 0.16, 0.20), middle + vec(0.14, 0.17, 0.17), 0.005)
     v, f = clipped(v, f, me.brim(v) + 0.004 - v[:, 2], 0.004)
@@ -720,101 +812,20 @@ def hairs(fig, me):
                     away = np.interp(np.linspace(0, 1, len(q)), [0, 1], [0.010, 0.016])[:, None] * rng.choice([-1, 1])
                     back.family(q + away * [1, 0, 0] - 0.004 * unit(up), half * rng.uniform(0.8, 1.0), thick, up, tones[tone] - 0.10, rng, many=3, stray=0)
     front, side = me.drawn
-    tone = lambda a: np.clip(0.63 + (a - 0.50) * 0.85, 0.40, 0.84)
-    aside = lambda q: np.c_[np.sign(q[:, 0] - 547) * 1.0, np.full(len(q), 0.55)]
-    left = [(1094 - x, y) for x, y in MOUSTACHE][::-1]
-    down = lambda q: np.c_[(547 - q[:, 0]) * 0.0015, np.ones(len(q))]
-    ahead = lambda q: np.c_[np.full(len(q), 0.45), np.ones(len(q))]
-    jaw = lambda q: signed(GROWS_SIDE, *me.beside.project(np.c_[-np.abs(q[:, 0]), q[:, 1:]]).T) > -5  # past the jaw the line of sight goes on to the throat
-    beard = [
-        tufts(
-            me.face,
-            front,
-            BEARD_FRONT,
-            field,
-            rng,
-            12.5,
-            (90, 230),
-            0.0030,
-            (-0.0010, 0.0030),
-            down,
-            tone,
-            thick=0.26,
-            root=0.12,
-            shape=chin,
-            gather=gather,
-            fine=lambda q: np.interp(q[:, 1], [680, 800, 900], [0.5, 0.75, 1.0]),
-            keep=jaw,
-        )
-    ]
-    beard.append(
-        tufts(
-            me.beside,
-            side,
-            BEARD_SIDE,
-            field,
-            rng,
-            10,
-            (50, 120),
-            0.0021,
-            (-0.0010, 0.0010),
-            ahead,
-            tone,
-            thick=0.22,
-            root=0.15,
-            gather=gather,
-            fine=lambda q: np.interp(q[:, 1], [620, 800, 900], [0.35, 0.60, 1.0]),
-            thin_edge=75,
-        )
+    (beard, below), (lip, below_lip, core) = whole_beard(me, field, skin, gather, rng), whole_moustache(me, skin, rng)
+    core = core[0] + np.where(fig.fine < 2, 0.0012, 0.0002) * [0, 1, 0], core[1]
+    fig.add(
+        "shave.lip",
+        me.grown(core[0]),
+        core[1],
+        Over(me.flesh, (lambda q, n: np.clip(lip_hair(me, skin)[0](me.bare(q)) / 0.004, 0, 1), LIP_GROUND)),
+        tris=700,
+        bones="Head",
+        density=0.7,
+        sheet="skin",
+        occlude=0.3,
+        morphs=human.carried(me, me.grown(core[0]), me.grown(me.lips)[:, 2].mean()),
     )
-    # longer wisps cover the chin down to its tip, where the drawn hairs are too short
-    towards_tip = lambda q: np.c_[(547 - q[:, 0]) * 0.0075, np.ones(len(q))]
-    beard.append(
-        tufts(
-            me.face,
-            front,
-            CHIN_LOW,
-            field,
-            rng,
-            8.5,
-            (55, 135),
-            0.0021,
-            (-0.0008, 0.0016),
-            towards_tip,
-            tone,
-            thick=0.26,
-            root=0.15,
-            bare=True,
-            free=True,
-            gather=gather,
-            keep=lambda q: q[:, 1] < me.beside.centre[1],
-        )
-    )
-    # thin single hairs over them, longer than the beard is and thinning out into the cheeks
-    beard.append(tufts(me.face, front, BEARD_FRONT, field, rng, 21, (120, 260), 0.00045, (0.0004, 0.0042), down, lambda a: tone(a) + 0.10, keep=jaw, n=8, shape=chin, gather=gather))
-    beard.append(tufts(me.beside, side, BEARD_SIDE, field, rng, 18, (60, 140), 0.00040, (0.0, 0.0022), ahead, lambda a: tone(a) + 0.08, n=8, gather=gather))
-    beard.append(tufts(me.beside, side, BEARD_EDGE, skin, rng, 7, (16, 38), 0.00030, (-0.0003, 0.0007), ahead, lambda a: tone(a) - 0.10, bare=True, n=5, free=True))
-    lip = [tufts(me.face, front, q, lambda p: skin(p) - 0.004, rng, 10, (120, 280), 0.0035, (-0.0015, 0.0056), aside, lambda a: tone(a) - 0.17, thick=0.32, n=14) for q in (MOUSTACHE, left)]
-    lip += [tufts(me.face, front, q, lambda p: skin(p) - 0.004, rng, 17, (130, 290), 0.0005, (0.0010, 0.0075), aside, lambda a: tone(a) - 0.03, n=12) for q in (MOUSTACHE, left)]
-    for s in (-1, 1):  # the two halves meet under the nose
-        lip.append(
-            tufts(
-                me.face,
-                front,
-                slim(PARTING if s > 0 else mirror(PARTING)[::-1], 1.0),
-                lambda p: skin(p) - 0.004,
-                rng,
-                6.5,
-                (45, 100),
-                0.0026,
-                (-0.0015, 0.0052),
-                lambda q, s=s: np.tile([s * 0.75, 0.62], (len(q), 1)),
-                lambda a: tone(a) - 0.20,
-                thick=0.32,
-                bare=True,
-                free=True,
-            )
-        )
     dark = lambda a: np.clip(0.26 + (a - 0.22) * 2.0, 0.10, 0.8)
     brow = []
     out = lambda k: np.sign(k[:, 0] - 547)
@@ -833,15 +844,15 @@ def hairs(fig, me):
         0.0011,
         (-0.0012, 0.0006),
         lambda q: np.tile([-0.85, 0.5], (len(q), 1)),
-        lambda a: tone(a) - 0.04,
+        lambda a: grey(a) - 0.04,
         n=8,
         bare=True,
         root=0.05,
         thin_edge=46,
     )
-    for k in (beard[1], *beard[4:], temple):  # the side view only shows his right
+    for k in (temple,):  # the side view only shows his right
         k.all += [(v * [-1, 1, 1], f[:, ::-1], n * [-1, 1, 1], marks) for v, f, n, marks in k.all]
-    groups = {"hair": ([back], 1.0), "beard": ([*beard, temple], 1.5), "moustache": (lip, 1.6), "brow": (brow, 1.8)}
+    groups = {"hair": ([back], 1.0), "beard": ([*beard, temple], 1.5), "beard.under": (below, 0.9), "moustache": (lip, 1.6), "moustache.under": (below_lip, 0.9), "brow": (brow, 1.8)}
     cut = {name: joined(many, dense, name == "hair", fig.fine < 2) for name, (many, dense) in groups.items()}
     # below the ears the hair hangs free: two links on each side and two behind
     v = cut["hair"][0]
@@ -851,11 +862,11 @@ def hairs(fig, me):
         me.tails[name] = np.array([v[on & (np.abs(v[:, 2] - h) < 0.010)].mean(0) for h in z])
     loose = Loose("Head", ("HairL", "HairR", "HairB"), high, 0.055)
     for (name, (v, f, n, marks, *_)), place in zip(cut.items(), on_page([q[4:] for q in cut.values()])):
-        paint = Combed(Ramp(BROW if name == "brow" else GREY), strands=0.0011 if name == "hair" else 0.0007, clear=1.5 if name == "hair" else 1.4, loose=1.0)
+        paint = Combed(Ramp(BROW if name == "brow" else GREY), strands=0.0011 if name == "hair" else 0.0007, clear=1.5 if name == "hair" else 1.4, loose=0.35 if "under" in name else 1.0)
         v = v if name == "hair" else me.grown(v)
         ball = hang if name == "hair" else lambda q: field(me.bare(q))
         n = unit(n + 0.9 * unit(gradient(ball, v)))  # light falls over the hair as one mass first, and over its locks second
-        moves = {} if name == "hair" else human.carried(me, v, me.grown(me.lips)[:, 2].mean() if name == "moustache" else None)
+        moves = {} if name == "hair" else human.carried(me, v, me.grown(me.lips)[:, 2].mean() if name.startswith("moustache") else None)
         fig.add(name, v, f, paint, morphs=moves, normal=n, marks=marks, uv=place, bones=loose if name == "hair" else "Head", occlude=0.55, sheet="hair")
 
 

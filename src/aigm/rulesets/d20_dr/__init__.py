@@ -1309,6 +1309,7 @@ class D20DR:
         here = panel.party_here(state, action.actor)
         bout = self._bout(changes, state.get("fight"), here, action.actor, target, action.foes)
         up = sheet.can_fight(changes[target], changes.clock)
+        changes.acted.add(action.actor)  # what a natural 1 does to them lasts their next turn
         strike = fight.player_attack(
             self.pack,
             changes,
@@ -3192,6 +3193,7 @@ class D20DR:
                 self._see(changes, ground)
                 if not able:
                     continue
+            changes.acted.add(ally)
             strike = fight.player_attack(self.pack, changes, ally, target, dice, target_is_pc=False)
             self._blow(changes, ally, target, strike)
             changes.blows.append((ally, target, strike.ranged))

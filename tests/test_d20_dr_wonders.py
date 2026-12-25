@@ -150,6 +150,9 @@ def test_a_spirit_enters_someone_at_random_until_a_fumble(rs):
     _do(rs, state, "Passenger", 1)
     assert state["entities"]["bo"]["conditions"] == ["ridden"]
     assert rs.resolve(strike, state, Script(15, 1)).details["test"]["dr"] == 8  # both ridden
+    slip = rs.resolve(strike, state, Script(1))  # their own 1 costs them their next turn
+    timed = [d.value for d in slip.deltas if (d.target, d.path) == ("bo", "effects")]
+    assert timed[-1]["stunned"] == state["clock"] + 2
 
 
 def test_a_light_makes_every_foe_easier_to_defend_against(rs):

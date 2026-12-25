@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from collections.abc import Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass
 
 from markupsafe import Markup, escape
@@ -510,24 +510,43 @@ def board_tags(board: Board) -> list[tuple[str, str]]:
 
 
 HEX = 22
-"""A hex's centre-to-corner size on the play page."""
+"""A hex's centre-to-corner size in the picture of a sea fight."""
+FRAME = (300.0, 180.0)
+"""The least that picture is framed on, so that ships close together don't fill the screen."""
+TILT = 0.72
+"""How much a sea fight's board is pressed together north to south, as the camera of the ships'
+pictures sees it. Those lie in ``static/ships``, by kind, sails up or down, and facing."""
+SHIPS = {"small": ("sloop", 78), "large": ("brigantine", 90), "beast": ("beast", 84)}
+"""The picture of what a marker's ``look`` names, and its width on the board."""
+FORT = "M-9-9L-15-15H-7L-5-11H5L7-15H15L9-9V9L15 15H7L5 11H-5L-7 15H-15L-9 9ZM-5-6V6H5V-6Z"
+"""The walls of a fort from above, which has no picture."""
+SHOALS = ("reef", "rocks")
+"""The grounds that stick out of the water and have a picture."""
+BEYOND = 12
+"""How many hexes a coast runs on past the edge of the board."""
+
+
+def ship_picture(static: str, look: str, facing: int, struck: bool = False) -> str:
+    """The address of a ship's picture; ``struck`` for one with its sails down."""
+    kind = SHIPS.get(look, SHIPS["small"])[0]
+    sails = "" if kind == "beast" else "-down" if struck else "-up"
+    return f"{static}/ships/{kind}{sails}-{facing % 6}.webp"
 
 
 def _hex_centre(col: int, row: int) -> tuple[float, float]:
     tall = math.sqrt(3) * HEX
-    return EDGE + HEX + 1.5 * HEX * col, EDGE + tall * (row + 0.5 * (col & 1)) + tall / 2
+    return HEX * (1 + 1.5 * col), tall * (row + 0.5 * (col & 1) + 0.5)
+
+
+def _hexagon(cx: float, cy: float, size: float = HEX) -> str:
+    turns = [math.radians(a) for a in range(0, 360, 60)]
+    return " ".join(f"{cx + size * math.cos(a):.1f},{cy + size * math.sin(a):.1f}" for a in turns)
 
 
 def _ground(view: HexView, at: tuple[int, int]) -> str:
     """What fills a hex, in the player's words, or "" for open water."""
     tag = view.board.tag(at)
     return tag.replace("_", " ") if tag else "" if view.board.is_open(at) else "rocks"
-
-
-def hex_grounds(view: HexView) -> list[str]:
-    """What the board has besides open water, for the legend: land first, rocks last."""
-    found = {_ground(view, at) for at in view.board.hexes()} - {""}
-    return sorted(found, key=lambda name: (name == "rocks", name != "land", name))
 
 
 def _listed(name: str, view: HexView, near: tuple[int, int]) -> str:
@@ -541,72 +560,88 @@ def _listed(name: str, view: HexView, near: tuple[int, int]) -> str:
     )
 
 
-def hex_svg(view: HexView) -> Markup:
-    """A hex-board fight (D-123): flat-topped hexes, each marker with a line to its bow."""
-    board = view.board
-    tall = math.sqrt(3) * HEX
-    width = EDGE + HEX * (1.5 * board.width + 0.5) + 2
-    height = EDGE + tall * (board.height + 0.5) + 2
+def hex_svg(view: HexView, static: str, struck: Collection[str] = ()) -> Markup:
+    """A sea fight seen aslant from above (D-123, D-354), framed on its ships; the rest of the
+    board runs on past the frame. ``static`` is where the pictures lie. The ships in ``struck``
+    go nowhere, so their sails are down."""
+    ours = next((m.hex for m in view.markers if m.party), (0, 0))
+    grounds = {at: _ground(view, at) for at in view.board.hexes()}
     where = "; ".join(
         f"{m.name} at {square_name(m.hex)} facing {FACINGS[m.facing % 6]}" for m in view.markers
     )
-    ours = next((m.hex for m in view.markers if m.party), (0, 0))
-    marks = [f"{_listed(name, view, ours)}." for name in hex_grounds(view) if name != "land"]
-    told = ["North is up.", f"{where}.", *marks, view.note]
+    names = sorted({*grounds.values()} - {"", "land"})
+    told = ["North is up.", f"{where}.", *(f"{_listed(n, view, ours)}." for n in names), view.note]
+    centres = [_hex_centre(*m.hex) for m in view.markers] or [_hex_centre(0, 0)]
+    spots = [(cx, cy * TILT) for cx, cy in centres]
+    frame = []
+    for n in (0, 1):
+        low, high = min(at[n] for at in spots), max(at[n] for at in spots)
+        size = max(FRAME[n], high - low + 5 * HEX)
+        frame.append(((low + high - size) / 2, size))
+    (left, wide), (top, high) = frame
     parts = [
-        f'<svg class="board-svg" viewBox="0 0 {width:.0f} {height:.0f}" role="img" '
+        f'<svg class="sea-svg" viewBox="{left:.0f} {top:.0f} {wide:.0f} {high:.0f}" role="img" '
         'aria-labelledby="hex-title hex-desc">',
         '<title id="hex-title">Sea fight</title>',
         f'<desc id="hex-desc">{escape(" ".join(filter(None, told)))}</desc>',
-        '<defs><pattern id="b-shore-sea" width="8" height="8" patternUnits="userSpaceOnUse" '
-        'patternTransform="rotate(45)"><rect class="b-shore-ground" width="8" height="8"/>'
-        '<line class="b-shore-line" x1="0" y1="0" x2="0" y2="8"/></pattern></defs>',
+        f'<g transform="scale(1 {TILT})">',
     ]
-    for x in range(board.width):
-        cx, _ = _hex_centre(x, 0)
+    # The coast runs on past the board. Its surf and beach go under all the land, so that they
+    # show only along the shore, and the grid lies over it.
+    cols, rows = view.board.width, view.board.height
+    land = "".join(
+        f"M{_hexagon(*_hex_centre(col, row)).replace(' ', 'L')}Z"
+        for col in range(-BEYOND, cols + BEYOND)
+        for row in range(-BEYOND, rows + BEYOND)
+        if grounds.get((min(max(col, 0), cols - 1), min(max(row, 0), rows - 1))) == "land"
+    )
+    if land:
         parts.append(
-            f'<text class="b-label" x="{cx:.1f}" y="{EDGE - 7}" text-anchor="middle">'
-            f"{chr(ord('A') + x)}</text>"
+            '<defs><pattern id="s-wood" width="160" height="160" patternUnits="userSpaceOnUse">'
+            f'<image href="{static}/ships/wood.webp" width="160.500" height="160.500" '
+            'preserveAspectRatio="none"/></pattern><filter id="s-coast" x="-5%" y="-5%" '
+            'width="110%" height="110%"><feTurbulence baseFrequency=".035" numOctaves="3"/>'
+            '<feDisplacementMap in="SourceGraphic" scale="22" xChannelSelector="R" '
+            f'yChannelSelector="G"/></filter><path id="s-shore" d="{land}"/></defs>'
+            '<g filter="url(#s-coast)"><use class="s-surf" href="#s-shore"/>'
+            '<use class="s-sand" href="#s-shore"/><use class="s-land" href="#s-shore"/></g>'
         )
-    for y in range(board.height):
-        _, cy = _hex_centre(0, y)
-        parts.append(
-            f'<text class="b-label" x="{EDGE - 6}" y="{cy + 4:.1f}" '
-            f'text-anchor="end">{y + 1}</text>'
-        )
-    for y in range(board.height):
-        for x in range(board.width):
-            cx, cy = _hex_centre(x, y)
-            corners = " ".join(
-                f"{cx + HEX * math.cos(math.radians(a)):.1f},"
-                f"{cy + HEX * math.sin(math.radians(a)):.1f}"
-                for a in range(0, 360, 60)
+    shoals = []
+    for at, ground in grounds.items():
+        cx, cy = _hex_centre(*at)
+        title = f"<title>{square_name(at)}: {escape(ground)}</title>" if ground else ""
+        parts.append(f'<polygon class="s-hex" points="{_hexagon(cx, cy)}">{title}</polygon>')
+        if ground in SHOALS:
+            shoals.append(
+                f'<image href="{static}/ships/{ground}.webp" x="{cx - 28:.1f}" '
+                f'y="{cy * TILT - 28:.1f}" width="56" height="56" pointer-events="none"/>'
             )
-            ground = _ground(view, (x, y))
-            cls = {"": "b-open", "rocks": "b-wall", "land": "b-land", "reef": "b-open"}
-            fill = ' fill="url(#b-shore-sea)"' if ground == "land" else ""
-            title = square_name((x, y)) + (f": {ground}" if ground else "")
+    parts += ["</g>", *shoals]
+    # From the farthest to the nearest, so that a sail stands before what lies behind it.
+    for m, (cx, cy) in sorted(zip(view.markers, spots, strict=False), key=lambda at: at[1][1]):
+        side, facing = "ours" if m.party else "foe", m.facing % 6
+        picture, bow = f'<path class="s-fort" transform="scale(1 {TILT})" d="{FORT}"/>', ""
+        if m.look != "fort":
+            bow = '<path class="s-bow" d="M-5-20L0-26L5-20Z"/>'
+            wide = SHIPS.get(m.look, SHIPS["small"])[1]
+            picture = (
+                f'<image href="{ship_picture(static, m.look, facing, m.id in struck)}" '
+                f'x="{-wide / 2}" y="{-wide * 0.625}" width="{wide}" height="{wide}"/>'
+            )
+        parts.append(
+            f'<g class="ship {side}" data-ship="{escape(m.id)}" '
+            f'data-at="{cx:.1f} {cy:.1f} {facing * 60}" transform="translate({cx:.1f} {cy:.1f})">'
+            f"<title>{escape(m.name)} at {square_name(m.hex)}, facing {FACINGS[facing]}</title>"
+            f'<g transform="scale(1 {TILT})"><polygon class="s-ring" '
+            f'points="{_hexagon(0, 0, HEX - 1.5)}"/><g class="s-turn" '
+            f'transform="rotate({facing * 60})">{bow}</g></g>'
+            f"{picture}"
+        )
+        if not m.party:
             parts.append(
-                f'<polygon class="{cls.get(ground, "b-tag")} b-hex"{fill} points="{corners}">'
-                f"<title>{escape(title)}</title></polygon>"
+                '<circle class="s-mark" cx="18" cy="13" r="4"/><text class="s-word" x="18" '
+                f'y="13" text-anchor="middle" dominant-baseline="central">{escape(m.mark)}</text>'
             )
-            if ground == "reef":
-                parts.append(
-                    f'<circle class="b-reef" cx="{cx:.1f}" cy="{cy:.1f}" r="10" '
-                    'pointer-events="none"/>'
-                )
-    for m in view.markers:
-        cx, cy = _hex_centre(*m.hex)
-        angle = math.radians(m.facing * 60)
-        bx, by = cx + (HEX - 3) * math.sin(angle), cy - (HEX - 3) * math.cos(angle)
-        cls = "b-party" if m.party else "b-foe"
-        parts.append(
-            f'<g class="b-marker"><title>{escape(m.name)} at {square_name(m.hex)}, facing '
-            f"{FACINGS[m.facing % 6]}</title>"
-            f'<line class="b-bow" x1="{cx:.1f}" y1="{cy:.1f}" x2="{bx:.1f}" y2="{by:.1f}"/>'
-            f'<circle class="{cls}" cx="{cx:.1f}" cy="{cy:.1f}" r="{HEX * 0.55:.1f}"/>'
-            f'<text class="b-mark" x="{cx:.1f}" y="{cy + 5:.1f}" text-anchor="middle">'
-            f"{escape(m.mark)}</text></g>"
-        )
-    parts.append("</svg>")
+        parts.append("</g>")
+    parts.append('<g class="s-aim" hidden><path/><path/></g></svg>')
     return Markup("".join(parts))

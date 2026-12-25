@@ -98,6 +98,8 @@ KEYS = frozenset(
 SIZES = (4, 15, 45)
 """The most hands a mere boat, a small ship and a middling ship take (D-369)."""
 MODIFIER_RANGE = (-6, 6)
+SMALL = 30
+"""The most hit points of a small ship, such as one with a single mast."""
 WIND_KINDS = ("normal", "close", "none")
 TRAITS = ("winds_of_hell", "undead_fortitude", "terrifying", "monster", "never_yields")
 
@@ -136,6 +138,15 @@ class ShipType:
             if hp * bands > max_hp * (bands - 1 - i):
                 return count
         return steps[-1]
+
+
+def look(kind: ShipType) -> str:
+    """How the play page draws it (``HexBoards``)."""
+    if "monster" in kind.traits:
+        return "beast"
+    if kind.speed == 0:
+        return "fort"
+    return "small" if kind.hp <= SMALL else "large"
 
 
 def _whole(row: Mapping[str, Any], key: str, where: str, low: int, high: int | None = None) -> int:

@@ -45,11 +45,11 @@ def _seed(state: dict, rs: D20DR, clear: bool) -> int:
 def test_a_hunter_alongside_shows_the_chance_to_break_away(rs):
     panel = _panel(rs, _hunted(rs))
     assert list(_buttons(panel)) == ["Attack", "Break away"]
-    assert panel.rows[1].detail == "hunts you"
+    assert panel.rows[1].state == "hunts you"
     assert panel.buttons[1].roll.endswith("% to escape")
     # Any other ship alongside holds no one.
     panel = _panel(rs, _met(rs))
-    assert list(_buttons(panel)) == ["Attack"] and panel.rows[1].detail == ""
+    assert list(_buttons(panel)) == ["Attack"] and panel.rows[1].state == ""
     beaten = _hunted(rs, theirs={"broken": True})
     assert list(_buttons(_panel(rs, beaten))) == ["Board"]
 

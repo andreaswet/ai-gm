@@ -110,13 +110,43 @@
 .world-board .board-svg { max-block-size: max(18rem, 100cqb - 6rem); }
 #fight3d:not([data-state="cannot"]) .world-board { display: none; }
 
+/* --- a sea fight: the picture is framed on the ships, clear of the strip and the bar, and the
+   rest of the board runs on to the world's edges */
+.at-sea .world-foot { z-index: 1; }
+.world-sea { position: absolute; inset: 0; }
+/* stage.js says how much room the foot and the folded story take, and how large a pixel is in
+   the picture. */
+.sea-svg { --above: 5.5rem; --below: calc(var(--foot, 8.5rem) + 1.8rem); position: absolute; inset: var(--above) auto auto 1.4rem; inline-size: calc(100% - 2.8rem - var(--side, 0px)); block-size: calc(100% - var(--above) - var(--below)); overflow: visible; }
+.s-mark { r: calc(12px * var(--pixel, .3)); }
+.s-word { font-size: calc(15px * var(--pixel, .3)); }
+.sea-svg [hidden] { display: none; }
+.s-hex { fill: transparent; }
+.s-aim { pointer-events: none; }
+.s-aim path, .s-ring { fill: none; stroke-linecap: round; }
+.sea-note { position: absolute; z-index: 1; inset: 1rem auto auto 1.4rem; max-inline-size: 16rem; margin: 0; pointer-events: none; }
+.ship-state { display: block; text-align: center; white-space: nowrap; }
+.turn-order .ship-state { position: absolute; inset: calc(100% + 1rem) auto auto 50%; translate: -50%; }
+.at-sea .turn-order { min-inline-size: 13rem; }
+.at-sea .turn-order:has(> :nth-child(4)) { inset-inline: 18rem .5rem; translate: none; margin-inline: auto; max-inline-size: calc(100% - 18.5rem); } /* beside the note */
+.turn-order li:has(.ship-state) { margin-inline: 1.4rem; }
+.world .face:has(> img) { position: relative; overflow: hidden; }
+.face > img { position: absolute; inset: 50% auto auto 50%; translate: -54% -48%; inline-size: 185%; max-inline-size: none; }
+.ship-mark { position: absolute; inset: auto -.45rem .1rem auto; display: grid; place-items: center; inline-size: 1.35rem; block-size: 1.35rem; border-radius: 50%; }
+
 .world .turn-order { position: absolute; inset: 0 auto auto 50%; translate: -50%; display: flex; justify-content: center; align-items: center; gap: clamp(.4rem, 1vw, 1rem); inline-size: max-content; max-inline-size: 100%; margin: 0; padding: .4rem 2.5rem 1rem; list-style: none; }
 .turn-order li { position: relative; flex: 0 1 auto; inline-size: 2.6rem; min-inline-size: 1.4rem; white-space: nowrap; }
 .turn-order :is(.face, .plate-portrait) { inline-size: 100%; block-size: auto; aspect-ratio: 26 / 33; font-size: 1.25rem; }
 .turn-order meter { position: absolute; z-index: 1; inset: auto .1rem -.15rem; inline-size: calc(100% - .2rem); block-size: .4rem; }
 .turn-order .edge-name { inset-block: calc(100% + 1rem) auto; transform: none; translate: -50%; }
 .turn-order .edge-role { display: block; }
-.turn-order .down > :not(.edge-name) { opacity: .5; }
+.turn-order .told-state, .edge-told { display: none; }
+.turn-order .down > :not(.edge-name, .ship-state) { opacity: .5; }
+.turn-order:has(.ship-state) .edge-name { inset-block-start: calc(100% + 2.5rem); } /* under the words */
+@media (hover: none), (max-width: 63.99rem) {
+  .edge-told:not(:empty) { position: absolute; z-index: 2; inset: 4.6rem 1rem auto; display: block; inline-size: fit-content; margin: 0 auto; text-align: center; pointer-events: none; }
+  .edge-told > .edge-role { display: block; }
+  .turn-order:has(.ship-state) ~ .edge-told { inset-block-start: 6.2rem; }
+}
 
 /* The bar stands in the middle of the world, or under the party when both don't fit in a row. */
 .world-foot:has(.action-bar) { display: flex; flex-wrap: wrap; gap: .9rem 1.5rem; }
@@ -249,6 +279,9 @@
 .last-result > :is(.press-result, strong) + span { flex-basis: 100%; } /* the answers to the own blow */
 
 [data-folded] .world { inset-inline-end: 0; }
+/* clear of the text box, which stays */
+[data-folded] .world-foot:has(.action-bar) { inset-inline-end: calc(var(--pane) - 1.2rem); }
+[data-folded] .world:has(> .world-board) .world-foot { inset-inline-end: auto; margin-inline-end: calc(var(--pane) - 1.2rem); }
 [data-folded] .pane-sheet::before, [data-folded] :is(.pane-head, .play-scroll) { transform: translateX(105%); visibility: hidden; transition: transform var(--slide), visibility 0s .45s; }
 
 /* Drawers and pop-ups open over the world, beside the pane. */
@@ -288,14 +321,20 @@
   .stage :is(.drawer, .roll-show, .ask-first, .brings) { inset-inline-end: 0; }
   .pane-last { display: none; }
   /* A fight needs its board: the view keeps the upper half, or the left one on its side. */
-  #fight3d .world { position: relative; flex: 1 1 52%; min-block-size: 0; }
-  #fight3d .world-foot { position: absolute; inset: auto .6rem .5rem; gap: .5rem; padding: 0; overflow: visible; }
-  #fight3d .world-foot::after { content: none; }
-  #fight3d .party-row { flex: 0 1 auto; min-inline-size: 0; max-inline-size: 100%; margin: -.4rem; padding: .4rem; overflow-x: auto; }
-  #fight3d .pane { flex: 1 1 48%; }
+  :is(#fight3d, .at-sea) .world { position: relative; flex: 1 1 52%; min-block-size: 0; }
+  :is(#fight3d, .at-sea) .world-foot { position: absolute; inset: auto .6rem .5rem; gap: .5rem; padding: 0; overflow: visible; }
+  :is(#fight3d, .at-sea) .world-foot::after { content: none; }
+  :is(#fight3d, .at-sea) .party-row { flex: 0 1 auto; min-inline-size: 0; max-inline-size: 100%; margin: -.4rem; padding: .4rem; overflow-x: auto; }
+  :is(#fight3d, .at-sea) .pane { flex: 1 1 48%; }
   .world .turn-order { inset-inline: 0 3.5rem; translate: none; justify-content: safe center; inline-size: auto; max-inline-size: none; padding-inline: 1rem; overflow-x: auto; }
   .turn-order .edge-name { display: none; }
-  #fight3d .tool-plate { inline-size: 3.4rem; block-size: 3.4rem; }
+  .turn-order:has(.ship-state) { padding-block-end: 2.6rem; }
+  .world:has(.ship-state) .sea-svg { --above: 6.2rem; }
+  .at-sea .turn-order { background: none; }
+  .at-sea .turn-order:has(> :nth-child(4)) { inset-inline: 0 3.5rem; max-inline-size: none; }
+  .sea-svg { --above: 4.5rem; --below: calc(var(--foot, 9rem) + 2rem); inset-inline-start: .6rem; inline-size: calc(100% - 1.2rem); }
+  .sea-note { inset: auto .6rem calc(var(--foot, 9rem) + .65rem); max-inline-size: none; text-align: center; }
+  :is(#fight3d, .at-sea) .tool-plate { inline-size: 3.4rem; block-size: 3.4rem; }
   .plates { gap: .3rem; }
   .action-bar { position: static; flex-wrap: wrap; justify-content: end; gap: .5rem; margin-inline-start: auto; }
   .dial { inline-size: 4.4rem; block-size: 4.4rem; font-size: 1.05rem; }
@@ -305,9 +344,11 @@
   .f3-shot > * { inset-block-end: calc(48% + 1rem); }
   .f3-loading { inset: 25% 0 auto; }
   [data-folded] .pane-sheet::before, [data-folded] :is(.pane-head, .play-scroll) { transform: none; visibility: visible; }
+  [data-folded] .world-foot:has(.action-bar) { inset-inline-end: .6rem; }
+  [data-folded] .world:has(> .world-board) .world-foot { inset-inline-end: auto; margin-inline-end: .6rem; }
 }
 @media (max-width: 63.99rem) and (orientation: landscape) {
-  .stage:has(#fight3d) { flex-direction: row; }
+  .stage:is(.at-sea, :has(#fight3d)) { flex-direction: row; }
   .plate-line, .action-bar .f3-sheet, .action-bar > .notice { max-inline-size: calc(52vw - 1.2rem); }
   .f3-tip.touch { inset-block-end: 5.4rem; inset-inline-start: 26%; max-inline-size: calc(52vw - 1.2rem); }
   .f3-acting-out { inset: auto 48% 1rem 0; }

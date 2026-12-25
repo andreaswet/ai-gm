@@ -684,7 +684,7 @@ def test_the_hex_board_for_the_ai_and_the_play_page(windy):
     state["fight"] = _alongside(windy, state)
     state["fight"]["wind"], state["fight"]["weather"] = 0, {"effect": "fair"}
     view = windy.hex_board(state)
-    assert view["markers"]["gull"] == {"at": "E6", "facing": 0, "party": True}
+    assert view["markers"]["gull"] == {"at": "E6", "facing": 0, "party": True, "look": "large"}
     assert view["markers"]["raven"]["party"] is False
     assert view["note"] == "Wind from the north (fair)."
     text = _hex_text(view, GameState.from_json(state))

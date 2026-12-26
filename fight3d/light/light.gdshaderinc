@@ -118,6 +118,17 @@ vec3 calmed(vec3 c, vec3 place) {
 	return mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), mix(light_calm.x, light_calm.y, away_from_fight(place)) * strong);
 }
 
+/// The last steps for the light on a surface: how strong its colours are, the haze and the grading.
+/// `person` is 1 for whoever fights here and 0 for the place.
+vec3 finished(vec3 c, vec3 place, vec3 to_eye, float person) {
+	// Richer clothes help to find people from the fight camera. Close by they keep their own colours.
+	float far = length(to_eye);
+	float richer = mix(1.0, light_calm.w, smoothstep(8.0, 16.0, far));
+	vec3 rich = max(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, richer), vec3(0.0));
+	c = mix(calmed(c, place), rich, person);
+	return graded(mix(air(-to_eye / far), c, exp(-light_haze.a * far)));
+}
+
 /// Hides the steps between one screen colour and the next in skies and haze.
 vec3 dithered(vec3 c, vec2 pixel) {
 	float grain = fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715)))) - 0.5;
@@ -232,9 +243,5 @@ vec3 lit(Surface s, Extra e, vec3 to_eye, vec3 sun, float seen) {
 	// Along the outline, so that someone stands out from the ground behind them.
 	c += s.rim * pow(flat_on, 3.0) * (0.6 + 0.4 * s.normal.y) * o * (s.paint * 0.7 + 0.3) * (light_sky * more + 0.25 * sun);
 
-	// Richer clothes help to find people from the fight camera. Close by they keep their own colours.
-	float richer = mix(1.0, light_calm.w, smoothstep(8.0, 16.0, far));
-	vec3 rich = max(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, richer), vec3(0.0));
-	c = mix(calmed(c, s.place), rich, person);
-	return graded(mix(air(-way), c, exp(-light_haze.a * far)));
+	return finished(c, s.place, to_eye, person);
 }

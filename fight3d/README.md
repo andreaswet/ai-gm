@@ -44,7 +44,7 @@ the same project makes a Windows program, whose screens move into Godot one at a
   Shaders read `NOW` from `light.gdshaderinc` for that, never `TIME`.
 - **Light** is in `light/` (D-323): `light.gdshaderinc` works out all light on a surface, in both
   renderers alike, and every shader includes it. `painted.gdshader` draws whatever stands on the
-  board, `painted_hair.gdshader` its hair, and `sky.gdshader` the air behind it. `day.tres`,
+  board, `hair.gdshader` its hair, and `sky.gdshader` the air behind it. `day.tres`,
   `dusk.tres` and `night.tres` hold the numbers, and `light.gd` puts one of them in place. In a
   fight the place steps back a little and people don't, most of all by night (D-377): "In a fight"
   in `mood.gd` holds how much, and a surface with some `rim` counts as a person. Close to the
@@ -54,6 +54,17 @@ the same project makes a Windows program, whose screens move into Godot one at a
 - **Models** go in `models/<setting>/<name>.glb`, or `models/shared/<name>.glb`, with the name
   from the map or the kind it counts as. A missing one falls back as `shapes.gd` says. They are
   never committed. A material whose name ends in `_skin` lets light in, as skin does.
+- **Hair** is a see-through material whose name ends in `_hair`: strips that hold a picture of many
+  hairs. `hair.gdshader` lets the light run in bands across it. It reads these from the model:
+  - In the pictures the roots are below and the tips above, and the mesh has tangents.
+  - The colour picture's alpha is how much of a point is hair, 0 between the hairs. Anything else
+    there, such as a distance to the edge, draws as veils.
+  - The surface picture: red is how open a hair lies between its neighbours, green how rough it is,
+    around 0.5 and a little different for each hair, blue is 0.
+  - Colours in the corners are the shade under other hair. No strand's normals point inward.
+
+  It needs the desktop renderer (D-393). In the browser, hair and whatever else is see-through is
+  drawn by `painted_hair.gdshader`, which is plainer.
 
 ## The hair test scene
 

@@ -206,7 +206,7 @@ void light() {
 		float seen = mix(1.0, ATTENUATION, 0.62) * through_clouds(place);
 		vec3 lamps = lamp_light(place);
 		// The sky lights the bottom evenly, so there is no net in a shadow, and only a faint one at dusk.
-		vec3 direct = sun * light_sun.y * seen;
+		vec3 direct = sun * light_sun.y * ATTENUATION * through_clouds(place);
 		vec3 c = below * (1.0 + (gathered - 1.0) * direct / (direct + sky)) + from_paint(body) * (sun * light_sun.y * mix(0.45, 1.0, seen) + sky * 0.9 + lamps * 0.10) * (1.0 - clear);
 
 		vec3 back = reflect(-way, n);

@@ -7,6 +7,7 @@ extends Node
 
 const SETTINGS := "user://settings.cfg"
 const REDIRECTS := 5  ## At most, for one question.
+const PATIENCE := 30.0  ## Seconds until a server that says nothing counts as gone.
 
 var address := ""
 var _csrf := ""
@@ -71,6 +72,7 @@ func ask(path: String, fields := {}) -> Dictionary:
 func _send(path: String, fields: Dictionary) -> Dictionary:
 	var request := HTTPRequest.new()
 	request.max_redirects = 0
+	request.timeout = PATIENCE
 	add_child(request)
 	var headers := ["Accept: application/json"]
 	if _cookies:

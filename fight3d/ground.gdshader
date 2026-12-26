@@ -30,7 +30,7 @@ void fragment() {
 	float line = (1.0 - smoothstep(0.008, 0.008 + soft * 1.5, rim)) * step(0.999, board) * step(0.0, above);  // under water they are drawn on the water
 	paint = from_corner(COLOR.rgb) * (1.0 - line_strength * line);
 	wet = 1.0 - smoothstep(0.02, 0.14, above + (_cloud(place.xz * 1.7) - 0.5) * 0.10);
-	paint *= mix(vec3(1.0), vec3(0.62, 0.56, 0.50), wet);
+	paint *= mix(vec3(1.0), mix(vec3(0.62, 0.56, 0.50), vec3(0.88), smoothstep(0.0, -0.25, above)), wet);  // under water it looks pale again
 	facing = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
 	ALBEDO = vec3(1.0);
 }

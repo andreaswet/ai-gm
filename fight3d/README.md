@@ -19,12 +19,17 @@ is in `docs/decisions/D-259-the-3d-fight-page.md`).
   `marks.gd` rings, ways and squares in reach; `camera.gd`; `builder.gd` puts shapes together;
   `place.gd` a finished place, drawn with the shaders in `surfaces/`.
 - **Water** is drawn by `surfaces/water.gdshader`, on a map's own water squares as in a finished
-  place: the depth gives the colour, and the waves, the foam and the net of light on the bottom
-  come from `waves.webp` and `foam.webp`, two repeating pictures that our own scripts made. It
-  reads what is already drawn, so it is drawn after everything solid. `ground.gd` makes it deeper
+  place: the depth gives the colour, and the waves and the foam come from
+  `waves.webp` and `foam.webp`, two repeating pictures that our own scripts made. It reads what is
+  already drawn, so it is drawn after everything solid. `ground.gd` makes it deeper
   the further it is from the shore. Water beside sand or a ship's deck is the sea, other water a
   river. Who stands in it sinks in as far as it is deep, at most to the chest. How deep a map's
   water is, is only looks: the rules know nothing of it.
+- **The net of light on the bottom** comes from the same waves (D-389). `net.gd` draws it in two
+  small pictures of its own before the water: `net_rays.gdshader` says where each patch of the
+  surface sends the sun, and `net.gdshader` adds up at each spot of the bottom what lands there.
+  Both read the waves from `waves.gdshaderinc`, as the water does, so change them there. It covers
+  only what the camera sees. A finished place's water still has a picture that repeats.
 - **Less motion:** for a player whose system asks for it, water and cloud shadows stand still.
   Shaders read `NOW` from `light.gdshaderinc` for that, never `TIME`.
 - **Light** is in `light/` (D-323): `light.gdshaderinc` works out all light on a surface, in both

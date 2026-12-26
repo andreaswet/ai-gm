@@ -7,10 +7,10 @@ shader_type spatial;
 render_mode ambient_light_disabled, specular_disabled, depth_draw_always;
 
 #include "res://light/light.gdshaderinc"
+#include "res://surfaces/waves.gdshaderinc"
 
 uniform sampler2D screen : hint_screen_texture, repeat_disable, filter_linear;
 uniform sampler2D depths : hint_depth_texture, repeat_disable, filter_nearest;
-global uniform sampler2D water_waves : filter_linear_mipmap_anisotropic, repeat_enable;  // slopes: ripples in red and green, waves in blue and alpha
 global uniform sampler2D water_foam : filter_linear_mipmap_anisotropic, repeat_enable;  // alpha: the light that waves gather
 
 uniform vec3 absorb = vec3(0.52, 0.075, 0.085);  // how fast it swallows red, green and blue, for each metre
@@ -18,6 +18,8 @@ uniform vec3 body : source_color = vec3(0.02, 0.50, 0.56);  // what the water it
 uniform float murk = 0.24;  // how soon the bottom is lost
 uniform float swell = 1.0;  // how high the waves are
 uniform float foam_much = 1.0;
+uniform sampler2D net : filter_linear, repeat_disable;  // the light that these waves gather on the bottom (net.gd)
+uniform vec4 net_area = vec4(0.0);  // where it lies, or nothing for one that is only a picture
 uniform float side = 0.0;  // of the squares whose lines are drawn on it, if any
 
 varying vec3 place;
@@ -28,6 +30,7 @@ varying float board;
 varying vec3 facing;
 varying vec3 sparkling;  // the same with every ripple, for what glitters
 varying vec3 below;  // what is seen through it
+varying float gathered;  // how much of the sun's light is on the bottom there, next to 1 under still water
 varying float clear;  // how much of that is left
 varying vec4 mirrored;
 varying float foam;
@@ -35,23 +38,9 @@ varying float rough;
 varying vec2 line;  // of a square: the dark one, and the pale one beside it
 varying vec4 behind;  // what the water meets here, and how much of the pixel that takes
 
-const vec3 WAVES[5] = vec3[5](vec3(0.35, 0.94, 9.0), vec3(-0.25, 0.97, 5.3), vec3(0.72, 0.69, 3.4), vec3(-0.6, 0.8, 2.3), vec3(0.1, 0.99, 14.0));  // which way, and how long
-const float HEIGHTS[5] = float[5](0.028, 0.018, 0.011, 0.008, 0.035);  // 0.1 in all
-
-/// The waves at a place: their height, and how they slope along x and z.
-vec3 _waves(vec2 p, float strength) {
-	vec3 all = vec3(0.0);
-	for (int i = 0; i < 5; i++) {
-		float k = TAU / WAVES[i].z;
-		float at = k * dot(WAVES[i].xy, p) + sqrt(9.8 * k) * NOW + float(i) * 1.9;
-		all += HEIGHTS[i] * vec3(sin(at), k * WAVES[i].xy * cos(at));
-	}
-	return all * strength;
-}
-
 /// They die down towards the shore, and far off, where they would only flicker.
 float _strength(vec3 at, vec3 eye) {
-	return swell * smoothstep(0.0, 1.6, deep) * smoothstep(160.0, 40.0, length(eye));
+	return swell * _rising(deep) * smoothstep(160.0, 40.0, length(eye));
 }
 
 /// What the camera sees at a spot of the screen, as a place in the world.
@@ -90,12 +79,10 @@ void fragment() {
 	float dist = length(to_eye);
 	vec3 way = to_eye / dist;
 	float far = smoothstep(14.0, 120.0, dist);
-	float calm = mix(0.35, 1.0, smoothstep(0.0, 1.1, deep));
+	float calm = _calm(deep);
 	vec3 waves = _waves(place.xz, _strength(place, to_eye));
-	vec2 ripples = texture(water_waves, place.xz / 4.0 + vec2(0.021, 0.035) * NOW).rg
-			+ texture(water_waves, place.zx / 5.3 - vec2(0.027, 0.012) * NOW).gr - 1.0;
-	vec2 broad = texture(water_waves, place.xz / 17.0 + vec2(0.012, 0.02) * NOW).ba
-			+ texture(water_waves, place.zx / 23.0 + vec2(-0.011, 0.013) * NOW).ab - 1.0;
+	vec2 ripples = _ripples(place.xz);
+	vec2 broad = _broad(place.xz);
 	broad *= mix(1.0, 0.45, far);
 	vec2 slope = (ripples * mix(0.55, 0.12, far) + broad) * 0.34 * calm + waves.yz;
 	facing = normalize(vec3(-slope.x, 1.0, -slope.y));
@@ -129,10 +116,23 @@ void fragment() {
 	float down = clamp(place.y - bottom.y, 0.0, 14.0);
 	float slant = sqrt(1.0 - (1.0 - way.y * way.y) / 1.77);
 	below = _light_at(uv);
-	// The waves gather the sun into a net of light on the bottom.
-	vec2 net = (bottom.xz - light_sun.xz * down * 0.3) / 2.6;  // drawn out by more, it would streak where the bottom slopes
-	float gathered = min(texture(water_foam, net + NOW * 0.02).a, texture(water_foam, net * 0.83 + vec2(0.37, 0.61) - NOW * 0.017).a);
-	below *= 1.0 + (gathered * gathered * 13.0 - 2.5) * smoothstep(0.02, 0.35, down) * exp(-down * 0.35) * 0.55;
+	// The waves gather the sun into a net of light on the bottom. In deep water it is less sharp.
+	if (net_area.z > 0.0) {
+		vec2 at = (bottom.xz - net_area.xy) / net_area.zw;
+		vec2 inside = min(at, 1.0 - at) * 20.0;
+		// Far off one pixel sees a long strip of the bottom, so it takes more than one look there.
+		vec2 strip = way.xz * dist * 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y * max(way.y, 0.1) * net_area.zw);
+		gathered = 0.0;
+		for (int i = 0; i < 4; i++) {
+			float one = texture(net, at + strip * (float(i) * 0.25 - 0.375)).r;
+			gathered += one * one * 2.0;
+		}
+		gathered = mix(1.0, gathered, clamp(min(inside.x, inside.y), 0.0, 1.0) * smoothstep(0.0, 0.1, down) * exp(-0.12 * down));
+	} else {
+		vec2 at = (bottom.xz - light_sun.xz * down * 0.3) / 2.6;  // drawn out by more, it would streak where the bottom slopes
+		gathered = min(texture(water_foam, at + NOW * 0.02).a, texture(water_foam, at * 0.83 + vec2(0.37, 0.61) - NOW * 0.017).a);
+		gathered = 1.0 + (gathered * gathered * 13.0 - 2.5) * smoothstep(0.02, 0.35, down) * exp(-down * 0.35) * 0.55;
+	}
 	below = mix(below, air(-way) * kept_light(place), smoothstep(6.0, 13.0, down));  // far down nothing can be told apart
 	clear = exp(-murk * down / slant);
 	below *= exp(-absorb * (down / slant + down * 0.75)) * mix(0.85, 1.0, clear);
@@ -205,7 +205,9 @@ void light() {
 		vec3 sky = light_sky * kept;
 		float seen = mix(1.0, ATTENUATION, 0.62) * through_clouds(place);
 		vec3 lamps = lamp_light(place);
-		vec3 c = below + from_paint(body) * (sun * light_sun.y * mix(0.45, 1.0, seen) + sky * 0.9 + lamps * 0.10) * (1.0 - clear);
+		// The sky lights the bottom evenly, so there is no net in a shadow, and only a faint one at dusk.
+		vec3 direct = sun * light_sun.y * seen;
+		vec3 c = below * (1.0 + (gathered - 1.0) * direct / (direct + sky)) + from_paint(body) * (sun * light_sun.y * mix(0.45, 1.0, seen) + sky * 0.9 + lamps * 0.10) * (1.0 - clear);
 
 		vec3 back = reflect(-way, n);
 		vec3 there = mix(air(vec3(back.x, abs(back.y), back.z)) * kept, mirrored.rgb, mirrored.a);

@@ -1,7 +1,8 @@
 extends Node3D
 ## The 3D fight view (D-236, D-259). It draws the fight data it is given (D-254), acts out what
 ## happened, and tells the page what the mouse points at and what was clicked. It decides
-## nothing and holds no words: the page around it is fight.html and fight3d.js.
+## nothing and holds no words: the page around it is fight.html and fight3d.js in a browser, and
+## desktop.gd in the program (D-394).
 
 const Builder := preload("res://builder.gd")
 const Ground := preload("res://ground.gd")
@@ -11,6 +12,7 @@ const Place := preload("res://place.gd")
 const PlanningCamera := preload("res://camera.gd")
 const Light := preload("res://light/light.gd")
 const Before := preload("res://light/before.gd")
+const Desktop := preload("res://desktop.gd")
 
 const STEP := 0.17  ## Seconds a square takes to walk, at most.
 const WALK := 1.0  ## Seconds the longest walk takes.
@@ -27,7 +29,7 @@ var place := Place.new()
 var camera := PlanningCamera.new()
 var light: Node3D
 
-var _host  # the page's half of the talk, JavaScript's window.fightHost
+var _host  # the page's half of the talk: JavaScript's window.fightHost, or desktop.gd
 var _calls := []  # kept here, or JavaScript's hold on them would be lost
 var _drawn := ""  # the map as it is drawn, as text
 var _lit := ""  # the light that is in place
@@ -69,7 +71,9 @@ func _ready() -> void:
 		window.fightView = view
 		if window.matchMedia("(prefers-reduced-motion: reduce)").matches:
 			RenderingServer.global_shader_parameter_set("light_moves", 0.0)
-		_host.ready()
+	else:
+		_host = Desktop.new(self)
+	_host.ready()
 
 
 ## Puts the light of the story's hour in place. "before" is the look the view had until its

@@ -1,7 +1,7 @@
-"""Builds the 3D fight view for the web app (D-259): fetches Godot, exports the project in this
-folder and packs the files where the web app looks for them. See README.md.
+"""Builds the 3D fight view: for the web app (D-259), packed where the web app looks for it, or as
+a Windows program (D-394). It fetches Godot and exports the project in this folder. See README.md.
 
-usage: python fight3d/build.py [--out folder]
+usage: python fight3d/build.py [--windows] [--out folder]
 
 ``GODOT`` may name a Godot 4.6.3 program to use instead of fetching one. What is fetched is
 checked against the fingerprints below before it is used, and kept in ``AIGM_GODOT_CACHE``
@@ -14,6 +14,7 @@ import argparse
 import gzip
 import hashlib
 import io
+import json
 import os
 import platform
 import shutil
@@ -30,9 +31,18 @@ VERSION = "4.6.3"
 RELEASE = f"https://github.com/godotengine/godot/releases/download/{VERSION}-stable"
 EDITOR = f"Godot_v{VERSION}-stable_linux.x86_64"
 PROGRAM_SHA256 = "f64d4ed19fc9df9440321653fcc80df8c6e365ba7b6de0a29e2cfa9fa71bfeb3"
-TEMPLATE = "web_nothreads_release.zip"
-"""The one export template needed. It lies in a 1.2 GB file, so only its part is fetched."""
-TEMPLATE_SHA256 = "1446f79dc12f60ce5d244c39fb6628ec298337ca5c4f91a16491feea72aa1bc9"
+TEMPLATES = {
+    "Web": (
+        "web_nothreads_release.zip",
+        "1446f79dc12f60ce5d244c39fb6628ec298337ca5c4f91a16491feea72aa1bc9",
+    ),
+    "Windows": (
+        "windows_release_x86_64.exe",
+        "91724f15024a3a545e28ccd83134403d31ce2323a38e51c95e4dfa282f732ab6",
+    ),
+}
+"""The export template each preset needs. Only that part of a 1.2 GB file is fetched."""
+PROGRAM = "ai-gm.exe"
 
 
 class Remote(io.RawIOBase):
@@ -95,60 +105,76 @@ def godot(cache: Path) -> Path:
     return path
 
 
-def template(cache: Path) -> None:
-    """The web export template, where Godot looks for it below ``cache``."""
-    path = cache / "godot" / "export_templates" / f"{VERSION}.stable" / TEMPLATE
+def template(cache: Path, preset: str) -> None:
+    """The preset's export template, where Godot looks for it below ``cache``."""
+    name, sha256 = TEMPLATES[preset]
+    path = cache / "godot" / "export_templates" / f"{VERSION}.stable" / name
     if not path.is_file():
         remote = io.BufferedReader(
             Remote(f"{RELEASE}/Godot_v{VERSION}-stable_export_templates.tpz"), 1 << 20
         )
         with zipfile.ZipFile(remote) as templates:
-            _keep(templates.read(f"templates/{TEMPLATE}"), TEMPLATE_SHA256, path)
+            _keep(templates.read(f"templates/{name}"), sha256, path)
+
+
+def export(preset: str, name: str, scratch: Path, extra: dict[str, str]) -> Path:
+    """The folder in ``scratch`` with what Godot made of the project and the ``extra`` files."""
+    cache = Path(os.environ.get("AIGM_GODOT_CACHE") or Path.home() / ".cache" / "aigm-godot")
+    program = godot(cache)
+    template(cache, preset)
+    # Godot writes beside the project, so it works on a copy, and finds only our template.
+    project = scratch / "project"
+    shutil.copytree(HERE, project, ignore=shutil.ignore_patterns(".godot", "*.py", "*.md"))
+    for file, text in extra.items():
+        (project / file).write_text(text, encoding="utf-8")
+    made = scratch / "made"
+    made.mkdir()
+    command = [program, "--headless", "--path", project, "--export-release", preset, made / name]
+    ran = subprocess.run(
+        list(map(str, command)),
+        env={**os.environ, "XDG_DATA_HOME": str(cache), "XDG_CONFIG_HOME": str(scratch)},
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    # Godot ends well even when a script doesn't compile, so what it says is read too. That a
+    # bare machine has no fonts (fontconfig) does no harm: Godot brings its own.
+    said = ran.stdout + ran.stderr
+    faults = [s for s in said.splitlines() if "ERROR" in s and "fontconfig" not in s]
+    if ran.returncode or faults or not (made / name).is_file():
+        sys.exit("\n".join([f"Godot could not build the view ({ran.returncode}):", *faults, said]))
+    return made
+
+
+def web(out: Path, scratch: Path) -> None:
+    made = export("Web", "index.html", scratch, {})
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    for name in ("index.js", "index.wasm", "index.pck"):
+        packed = gzip.compress((made / name).read_bytes(), mtime=0)
+        (out / f"{name}.gz").write_bytes(packed)
+        print(f"{out / name}.gz: {len(packed) / 1e6:.1f} MB")
+
+
+def windows(out: Path, scratch: Path) -> None:
+    from aigm.web.fight3d import test_scene  # only here: the web build has nothing but this folder
+
+    made = export("Windows", PROGRAM, scratch, {"demo.json": json.dumps(test_scene())})
+    out.mkdir(parents=True, exist_ok=True)
+    shutil.copy(made / PROGRAM, out / PROGRAM)
+    print(f"{out / PROGRAM}: {(out / PROGRAM).stat().st_size / 1e6:.1f} MB")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--out", type=Path, default=OUT)
-    out = parser.parse_args().out
-    cache = Path(os.environ.get("AIGM_GODOT_CACHE") or Path.home() / ".cache" / "aigm-godot")
-    program = godot(cache)
-    template(cache)
+    parser.add_argument("--windows", action="store_true", help="a Windows program, not the web")
+    parser.add_argument("--out", type=Path)
+    given = parser.parse_args()
     with tempfile.TemporaryDirectory() as scratch:
-        # Godot writes beside the project, so it works on a copy, and finds only our template.
-        project = Path(scratch) / "project"
-        shutil.copytree(HERE, project, ignore=shutil.ignore_patterns(".godot", "*.py", "*.md"))
-        made = Path(scratch) / "web"
-        made.mkdir()
-        command = [
-            program,
-            "--headless",
-            "--path",
-            project,
-            "--export-release",
-            "Web",
-            made / "index.html",
-        ]
-        ran = subprocess.run(
-            list(map(str, command)),
-            env={**os.environ, "XDG_DATA_HOME": str(cache), "XDG_CONFIG_HOME": scratch},
-            capture_output=True,
-            text=True,
-            timeout=600,
-        )
-        # Godot ends well even when a script doesn't compile, so what it says is read too. That a
-        # bare machine has no fonts (fontconfig) does no harm: the view draws no text.
-        said = ran.stdout + ran.stderr
-        faults = [s for s in said.splitlines() if "ERROR" in s and "fontconfig" not in s]
-        if ran.returncode or faults or not (made / "index.pck").is_file():
-            sys.exit(
-                "\n".join([f"Godot could not build the view ({ran.returncode}):", *faults, said])
-            )
-        shutil.rmtree(out, ignore_errors=True)
-        out.mkdir(parents=True)
-        for name in ("index.js", "index.wasm", "index.pck"):
-            packed = gzip.compress((made / name).read_bytes(), mtime=0)
-            (out / f"{name}.gz").write_bytes(packed)
-            print(f"{out / name}.gz: {len(packed) / 1e6:.1f} MB")
+        if given.windows:
+            windows(given.out or HERE.parent / "dist", Path(scratch))
+        else:
+            web(given.out or OUT, Path(scratch))
 
 
 if __name__ == "__main__":

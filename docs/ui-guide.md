@@ -130,6 +130,10 @@ characters.
 - Design for a desktop browser (D-234) and check every changed screen at
   **1440 × 900**. A phone's size or speed is never a reason to drop or shrink
   something on desktop.
+- In the desktop program (D-394) the screens are drawn by Godot from the same rules, at the sizes
+  of the page. Everything but the 3D world grows with the window's height from 900 pixels up, and
+  the smallest window is 1280 × 720. Check every screen there at **1280 × 720**, **1440 × 900** and
+  **2560 × 1440**. A button that opens today's page instead ends in "· in the browser".
 - What works on a phone today stays for now. Give a changed screen one quick look
   at **390 × 844**: it opens, the story can be read, the main buttons can be
   reached. A new feature may be desktop only; the PR says so.

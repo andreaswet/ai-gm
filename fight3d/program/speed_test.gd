@@ -1,37 +1,29 @@
-extends RefCounted
-## What stands in for the web page when the view runs as a program of its own (D-394). For now it
-## plays the made-up fight that build.py puts in, over and over, and says how fast it is drawn.
-## It answers the same calls as JavaScript's window.fightHost.
-##
-## `-- picture=FILE` saves what is seen after a few seconds and stops: build checks use it.
+extends Node
+## Plays the made-up fight that build.py puts in, over and over, and says how fast it is drawn, as
+## /fight3d/test does in a browser. It answers the view's calls as JavaScript's window.fightHost
+## does there.
 
+signal closed
+
+const Main := preload("res://main.tscn")
 const FIGHT := "res://demo.json"
 const LIGHTS := {KEY_1: "day", KEY_2: "dusk", KEY_3: "night"}
 const LOADS := 3  ## Seconds that still load, so they don't count as slow.
 const PICTURE_AFTER := 4  ## Seconds.
 
-var _view: Node3D
+var picture := ""  ## Where to save what is seen, before the program stops.
+var _view: Node3D = Main.instantiate()
 var _fight: Dictionary
 var _speed := Label.new()
 var _seconds := 0
 var _slowest := INF
-var _picture := ""
 
 
-func _init(view: Node3D) -> void:
-	_view = view
-	for given in OS.get_cmdline_user_args():
-		if given.begins_with("picture="):
-			_picture = given.trim_prefix("picture=")
-
-
-## The view is there, so the fight can begin.
-func ready() -> void:
-	if not FileAccess.file_exists(FIGHT):
-		return  # the project is run by hand, for a test scene of its own
+func _ready() -> void:
 	_fight = JSON.parse_string(FileAccess.get_file_as_string(FIGHT))
+	_view.host = self
+	add_child(_view)
 	_show_words()
-	_view.get_window().window_input.connect(_on_key)
 	_view._on_settle([JSON.stringify(_fight)])
 	_view._on_over([true])
 	_view._on_fit([0.0, 0.0, 1.0, 1.0])
@@ -39,7 +31,7 @@ func ready() -> void:
 
 
 func done() -> void:
-	await _view.get_tree().create_timer(1.0).timeout
+	await get_tree().create_timer(1.0).timeout
 	_view._on_settle([JSON.stringify(_fight)])
 	_again()
 
@@ -49,13 +41,13 @@ func rate(text: String) -> void:
 	_seconds += 1
 	if _seconds > LOADS:
 		_slowest = minf(_slowest, now.frames)
-	var size := _view.get_window().size
+	var size := get_window().size
 	var lines := [RenderingServer.get_video_adapter_name(), "%d × %d" % [size.x, size.y]]
 	lines.append("%d frames a second" % now.frames)
 	if _slowest < INF:
 		lines.append("slowest %d" % _slowest)
 	_speed.text = "\n".join(lines)
-	if _picture and _seconds == PICTURE_AFTER:
+	if picture and _seconds == PICTURE_AFTER:
 		_save_picture()
 
 
@@ -86,39 +78,34 @@ func _again() -> void:
 
 func _show_words() -> void:
 	var over := CanvasLayer.new()
-	_view.add_child(over)
+	add_child(over)
 	var keys := Label.new()
 	keys.text = "1 Day   2 Dusk   3 Night   F11 Full screen   Esc Close"
-	var sharp := maxf(1.0, DisplayServer.screen_get_dpi() / 96.0)
 	for label: Label in [_speed, keys]:
-		label.add_theme_font_size_override("font_size", roundi(18 * sharp))
+		label.add_theme_font_size_override("font_size", 18)
 		label.add_theme_color_override("font_outline_color", Color.BLACK)
-		label.add_theme_constant_override("outline_size", roundi(6 * sharp))
+		label.add_theme_constant_override("outline_size", 6)
 		over.add_child(label)
 	_speed.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT, Control.PRESET_MODE_MINSIZE, 16)
 	keys.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 16)
 
 
-func _on_key(event: InputEvent) -> void:
-	if not event is InputEventKey or not event.pressed or event.echo:
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not event.is_pressed() or event.is_echo():
 		return
-	var window := _view.get_window()
 	if LIGHTS.has(event.keycode):
 		_fight.scene.light = LIGHTS[event.keycode]
 		_view._light(_fight.scene.light)
-	elif event.keycode == KEY_F11:
-		var is_full := window.mode == Window.MODE_FULLSCREEN
-		window.mode = Window.MODE_WINDOWED if is_full else Window.MODE_FULLSCREEN
 	elif event.keycode == KEY_ESCAPE:
-		_view.get_tree().quit()
+		closed.emit()
 
 
 func _save_picture() -> void:
 	await RenderingServer.frame_post_draw
-	var saved := _view.get_viewport().get_texture().get_image().save_png(_picture)
+	var saved := get_viewport().get_texture().get_image().save_png(picture)
 	print("PICTURE %s, drawn with %s on %s" % [
 		error_string(saved),
 		RenderingServer.get_current_rendering_method(),
 		RenderingServer.get_video_adapter_name(),
 	])
-	_view.get_tree().quit(saved)
+	get_tree().quit(saved)

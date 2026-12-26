@@ -1,8 +1,8 @@
 extends Node3D
 ## The 3D fight view (D-236, D-259). It draws the fight data it is given (D-254), acts out what
 ## happened, and tells the page what the mouse points at and what was clicked. It decides
-## nothing and holds no words: the page around it is fight.html and fight3d.js in a browser, and
-## desktop.gd in the program (D-394).
+## nothing and holds no words: those are the page's around it in a browser, fight.html and
+## fight3d.js, and in the program its own screens', in program/ (D-394).
 
 const Builder := preload("res://builder.gd")
 const Ground := preload("res://ground.gd")
@@ -12,7 +12,6 @@ const Place := preload("res://place.gd")
 const PlanningCamera := preload("res://camera.gd")
 const Light := preload("res://light/light.gd")
 const Before := preload("res://light/before.gd")
-const Desktop := preload("res://desktop.gd")
 
 const STEP := 0.17  ## Seconds a square takes to walk, at most.
 const WALK := 1.0  ## Seconds the longest walk takes.
@@ -21,6 +20,9 @@ const SHOT_LANDS := 0.9  ## In a close shot the hit comes later,
 const SHOT_HOLDS := 1.1  ## and is looked at this long.
 const LONGEST := 9.0  ## Seconds a whole round takes, about, however many fight.
 
+## The page's half of the talk: JavaScript's window.fightHost. The program sets a node of its own,
+## with the same calls but ready(), before it adds the view.
+var host
 var fight := {}
 var figures := {}
 var ground := Ground.new()
@@ -29,7 +31,6 @@ var place := Place.new()
 var camera := PlanningCamera.new()
 var light: Node3D
 
-var _host  # the page's half of the talk: JavaScript's window.fightHost, or desktop.gd
 var _calls := []  # kept here, or JavaScript's hold on them would be lost
 var _drawn := ""  # the map as it is drawn, as text
 var _lit := ""  # the light that is in place
@@ -61,7 +62,7 @@ func _ready() -> void:
 	add_child(marks)
 	add_child(camera)
 	if OS.has_feature("web"):
-		_host = JavaScriptBridge.get_interface("fightHost")
+		host = JavaScriptBridge.get_interface("fightHost")
 		var view = JavaScriptBridge.create_object("Object")
 		for call_name: String in ["settle", "play", "skip", "hurry", "mark", "fit", "over"]:
 			var back := JavaScriptBridge.create_callback(Callable(self, "_on_" + call_name))
@@ -71,9 +72,7 @@ func _ready() -> void:
 		window.fightView = view
 		if window.matchMedia("(prefers-reduced-motion: reduce)").matches:
 			RenderingServer.global_shader_parameter_set("light_moves", 0.0)
-	else:
-		_host = Desktop.new(self)
-	_host.ready()
+		host.ready()
 
 
 ## Puts the light of the story's hour in place. "before" is the look the view had until its
@@ -246,14 +245,14 @@ func _act_out(next: Dictionary) -> void:
 		if _skip:
 			break
 		if not _done.has(at):
-			_host.act(at)
+			host.act(at)
 			await _act(events, at, next)
 	while _landed and not _skip and Time.get_ticks_msec() < _landed + SETTLED * 1000.0:
 		await get_tree().process_frame
 	camera.open()
-	_host.shot(-1)
+	host.shot(-1)
 	_acting = false
-	_host.done()
+	host.done()
 
 
 ## About how long these take at the usual pace, close shots left out.
@@ -355,7 +354,7 @@ func _strike(events: Array, at: int, who: Figure, target: Figure) -> void:
 		target.face(who.position)
 	if is_shot:
 		_hurry = false
-		_host.shot(at)
+		host.shot(at)
 		camera.close(who.position, target.position)
 		_clear_sight(who, target)
 		lands = SHOT_LANDS
@@ -383,7 +382,7 @@ func _strike(events: Array, at: int, who: Figure, target: Figure) -> void:
 	if is_shot:
 		camera.open()
 		_everyone_seen()
-		_host.shot(-1)
+		host.shot(-1)
 		await _wait(0.25)
 	_hurry = false
 
@@ -440,7 +439,7 @@ func _grow(who: Figure, from: float, to: float) -> void:
 func _land(at: int, on: Figure) -> void:
 	_landed = Time.get_ticks_msec()
 	var spot := camera.unproject_position(on.head()) / get_viewport().get_visible_rect().size
-	_host.landed(JSON.stringify({"at": at, "x": clampf(spot.x, 0, 1), "y": clampf(spot.y, 0, 1)}))
+	host.landed(JSON.stringify({"at": at, "x": clampf(spot.x, 0, 1), "y": clampf(spot.y, 0, 1)}))
 
 
 ## Waits by the clock on the wall: Godot's own runs slow when a frame takes long.
@@ -487,7 +486,7 @@ func _input(event: InputEvent) -> void:
 				elif _held and _is_tap() and not _acting:
 					var on := _under_mouse()
 					if on:
-						_host.press(JSON.stringify(on))
+						host.press(JSON.stringify(on))
 				_held = event.pressed
 
 
@@ -509,7 +508,7 @@ func _on_finger(event: InputEventScreenTouch) -> void:
 	if on != _pointed:
 		_point(on)
 	elif on:
-		_host.press(JSON.stringify(on))
+		host.press(JSON.stringify(on))
 
 
 func _drag(by: Vector2) -> void:
@@ -543,7 +542,7 @@ func _process(delta: float) -> void:
 
 func _point(on: Dictionary) -> void:
 	_pointed = on
-	_host.point(JSON.stringify(on) if on else "")
+	host.point(JSON.stringify(on) if on else "")
 	_draw_marks()
 	if _touch:
 		return  # setting the cursor would come back as a mouse that moved
@@ -608,7 +607,7 @@ func _draw_marks() -> void:
 ## The reading for the speed test (D-236's gate), once a second by the real clock: Godot's own
 ## seconds stretch when the frames are slow, just when the reading matters most.
 func _rate() -> void:
-	if _host == null or Time.get_ticks_msec() - _rated < 1000:
+	if host == null or Time.get_ticks_msec() - _rated < 1000:
 		return
 	_rated = Time.get_ticks_msec()
 	var frame := {
@@ -616,4 +615,4 @@ func _rate() -> void:
 		"draws": RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 		"triangles": RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
 	}
-	_host.rate(JSON.stringify(frame))
+	host.rate(JSON.stringify(frame))

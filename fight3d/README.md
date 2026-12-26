@@ -15,9 +15,14 @@ the same project makes a Windows program, whose screens move into Godot one at a
   weather, by name. `GET /campaigns/<name>/scene` gives the same outside a fight, with who is
   there (D-347). The view draws the light: day, dusk or night, and the place when the
   setting has a finished one (below). It doesn't draw the weather yet.
-- **Without a page,** as a program, `desktop.gd` answers the same calls. For now it plays the
-  made-up fight of `/fight3d/test` over and over, with the speed and the graphics card in a
-  corner; 1, 2 and 3 change the hour. With `-- picture=FILE` it saves what it shows and stops.
+- **In the program** (D-394) `program/program.gd` starts instead of the view, and puts the view into
+  its own screens as `host`. It shows the screen the server names: `server.gd` asks for the same
+  addresses and posts the same forms as a browser, and gets what the page would have shown as
+  JSON (`src/aigm/web/program.py`). It decides nothing itself. `look.gd` is The Binnacle's colours
+  and shapes, `column.gd` what the plain screens share, and `elsewhere.gd` stands in for what still
+  has no screen: it opens today's page. `speed_test.gd` plays the made-up fight of
+  `/fight3d/test`, with the speed and the graphics card in a corner; with `-- picture=FILE` it saves what
+  it shows and stops.
 - **Scripts:** `main.gd` the talk, the mouse and fingers, and acting out; `ground.gd` the board and where its
   squares are; `shapes.gd` the look of each name on the map; `figure.gd` the stand-in fighters;
   `marks.gd` rings, ways and squares in reach; `camera.gd`; `builder.gd` puts shapes together;
@@ -121,6 +126,10 @@ python fight3d/build.py --windows
 
 makes the Windows program, `dist/ai-gm.exe`, in one file. This one needs the app installed, for the
 made-up fight. CI builds it, starts it on a Windows machine and keeps a picture of what it shows.
+
+`tests/test_program.py` plays the program without a screen against the real app with the fake
+models. To run the project from Godot, copy it with `build.copy(folder, program=True)` first: the
+fonts and the made-up fight are put in there.
 
 Andreas has said yes to fetching and running this version in every thread (24 December 2026).
 Another version, or any other downloaded program, needs his yes first.

@@ -51,6 +51,21 @@ is in `docs/decisions/D-259-the-3d-fight-page.md`).
   from the map or the kind it counts as. A missing one falls back as `shapes.gd` says. They are
   never committed.
 
+## The hair test scene
+
+`hair_test.tscn` shows five heads with black, brown, red, blond and white hair made of textured
+strips, drawn by `hair_cards.gdshader` (#1256). It is there to judge the hair shader before it goes
+on a character. No character uses it, and the exported view leaves it out. Take a picture with
+
+```bash
+godot --path fight3d --rendering-method forward_plus res://hair_test.tscn -- --shot=/tmp/hair.png
+```
+
+and add `--close` for a close-up or `--back` for light from behind only. It needs the desktop
+renderer: the browser's has no `textureQueryLod`, so there the shader doesn't compile and the hair
+is white slabs. It also has lights of its own, while everything in the game is lit through
+`light.gdshaderinc` (D-323).
+
 ## A finished place
 
 `places3d/<setting>/<place>.zip` in the app's data folder (D-359). It lies over this project's

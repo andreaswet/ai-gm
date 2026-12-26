@@ -30,6 +30,12 @@ is in `docs/decisions/D-259-the-3d-fight-page.md`).
   surface sends the sun, and `net.gdshader` adds up at each spot of the bottom what lands there.
   Both read the waves from `waves.gdshaderinc`, as the water does, so change them there. It covers
   only what the camera sees. A finished place's water still has a picture that repeats.
+- **Sand** comes from `surfaces/beach.gdshaderinc`: loose and rippled sand, shells, dry sea grass,
+  and beside the sea the waves that run up it, their foam and the wet sand they leave. How the sand
+  lies is in `sand.webp`, made from two real scans ("Sand 03" and "Aerial Beach 01" by Poly Haven,
+  CC0). `ground.gd` tells it how much of the ground is sand and how far it is to the water's edge.
+  `tracks.gd` presses the footprints: a few old trails, and those of whoever walks. They are only
+  looks: the rules know nothing of them, and somebody who isn't shown leaves none.
 - **Less motion:** for a player whose system asks for it, water and cloud shadows stand still.
   Shaders read `NOW` from `light.gdshaderinc` for that, never `TIME`.
 - **Light** is in `light/` (D-323): `light.gdshaderinc` works out all light on a surface, in both

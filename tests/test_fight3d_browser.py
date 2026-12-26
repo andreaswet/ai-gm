@@ -657,9 +657,9 @@ def test_the_real_view_is_played_with_the_mouse(real_page: object, ruleset: str)
     _shot(page, "desktop", f"fight3d-real-{ruleset}")
 
 
-def _colour(page: object, spot: tuple[float, float]) -> list[int]:
-    """Red, green and blue in the window there."""
-    clip = {"x": spot[0], "y": spot[1], "width": 4, "height": 4}
+def _colour(page: object, spot: tuple[float, float], side: int = 4) -> list[int]:
+    """Red, green and blue in the window there, over a patch this wide."""
+    clip = {"x": spot[0], "y": spot[1], "width": side, "height": side}
     picture = b64encode(page.screenshot(clip=clip)).decode()
     return page.evaluate(
         """async (picture) => {
@@ -667,6 +667,7 @@ def _colour(page: object, spot: tuple[float, float]) -> list[int]:
           image.src = `data:image/png;base64,${picture}`;
           await image.decode();
           const flat = new OffscreenCanvas(1, 1).getContext("2d");
+          flat.imageSmoothingQuality = "high";
           flat.drawImage(image, 0, 0, 1, 1);
           return [...flat.getImageData(0, 0, 1, 1).data].slice(0, 3);
         }""",
@@ -699,7 +700,8 @@ def test_water_lies_in_the_squares_that_have_some(real_page: object) -> None:
     sand, sea = _find(page, "C2"), _find(page, "F2")
     page.mouse.move(5, 5)  # the square pointed at is marked
     page.wait_for_timeout(500)
-    (red, _, blue), (sea_red, _, sea_blue) = _colour(page, sand), _colour(page, sea)
+    # Over a patch, because sunlight gathers in thin lines on the bottom.
+    (red, _, blue), (sea_red, _, sea_blue) = _colour(page, sand, 40), _colour(page, sea, 40)
     assert red / blue > 1.5 * sea_red / sea_blue
     waves = {"x": 640, "y": 20, "width": 200, "height": 120}
     still = page.screenshot(clip=waves)

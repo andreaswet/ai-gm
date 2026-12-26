@@ -87,7 +87,7 @@ light_moves={
 "type": "float",
 "value": 1.0
 }
-; The two repeating pictures of all water, read by surfaces/water.gdshader.
+; The two repeating pictures of all water, read by surfaces/water.gdshader, and the one of all sand.
 water_waves={
 "type": "sampler2D",
 "value": "res://surfaces/waves.webp"
@@ -95,4 +95,8 @@ water_waves={
 water_foam={
 "type": "sampler2D",
 "value": "res://surfaces/foam.webp"
+}
+sand_relief={
+"type": "sampler2D",
+"value": "res://surfaces/sand.webp"
 }

@@ -3,6 +3,7 @@ extends RefCounted
 ## tree or a whole figure is one draw.
 
 const PAINTED := preload("res://light/painted.gdshader")
+const HAIR := preload("res://light/painted_hair.gdshader")
 
 var _points := PackedVector3Array()
 var _normals := PackedVector3Array()
@@ -35,7 +36,8 @@ static func painted(model: Mesh) -> Mesh:
 		if before or old == null:
 			continue
 		var paint_now := ShaderMaterial.new()
-		paint_now.shader = PAINTED
+		var whole := old.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED
+		paint_now.shader = PAINTED if whole else HAIR
 		paint_now.set_shader_parameter("tint", old.albedo_color)
 		paint_now.set_shader_parameter("colour_map", old.albedo_texture)
 		paint_now.set_shader_parameter("corners", 1.0 if old.vertex_color_use_as_albedo else 0.0)
@@ -44,8 +46,6 @@ static func painted(model: Mesh) -> Mesh:
 		paint_now.set_shader_parameter("surface_map", old.roughness_texture)
 		paint_now.set_shader_parameter("roughness", old.roughness)
 		paint_now.set_shader_parameter("metal", old.metallic)
-		if old.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
-			paint_now.set_shader_parameter("cut", 0.5)
 		model.surface_set_material(part, paint_now)
 	return model
 

@@ -7,6 +7,7 @@ group_uniforms paint;
 uniform vec3 tint : source_color = vec3(1.0);
 uniform sampler2D colour_map : source_color, PICTURE_FILTER, repeat_enable, hint_default_white;
 uniform float corners : hint_range(0.0, 1.0) = 1.0;  // how much the colours in the mesh count
+uniform bool corners_are_light = false;  // a glTF model's corners hold real light, a Builder's a screen colour
 group_uniforms surface;
 uniform sampler2D normal_map : hint_normal, PICTURE_FILTER, repeat_enable;
 uniform float relief : hint_range(0.0, 2.0) = 0.0;
@@ -40,7 +41,8 @@ void fragment() {
 	ALPHA_ANTIALIASING_EDGE = 0.5;
 	ALPHA_TEXTURE_COORDINATE = UV * vec2(textureSize(colour_map, 0));
 #endif
-	paint = from_paint(found.rgb) * from_paint(tint) * mix(vec3(1.0), from_corner(COLOR.rgb), corners);
+	vec3 corner = corners_are_light ? COLOR.rgb : from_corner(COLOR.rgb);
+	paint = from_paint(found.rgb) * from_paint(tint) * mix(vec3(1.0), corner, corners);
 	stroke = (found.a - 0.5) * strokes;
 	vec3 n = NORMAL;
 	if (relief > 0.0) {

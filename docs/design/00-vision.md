@@ -26,7 +26,7 @@ A shared engine carries standalone games, each with its own rules, world and loo
 5. Return to port to sell, repair, pay the crew and hear what changed.
 
 ## The first polished version (D-396)
-The round above, good enough to play again and again: one home port, one ship of the player's own, the sea, and the few kinds of place where a round leads to a fight, with finished art, screens and sound. There is no introductory adventure. What the player hears of, the game master makes up from the live world.
+The round above, good enough to play again and again: one tiny home port on a small island, one ship of the player's own, the sea, and the few kinds of place where a round leads to a fight, with finished art, screens and sound. There is no introductory adventure. What the player hears of, the game master makes up from the live world.
 
 ## Limits
 - One player, playing alone.

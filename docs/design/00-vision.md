@@ -25,8 +25,8 @@ A shared engine carries standalone games, each with its own rules, world and loo
 4. Take what was won: cargo, silver, a ship, a secret.
 5. Return to port to sell, repair, pay the crew and hear what changed.
 
-## The first polished version (step 5 of D-262)
-One island, its one town, one ship of the player's own, and the setting pack's existing adventure from start to finish, with finished art and sound. The place is chosen in D-262.
+## The first polished version (D-396)
+The round above, good enough to play again and again: one home port, one ship of the player's own, the sea, and the few kinds of place where a round leads to a fight, with finished art, screens and sound. There is no introductory adventure. What the player hears of, the game master makes up from the live world.
 
 ## Limits
 - One player, playing alone.
@@ -38,4 +38,4 @@ One island, its one town, one ship of the player's own, and the setting pack's e
 - New features for Dragonbane until Andreas says otherwise. It keeps working and gets bug fixes (D-383).
 
 ## Build order
-Ten steps, one at a time (D-262). Andreas plays after step 2 and after step 5, and the work goes on only if it is fun.
+Ten steps, one at a time (D-262). Step 5 is the round of play above, finished (D-396). Until it is, new work has to make a part of that round work, look or feel better. Andreas plays it before step 6, and the work goes on only if it is fun.

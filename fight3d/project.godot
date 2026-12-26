@@ -3,8 +3,10 @@ config_version=5
 
 [application]
 
-config/name="Fight"
-run/main_scene="res://main.tscn"
+config/name="AI Game Master"
+config/name.web="Fight"
+run/main_scene="res://program/program.tscn"
+run/main_scene.web="res://main.tscn"
 config/features=PackedStringArray("4.6", "Forward Plus")
 
 [display]

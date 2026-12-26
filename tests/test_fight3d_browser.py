@@ -14,7 +14,8 @@ from pathlib import Path
 
 import pytest
 from fights3d import SHORE, duel, finished_place, stand_in
-from test_browser import PASSWORD, Watch, _shot, browser, serving  # noqa: F401
+from serving import PASSWORD, serving
+from test_browser import Watch, _shot, browser  # noqa: F401
 
 from aigm.core.board import parse_square
 from aigm.session import CampaignSession

@@ -12,27 +12,22 @@ import json
 import os
 import re
 import shutil
-import socket
 import sqlite3
-import threading
-import time
 from collections.abc import Iterator
-from contextlib import closing, contextmanager
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 
 sync_api = pytest.importorskip("playwright.sync_api")
-uvicorn = pytest.importorskip("uvicorn")
 
 from charted import sail_in_sight, sailing_saltreach  # noqa: E402
 from fights3d import sea_fight  # noqa: E402
+from serving import PASSWORD, SEED, serving  # noqa: E402
 
-from aigm.session import CampaignSession, campaign, fake_providers  # noqa: E402
-from aigm.web import create_app  # noqa: E402
+from aigm.session import CampaignSession, fake_providers  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-PASSWORD = "browser-check-password"
 SIZES = {"desktop": (1440, 900), "phone": (390, 844)}
 # The repo's own made-up setting, with a start that places one foe and the sample map.
 AMBUSH = """
@@ -55,7 +50,6 @@ armor = "Leather"
 aim = "rob"
 """
 FOE = "cutpurse_ambush_foe_1"
-SEED = int(os.environ.get("AIGM_BROWSER_SEED", "7"))
 
 
 def _data(folder: Path) -> Path:
@@ -79,45 +73,6 @@ def _data(folder: Path) -> Path:
         sea_fight(folder, f"broadsides-{size}", foes=2)
         sea_fight(folder, f"prize-{size}", peace=True, boarded="gull", broken=True, crew=4)
     return folder
-
-
-@contextmanager
-def serving(folder: Path) -> Iterator[str]:
-    """The web app on ``folder`` as its data directory, and its address."""
-    # A fixed campaign seed, so every run plays the same fight (golden rule 3).
-    patch = pytest.MonkeyPatch()
-    patch.setattr(campaign.secrets, "randbits", lambda _bits: SEED)
-    saved = dict(os.environ)
-    os.environ.update(
-        AIGM_PASSWORD=PASSWORD,
-        AIGM_SECRET_KEY="browser-check-key",
-        AIGM_DATA_DIR=str(folder),
-        AIGM_CONFIG=str(folder / "aigm.toml"),
-    )
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-    config = uvicorn.Config(
-        create_app(providers_factory=fake_providers),
-        host="127.0.0.1",
-        port=port,
-        log_level="warning",
-    )
-    running = uvicorn.Server(config)
-    thread = threading.Thread(target=running.run, daemon=True)
-    thread.start()
-    for _ in range(100):
-        if running.started:
-            break
-        time.sleep(0.05)
-    try:
-        yield f"http://127.0.0.1:{port}"
-    finally:
-        running.should_exit = True
-        thread.join(5)
-        os.environ.clear()
-        os.environ.update(saved)
-        patch.undo()
 
 
 @pytest.fixture(scope="module")

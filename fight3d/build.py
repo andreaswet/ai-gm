@@ -27,6 +27,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE.parent / "src" / "aigm" / "web" / "fight3d"
+FONTS = HERE.parent / "src" / "aigm" / "web" / "static" / "fonts"
 VERSION = "4.6.3"
 RELEASE = f"https://github.com/godotengine/godot/releases/download/{VERSION}-stable"
 EDITOR = f"Godot_v{VERSION}-stable_linux.x86_64"
@@ -90,11 +91,19 @@ def _keep(data: bytes, sha256: str, path: Path) -> Path:
     return path
 
 
-def godot(cache: Path) -> Path:
+def cache() -> Path:
+    return Path(os.environ.get("AIGM_GODOT_CACHE") or Path.home() / ".cache" / "aigm-godot")
+
+
+def found_godot() -> Path | None:
+    """The Godot program, if this computer has it."""
+    path = Path(os.environ.get("GODOT") or cache() / EDITOR)
+    return path if path.is_file() else None
+
+
+def godot() -> Path:
     """The Godot program, fetched when there is none."""
-    if named := os.environ.get("GODOT"):
-        return Path(named)
-    path = cache / EDITOR
+    path = found_godot() or cache() / EDITOR
     if not path.is_file():
         if (platform.system(), platform.machine()) != ("Linux", "x86_64"):
             sys.exit(f"Set GODOT to a Godot {VERSION} program: only Linux on x86-64 fetches it.")
@@ -105,10 +114,10 @@ def godot(cache: Path) -> Path:
     return path
 
 
-def template(cache: Path, preset: str) -> None:
-    """The preset's export template, where Godot looks for it below ``cache``."""
+def template(preset: str) -> None:
+    """The preset's export template, where Godot looks for it below the cache."""
     name, sha256 = TEMPLATES[preset]
-    path = cache / "godot" / "export_templates" / f"{VERSION}.stable" / name
+    path = cache() / "godot" / "export_templates" / f"{VERSION}.stable" / name
     if not path.is_file():
         remote = io.BufferedReader(
             Remote(f"{RELEASE}/Godot_v{VERSION}-stable_export_templates.tpz"), 1 << 20
@@ -117,22 +126,31 @@ def template(cache: Path, preset: str) -> None:
             _keep(templates.read(f"templates/{name}"), sha256, path)
 
 
-def export(preset: str, name: str, scratch: Path, extra: dict[str, str]) -> Path:
-    """The folder in ``scratch`` with what Godot made of the project and the ``extra`` files."""
-    cache = Path(os.environ.get("AIGM_GODOT_CACHE") or Path.home() / ".cache" / "aigm-godot")
-    program = godot(cache)
-    template(cache, preset)
-    # Godot writes beside the project, so it works on a copy, and finds only our template.
-    project = scratch / "project"
+def copy(project: Path, program: bool) -> Path:
+    """The Godot project, copied to ``project``. The ``program`` has the page's fonts too, and a
+    made-up fight to play."""
     shutil.copytree(HERE, project, ignore=shutil.ignore_patterns(".godot", "*.py", "*.md"))
-    for file, text in extra.items():
-        (project / file).write_text(text, encoding="utf-8")
+    if program:
+        from aigm.web.fight3d import test_scene  # only here: the web build has just this folder
+
+        fonts = shutil.ignore_patterns("Cormorant*", "cormorant*", "SourceSerif*", "sourceserif*")
+        shutil.copytree(FONTS, project / "program" / "fonts", ignore=fonts)
+        (project / "demo.json").write_text(json.dumps(test_scene()), encoding="utf-8")
+    return project
+
+
+def export(preset: str, name: str, scratch: Path) -> Path:
+    """The folder in ``scratch`` with what Godot made of the project."""
+    program = godot()
+    template(preset)
+    # Godot writes beside the project, so it works on a copy, and finds only our template.
+    project = copy(scratch / "project", program=preset == "Windows")
     made = scratch / "made"
     made.mkdir()
     command = [program, "--headless", "--path", project, "--export-release", preset, made / name]
     ran = subprocess.run(
         list(map(str, command)),
-        env={**os.environ, "XDG_DATA_HOME": str(cache), "XDG_CONFIG_HOME": str(scratch)},
+        env={**os.environ, "XDG_DATA_HOME": str(cache()), "XDG_CONFIG_HOME": str(scratch)},
         capture_output=True,
         text=True,
         timeout=600,
@@ -147,7 +165,7 @@ def export(preset: str, name: str, scratch: Path, extra: dict[str, str]) -> Path
 
 
 def web(out: Path, scratch: Path) -> None:
-    made = export("Web", "index.html", scratch, {})
+    made = export("Web", "index.html", scratch)
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     for name in ("index.js", "index.wasm", "index.pck"):
@@ -157,9 +175,7 @@ def web(out: Path, scratch: Path) -> None:
 
 
 def windows(out: Path, scratch: Path) -> None:
-    from aigm.web.fight3d import test_scene  # only here: the web build has nothing but this folder
-
-    made = export("Windows", PROGRAM, scratch, {"demo.json": json.dumps(test_scene())})
+    made = export("Windows", PROGRAM, scratch)
     out.mkdir(parents=True, exist_ok=True)
     shutil.copy(made / PROGRAM, out / PROGRAM)
     print(f"{out / PROGRAM}: {(out / PROGRAM).stat().st_size / 1e6:.1f} MB")

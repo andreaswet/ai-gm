@@ -48,12 +48,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -e ".[web]"
+      - run: pip install -e ".[dev]"
       - uses: actions/cache@v4
         with:
           path: ~/.cache/aigm-godot
           key: godot-windows-${{ hashFiles('fight3d/build.py') }}
       - run: python fight3d/build.py --windows
+      - run: pytest -q tests/test_program.py -rs
       - uses: actions/upload-artifact@v4
         with:
           name: windows-program

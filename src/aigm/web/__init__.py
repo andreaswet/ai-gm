@@ -106,7 +106,7 @@ from aigm.web.board import (
     ship_picture,
 )
 
-from . import fight3d
+from . import fight3d, program
 from .auth import COOKIE_NAME, SESSION_SECONDS, Auth
 from .devnotes import (
     NOTE_LIMIT,
@@ -277,6 +277,8 @@ def create_app(
         if request.session.get("authenticated") and "storage" not in context:
             context["storage"] = storage_monitor.read()
         context.setdefault("testing", request.cookies.get(TESTING_COOKIE) == "on")
+        if (data := program.told(request, template, context)) is not None:  # D-394
+            return JSONResponse(data, status_code)
         return templates.TemplateResponse(
             request,
             template,

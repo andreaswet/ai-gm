@@ -41,11 +41,13 @@ static func painted(model: Mesh) -> Mesh:
 		paint_now.set_shader_parameter("tint", old.albedo_color)
 		paint_now.set_shader_parameter("colour_map", old.albedo_texture)
 		paint_now.set_shader_parameter("corners", 1.0 if old.vertex_color_use_as_albedo else 0.0)
+		paint_now.set_shader_parameter("corners_are_light", not old.vertex_color_is_srgb)
 		paint_now.set_shader_parameter("normal_map", old.normal_texture)
 		paint_now.set_shader_parameter("relief", old.normal_scale if old.normal_enabled else 0.0)
 		paint_now.set_shader_parameter("surface_map", old.roughness_texture)
 		paint_now.set_shader_parameter("roughness", old.roughness)
 		paint_now.set_shader_parameter("metal", old.metallic)
+		paint_now.set_shader_parameter("skin", 0.5 if old.resource_name.ends_with("_skin") else 0.0)
 		model.surface_set_material(part, paint_now)
 	return model
 

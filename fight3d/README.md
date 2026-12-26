@@ -49,7 +49,7 @@ is in `docs/decisions/D-259-the-3d-fight-page.md`).
   done.
 - **Models** go in `models/<setting>/<name>.glb`, or `models/shared/<name>.glb`, with the name
   from the map or the kind it counts as. A missing one falls back as `shapes.gd` says. They are
-  never committed.
+  never committed. A material whose name ends in `_skin` lets light in, as skin does.
 
 ## A finished place
 

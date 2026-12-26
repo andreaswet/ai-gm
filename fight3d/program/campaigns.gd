@@ -38,11 +38,14 @@ func _fill() -> void:
 	button("Sign out", program.go.bind("/logout", {"out": "1"})).reparent(foot)
 	for each: Button in foot.get_children():
 		each.size_flags_horizontal = SIZE_EXPAND_FILL
+	var fit := func() -> void:
+		var shown := 0.0
+		for row: Control in list.get_children().slice(0, SHOWN):
+			shown += row.size.y + GAP
+		frame.custom_minimum_size.y = minf(shown, size.y - AROUND)
 	await get_tree().process_frame  # the rows know their heights then
-	var shown := 0.0
-	for row: Control in list.get_children().slice(0, SHOWN):
-		shown += row.size.y + GAP
-	frame.custom_minimum_size.y = minf(shown, size.y - AROUND)
+	fit.call()
+	resized.connect(fit)
 	if told.campaigns:
 		list.get_child(0).grab_focus()
 		frame.set_deferred("scroll_vertical", 0)

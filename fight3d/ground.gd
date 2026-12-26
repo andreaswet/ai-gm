@@ -4,6 +4,7 @@ extends Node3D
 
 const Builder := preload("res://builder.gd")
 const Shapes := preload("res://shapes.gd")
+const Net := preload("res://net.gd")
 const PAINT := preload("res://ground.gdshader")
 const PAINT_BEFORE := preload("res://light/ground_before.gdshader")
 const WATER := preload("res://surfaces/water.gdshader")
@@ -18,6 +19,7 @@ const DROP := 0.15  ## How far a square's water lies below the square itself.
 const DEEP := [0.7, 1.2, 1.9, 2.8]  ## How deep it is one square from the shore, two, and so on.
 const WADE := 1.2  ## Nobody sinks deeper than this: they swim.
 const SALT := ["sand", "beach", "island", "sea", "reef", "deck"]  ## Ground that says that the water is the sea.
+const SEA_BED := Color("ddcfb0")  ## Coral sand, paler than on the beach.
 const RIVER_BED := Color("8a8068")
 const RIVER := {"absorb": Vector3(0.75, 0.32, 0.55), "body": Color("41543a"), "murk": 0.75, "swell": 0.25, "foam_much": 0.4}
 
@@ -361,7 +363,7 @@ func _salt() -> bool:
 
 
 func _bed(square: Vector3i) -> Color:
-	return (COLOURS.sand if _salt() else RIVER_BED).darkened(0.05 * absf(sin(square.x * 12.9 + square.y * 78.2)))
+	return (SEA_BED if _salt() else RIVER_BED).darkened(0.05 * absf(sin(square.x * 12.9 + square.y * 78.2)))
 
 
 ## The water, on the same corners as the ground. Beside a wet square it runs in under the land.
@@ -386,7 +388,22 @@ func _water(ground: PackedVector3Array, levels: PackedFloat32Array, colours: Pac
 			material.set_shader_parameter(setting, RIVER[setting])
 	var out := _shape(points, normals, colours, marks, corners, material)
 	out.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	out.add_child(_net(material, marks, points))
 	return out
+
+
+## The light that the waves gather on the bottom.
+func _net(water: ShaderMaterial, marks: PackedVector2Array, points: PackedVector3Array) -> Net:
+	var depths := Image.create_empty(_across, marks.size() / _across, false, Image.FORMAT_RH)
+	var wet: Array[Vector3] = []
+	for at in marks.size():
+		depths.set_pixel(at % _across, at / _across, Color(clampf(marks[at].x, 0.0, 9.0), 0, 0))
+		if marks[at].x > 0.0:
+			wet.append(points[at])
+	var cell := SIDE / CELLS
+	var net := Net.new()
+	net.setup(water, wet, ImageTexture.create_from_image(depths), Rect2(Vector2.ONE * (-RIM * SIDE - cell / 2.0), Vector2(depths.get_size()) * cell), 1.0 if _salt() else float(RIVER.swell))
+	return net
 
 
 ## The lines between the squares, over ground that a finished place draws. Each is dark with a pale

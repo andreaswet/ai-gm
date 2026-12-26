@@ -16,4 +16,4 @@
 
 **Why:** Andreas said on 2026-12-23 to "mostly disregard the mobile version", because the game's scope has grown considerably since D-012 was made. A 3D world map, 3D fights and the Lookout screen (D-231) need more room and power than a phone gives. Keeping what works costs little; removing it would be work with no gain. This rules out phone-first layouts, and turning down a desktop design because it does not fit a phone.
 
-**Status:** accepted
+**Status:** accepted; amended by D-393 (not a browser project anymore)

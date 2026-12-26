@@ -30,7 +30,7 @@ One island, its one town, one ship of the player's own, and the setting pack's e
 
 ## Limits
 - One player, playing alone.
-- Designed for a computer first, in the browser, against a password-protected, cloud-hosted server (D-012, D-234). Whether the 3D view stays in the browser or becomes a desktop app is still open (D-236).
+- Made for a computer, as a program of its own and not in a browser (D-393). Until that exists it is played in a desktop browser against a password-protected, cloud-hosted server (D-012, D-234).
 - Rolls and their results are always visible on request. Save, quit and resume later with full continuity.
 
 ## Out of scope

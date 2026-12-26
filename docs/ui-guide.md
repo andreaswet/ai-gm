@@ -404,7 +404,8 @@ characters.
   that says what it did, and on the latest turn once the drawer closes (D-294); a press that only walked, with the hero still to act and no dice rolled,
   goes to the fight board (D-244), or on the 3D fight page keeps the focus where it was; and a change on the Inventory page needs no turn, so focus
   stays on the thing and a status line says what changed (D-250). A telling that arrives by
-  itself takes no focus on the 3D fight page (D-259).
+  itself takes no focus on the 3D fight page (D-259). In the desktop program the text field keeps
+  the focus outside a fight, and the newest turn is announced instead (D-394).
 - Headings sit outside clickable fold summaries.
 - Respect reduced motion.
 

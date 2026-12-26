@@ -10,18 +10,7 @@ var _said := Look.words("", 17)
 
 
 func _ready() -> void:
-	var ground := TextureRect.new()
-	var shade := GradientTexture2D.new()
-	shade.fill = GradientTexture2D.FILL_RADIAL
-	shade.fill_from = Vector2(0.4, 0.3)
-	shade.fill_to = Vector2(1.2, 1.1)
-	shade.gradient = Gradient.new()
-	shade.gradient.colors = PackedColorArray([Look.FACING, Look.CANVAS])
-	ground.texture = shade
-	ground.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	ground.set_anchors_preset(PRESET_FULL_RECT)
-	add_child(ground)
-
+	add_child(Look.ground())
 	var middle := CenterContainer.new()
 	middle.set_anchors_preset(PRESET_FULL_RECT)
 	add_child(middle)

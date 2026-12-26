@@ -8,10 +8,12 @@ extends Node
 const SETTINGS := "user://settings.cfg"
 const REDIRECTS := 5  ## At most, for one question.
 const PATIENCE := 30.0  ## Seconds until a server that says nothing counts as gone.
+const TURN := 300.0  ## The same for a turn, which the game master needs its time for.
 
 var address := ""
 var _csrf := ""
 var _cookies := {}
+var _pictures := {}
 
 
 func _init() -> void:
@@ -33,6 +35,7 @@ func choose(typed: String) -> String:
 		return "The address must begin with https://."
 	if wanted != address:
 		_cookies.clear()
+		_pictures.clear()
 	address = wanted
 	return ""
 
@@ -46,10 +49,10 @@ func remember() -> void:
 
 
 ## Asks for a page, or posts a form to it when there are ``fields``.
-func ask(path: String, fields := {}) -> Dictionary:
+func ask(path: String, fields := {}, patience := PATIENCE) -> Dictionary:
 	var asked := path
 	for turn in REDIRECTS:
-		var answer := await _send(asked, fields)
+		var answer := await _send(asked, fields, patience)
 		if answer.is_empty():
 			return {"page": "lost"}
 		if answer.status == 303:
@@ -59,7 +62,7 @@ func ask(path: String, fields := {}) -> Dictionary:
 			asked = answer.location.get_slice("#", 0)
 			fields = {}
 			continue
-		var told = JSON.parse_string(answer.text) if answer.kind.begins_with("application/json") else null
+		var told = JSON.parse_string(answer.body.get_string_from_utf8()) if answer.kind.begins_with("application/json") else null
 		if told is Dictionary and told.has("page"):
 			_csrf = told.csrf
 			return told
@@ -69,10 +72,31 @@ func ask(path: String, fields := {}) -> Dictionary:
 	return {"page": "failed"}
 
 
-func _send(path: String, fields: Dictionary) -> Dictionary:
+## A picture from the server, or nothing. Each is asked for once.
+func picture(path: String) -> Texture2D:
+	if not _pictures.has(path):
+		var answer := await _send(path, {}, PATIENCE)
+		if answer.get("status") != 200:
+			return null
+		var image := Image.new()
+		var read := {
+			"image/png": image.load_png_from_buffer,
+			"image/jpeg": image.load_jpg_from_buffer,
+			"image/webp": image.load_webp_from_buffer,
+			"image/svg+xml": image.load_svg_from_buffer,
+		}
+		var kind: String = answer.kind.get_slice(";", 0)
+		if not read.has(kind) or read[kind].call(answer.body) != OK:
+			return null
+		image.generate_mipmaps()
+		_pictures[path] = ImageTexture.create_from_image(image)
+	return _pictures[path]
+
+
+func _send(path: String, fields: Dictionary, patience: float) -> Dictionary:
 	var request := HTTPRequest.new()
 	request.max_redirects = 0
-	request.timeout = PATIENCE
+	request.timeout = patience
 	add_child(request)
 	var headers := ["Accept: application/json"]
 	if _cookies:
@@ -92,7 +116,7 @@ func _send(path: String, fields: Dictionary) -> Dictionary:
 	request.queue_free()
 	if answer[0] != HTTPRequest.RESULT_SUCCESS:
 		return {}
-	var got := {"status": answer[1], "text": answer[3].get_string_from_utf8(), "location": "", "kind": ""}
+	var got := {"status": answer[1], "body": answer[3], "location": "", "kind": ""}
 	for line: String in answer[2]:
 		var value := line.get_slice(":", 0)
 		var rest := line.substr(value.length() + 1).strip_edges()

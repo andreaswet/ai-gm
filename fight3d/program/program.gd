@@ -9,6 +9,7 @@ const Server := preload("res://program/server.gd")
 const SpeedTest := preload("res://program/speed_test.gd")
 const Campaigns := preload("res://program/campaigns.gd")
 const Elsewhere := preload("res://program/elsewhere.gd")
+const Play := preload("res://program/play.gd")
 const SignIn := preload("res://program/sign_in.gd")
 
 const DRAWN_AT := 900.0  ## The window's height at which the screens keep the sizes they are given.
@@ -35,12 +36,12 @@ func _ready() -> void:
 
 ## Asks the server for a page, or posts a form to it, and shows what it answers. Without an answer
 ## to show, the screen stays as it is and says so.
-func go(path: String, fields := {}) -> void:
+func go(path: String, fields := {}, patience := Server.PATIENCE) -> void:
 	if _asking:
 		return
 	_asking = true
 	_screen.wait()
-	var told := await server.ask(path, fields)
+	var told := await server.ask(path, fields, patience)
 	_asking = false
 	if told.page == "lost":
 		_screen.say("No answer from the server. Try again.")
@@ -59,6 +60,8 @@ func show_page(told: Dictionary) -> void:
 			screen = SignIn.new()
 		"campaigns":
 			screen = Campaigns.new()
+		"play":
+			screen = Play.new()
 		_:
 			screen = Elsewhere.new()
 	screen.program = self
@@ -87,11 +90,21 @@ func _show(screen: Node) -> void:
 	add_child(screen)
 
 
+## The game may have gone on in the browser while the window was not in use.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_IN and _screen and _screen.has_method("look_again"):
+		_screen.look_again()
+
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event.is_pressed() and not event.is_echo() and event.keycode == KEY_F11:
-		var window := get_window()
-		var is_full := window.mode == Window.MODE_FULLSCREEN
-		window.mode = Window.MODE_MAXIMIZED if is_full else Window.MODE_FULLSCREEN
+		full_screen()
+
+
+func full_screen() -> void:
+	var window := get_window()
+	var is_full := window.mode == Window.MODE_FULLSCREEN
+	window.mode = Window.MODE_MAXIMIZED if is_full else Window.MODE_FULLSCREEN
 
 
 ## Words and plates grow with the window; the 3D world is always drawn at its real size.

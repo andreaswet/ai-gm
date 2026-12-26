@@ -3,7 +3,8 @@ extends RefCounted
 ## tree or a whole figure is one draw.
 
 const PAINTED := preload("res://light/painted.gdshader")
-const HAIR := preload("res://light/painted_hair.gdshader")
+const SEE_THROUGH := preload("res://light/painted_hair.gdshader")
+const HAIR := "res://light/hair.gdshader"  ## Not preloaded: only the desktop renderer can read it.
 
 var _points := PackedVector3Array()
 var _normals := PackedVector3Array()
@@ -37,7 +38,8 @@ static func painted(model: Mesh) -> Mesh:
 			continue
 		var paint_now := ShaderMaterial.new()
 		var whole := old.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED
-		paint_now.shader = PAINTED if whole else HAIR
+		var hair := not whole and old.resource_name.ends_with("_hair") and _on_desktop()
+		paint_now.shader = PAINTED if whole else load(HAIR) if hair else SEE_THROUGH
 		paint_now.set_shader_parameter("tint", old.albedo_color)
 		paint_now.set_shader_parameter("colour_map", old.albedo_texture)
 		paint_now.set_shader_parameter("corners", 1.0 if old.vertex_color_use_as_albedo else 0.0)
@@ -45,11 +47,16 @@ static func painted(model: Mesh) -> Mesh:
 		paint_now.set_shader_parameter("normal_map", old.normal_texture)
 		paint_now.set_shader_parameter("relief", old.normal_scale if old.normal_enabled else 0.0)
 		paint_now.set_shader_parameter("surface_map", old.roughness_texture)
-		paint_now.set_shader_parameter("roughness", old.roughness)
+		if not hair:  # hair has a roughness of its own, and its picture says how each hair differs
+			paint_now.set_shader_parameter("roughness", old.roughness)
 		paint_now.set_shader_parameter("metal", old.metallic)
 		paint_now.set_shader_parameter("skin", 0.5 if old.resource_name.ends_with("_skin") else 0.0)
 		model.surface_set_material(part, paint_now)
 	return model
+
+
+static func _on_desktop() -> bool:
+	return RenderingServer.get_current_rendering_method() == "forward_plus"
 
 
 ## Adds a shape at a place, moving with a bone where the mesh has a skeleton.

@@ -55,7 +55,10 @@ is in `docs/decisions/D-259-the-3d-fight-page.md`).
 
 `hair_test.tscn` shows five heads with black, brown, red, blond and white hair made of textured
 strips, drawn by `hair_cards.gdshader` (#1256). It is there to judge the hair shader before it goes
-on a character. No character uses it, and the exported view leaves it out. Take a picture with
+on a character. No character uses it, and the exported view leaves it out. The heads and the shape
+of their hair are stand-ins that the scene makes up, not an asset: no photograph or scan was used
+for them, so don't copy or judge the shape. Hair for a character starts from real references
+(D-386). Take a picture with
 
 ```bash
 godot --path fight3d --rendering-method forward_plus res://hair_test.tscn -- --shot=/tmp/hair.png

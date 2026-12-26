@@ -232,7 +232,9 @@ vec3 lit(Surface s, Extra e, vec3 to_eye, vec3 sun, float seen) {
 	// Along the outline, so that someone stands out from the ground behind them.
 	c += s.rim * pow(flat_on, 3.0) * (0.6 + 0.4 * s.normal.y) * o * (s.paint * 0.7 + 0.3) * (light_sky * more + 0.25 * sun);
 
-	vec3 rich = max(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, light_calm.w), vec3(0.0));
+	// Richer clothes help to find people from the fight camera. Close by they keep their own colours.
+	float richer = mix(1.0, light_calm.w, smoothstep(8.0, 16.0, far));
+	vec3 rich = max(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, richer), vec3(0.0));
 	c = mix(calmed(c, s.place), rich, person);
 	return graded(mix(air(-way), c, exp(-light_haze.a * far)));
 }

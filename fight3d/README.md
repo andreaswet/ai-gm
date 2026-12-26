@@ -1,7 +1,8 @@
 # The 3D fight view
 
 The Godot 4.6 project that draws a fight in the browser (issue #918; why it is built this way
-is in `docs/decisions/D-259-the-3d-fight-page.md`).
+is in `docs/decisions/D-259-the-3d-fight-page.md`). It is also what the desktop game grows from:
+the same project makes a Windows program, whose screens move into Godot one at a time (D-394, #1261).
 
 - **It only draws.** The page around it, `src/aigm/web/templates/fight.html` with
   `static/fight3d.js`, holds every word and button, gives the view the fight data and sends
@@ -14,6 +15,9 @@ is in `docs/decisions/D-259-the-3d-fight-page.md`).
   weather, by name. `GET /campaigns/<name>/scene` gives the same outside a fight, with who is
   there (D-347). The view draws the light: day, dusk or night, and the place when the
   setting has a finished one (below). It doesn't draw the weather yet.
+- **Without a page,** as a program, `desktop.gd` answers the same calls. For now it plays the
+  made-up fight of `/fight3d/test` over and over, with the speed and the graphics card in a
+  corner; 1, 2 and 3 change the hour. With `-- picture=FILE` it saves what it shows and stops.
 - **Scripts:** `main.gd` the talk, the mouse and fingers, and acting out; `ground.gd` the board and where its
   squares are; `shapes.gd` the look of each name on the map; `figure.gd` the stand-in fighters;
   `marks.gd` rings, ways and squares in reach; `camera.gd`; `builder.gd` puts shapes together;
@@ -110,6 +114,13 @@ It fetches Godot 4.6.3 and its web template, checks both against known fingerpri
 the packed files to `src/aigm/web/fight3d/`, which git ignores. Without them the app runs as
 before and shows the flat board only. CI builds it for the browser tests, and the Dockerfile
 builds it for the app on Fly.
+
+```bash
+python fight3d/build.py --windows
+```
+
+makes the Windows program, `dist/ai-gm.exe`, in one file. This one needs the app installed, for the
+made-up fight. CI builds it, starts it on a Windows machine and keeps a picture of what it shows.
 
 Andreas has said yes to fetching and running this version in every thread (24 December 2026).
 Another version, or any other downloaded program, needs his yes first.

@@ -59,7 +59,7 @@ func _follow(camera: Camera3D) -> void:
 	for corner: Vector2 in [Vector2(0, 0), Vector2(1, 0), Vector2(0, 1), Vector2(1, 1)]:
 		var way := camera.project_ray_normal(corner * window)
 		var far := (camera.global_position.y - _level) / maxf(-way.y, 0.05)
-		var spot := camera.global_position + way * minf(far, 60.0)
+		var spot := camera.global_position + way * far
 		var flat := Vector2(spot.x, spot.z)
 		seen = seen.expand(flat) if seen else Rect2(flat, Vector2(0.01, 0.01))
 	seen = seen.grow(1.0).intersection(_around)

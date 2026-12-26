@@ -1,7 +1,7 @@
 extends Node3D
 ## A finished place from the setting's own files (issue #1097): its shapes and pictures, and where
 ## each of its boards lies in it. It is one ZIP that lies over the project's own files; README.md
-## says what is in it. The page fetches it before the view starts.
+## says what is in it. The page or the program fetches it before the view starts.
 
 const Builder := preload("res://builder.gd")
 const KINDS := {
@@ -19,16 +19,23 @@ const KINDS := {
 const CLEAR := ["flame", "lamp_glass", "window", "water"]  ## They stand in no lamp's way, nor in the sun's.
 const HALO := preload("res://surfaces/halo.gdshader")
 const MOST_LAMPS := 24  ## The nearest ones light a board; each costs time at every corner of every shape.
-const FILE := "/place.zip"  ## Where the page puts it.
 const FOLDER := "res://place/"
 
+static var file := "/place.zip"  ## Where the page puts it. The program sets its own.
+
 var _about := {}
+var _files: Array[String] = []
 var _pictures := {}
 var _lamps_at: ImageTexture
 
 
 func _init() -> void:
-	if FileAccess.file_exists(FILE) and ProjectSettings.load_resource_pack(FILE, false):
+	var packed := ZIPReader.new()
+	if not FileAccess.file_exists(file) or packed.open(file) != OK:
+		return
+	_files.assign(packed.get_files())
+	# It may lie over another place, but over nothing of the project itself.
+	if _files.all(func(each: String) -> bool: return each.begins_with("place/")) and ProjectSettings.load_resource_pack(file):
 		_about = JSON.parse_string(FileAccess.get_file_as_string(FOLDER + "place.json"))
 
 
@@ -68,12 +75,14 @@ func _light_lamps() -> void:
 
 func _draw() -> void:
 	var paints := {}
-	for file in ResourceLoader.list_directory(FOLDER + "shapes"):
-		var called := file.get_slice(".", 0)
+	for each in _files:
+		if not each.begins_with("place/shapes/") or each.ends_with("/"):
+			continue
+		var called := each.get_file().get_slice(".", 0)
 		if not paints.has(called):
 			paints[called] = _paint(_about.looks.get(called, {}))
 		var shape := MeshInstance3D.new()
-		shape.mesh = load(FOLDER + "shapes/" + file)
+		shape.mesh = load("res://" + each)
 		shape.material_override = paints[called]
 		if _about.looks.get(called, {}).get("kind") in CLEAR:
 			shape.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

@@ -15,6 +15,10 @@ const ON_BRASS := Color("14100a")
 const INK := Color("f1ecdf")
 const MUTED := Color("c6c0b0")
 const BAD := Color("ff8068")
+const WELL := Color("1a1210")  ## Behind what is left of a health bar.
+const HEALTH := Color("a22f1e")
+## The outline of a die, as parts of its size.
+const DIE: PackedVector2Array = [Vector2(0.5, 0), Vector2(1, 0.25), Vector2(1, 0.75), Vector2(0.5, 1), Vector2(0, 0.75), Vector2(0, 0.25)]
 
 static var display: Font = load("res://program/fonts/Bellefair.woff2")
 static var serif := _weight("Spectral", 500)

@@ -15,9 +15,10 @@ from urllib.parse import quote
 
 from fastapi import Request
 
-from aigm.ruleset import RollCard
+from aigm.ruleset import AttackRecord, RollCard
 from aigm.session.campaign import EntityView, SessionSummary, TurnView
 
+from . import program_fight
 from .markup import narration_runs
 
 JSON = dict[str, Any]
@@ -60,6 +61,28 @@ def _attack(turn: TurnView) -> Iterable[list[tuple[str, str]]]:
         ]
 
 
+def _blows(blows: Iterable[AttackRecord]) -> list[str]:
+    """What these blows did, in few lines: one for each who was hit and one for all that missed,
+    so that a round of many foes stays short."""
+    hits: dict[str, list[AttackRecord]] = {}
+    missed = []
+    for blow in blows:
+        if blow.hit:
+            hits.setdefault(blow.target, []).append(blow)
+        else:
+            missed.append(blow)
+    out = []
+    for target, on in hits.items():
+        who = f"{on[0].attacker} → {target}" if len(on) == 1 else target
+        many = f" from {len(on)} attacks" if len(on) > 1 else ""
+        out.append(f"{who}: {sum(blow.damage for blow in on)} damage{many}")
+    if len(missed) == 1:
+        out.append(f"{missed[0].attacker} → {missed[0].target}: miss")
+    elif missed:
+        out.append(f"{len(missed)} attacks miss")
+    return out
+
+
 def _loss(card: RollCard) -> list[tuple[str, str]]:
     return [(f"{card.title}  ", STRONG), (card.outcome, MUTED if card.good is False else STRONG)]
 
@@ -77,6 +100,7 @@ def _result(turn: TurnView, hero: str) -> JSON:
     by_hero = bool(attacks) and turn.attacks[0].attacker == (turn.actor_name or hero)
     lines = [_loss(card) for card in early]
     sentence = _sentence(turn.result) if told else ""
+    brief = [sentence] if sentence else []
     if sentence and turn.pressed and by_hero and not turn.combat_test and not losses:
         attacks[0] = [(sentence, PLAIN)]  # it names that attack, and stands by its die
         sentence = ""
@@ -91,8 +115,12 @@ def _result(turn: TurnView, hero: str) -> JSON:
         said = [words.replace(" ", "\N{NO-BREAK SPACE}") for words in said]
         lines.append([how, *((f"\N{NO-BREAK SPACE}· {words}", MUTED) for words in said)])
     lines += attacks + [_loss(card) for card in losses[len(early) :]]
+    if not brief and lines and not attacks:
+        brief = ["".join(words for words, _ in lines[0])]
+    # The first blow is the one that the sentence tells.
+    brief += _blows(turn.attacks[1:] if told and turn.pressed and by_hero else turn.attacks)
     die = next((card.versus.roll for card in turn.cards if card.versus), "") if turn.rolls else ""
-    return {"sentence": sentence, "die": die, "lines": lines}
+    return {"sentence": sentence, "brief": brief, "die": die, "lines": lines}
 
 
 def _turn(turn: TurnView, hero: str) -> JSON:
@@ -260,18 +288,11 @@ def _menu(request: Request, name: str) -> list[JSON]:
 
 
 def _play(request: Request, shown: Shown) -> JSON:
-    """The play page outside a fight. With a fight, a waiting roll, a decision or the end of the
-    campaign there is no screen in the program yet, so ``elsewhere`` is where to go on."""
+    """The play page. A sea fight, a decision and the end of the campaign have no screen in the
+    program yet, so ``elsewhere`` is where to go on."""
     name, summary, scene = shown["name"], shown["summary"], shown["scene"]
     history: tuple[TurnView, ...] = tuple(shown["history"])
     waiting, panel = shown["waiting"], shown["panel"]
-    unbuilt = (
-        shown["in_fight"]
-        or waiting
-        or shown["ended"]
-        or shown["telling_due"]
-        or (panel and panel.docked)
-    )
     party = {pc for pc, _, _ in summary.party}
     heroes = [scene.player] if scene.player and scene.player.health is not None else []
     others = []
@@ -284,9 +305,13 @@ def _play(request: Request, shown: Shown) -> JSON:
     turn_path = request.url_for("turn", name=name).path
 
     def act(words: str, action: str, **fields: str) -> JSON:
-        fields = {"after": after, "action": action, **fields}
+        fields = {**program_fight.here(shown), "after": after, "action": action, **fields}
         return {"words": words, "path": turn_path, "fields": fields}
 
+    fight = program_fight.fight(request, shown, (one.id for one in others if one.foe))
+    at_sea = shown["in_fight"] and not (fight and fight["data"]["map"])
+    if waiting:
+        history += (waiting.turn,)
     overfull, asked, course = shown["overfull"], shown["asked"], shown["course"]
     begins = not history or history[0].turn == 1
     notes = []
@@ -298,7 +323,7 @@ def _play(request: Request, shown: Shown) -> JSON:
     return {
         "name": name,
         "path": request.url_for("play", name=name).path,
-        "elsewhere": bool(unbuilt),
+        "elsewhere": bool(at_sea or shown["ended"] or (panel and panel.docked)),
         "error": shown["error"] or shown["intent_error"] or "",
         "title": chain[0].title if chain else name,
         "where": " · ".join(filter(None, (chain[1].title if chain[1:] else "", scene.clock))),
@@ -310,6 +335,9 @@ def _play(request: Request, shown: Shown) -> JSON:
         "notes": notes,
         "asked": list(asked) if asked else None,
         "finds": _finds(shown, act),
+        "fight": fight,
+        "waiting": program_fight.waiting(request, shown),
+        "tell": program_fight.tell(request, shown),
         "party": [_hero(entity, shown) for entity in heroes],
         "here": [_person(entity, shown) for entity in others],
         "world": _world(request, shown),

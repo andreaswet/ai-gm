@@ -115,7 +115,7 @@ func _on_mark(args: Array) -> void:
 	_draw_marks()
 
 
-## Whether the mouse is over the view. The browser tells Godot of a mouse over a panel too.
+## Whether the mouse is over the view. Godot tells of a mouse over a panel too.
 func _on_over(args: Array) -> void:
 	_over = args[0]
 	_moved = true
@@ -469,11 +469,11 @@ func _input(event: InputEvent) -> void:
 		_touch = false
 		_mouse = event.position
 		_moved = true
-		if event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+		if event.button_mask & MOUSE_BUTTON_MASK_RIGHT and _over:
 			camera.turn(event.relative.x)
 		elif _held:
 			_drag(event.relative)
-	elif event is InputEventMouseButton:
+	elif event is InputEventMouseButton and (_over or not event.pressed):
 		match event.button_index:
 			MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
 				if event.pressed:

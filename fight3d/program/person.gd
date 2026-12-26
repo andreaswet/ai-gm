@@ -4,9 +4,7 @@ extends Button
 
 const Look := preload("res://program/look.gd")
 const Icons := preload("res://program/icons.gd")
-const HEALTH := Color("a22f1e")
 const RESERVE := Color("2f5d7c")
-const WELL := Color("1a1210")
 const BAR := 20
 const CORNERS := 48
 
@@ -56,7 +54,9 @@ func _draw() -> void:
 			uvs.append(from + point / oval * part)
 		draw_colored_polygon(ring, Color(0.45, 0.45, 0.45) if grey else Color.WHITE, uvs, face)
 	else:
-		var letter: String = who.name.left(1).to_upper()
+		var letter: String = who.get("mark", "")  # in a fight, as on the flat board
+		if not letter:
+			letter = who.name.left(1).to_upper()
 		var size := int(oval.x * 0.48)
 		var wide := Look.display.get_string_size(letter, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 		var ink := Look.BAD if who.foe else Look.MUTED if grey else Look.BRASS
@@ -82,10 +82,10 @@ func _draw() -> void:
 
 
 func _bar(room: Rect2, pool: Dictionary) -> void:
-	draw_rect(room, WELL)
+	draw_rect(room, Look.WELL)
 	var left := room
 	left.size.x *= clampf(pool.now / maxf(pool.most, 1), 0, 1)
-	draw_rect(left, HEALTH if pool.label == "HP" else RESERVE)
+	draw_rect(left, Look.HEALTH if pool.label == "HP" else RESERVE)
 	draw_rect(room.grow(-0.75), Look.GOLD, false, 1.5)
 	var size := 14
 	var words: String = pool.words

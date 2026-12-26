@@ -168,7 +168,7 @@ func _die(total: String) -> Control:
 	plate.antialiased = true
 	plate.show_behind_parent = true
 	plate.scale = DIE
-	plate.polygon = [Vector2(0.5, 0), Vector2(1, 0.25), Vector2(1, 0.75), Vector2(0.5, 1), Vector2(0, 0.75), Vector2(0, 0.25)]
+	plate.polygon = Look.DIE
 	die.add_child(plate)
 	return die
 

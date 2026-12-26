@@ -12,15 +12,24 @@ const SHAPES := {
 	"send": '<path d="M4 12h15M13 6l6 6-6 6"/>',
 	"quill": '<path d="M4 20C6 11 12 4.500 20 4c-.5 7.500-5 12-12 12M4 20l7-8"/>',
 	"harm": '<path d="M12 3c3.500 4.500 6 7.800 6 11a6 6 0 0 1-12 0c0-3.200 2.500-6.500 6-11z"/>',
+	"strike": '<path d="M5 19L18 6l1.500-3.500L16 4 3 17M3 21l3-3M5 14l5 5"/>',
+	"throw": '<path d="M3.500 20C5 11 10 6 18 5.500M14 2.500l5 3-3.500 4.500"/>',
+	"shield": '<path d="M12 3l8 2.500v5.500c0 5-3.500 8.500-8 10-4.500-1.500-8-5-8-10V5.500z"/>',
+	"treat": '<path d="M9 3.500h6v5.500h5.500v6H15v5.500H9V15H3.500V9H9z"/>',
+	"reload": '<path d="M19.500 12a7.500 7.500 0 1 1-2.300-5.400M19.500 3.500v4.500H15"/>',
+	"away": '<path d="M4 5v14M20.500 12H8M13 6.500L7.500 12l5.500 5.500"/>',
+	"more": '<circle cx="5.500" cy="12" r="1.400"/><circle cx="12" cy="12" r="1.400"/><circle cx="18.500" cy="12" r="1.400"/>',
+	"act": '<path d="M8 21v-5l-3.500-4a1.500 1.500 0 0 1 2.300-2L8 11.500V5a1.500 1.500 0 0 1 3 0v5-6a1.500 1.500 0 0 1 3 0v6-4.500a1.500 1.500 0 0 1 3 0V11a1.500 1.500 0 0 1 2.500 1v3.500L17 21"/>',
 }
 const DRAWN := '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">%s</svg>'
 
 static var _made := {}
 
 
-## The icon in white, to be coloured where it is shown. It stays sharp at any size of window.
+## The icon in white, to be coloured where it is shown. It stays sharp at any size of window. A name
+## without a drawing gets the open hand.
 static func of(called: String, wide := 24) -> Texture2D:
 	var key := "%s %d" % [called, wide]
 	if not _made.has(key):
-		_made[key] = DPITexture.create_from_string(DRAWN % SHAPES[called], wide / 24.0)
+		_made[key] = DPITexture.create_from_string(DRAWN % SHAPES.get(called, SHAPES.act), wide / 24.0)
 	return _made[key]

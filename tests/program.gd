@@ -23,6 +23,8 @@ func _play(given: PackedStringArray) -> void:
 	_press("Open campaigns")
 	await _seen("Sign out")
 	_press("the long road")
+	await _a_turn()
+	current_scene.go("/campaigns/the-long-road/story")  # a page without a screen here
 	await _seen("Open in the browser")
 	_press("Campaigns")
 	await _seen("Sign out")
@@ -33,21 +35,64 @@ func _play(given: PackedStringArray) -> void:
 	quit(0)
 
 
-## Every control on the screen that shows these words.
+## Sends a turn with Enter, sends one that the server refuses, and takes the first one back.
+func _a_turn() -> void:
+	await _until(func() -> bool: return root.gui_get_focus_owner() is TextEdit, "the field in focus")
+	await _write("I look for a boat.")
+	await _seen("I look for a boat.")
+	await _until(func() -> bool: return _with("You act: I look for a boat.") != [], "the turn told")
+	var long := "?" + "why ".repeat(501)
+	await _write(long)
+	await _until(func() -> bool: return _typed().text == long and _typed().editable, "the refused words back")
+	if root.gui_get_focus_owner() != _typed():
+		_fail("the field lost the focus")
+	_typed().text = ""
+	_press("Menu")
+	_press("Undo last turn")
+	_press("Yes, undo turn 1")
+	await _until(func() -> bool: return _with("I look for a boat.").is_empty(), "the turn taken back")
+
+
+func _write(words: String) -> void:
+	_typed().text = words
+	for down: bool in [true, false]:
+		var enter := InputEventKey.new()
+		enter.keycode = KEY_ENTER
+		enter.pressed = down
+		root.push_input(enter)
+	await process_frame
+
+
+func _typed() -> TextEdit:
+	return root.gui_get_focus_owner() as TextEdit
+
+
+## Every control on the screen that shows these words, or is called so.
 func _with(words: String) -> Array[Node]:
-	return root.find_children("*", "Control", true, false).filter(
-		func(each: Node) -> bool: return each.is_visible_in_tree() and str(each.get("text")) == words
+	return root.find_children("*", "Control", true, false).filter(func(each: Node) -> bool:
+		if not each.is_visible_in_tree() or each is TextEdit:
+			return false
+		var shown: String = each.get_parsed_text() if each is RichTextLabel else str(each.get("text"))
+		return shown == words or (each is BaseButton and each.accessibility_name == words)
 	)
 
 
 func _seen(words: String) -> void:
+	await _until(func() -> bool: return _with(words) != [], words)
+
+
+func _until(there: Callable, what: String) -> void:
 	var until := Time.get_ticks_msec() + PATIENCE * 1000
-	while not _with(words):
+	while not there.call():
 		if Time.get_ticks_msec() > until:
-			printerr("ERROR: never saw: ", words)
-			quit(1)
+			_fail("never saw: " + what)
 			return
 		await process_frame
+
+
+func _fail(why: String) -> void:
+	printerr("ERROR: ", why)
+	quit(1)
 
 
 func _field(called: String) -> LineEdit:
@@ -65,5 +110,4 @@ func _press(words: String) -> void:
 		if each:
 			each.pressed.emit()
 			return
-	printerr("ERROR: no button: ", words)
-	quit(1)
+	_fail("no button: " + words)

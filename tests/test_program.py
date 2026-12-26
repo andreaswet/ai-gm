@@ -10,10 +10,13 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from fights3d import duel
 from serving import PASSWORD, serving
 
+from aigm.ruleset import AttackRecord, RollCard
 from aigm.session import CampaignSession, fake_providers
-from aigm.web import create_app
+from aigm.session.campaign import TurnView
+from aigm.web import create_app, program
 from aigm.web.program import ACCEPTS
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -56,6 +59,88 @@ def test_a_browser_still_gets_pages(app: TestClient) -> None:
         assert page.headers["content-type"].startswith("text/html")
 
 
+def _sign_in(app: TestClient) -> None:
+    key = app.get("/login", headers=JSON).json()["csrf"]
+    app.post("/login", data={"password": PASSWORD, "csrf": key}, headers=JSON)
+
+
+def test_a_turn_and_its_undo_are_told_and_can_be_pressed(app: TestClient) -> None:
+    _sign_in(app)
+    told = app.get("/campaigns/the-long-road", headers=JSON).json()
+    assert (told["page"], told["turns"], told["undo"], told["elsewhere"]) == (
+        "play",
+        [],
+        None,
+        False,
+    )
+    assert [hero["name"] for hero in told["party"]] == ["Wren"]
+
+    def press(act: dict, **fields: str) -> dict:
+        form = {**act["fields"], **fields, "csrf": told["csrf"]}
+        return app.post(act["path"], data=form, headers=JSON).json()
+
+    say = told["say"]
+    long = press(say, action="?" + "why " * 501)
+    assert "Write a question of up to" in long["error"] and long["say"]["typed"].startswith("?why")
+    now = press(say, action="I look for a boat.", actor=say["actor"])
+    (turn,) = now["turns"]
+    assert turn["said"] == [["I look for a boat.", False]] and turn["told"] and not turn["heading"]
+    assert now["say"]["fields"]["after"] == "1"
+    for item in now["menu"] + now["tools"]:
+        assert app.get(item["path"]).status_code == 200
+    assert press(now["undo"]["act"])["turns"] == []
+
+
+def test_a_fight_is_still_played_in_the_browser(app: TestClient, tmp_path: Path) -> None:
+    duel(tmp_path, "duel", "d20_dr", foes=2, mate=True)
+    _sign_in(app)
+    told = app.get("/campaigns/duel", headers=JSON).json()
+    assert told["elsewhere"] and told["path"] == "/campaigns/duel"
+    assert [one["foe"] for one in told["here"]] == [True, True]
+
+
+def _turn(**given: object) -> dict:
+    fixed = {"outcome": None, "rolls": (), "intent_error": None, "cost_usd": 0}
+    turn = TurnView(**{"turn": 4, "player_input": "I wait.", "narration": "", **fixed, **given})
+    return program._turn(turn, "Wren")
+
+
+def test_how_a_turn_went_is_told_as_on_the_page() -> None:
+    blow = AttackRecord(attacker="Wren", target="Orc", hit=True, damage=5)
+    back = AttackRecord(attacker="Orc", target="Wren", hit=False, damage=0)
+    pressed = _turn(
+        pressed=True, player_input="Attack Orc", result="Wren hits", attacks=(blow, back)
+    )
+    # The sentence stands for the blow it names, and the answer to it keeps its own line.
+    assert (pressed["heading"], pressed["said"], pressed["sentence"]) == ("", [], "")
+    assert [line[0][0] for line in pressed["lines"]] == ["Wren hits.", "Orc → Wren  "]
+
+    lost = RollCard(title="Panic", outcome="Bo flees", good=False, slip=True)
+    test = _turn(
+        combat_test="sleight of hand", roll_success=False, roll_odds="likely", cards=(lost,)
+    )
+    words = "".join(piece for piece, _ in test["lines"][0]).replace("\N{NO-BREAK SPACE}", " ")
+    assert words == "Failure · Sleight of hand · Likely"
+    assert test["lines"][1] == [("Panic  ", "strong"), ("Bo flees", "muted")]
+
+    other = _turn(actor_name="Bo", unread=("wait",))
+    assert other["heading"] == "Bo · Turn 4"
+    assert other["said"] == [("I ", False), ("wait", True), (".", False)]
+
+
+def test_narration_comes_in_pieces_with_how_each_is_written() -> None:
+    told = _turn(narration='A **loud** *knock* & <b>.\n\nMara (low): "Who *is* it?"')["told"]
+    assert told[0]["words"] == [
+        ("A ", ""),
+        ("loud", "strong"),
+        (" ", ""),
+        ("knock", "em"),
+        (" & <b>.", ""),
+    ]
+    assert (told[1]["speaker"], told[1]["manner"]) == ("Mara", "low")
+    assert told[1]["words"] == [('"Who ', ""), ("is", "em"), (' it?"', "")]
+
+
 def _godot() -> tuple[Path, object] | None:
     spec = importlib.util.spec_from_file_location("fight3d_build", ROOT / "fight3d" / "build.py")
     build = importlib.util.module_from_spec(spec)
@@ -69,7 +154,7 @@ GODOT = _godot()
 
 @pytest.mark.skipif(GODOT is None, reason="no Godot: python fight3d/build.py --windows")
 def test_the_program_itself(tmp_path: Path) -> None:
-    """Sign in, wrongly and rightly, open a campaign and sign out, in the real program."""
+    """Sign in, play a turn and take it back, and sign out, in the real program."""
     godot, build = GODOT
     data = tmp_path / "data"
     data.mkdir()

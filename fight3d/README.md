@@ -20,7 +20,9 @@ the same project makes a Windows program, whose screens move into Godot one at a
   addresses and posts the same forms as a browser, and gets what the page would have shown as
   JSON (`src/aigm/web/program.py`). It decides nothing itself. `look.gd` is The Binnacle's colours
   and shapes, `column.gd` what the plain screens share, and `elsewhere.gd` stands in for what still
-  has no screen: it opens today's page. `speed_test.gd` plays the made-up fight of
+  has no screen: it opens today's page. `play.gd` is the play screen outside a fight: the world and
+  the pane, with `story.gd` for the turns, `say_box.gd` for the field, `person.gd` for a portrait
+  and `over.gd` for the menu and what asks first. `speed_test.gd` plays the made-up fight of
   `/fight3d/test`, with the speed and the graphics card in a corner; with `-- picture=FILE` it saves what
   it shows and stops.
 - **Scripts:** `main.gd` the talk, the mouse and fingers, and acting out; `ground.gd` the board and where its

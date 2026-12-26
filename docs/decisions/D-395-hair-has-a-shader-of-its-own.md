@@ -1,4 +1,4 @@
-# D-394 · Hair has a shader of its own, and the whole game gets finer edges and shadows
+# D-395 · Hair has a shader of its own, and the whole game gets finer edges and shadows
 
 **Date:** 2026-12-26
 

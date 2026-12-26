@@ -13,4 +13,4 @@
 
 **Why:** Andreas wanted to test on a phone, and there was no way in. Letting the first tap act would send a walk or a blow for every slip of a finger, with no chance to see the odds first. A phone's speed says little about a computer's, so D-236's gate still needs the test on the computer (issue #964).
 
-**Status:** accepted
+**Status:** accepted; amended by D-393 (not a browser project anymore)

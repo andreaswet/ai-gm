@@ -15,4 +15,4 @@
 
 **Why:** Andreas asked for the most detail we can reach ("Performance isn't an issue", 2026-12-24), approved the new way of building ("Yes, use it") and chose the painted sheet as the measure. The old limits made faces, hair and cloth look painted on. The game must still run in a browser, which is what the light copy is for. Speed on a real graphics card has not been measured yet. If it is too slow there, the light copy gets smaller before anything else does.
 
-**Status:** accepted
+**Status:** accepted; amended by D-393 (not a browser project anymore)

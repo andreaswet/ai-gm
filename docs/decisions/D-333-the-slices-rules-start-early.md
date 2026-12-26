@@ -10,4 +10,4 @@
 
 **Why:** the plan for step 5 showed that none of these eight issues depends on how the game will look, so waiting for the look would only cost time. This rules out reading it as leave to start steps 6 to 8.
 
-**Status:** accepted
+**Status:** accepted; the first island's adventure dropped by D-396

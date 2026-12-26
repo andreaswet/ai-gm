@@ -317,6 +317,7 @@ func _walk(who: Figure, squares: Array) -> void:
 	who.play("walk")
 	var whole := minf(STEP * (spots.size() - 1), WALK) * _pace
 	var start := Time.get_ticks_msec()
+	var trod := 0  # squares that the footprints have reached
 	while not _skip:
 		var gone := (Time.get_ticks_msec() - start) / 1000.0 / whole * (spots.size() - 1)
 		if gone >= spots.size() - 1:
@@ -327,8 +328,14 @@ func _walk(who: Figure, squares: Array) -> void:
 		if not (squares[int(gone)] + squares[int(gone) + 1]).contains("/"):
 			spot.y = ground.height_at(spot.x, spot.z)
 		who.position = spot
+		while trod <= int(gone):
+			ground.tread(who.id, spots[trod])
+			trod += 1
+		ground.tread(who.id, spot)
 		who.face(to)
 		await get_tree().process_frame
+	for spot in spots.slice(trod):
+		ground.tread(who.id, spot)
 	who.position = spots[-1]
 	who.square = squares[-1]
 	who.play("idle")

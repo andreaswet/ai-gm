@@ -95,8 +95,9 @@ def test_no_freight_without_room_a_way_or_a_port(rs):
     with pytest.raises(IntentError, match="freight for: Far Quay"):
         _take(rs, _two_ports(rs), to="cave")
     hidden = _two_ports(rs)
-    hidden["entities"]["far"]["unheard"] = True
-    assert "port:carry" not in _buttons(rs, hidden)
+    for unknown in ({"lead": "vague"}, {"unheard": True}):
+        hidden["entities"]["far"] |= {"lead": "exact", **unknown}
+        assert "port:carry" not in _buttons(rs, hidden)
     with pytest.raises(IntentError, match="freight for: nowhere"):
         _take(rs, hidden)
     with pytest.raises(IntentError, match="no way by sea"):

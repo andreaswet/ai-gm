@@ -50,7 +50,8 @@ def ports(changes: Changes, ship: str) -> list[str]:
         for pid, place in entities.items()
         if place.get("scale") == "location"
         and pid != here
-        and not place.get("unheard")  # `pipeline.charts.UNHEARD`: the party must find it first
+        and not place.get("unheard")  # nobody sails there yet: see `pipeline.charts`
+        and place.get("lead") != "vague"
         and (pid in held or place.get("law") or MARKET in place)
     ]
     return sorted(found, key=changes.name)

@@ -91,17 +91,21 @@ def test_schema_is_at_the_current_version(tmp_path: Path) -> None:
         assert store.usage_totals() == UsageTotals()
 
 
-@pytest.mark.parametrize("version", [1, 3, 6, SCHEMA_VERSION + 1])
+@pytest.mark.parametrize(
+    ("version", "words"),
+    [(v, "older version of aigm.*Delete it") for v in (1, 3, 6)]
+    + [(SCHEMA_VERSION + n, "newer version of aigm.*Keep it") for n in (1, 2)],
+)
 @pytest.mark.parametrize("require_campaign", [False, True])
 def test_a_save_from_another_version_is_refused_clearly(
-    tmp_path: Path, version: int, require_campaign: bool
+    tmp_path: Path, version: int, words: str, require_campaign: bool
 ) -> None:
     path = tmp_path / "campaign.sqlite"
     with closing(sqlite3.connect(path)) as connection, connection:
         connection.execute("CREATE TABLE campaign (id INTEGER PRIMARY KEY)")
         connection.execute("INSERT INTO campaign VALUES (1)")
         connection.execute(f"PRAGMA user_version = {version}")
-    with pytest.raises(OldCampaignError, match="older version of aigm.*Delete it"):
+    with pytest.raises(OldCampaignError, match=words):
         MemoryStore(path, require_campaign=require_campaign)
 
 

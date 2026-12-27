@@ -22,6 +22,17 @@ class OldCampaignError(ValueError):
         )
 
 
+class NewerCampaignError(OldCampaignError):
+    """The campaign file was made under a newer schema version, so it must be kept (D-398)."""
+
+    def __init__(self) -> None:
+        ValueError.__init__(
+            self,
+            "This campaign was saved by a newer version of aigm and can't be opened in this one. "
+            "Keep it: it is unharmed, and the newer version can still open it.",
+        )
+
+
 # Each search row's rowid is found from its source row, so the triggers that
 # update or delete it look it up by rowid instead of scanning the index.
 # Events use their turn. Entities use the negated rowid of their row, which
@@ -146,6 +157,8 @@ def _upgrade_search(connection: sqlite3.Connection) -> None:
 def check_version(connection: sqlite3.Connection) -> None:
     """Refuse a file made under another schema version. A new, empty file passes."""
     version = connection.execute("PRAGMA user_version").fetchone()[0]
+    if version > SCHEMA_VERSION:
+        raise NewerCampaignError
     if version not in (0, _UPGRADABLE_VERSION, SCHEMA_VERSION):
         raise OldCampaignError
 

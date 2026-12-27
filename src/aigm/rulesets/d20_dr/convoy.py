@@ -15,6 +15,7 @@ from aigm.core.names import entity_title
 from aigm.core.state import IN_SIGHT_OF, SIGHTED
 from aigm.ruleset import JSON, IntentError, StateDelta
 from aigm.rulesets.d20_dr import captives, hold, others, ships, trade
+from aigm.rulesets.d20_dr.freight import FREIGHT
 from aigm.rulesets.d20_dr.purse import UNSHARED, Purse
 from aigm.rulesets.d20_dr.sea import Sea
 from aigm.rulesets.d20_dr.ships import ShipType
@@ -25,7 +26,7 @@ if TYPE_CHECKING:
 BRINGS = "brings"
 CREWS = (
     *("specialists", "shanties", "songs", "boons", "luck", "morale"),
-    *("prize_at", "shared_at", "spirits", UNSHARED, *captives.KEYS, BRINGS),
+    *("prize_at", "shared_at", "spirits", UNSHARED, FREIGHT, *captives.KEYS, BRINGS),
 )
 """What a ship's block says of its crew, which goes with them to another ship."""
 _WHERE = ("at", "inside")

@@ -32,7 +32,7 @@ STORE_DAYS = 20
 """The days of each store a captain takes on in port."""
 CAPTAINS = (
     *("take_command", "provision", "repair_ship", "upgrade_ship", "sell_cargo", "buy_cargo"),
-    *("sell_prize", "hire_crew", "share_plunder", "crew_specialist"),
+    *("sell_prize", "freight", "hire_crew", "share_plunder", "crew_specialist"),
 )
 """The actions that are the captain's to decide."""
 PRIZE_WAYS = ("command", "bring")

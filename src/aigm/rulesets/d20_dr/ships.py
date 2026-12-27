@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from aigm.ruleset import JSON, StateDelta
-from aigm.rulesets.d20_dr import hold
+from aigm.rulesets.d20_dr import freight, hold
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
 from aigm.rulesets.d20_dr.sea import HEADINGS, STORES
 
@@ -87,6 +87,7 @@ KEYS = frozenset(
         "shared_at",
         "spirits",
         "unshared",
+        "freight",
         "specialists",
         "shanties",
         "songs",
@@ -314,6 +315,8 @@ def _value_ok(key: str, value: object, types: Mapping[str, ShipType]) -> bool:
         )
     if key == "hold":
         return hold.ok(value)
+    if key == "freight":
+        return freight.ok(value)
     if key == "voyage":
         return value is None or _voyage_ok(value)
     if key == "course":

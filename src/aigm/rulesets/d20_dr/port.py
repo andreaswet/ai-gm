@@ -14,6 +14,7 @@ from aigm.rulesets.d20_dr import (
     berths,
     captives,
     convoy,
+    freight,
     hands,
     hold,
     market,
@@ -29,7 +30,7 @@ from aigm.rulesets.d20_dr.sheet import Changes
 
 BUTTON = "port:"
 ALL = "*"
-PRIZE = "@prize"
+PRIZE, DELIVER = "@prize", "@freight"
 """The options of the sell button that are no single goods."""
 JOIN, HIRE, LEAVE, LAND, BACK = "join", "hire", "leave", "land", "back"
 """The options of the crew button that share no silver."""
@@ -70,8 +71,11 @@ def panel(state: JSON, actor: str, pack: RulesPack) -> Panel | None:
     yard_sea = nations.prices(pack.sea, changes, ship)
     here = market.at(pack.sea, changes, ship)
     shut = nations.refuses(changes, ship)
+    sell = _sell(here, pack, changes, ship, block, shut)
+    if not any(button.id == "sell" for button in sell):
+        sell = [*sell, _carry(changes, ship, block, shut)]
     found = [
-        *_sell(here, pack, changes, ship, block, shut),
+        *sell,
         *_buy(here, block, everyone, money, shut),
         *_mend(yard_sea, block, money, shut, changes.clock),
         _upgrade(yard_sea, state, block, money, shut),
@@ -85,6 +89,8 @@ def press(actor: str, button: str, option: str | None) -> Action:
     what = button.removeprefix(BUTTON)
     if what == "sell" and option == PRIZE:
         return Action("sell_prize", actor, {})
+    if what == "carry" or option == DELIVER:
+        return Action("freight", actor, {"to": option} if what == "carry" else {})
     if what == "sell":
         return Action("sell_cargo", actor, {} if option == ALL else {"what": option})
     if what == "mend":
@@ -147,7 +153,7 @@ def _pick(
 
 def _sell(
     sea: Sea, pack: RulesPack, changes: Changes, ship: str, block: JSON, shut: str
-) -> list[Button]:
+) -> list[Button | None]:
     """One button for all there is to sell: the cargo, and the prize the ship brings."""
     stock, prize = trade.for_sale(sea, block), convoy.brought(changes, block, pack.ships)
     worth = {what: trade.worth(sea, block, what, n) for what, n in stock.items()}
@@ -157,7 +163,7 @@ def _sell(
     if len(rows) > 1:
         lists.insert(0, (*((name, says) for _, name, says in rows), ("Total", total)))
         rows.insert(0, (ALL, "Sell all cargo", total))
-    label, refused = "Sell cargo", []
+    label, go, refused = "Sell cargo", "Sell", []
     if prize is not None:
         why = shut or refuses(changes, ship, prize[0])
         name, silver = (
@@ -181,9 +187,29 @@ def _sell(
             total = _silver(convoy.hull(pack.ships, prize[1]) + cargo)
             total = f"Cargo and prize · {total}" if rows else total
             rows.append((PRIZE, name, _silver(silver)))
+    if due := freight.due_here(changes, ship, block):
+        says = _silver(due["due"])
+        if rows:
+            label = "Sell or deliver"
+            rows.append((DELIVER, "Deliver freight", says))
+        else:
+            label, go = "Deliver freight", "Deliver"
+            rows.append((DELIVER, "1 slot", says))
+        lists += [()] * bool(lists)
     if not rows:
         return refused
-    return [_pick("sell", label, rows, shut, total, lists, "Sell"), *refused]
+    return [_pick("sell", label, rows, shut, total, lists, go), *refused]
+
+
+def _carry(changes: Changes, ship: str, block: JSON, shut: str) -> Button | None:
+    """Freight for another port. It stands where there is nothing to sell, so the drawer keeps
+    to its six buttons."""
+    rows = [(pid, changes.name(pid), "") for pid in freight.ports(changes, ship)]
+    if not rows:
+        return None
+    why = shut or freight.refuses(changes, block)
+    rate = f"{freight.MILE} silver a mile · half now"
+    return _pick("carry", "Carry freight", rows, why, rate)
 
 
 def refuses(changes: Changes, ship: str, prize: str) -> str:

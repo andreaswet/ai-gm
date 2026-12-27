@@ -70,6 +70,7 @@ from aigm.rulesets.d20_dr import (
     effects,
     features,
     fight,
+    freight,
     growth,
     guns,
     hands,
@@ -789,6 +790,15 @@ class D20DR:
                     },
                 },
                 {
+                    "description": "Carry goods to another port for pay: in port, take on "
+                    "freight for the port named in to, or deliver what is aboard for this port "
+                    "(leave out to). Code sets the pay, half now and half on delivery.",
+                    "properties": {
+                        "kind": {"const": "freight"},
+                        "params": {"properties": {"to": {"type": "string"}}},
+                    },
+                },
+                {
                     "description": "Sell the captured ship the party has brought to port, with "
                     "the cargo aboard her, at the rules' fixed price. Code pays the party.",
                     "properties": {"kind": {"const": "sell_prize"}, "params": {}},
@@ -1137,6 +1147,7 @@ class D20DR:
             "pay_officials": self._pay_officials,
             "stow_cargo": self._stow_cargo,
             "buy_cargo": self._buy_cargo,
+            "freight": self._freight,
             "sell_cargo": self._sell_cargo,
             "sell_prize": self._sell_prize,
             "cannons": self._cannons,
@@ -2245,6 +2256,22 @@ class D20DR:
         yard.stow(changes, here, block, {"what": name, "slots": slots}, sea, purse)
         got = ("Bought", f"{name}, {hold.slots(slots)}")
         return self._paid(f"{changes.name(action.actor)} buys cargo", changes, purse, had, got)
+
+    def _freight(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+        """Take goods to another port for pay, or hand them over there (D-397)."""
+        here, block, _ = self._at_rest(action, state, changes)
+        if not yard.in_port(changes, here):
+            raise IntentError("freight is taken and delivered in port")
+        if why := nations.refuses(changes, here, "has no freight for"):
+            return Resolution(False, why)
+        purse, to = self._purse(action, state, changes, here), action.params.get("to")
+        if to is None:
+            did, slip = "delivers", freight.deliver(changes, here, block, purse)
+        else:
+            did, slip = "takes on", freight.take(changes, here, block, to, action.route, purse)
+        told = {**SETTLED, "pays_most": 0, "notes": changes.notes, "slip": slip}
+        summary = f"{changes.name(action.actor)} {did} freight"
+        return Resolution(True, summary, deltas=changes.deltas, details=told)
 
     def _sell_cargo(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         here, block, sea = self._at_rest(action, state, changes)

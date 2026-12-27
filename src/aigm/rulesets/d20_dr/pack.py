@@ -20,7 +20,6 @@ Tables:
 - ``[danger.<word>]``: numbers for a foe with no sheet, by its danger word (D-033).
 - ``[texts]``: more of the book's words by topic, given to the narrator.
 - Weapons, armor, hats, guns and foe sheets: see :mod:`aigm.rulesets.d20_dr.gear`.
-- ``[movement]``: land fights on a board, see :mod:`aigm.rulesets.d20_dr.ground`.
 - ``[ships.<id>]``: ship types, see :mod:`aigm.rulesets.d20_dr.ships`.
 - ``[sea]``: sea fights, see :mod:`aigm.rulesets.d20_dr.sea`.
 - ``[magic]``, ``[relics]``, ``[rituals]``, ``[[mishaps]]``: see
@@ -41,8 +40,6 @@ from aigm.rulesets.d20_dr.features import Feature
 from aigm.rulesets.d20_dr.features import read as read_features
 from aigm.rulesets.d20_dr.gear import Gear
 from aigm.rulesets.d20_dr.gear import read as read_gear
-from aigm.rulesets.d20_dr.ground import Movement
-from aigm.rulesets.d20_dr.ground import read as read_movement
 from aigm.rulesets.d20_dr.levels import Levels
 from aigm.rulesets.d20_dr.levels import read as read_levels
 from aigm.rulesets.d20_dr.magic import Magic
@@ -136,8 +133,6 @@ class BrokenRow:
 class Reaction:
     up_to: int
     text: str
-    peace: bool = False
-    """Whether a foe who comes to feel so in a fight stops fighting."""
 
 
 @dataclass(frozen=True)
@@ -181,8 +176,6 @@ class RulesPack:
     """Relics, rituals and mishaps (issue #486); ``None`` without them."""
     levels: Levels | None = None
     """Milestones and the rolls for getting better (issue #487); ``None`` without them."""
-    movement: Movement | None = None
-    """How far people walk and strike on a fight board; ``None``: fights have no board."""
 
     def modifier(self, total: int) -> int:
         """The ability modifier for a 3d6 (or best-of-4d6) total."""
@@ -255,11 +248,7 @@ def parse(data: dict[str, Any]) -> RulesPack:
     if sorted(broken) != list(range(1, len(broken) + 1)):
         raise ValueError("broken rows must be numbered 1, 2, 3...")
     reaction = tuple(
-        Reaction(
-            _int(r["up_to"], "reaction.up_to"),
-            _text(r["text"], "reaction.text"),
-            r.get("peace") is True,
-        )
+        Reaction(_int(r["up_to"], "reaction.up_to"), _text(r["text"], "reaction.text"))
         for r in data["reaction"]
     )
     danger = {}
@@ -325,7 +314,6 @@ def parse(data: dict[str, Any]) -> RulesPack:
         sea=read_sea(data),
         magic=_powers_known(features, read_magic(data, gear.conditions, gear.foes)),
         levels=read_levels(data, creation.tables),
-        movement=read_movement(data),
     )
 
 

@@ -19,7 +19,6 @@ from collections.abc import Collection
 from aigm.core import GameState
 from aigm.core.clock import clock_label
 from aigm.core.names import entity_title
-from aigm.pipeline.people import words
 from aigm.ruleset import JSON, ClockUnit, StateDelta
 
 APPOINTMENT = "appointment"
@@ -32,7 +31,6 @@ SOON = 1
 """How far ahead the brief looks: this many of the ruleset's largest clock unit."""
 
 _TEXT: JSON = {"type": "string"}
-
 APPOINTMENT_SCHEMAS: JSON = {
     "appointments": {
         "type": "array",
@@ -41,7 +39,7 @@ APPOINTMENT_SCHEMAS: JSON = {
             "type": "object",
             "required": ["what", "when", "quote"],
             "properties": {
-                "what": words(LIMITS["what"]),
+                "what": _TEXT,
                 "where": _TEXT,
                 "who": {"type": "array", "items": _TEXT},
                 "when": {
@@ -49,7 +47,7 @@ APPOINTMENT_SCHEMAS: JSON = {
                     "required": ["amount", "unit"],
                     "properties": {"amount": {"type": "integer", "minimum": 1}, "unit": _TEXT},
                 },
-                "quote": words(QUOTE_LIMIT),
+                "quote": _TEXT,
             },
         },
     },
@@ -62,7 +60,7 @@ APPOINTMENT_SCHEMAS: JSON = {
             "properties": {
                 "appointment": _TEXT,
                 "status": {"enum": list(CLOSED)},
-                "reason": words(LIMITS["reason"]),
+                "reason": _TEXT,
             },
         },
     },

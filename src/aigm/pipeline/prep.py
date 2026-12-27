@@ -21,9 +21,8 @@ from collections.abc import Collection, Mapping, Sequence
 from aigm.core import CAMPAIGN_TARGET, GameState, entity_title
 from aigm.pipeline.changes import changes_text
 from aigm.pipeline.details import facts_text
-from aigm.pipeline.extraction import goal_history, retired
+from aigm.pipeline.extraction import goal_history
 from aigm.pipeline.groups import GOAL_DAY, groups, groups_text, new_group
-from aigm.pipeline.pace import OFF, pace
 from aigm.pipeline.plan import (
     ADVENTURE,
     CAMPAIGN,
@@ -39,7 +38,6 @@ from aigm.pipeline.plan import (
     written_plans,
 )
 from aigm.pipeline.relations import relationship, step
-from aigm.pipeline.sites import TYPES
 from aigm.ruleset import JSON, StateDelta
 
 ROLE = "prep"
@@ -233,7 +231,6 @@ SCHEMA: JSON = {
                     "name": {"type": "string"},
                     "inside": {"type": "string", "description": "A listed place's ID."},
                     "description": {"type": "string", "description": "One plain line."},
-                    "type": {"enum": sorted(TYPES), "description": "Which it is, if any fits."},
                 },
             },
         },
@@ -245,10 +242,10 @@ SCHEMA: JSON = {
 
 
 def prep_due(state: GameState, pack: Plan | None, turn: int) -> bool:
-    """Whether the prep step runs this turn: the plot isn't off (D-277), no fight, no pack
-    plan still running, no live adventure threat, no adventure ending this turn, and no
-    failed run in the last ``RETRY_TURNS`` turns."""
-    if state.fight or pace(state) == OFF:
+    """Whether the prep step runs this turn: no fight, no pack plan still running, no live
+    adventure threat, no adventure ending this turn, and no failed run in the last
+    ``RETRY_TURNS`` turns."""
+    if state.fight:
         return False
     live = live_plans(state, pack)
     if pack is not None and pack in live:
@@ -278,7 +275,6 @@ def _people(state: GameState, pcs: Collection[str]) -> list[str]:
         if e.kind == "character"
         and e.id not in pcs
         and e.attrs.get("dead") is not True
-        and not retired(e.attrs)
         and e.attrs.get("name")
     ][:LISTED]
 
@@ -435,8 +431,6 @@ def _site_deltas(
                 "scale": scale,
                 "description": about,
             }
-            if isinstance(data.get("type"), str) and data["type"] in TYPES:
-                value["type"] = data["type"]
             if parent.attrs.get("beyond") is True:
                 value["beyond"] = True
             deltas.append(StateDelta("create", sid, "", value))

@@ -2,11 +2,7 @@
 
 - ``[weapons.<name>]``: ``damage``; optional ``ranged``, ``gun`` (ignores armor, reloads,
   uses shot, misfires), ``reload`` (actions, default 2), ``range`` (feet), ``close`` and
-  ``close_range`` (other damage up close), ``close_dr`` (the DR up close), ``reach``,
-  ``two_handed``, ``ability`` (tested to attack, when not the usual one), ``pierce`` (tiers
-  their armor counts lower), ``crit_damage`` (added on a critical hit), ``throw``
-  (``ability``, ``dr``, ``range``: a melee weapon that can be thrown, which leaves the
-  hand), ``price``, ``text``. A DR here is what it is against someone of the normal DR.
+  ``close_range`` (other damage up close), ``reach``, ``two_handed``, ``price``, ``text``.
 - ``[armor.<name>]``: ``tier``, ``agility_dr`` (added to Agility tests), ``defence_dr``
   (added to defence instead, when given), ``price``, ``text``.
 - ``[hats.<name>]``: ``soak`` (damage taken off each hit), ``breakable`` (may be broken to
@@ -15,12 +11,9 @@
   ``backfire`` damage dice and/or ``broken``, ``text``).
 - ``[foes.<kind>]``: a foe sheet (D-054 for this ruleset): ``hp``, ``morale`` (none =
   never breaks), ``armor``, ``dr_to_hit``, ``dr_to_defend``, ``per_round`` attacks, the
-  ``attacks`` rows (``name``, ``damage``, ``gun``, ``range`` in feet, ``area``, ``on_hit``,
-  ``text``),
-  ``creature``, ``leader``, ``rise``, ``terrify``, ``text``, ``unique`` (one person's own
-  sheet, which the GM isn't offered for anyone else).
-- Weapons may have an ``on_hit`` row too, and one for ``on_low``: when the damage die
-  shows its lowest number. Conditions, ``on_hit``, ``rise`` and ``terrify``:
+  ``attacks`` rows (``name``, ``damage``, ``gun``, ``area``, ``on_hit``, ``text``),
+  ``creature``, ``leader``, ``rise``, ``terrify``, ``text``.
+- Weapons may have an ``on_hit`` row too. Conditions, ``on_hit``, ``rise`` and ``terrify``:
   see :mod:`aigm.rulesets.d20_dr.effects`.
 """
 
@@ -31,7 +24,6 @@ from typing import Any
 
 from aigm.ruleset import CREATURE_WORDS
 from aigm.rulesets.d20_dr.effects import (
-    ABILITY_IDS,
     Condition,
     OnHit,
     Rise,
@@ -40,13 +32,6 @@ from aigm.rulesets.d20_dr.effects import (
     read_rise,
 )
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
-
-
-@dataclass(frozen=True)
-class Throw:
-    ability: str
-    dr: int
-    range: int = 0
 
 
 @dataclass(frozen=True)
@@ -64,12 +49,6 @@ class Weapon:
     price: int = 0
     text: str = ""
     on_hit: OnHit | None = None
-    on_low: OnHit | None = None
-    ability: str = "strength"
-    close_dr: int = 0
-    pierce: int = 0
-    crit_damage: Roll | None = None
-    throw: Throw | None = None
 
 
 @dataclass(frozen=True)
@@ -108,10 +87,6 @@ class FoeAttack:
     area: bool = False
     """It strikes every player character present, each defending on their own."""
     on_hit: OnHit | None = None
-    range: int = 0
-    """Feet it goes on a fight board; 0: as the weapon of its name, else see ``ground``."""
-    item: str = ""
-    """The pack's weapon it is made with (D-291); empty for claws and the like."""
 
 
 @dataclass(frozen=True)
@@ -129,19 +104,6 @@ class FoeSheet:
     text: str = ""
     rise: Rise | None = None
     terrify: OnHit | None = None
-    wears: str = ""
-    """The armor it has on, by the pack's name (D-291)."""
-    penniless: bool = False
-    unique: bool = False
-    """One person's own sheet, so the GM isn't offered it for anyone else (D-334)."""
-
-
-@dataclass(frozen=True)
-class Spoils:
-    silver: Roll
-    leader_silver: Roll
-    keepsake: int = 0
-    leader_keepsake: int = 0
 
 
 @dataclass(frozen=True)
@@ -153,8 +115,6 @@ class Gear:
     misfire: tuple[Misfire, ...]
     foes: dict[str, FoeSheet]
     conditions: dict[str, Condition]
-    spoils: Spoils | None = None
-    """What the beaten have on them (D-291); ``None``: no silver and no personal things."""
 
 
 def _bool(row: dict[str, Any], key: str, where: str) -> bool:
@@ -177,33 +137,16 @@ def _tier(value: object, where: str) -> int:
     return value
 
 
-def _ability(value: object, where: str) -> str:
-    if value not in ABILITY_IDS:
-        raise ValueError(f"{where}: unknown ability {value!r}")
-    return str(value)
-
-
-def _throw(row: object, where: str) -> Throw | None:
-    if row is None:
-        return None
-    if not isinstance(row, dict) or type(row.get("dr")) is not int:
-        raise ValueError(f"{where} needs an ability and a dr")
-    return Throw(_ability(row.get("ability"), where), row["dr"], _int(row, "range", where))
-
-
 def read(data: dict[str, Any]) -> Gear:
     conditions = read_conditions(data)
     weapons = {}
     for name, row in data.get("weapons", {}).items():
         where = f"weapons.{name}"
         gun = _bool(row, "gun", where)
-        ranged = _bool(row, "ranged", where) or gun
-        if ranged and "throw" in row:
-            raise ValueError(f"{where}: only a melee weapon has a throw")
         weapons[name] = Weapon(
             name=name,
             damage=roll_of(row["damage"], f"{where}.damage"),
-            ranged=ranged,
+            ranged=_bool(row, "ranged", where) or gun,
             gun=gun,
             reload=_int(row, "reload", where, 2 if gun else 0),
             range=_int(row, "range", where),
@@ -214,14 +157,6 @@ def read(data: dict[str, Any]) -> Gear:
             price=_int(row, "price", where),
             text=str(row.get("text", "")),
             on_hit=read_on_hit(row.get("on_hit"), where, conditions),
-            on_low=read_on_hit(row.get("on_low"), where, conditions),
-            ability=_ability(row.get("ability", "presence" if ranged else "strength"), where),
-            close_dr=_int(row, "close_dr", where),
-            pierce=_int(row, "pierce", where),
-            crit_damage=roll_of(row["crit_damage"], f"{where}.crit_damage")
-            if "crit_damage" in row
-            else None,
-            throw=_throw(row.get("throw"), f"{where}.throw"),
         )
     armor = {}
     for name, row in data.get("armor", {}).items():
@@ -259,39 +194,12 @@ def read(data: dict[str, Any]) -> Gear:
     )
     if any(w.gun for w in weapons.values()) and not (guns.get("shot") and misfire):
         raise ValueError("a pack with guns needs [guns] shot and misfire rows")
-    foes = {
-        kind: _foe(kind, row, conditions, weapons, armor)
-        for kind, row in data.get("foes", {}).items()
-    }
-    return Gear(
-        weapons, armor, hats, str(guns.get("shot", "")), misfire, foes, conditions, _spoils(data)
-    )
+    foes = {kind: _foe(kind, row, conditions) for kind, row in data.get("foes", {}).items()}
+    return Gear(weapons, armor, hats, str(guns.get("shot", "")), misfire, foes, conditions)
 
 
-def _spoils(data: dict[str, Any]) -> Spoils | None:
-    row = data.get("spoils")
-    if row is None:
-        return None
-    chances = [row.get("keepsake", 0), row.get("leader_keepsake", 0)]
-    if any(type(n) is not int or not 0 <= n <= 100 for n in chances):
-        raise ValueError("spoils: a keepsake's chance is a whole number of percent, 0 to 100")
-    silver = roll_of(row["silver"], "spoils.silver")
-    most = roll_of(row.get("leader_silver", row["silver"]), "spoils.leader_silver")
-    return Spoils(silver, most, *chances)
-
-
-def _foe(
-    kind: str,
-    row: dict[str, Any],
-    conditions: dict[str, Condition],
-    weapons: dict[str, Weapon],
-    armor: dict[str, Armor],
-) -> FoeSheet:
+def _foe(kind: str, row: dict[str, Any], conditions: dict[str, Condition]) -> FoeSheet:
     where = f"foes.{kind}"
-    creature = row.get("creature", "humanoid")
-    if creature not in CREATURE_WORDS:
-        raise ValueError(f"{where}.creature must be one of {', '.join(CREATURE_WORDS)}")
-    named = {name.lower(): name for name in weapons} if creature == "humanoid" else {}
     attacks = tuple(
         FoeAttack(
             name=str(a["name"]),
@@ -300,18 +208,14 @@ def _foe(
             text=str(a.get("text", "")),
             area=_bool(a, "area", where),
             on_hit=read_on_hit(a.get("on_hit"), f"{where}.attacks", conditions),
-            range=_int(a, "range", where),
-            item=str(a.get("item", named.get(str(a["name"]).lower(), ""))),
         )
         for a in row["attacks"]
     )
     if not attacks:
         raise ValueError(f"{where} needs at least one attack")
-    if unknown := [a.item for a in attacks if a.item and a.item not in weapons]:
-        raise ValueError(f"{where}.attacks: no weapon is called {unknown[0]!r}")
-    wears = str(row.get("wears", ""))
-    if wears and wears not in armor:
-        raise ValueError(f"{where}.wears: no armor is called {wears!r}")
+    creature = row.get("creature", "humanoid")
+    if creature not in CREATURE_WORDS:
+        raise ValueError(f"{where}.creature must be one of {', '.join(CREATURE_WORDS)}")
     morale = row.get("morale")
     if morale is not None and (type(morale) is not int or morale < 2):
         raise ValueError(f"{where}.morale must be 2 or more, or left out")
@@ -329,7 +233,4 @@ def _foe(
         text=str(row.get("text", "")),
         rise=read_rise(row.get("rise"), where),
         terrify=read_on_hit(row.get("terrify"), f"{where}.terrify", conditions),
-        wears=wears,
-        penniless=_bool(row, "penniless", where),
-        unique=_bool(row, "unique", where),
     )

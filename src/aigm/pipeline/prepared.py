@@ -12,9 +12,6 @@ next ones open. A rumor whose site the party has already reached is passed over.
 A pack may keep its rumors in the listed order (D-156), such as a series of missions: none
 is shuffled, one is open at a time, and the next opens once the last one has been heard and
 its site reached after that. A site reached early never skips a mission.
-
-A rumor with ``told_in`` is the talk of one place (D-356). It takes no turn in the shuffled
-order: while the party is there, that place's rumors come first, in the pack's order.
 """
 
 from __future__ import annotations
@@ -41,8 +38,6 @@ class Rumor:
     id: str
     text: str
     site: str
-    told_in: str | None = None
-    """The place where it is told, and nowhere else (D-356)."""
 
 
 def rumors_heard_schema(rumor: Rumor) -> JSON:
@@ -77,7 +72,7 @@ def start_rumors(rumors: Sequence[Rumor], dice: Dice, in_order: bool = False) ->
     listed order with one open (D-156)."""
     if not rumors:
         return None
-    order = [r.id for r in rumors if r.told_in is None]
+    order = [r.id for r in rumors]
     for i in range(len(order) - 1, 0, -1) if not in_order else ():
         (j,) = dice.roll(1, i + 1, label=BACKGROUND + "rumor order")  # Fisher-Yates, logged dice
         order[i], order[j - 1] = order[j - 1], order[i]
@@ -94,16 +89,8 @@ def _available(record: JSON, sites: Mapping[str, str]) -> list[str]:
     return [
         rid
         for rid in record["order"][: record["open"]]
-        if rid in sites and rid not in heard and sites[rid] not in reached
+        if rid not in heard and sites.get(rid) not in reached
     ]
-
-
-def _open(state: GameState, where: str | None, record: JSON, rumors: Sequence[Rumor]) -> list[str]:
-    """The rumors that can be told at the place ``where``: its own first (D-356)."""
-    here = {place.id for place in state.place_chain(where)}
-    heard, reached = set(record["heard"]), set(record["reached"])
-    own = [r for r in rumors if r.told_in in here and r.site not in reached]
-    return [*(r.id for r in own if r.id not in heard), *_available(record, _shared(rumors))]
 
 
 def _released(record: JSON, sites: Mapping[str, str]) -> JSON:
@@ -149,9 +136,7 @@ def offered_rumor(state: GameState, rumors: Sequence[Rumor], pcs: Collection[str
     if record is None or state.fight or not _tellers(state, pcs):
         return None
     by_id = {r.id: r for r in rumors}
-    available = [
-        by_id[rid] for rid in _open(state, state.scene.location, record, rumors) if rid in by_id
-    ]
+    available = [by_id[rid] for rid in _available(record, _sites(rumors)) if rid in by_id]
     return available[0] if available else None
 
 
@@ -185,10 +170,9 @@ def rumor_deltas(
     bad: list[tuple[object, str]] = []
     rows = report.get("rumors_heard", []) if isinstance(report, dict) else []
     tellers = _tellers(state, pcs, was_here)
-    told_at = told_at or state.scene.location
     for row in rows if isinstance(rows, list) else []:
         rid = row.get("rumor") if isinstance(row, dict) else None
-        if rid not in _open(state, told_at, new, rumors):
+        if rid not in _available(new, sites):
             bad.append((row, "only an available rumor not yet heard can be told"))
         elif row.get("teller") not in tellers:
             bad.append((row, "a rumor is told by a person present, not the party"))
@@ -197,7 +181,7 @@ def rumor_deltas(
             if new.get("in_order"):  # where the briefing was given (D-159)
                 new["heard_at"] = {
                     **new.get("heard_at", {}),
-                    rid: _briefed_at(state, told_at),
+                    rid: _briefed_at(state, told_at or state.scene.location),
                 }
     here = {place.id for place in state.place_chain(state.scene.location)}
     new["reached"] += sorted(
@@ -217,7 +201,7 @@ def rumor_deltas(
                 finished[rid] = state.turn
         if finished:
             new["finished"] = finished
-    new = _released(new, _shared(rumors))
+    new = _released(new, sites)
     if new == record:
         return [], bad
     campaign = {**(state.campaign or {}), "rumors": new}
@@ -273,12 +257,6 @@ def heard_rumors(state: GameState, rumors: Sequence[Rumor]) -> list[tuple[str, s
 
 def _sites(rumors: Sequence[Rumor]) -> dict[str, str]:
     return {r.id: r.site for r in rumors}
-
-
-def _shared(rumors: Sequence[Rumor]) -> dict[str, str]:
-    """The sites of the rumors told anywhere. One that a newer pack keeps to a place, or
-    dropped, may still stand in an older campaign's order, and must not hold it up."""
-    return {r.id: r.site for r in rumors if r.told_in is None}
 
 
 @dataclass(frozen=True)

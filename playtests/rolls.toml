@@ -5,7 +5,7 @@ seed = 3
 
 [[turns]]
 say = "I walk into the goblin camp and greet the goblin sentry on the barrel by the fire."
-within = "camp"
+location = "camp"
 present = "sentry"
 
 [[turns]]

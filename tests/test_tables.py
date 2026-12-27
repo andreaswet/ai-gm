@@ -19,7 +19,6 @@ from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.pipeline.prepared import Goal
 from aigm.pipeline.tables import (
     MADE_UP,
-    MET,
     TABLE,
     Asked,
     Row,
@@ -27,13 +26,11 @@ from aigm.pipeline.tables import (
     asked_here,
     asked_schema,
     encounter,
-    encounter_mark,
     omen_mark,
     omen_open,
     roll_asked,
     roll_row,
     roll_table,
-    row_key,
 )
 from aigm.ruleset import ClockUnit
 from aigm.session.settings import SettingPackError, load_setting_pack
@@ -73,30 +70,15 @@ def test_a_row_is_picked_by_weight_with_seeded_dice() -> None:
 def test_an_encounter_is_from_the_regions_table_about_half_the_time() -> None:
     sources = [encounter(_state(), MEETS, Dice(seed), {}) for seed in range(60)]
     assert sources == [encounter(_state(), MEETS, Dice(seed), {}) for seed in range(60)]
-    from_table = [row for source, row, _ in sources if source == TABLE]
+    from_table = [row for source, row in sources if source == TABLE]
     assert 15 < len(from_table) < 45 and set(from_table) <= {r.text for r in ROWS}
-    assert all(row is None and not met for source, row, met in sources if source == MADE_UP)
-
-
-def test_a_row_for_the_night_comes_up_only_then() -> None:
-    rows = {"mereward": Table((Row("Owls.", when="night"), Row("Larks.", when="day")), always=True)}
-    for dark, text in ((True, "Owls."), (False, "Larks.")):
-        assert {encounter(_state(), rows, Dice(n), {}, dark)[1] for n in range(9)} == {text}
-    assert {encounter(_state(), rows, Dice(n), {})[1] for n in range(9)} == {"Owls.", "Larks."}
-    only = {"mereward": Table((Row("Owls.", when="night"),), always=True)}
-    assert encounter(_state(), only, Dice(1), {}, False) == (MADE_UP, None, [])
-
-
-def test_the_pack_says_when_a_row_comes_up(tmp_path: Path) -> None:
-    timed = TABLES.replace("weight = 2", 'when = "night"')
-    (owls, other) = load_setting_pack(_pack(tmp_path, timed)).encounters["mereward"].rows
-    assert (owls.when, other.when) == ("night", "")
+    assert all(row is None for source, row in sources if source == MADE_UP)
 
 
 def test_a_region_without_a_table_always_makes_one_up() -> None:
     dice = Dice(3)
-    assert encounter(_state("lone"), MEETS, dice, {}) == (MADE_UP, None, [])
-    assert encounter(_state(), {}, dice, {}) == (MADE_UP, None, [])
+    assert encounter(_state("lone"), MEETS, dice, {}) == (MADE_UP, None)
+    assert encounter(_state(), {}, dice, {}) == (MADE_UP, None)
     assert dice.log == []
 
 
@@ -142,10 +124,8 @@ def test_the_pack_reads_encounter_and_omen_tables(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("old", "new", "problem"),
     [
-        ('region = "mereward"', 'region = "nowhere"', "region must name a place"),
+        ('region = "mereward"', 'region = "alderbank"', "region must name a region"),
         ("weight = 2", "weight = 0", "weight must be a whole number"),
-        ("weight = 2", 'when = "noon"', "when is one of day, night"),
-        ('"The river runs red."', '"The river runs red."\nwhen = "day"', "unknown fields when"),
         ('text = "The river runs red."', 'text = "' + "w " * 151 + '"', "at most 150 words"),
         ('text = "The river runs red."', 'tale = "x"', "unknown fields tale"),
     ],
@@ -214,7 +194,7 @@ def test_the_gm_may_ask_for_one_omen_and_a_second_is_refused() -> None:
     sent, result = _turn(1, ask, _state(), omens=OMENS)
     assert "A dark omen happens now" in sent
     assert any(text in sent for text in (r.text for r in OMENS))
-    assert result.state.campaign["omen_day"] == 0
+    assert result.state.campaign == {"omen_day": 0}
     sent, _ = _turn(2, ask, result.state, omens=OMENS)  # no clock: one day, one omen
     assert "A dark omen happens now" not in sent
 
@@ -223,7 +203,7 @@ def test_an_omen_under_a_ruleset_with_coins_marks_the_clock_day() -> None:
     ask = {"kind": "freeform", "omen": {"reason": "the mood darkens"}}
     sent, result = _turn(1, ask, _state(), _Coined(), omens=OMENS)
     assert "A dark omen happens now" in sent
-    assert result.state.campaign["omen_day"] == 0
+    assert result.state.campaign == {"omen_day": 0}
 
 
 PLACES = {
@@ -246,50 +226,6 @@ def test_an_always_table_never_makes_an_encounter_up() -> None:
     always = {"mereward": Table(ROWS, always=True)}
     sources = {encounter(_state(), always, Dice(seed), {})[0] for seed in range(30)}
     assert sources == {TABLE}
-
-
-def test_a_book_encounter_comes_up_once_then_the_gm_makes_one_up() -> None:
-    always = {"mereward": Table(ROWS, always=True)}
-    state = _state()
-    texts = []
-    for seed in range(len(ROWS)):
-        source, text, met = encounter(state, always, Dice(seed), {})
-        assert source == TABLE and len(met) == 1
-        texts.append(text)
-        state.campaign = encounter_mark(state, met).value
-    assert sorted(texts) == sorted(r.text for r in ROWS)  # each row once
-    assert sorted(state.campaign[MET]) == sorted(row_key(r) for r in ROWS)
-    dice = Dice(1)
-    assert encounter(state, always, dice, {}) == (MADE_UP, None, [])
-    assert dice.log == []
-
-
-def test_a_table_rolled_more_than_once_never_repeats_a_row() -> None:
-    twice = {"mereward": Table(ROWS[:1], times=2, always=True)}
-    for seed in range(10):
-        source, text, met = encounter(_state(), twice, Dice(seed), {})
-        assert (source, text, met) == (TABLE, ROWS[0].text, [row_key(ROWS[0])])
-
-
-def test_a_row_met_in_one_region_is_not_met_again_in_another() -> None:
-    shared = Table(ROWS[:1], always=True)
-    state = _state()
-    _, _, met = encounter(state, {"mereward": shared}, Dice(1), {})
-    state.campaign = encounter_mark(state, met).value
-    elsewhere = {"lone": Table(ROWS[:1], always=True)}  # the same row, written again
-    assert encounter(_state("lone"), elsewhere, Dice(1), {})[0] == TABLE
-    lone = _state("lone")
-    lone.campaign = state.campaign
-    assert encounter(lone, elsewhere, Dice(1), {}) == (MADE_UP, None, [])
-
-
-def test_a_turn_records_the_book_encounter_it_used() -> None:
-    test = {"kind": "test", "actor": "pc", "params": {"attribute": "body"}}
-    for seed in range(12):
-        _, result = _turn(seed, test, _state(), encounters=MEETS)
-        source = result.event.resolution.details["encounter_source"]
-        met = (result.state.campaign or {}).get(MET, [])
-        assert len(met) == (1 if source == TABLE else 0)
 
 
 NAMED = """
@@ -351,23 +287,6 @@ def test_the_gm_may_ask_for_a_new_place_only_where_a_table_is() -> None:
     assert again == sent
     sent, _ = _turn(1, ask, _state("lone"), new_places=new_places, tables=PLACES)
     assert "comes into a new place" not in sent
-
-
-def test_a_new_place_leaves_no_room_for_a_companions_small_moment(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calm = []
-
-    def seen(state: GameState, said: str, still: bool, *rest: object) -> tuple[str, bool]:
-        calm.append(still)
-        return "", False
-
-    monkeypatch.setattr("aigm.pipeline.turn.voices_brief", seen)
-    ask = {"kind": "freeform", "new_place": {"reason": "a side passage"}}
-    tables = {"new_places": {"mereward": PLACES["space"]}, "tables": PLACES}
-    for intent in ({"kind": "freeform"}, ask):
-        _turn(1, intent, _state(), **tables)
-    assert calm == [True, False]
 
 
 def test_the_new_place_field_is_offered_only_where_a_table_is() -> None:

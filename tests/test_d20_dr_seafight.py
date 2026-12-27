@@ -159,9 +159,9 @@ def test_moves_follow_the_book(rs):
         sail.move("gull", ["port", "port", "ahead"], 0, 0)
     with pytest.raises(IntentError, match="no turns left"):
         sail.move("gull", ["port", "ahead", "port", "ahead", "port", "ahead"], 0, 0)
-    start = seafight.hex_of(sail.spot("gull"))
+    start = seafight._hex(sail.spot("gull"))
     moved = sail.move("gull", ["ahead"] * 9, 0, 0)  # a cog's speed is 3: the rest is cut
-    assert moved == 3 and hexes.distance(start, seafight.hex_of(sail.spot("gull"))) == 3
+    assert moved == 3 and hexes.distance(start, seafight._hex(sail.spot("gull"))) == 3
     sail.move("gull", ["starboard", "ahead", "starboard", "ahead"], 0, 1)
     assert sail.spot("gull")["facing"] == 4
 
@@ -276,8 +276,8 @@ def test_the_enemy_turns_to_bring_its_guns_to_bear(rs):
     sail = _sail(rs, state, fight_now, Dice(2))
     seafight.enemy_turn(sail, "raven", "gull")
     raven, gull = sail.spot("raven"), sail.spot("gull")
-    at = seafight.hex_of(raven)
-    assert seafight.in_arc(at, raven["facing"], seafight.hex_of(gull))
+    at = seafight._hex(raven)
+    assert seafight.in_arc(at, raven["facing"], seafight._hex(gull))
     assert any("broadsides" in n for n in sail.changes.notes)
 
 
@@ -385,6 +385,7 @@ def test_other_actions_wait_until_the_sea_fight_ends(rs):
     state["fight"] = _alongside(rs, state)
     out = rs.resolve(Action("rest", "ann", {"length": "short"}), state, Dice(1))
     assert not out.success and out.deltas == []
+    assert rs.panel("ann", state) is None
 
 
 def test_each_turn_tells_where_the_ships_are(rs):
@@ -684,7 +685,7 @@ def test_the_hex_board_for_the_ai_and_the_play_page(windy):
     state["fight"] = _alongside(windy, state)
     state["fight"]["wind"], state["fight"]["weather"] = 0, {"effect": "fair"}
     view = windy.hex_board(state)
-    assert view["markers"]["gull"] == {"at": "E6", "facing": 0, "party": True, "look": "large"}
+    assert view["markers"]["gull"] == {"at": "E6", "facing": 0, "party": True}
     assert view["markers"]["raven"]["party"] is False
     assert view["note"] == "Wind from the north (fair)."
     text = _hex_text(view, GameState.from_json(state))
@@ -841,108 +842,3 @@ def test_malformed_song_counts_are_refused(rs):
     assert rs.validate_delta(StateDelta("set", "gull", "ship.songs", good), state)
     for bad in ({"hushed": ["mend"]}, {"day": "x"}, {"sung": -1}, {"other": 1}):
         assert not rs.validate_delta(StateDelta("set", "gull", "ship.songs", bad), state)
-
-
-# --- the enemy's morale (D-247, issue #895) ---
-
-
-def _met(rs, theirs: dict | None = None, kind: str = "cog") -> tuple[dict, dict]:
-    """A state in a sea fight with the raven alongside, and the fight."""
-    state = _state(rs, theirs={"type": kind, **(theirs or {})})
-    fight_now = seafight.start(rs.pack.sea, "gull", ["raven"], ["ann", "bo"], None, Dice(1))
-    return {**state, "fight": fight_now}, fight_now
-
-
-@pytest.mark.parametrize(("dice", "yields"), [((1, 1), True), ((6, 6), False)])
-def test_a_crew_tests_its_morale_when_the_hull_drops_below_a_third(rs, dice, yields):
-    state, fight_now = _met(rs)
-    sail = _sail(rs, state, fight_now, Script(*dice))
-    most = sail.block("raven")["max_hp"]
-    sail.hurt("raven", most - most // 3 + 1, "Fire")
-    assert sail.able("raven") is not yields and seafight.over(sail) is yields
-    assert ("strike their colours" in sail.changes.notes[-1]) is yields
-    before = len(sail.dice.log)
-    sail.hurt("raven", 1, "Fire")  # below a third already: no second test
-    assert len(sail.dice.log) == before == 1
-    if yields:  # it moves and fires no more, and stays afloat
-        seafight.enemy_turn(sail, "raven", "gull")
-        assert len(sail.dice.log) == before and sail.afloat("raven")
-        assert "(surrendered)" in seafight.snapshot(sail)
-
-
-def test_a_crit_tests_morale_once_a_fight(rs):
-    state, fight_now = _met(rs, {"hp": 90, "max_hp": 90, "armor": 0, "armor_max": 0})
-    sail = _sail(rs, state, fight_now, Script(20, 1, 6, 6, 20, 1))
-    sail.fire("gull", "small_arms", "raven", None)
-    sail.fire("gull", "small_arms", "raven", None)
-    assert [r.label for r in sail.dice.log].count("The Raven morale") == 1
-    sail.fire("raven", "small_arms", "gull", None)  # the party's own crew is the GM's to test
-    assert "The Gull morale" not in [r.label for r in sail.dice.log]
-
-
-def test_the_black_flag_can_end_a_fight_before_a_shot(rs):
-    turn = {"target": "raven", "moves": ["ahead"], "black_flag": True}
-    result = _turn(rs, _state(rs), Script(1, 1, 1), **turn)  # how full she is comes first
-    assert _fight(result) is None
-    notes = result.details["notes"]
-    assert "The Gull raises the black flag." in notes and "The sea fight is over." in notes
-    after = _with_fight(_state(rs), result)
-    assert after["entities"]["raven"]["ship"]["broken"] is True
-    after["fight"] = None
-    with pytest.raises(IntentError, match="surrendered"):
-        _turn(rs, after, Dice(1), target="raven", moves=["ahead"])
-    after["scene"]["location"] = "raven"  # and the party can take her
-    taken = rs.resolve(Action("take_command", "ann"), after, Dice(1))
-    ship = next(d.value for d in taken.deltas if d.target == "raven" and d.path == "ship")
-    assert ship["broken"] is False
-
-
-def test_no_shot_or_ram_hits_a_crew_that_has_surrendered(rs):
-    state = _state(rs)
-    state["fight"] = _touching(rs, state)
-    for order in ("small_arms", "ram"):
-        sail = _sail(rs, state, copy.deepcopy(state["fight"]), Script(1, 1))
-        sail.falter("raven", "a crit")
-        before = sail.block("raven")["hp"]
-        moves = [] if order == "ram" else ["ahead"]
-        turn = {"moves": moves, "orders": [{"order": order, "target": "raven"}]}
-        seafight.party_turn(sail, "ann", turn, ["ann", "bo"])
-        assert sail.block("raven")["hp"] == before and len(sail.dice.log) == 1
-        assert "struck its colours" in sail.changes.notes[-1]
-
-
-def test_specialists_steady_an_enemy_crew_too(rs):
-    state, fight_now = _met(rs, {"specialists": ["purser"]})
-    sail = _sail(rs, state, fight_now, Script(1, 1))
-    sail.falter("raven", "a crit")  # 2 and the purser's 3
-    assert sail.able("raven")
-
-
-@pytest.mark.parametrize(
-    ("dice", "words"), [((1, 1), "no fight on deck"), ((6, 6), "hand to hand")]
-)
-def test_a_boarded_crew_may_yield(rs, dice, words):
-    state = _state(rs)
-    state["fight"] = _touching(rs, state)
-    result = _turn(rs, state, Script(6, 1, *dice), moves=[], orders=[{"order": "board"}])
-    assert any(words in n for n in result.details["notes"]) and _fight(result) is None
-
-
-@pytest.mark.parametrize("kind", ["ghost_cog", "sea_beast"])
-def test_some_crews_never_yield(rs, kind):
-    state, fight_now = _met(rs, kind=kind)
-    sail = _sail(rs, state, fight_now, Script(1, 1))
-    sail.falter("raven", "a crit")
-    assert sail.able("raven") and not sail.dice.log
-
-
-def test_what_others_reckon_the_party_for_is_its_ship_crew_and_name(rs):
-    state = _state(rs)
-    size, manned, name = rs.reckoned(state)
-    assert size in (1, 2, 3) and 0 < manned <= 1 and name == 0
-    wanted = {"player": {"silver": 800}}
-    state["entities"]["north"] = {"kind": "faction", "ports": [], "prices_on_heads": wanted}
-    assert rs.reckoned(state)[2] == 40
-    for pc in ("ann", "bo"):
-        del state["entities"][pc]["own_ship"]
-    assert rs.reckoned(state) == (0, 0.0, 40)

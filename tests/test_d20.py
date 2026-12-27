@@ -509,38 +509,3 @@ def test_open_opposed_push_rerolls_both_after_a_tie() -> None:
     # The pushed 2 ties their 2, so both roll again: 9 fails, their 4 succeeds.
     assert not pushed.success and pushed.details["opponent"]["roll"] == 4
     assert pushed.details["roll"] == 9
-
-
-def _liked(score: int) -> dict:
-    return {**NPC, "relationship": {"score": score}}
-
-
-def test_standing_tilts_persuasion_and_haggling_rolls() -> None:
-    """D-219: a Friendly person is easier to sway, an Unfriendly one harder."""
-    persuade = {"opponent": {"id": "ash", "skill": "Noticing"}}
-    for score, word in ((50, "Boon"), (-50, "Bane")):
-        state = _state(ash=_liked(score))
-        result = RS.resolve(_action("Pleading", **persuade), state, ScriptedDice(5, 5, 5))
-        assert [word, "Ash " + ("thinks well of you" if score > 0 else "dislikes you")] in (
-            result.details["slip"]
-        )
-    plain = RS.resolve(_action("Pleading", **persuade), _state(ash=_liked(0)), ScriptedDice(5, 5))
-    assert not any("Ash" in row[1] for row in plain.details["slip"] if row[0] in ("Boon", "Bane"))
-    climb = RS.resolve(_action("Climbing", **persuade), _state(ash=_liked(-50)), ScriptedDice(5, 5))
-    assert not any("dislikes" in row[1] for row in climb.details["slip"])
-    haggle = RS.resolve(
-        _action("Pleading", trader="ash"), _state(ash=_liked(-80)), ScriptedDice(5, 5)
-    )
-    assert ["Bane", "Ash dislikes you"] in haggle.details["slip"]
-
-
-def test_a_failed_sneak_makes_noise() -> None:
-    """D-220: the pack's sneak skill, failed outside a fight, sets ``noise``."""
-    sneak = RS.pack.sneak_skill
-    assert sneak is not None
-    failed = RS.resolve(_action(sneak), _state(), ScriptedDice(19))
-    assert not failed.success and failed.details["noise"] == 1
-    worst = RS.resolve(_action(sneak), _state(), ScriptedDice(20))
-    assert worst.details["noise"] == 2
-    other = RS.resolve(_action("Climbing"), _state(), ScriptedDice(19))
-    assert "noise" not in other.details

@@ -35,9 +35,6 @@ class _Memory:
     def recent_events(self, limit: int, offset: int = 0) -> list[Event]:
         return []
 
-    def opening(self) -> None:
-        return None
-
 
 def _state(*, party: bool = True, bram_present: bool = True) -> GameState:
     present = ["ash", "bram"] if bram_present else ["ash"]

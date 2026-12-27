@@ -11,9 +11,8 @@ The pack gives the tables and classes; code rolls and checks every pick.
 - ``[creation]``: ``gear`` (tables every character rolls), ``weapons``, ``clothing`` and
   ``hats`` (the tables a class rolls with its own die), ``traits`` (tables the player may
   pick from or roll), ``names`` (a table of names, optional), ``shot`` (shot a gun-user
-  starts with, plus Presence), ``pets`` (the table whose items are animals: each becomes a
-  companion of its owner instead of a thing they carry, optional), ``after_death`` (an
-  optional class a dead player character comes back as, once; off unless set).
+  starts with, plus Presence), ``after_death`` (an optional class a dead player character
+  comes back as, once; off unless set).
 - ``[classes.<id>]``: ``name``, ``text``, ``abilities`` (modifier changes), ``hp`` (dice
   added to Toughness), ``luck_die``, ``weapon_die`` / ``clothing_die`` / ``hat_die`` (0 for
   none), or a fixed ``weapon``; ``items``; ``grants`` (features every member has);
@@ -34,8 +33,6 @@ class's own numbers are used. Rows may roll a further ``table`` as usual.
 
 from __future__ import annotations
 
-import re
-from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -119,22 +116,10 @@ class Creation:
     names: str
     shot: int
     after_death: str = ""
-    pets: frozenset[str] = frozenset()
-    """The things that are living pets, so companions and never carried (D-243)."""
 
     def offered(self) -> list[str]:
         """The classes a player may pick or roll."""
         return [k.id for k in self.classes.values() if not k.hidden]
-
-    def told(self, item: str) -> str:
-        """What a starting gear table adds to an item's name: the words in brackets, or what
-        it is for."""
-        for name in self.gear:
-            for row in self.tables[name].rows:
-                if row.silver is None and item.lower() in (i.lower() for i in row.items):
-                    found = re.search(r"\((?!pg)([^)]+)\)|\b(for .+?)(?= or one of|$)", row.text)
-                    return next(g for g in found.groups() if g) if found else ""
-        return ""
 
     def main(self) -> list[str]:
         """The classes an optional class's row rolls among."""
@@ -261,7 +246,6 @@ def read(
         unknown = [t for t in spec.get(key, ()) if t not in tables]
         if unknown:
             raise ValueError(f"creation.{key}: unknown tables {unknown}")
-    pets = table("pets", required=False)
     return Creation(
         tables,
         classes,
@@ -273,7 +257,6 @@ def read(
         table("names", required=False),
         int(spec.get("shot", 0)),
         after_death,
-        frozenset(k for r in tables[pets].rows for k in r.items) if pets else frozenset(),
     )
 
 
@@ -436,9 +419,7 @@ def apply(c: Creation, pack: Any, draft: JSON, step: str, choice: str, dice: Dic
             raise CreationError("Roll the abilities first.")
         if draft.get("kit"):
             raise CreationError("The gear is already rolled.")
-        kit = _kit(c, pack, klass, draft["abilities"], dice, _calling_rows(c, draft))
-        draft["abilities"] = kit.pop("abilities", draft["abilities"])
-        draft["kit"] = kit
+        draft["kit"] = _kit(c, pack, klass, draft["abilities"], dice, _calling_rows(c, draft))
         return draft
     if step.startswith("trait:") and step[6:] in c.traits:
         table = c.tables[step[6:]]
@@ -593,25 +574,12 @@ def _kit(
             kit["spells"][spell] = 1
             kit["lines"].append(f"Spell: {spell}")
     _magic_finds(pack, kit, dice)
-    known = [pack.features[f] for f in dict.fromkeys(kit["features"]) if f in pack.features]
-    raised = Counter[str]()
-    for feature in known:
-        raised.update(feature.gain)
-    if raised:  # what a feature adds counts from the start (D-367)
-        low, high = pack.ability_range
-        abilities = {a: max(low, min(high, n + raised[a])) for a, n in abilities.items()}
-        kit["abilities"] = abilities
-        kit["lines"] += [f"{pack.abilities[a].name} now {abilities[a]:+d}" for a in raised]
     weapon = pack.gear.weapons.get(kit.get("weapon", ""))
     if weapon is not None and weapon.gun and pack.gear.shot:
         shot = max(0, c.shot + abilities.get("presence", 0))
         kit["items"][pack.gear.shot] = kit["items"].get(pack.gear.shot, 0) + shot
         kit["lines"].append(f"{shot} {pack.gear.shot}")
     hp = abilities.get("toughness", 0) + _count(dice, klass.hp, "HP")
-    for name in kit["features"]:  # each time it is given, as when a hero grows
-        feature = pack.features.get(name)
-        if feature is not None and feature.gain_hp is not None:
-            hp += _count(dice, feature.gain_hp, f"{feature.name} HP")
     kit["hp"] = max(1, hp)
     (luck,) = dice.roll(1, klass.luck_die, label="luck")
     kit["luck"] = luck

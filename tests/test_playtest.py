@@ -95,8 +95,6 @@ say = "Wait."
             "inside.any must be a non-empty list",
         ),
         (HEADER + "[[turns]]\nsay = 'Wait.'\nlocaton = 'cellar'\n", "locaton"),
-        (HEADER + "[[turns]]\nsay = 'Wait.'\nsites = -1\n", "sites must be a non-negative"),
-        (HEADER + "[[turns]]\nsay = 'Wait.'\nway = 1\n", "way must be a boolean"),
         (HEADER.replace('"simple_d6"', '"missing"'), "unknown ruleset"),
         (HEADER.replace("seed = 3", "seed = true"), "seed must be an integer"),
     ],
@@ -136,7 +134,7 @@ def test_arrival_accepts_any_role_behind_the_bar(role: str) -> None:
     scene = SceneSnapshot(2, tavern, (npc,), (npc, tavern))
     for turn in scenario.turns[1:]:
         assert evaluate_checks(turn.checks, scene, rolled=False) == (
-            CheckResult("within", "tavern or inn", True),
+            CheckResult("location", "tavern or inn", True),
             CheckResult("present", "barkeep or innkeeper or bartender", role != "guest"),
         )
 
@@ -357,7 +355,7 @@ def test_smoke_cli_offline_writes_both_reports_when_checks_fail(tmp_path: Path) 
         "rejected": 0,
     }
     markdown = (out / "report.md").read_text(encoding="utf-8")
-    assert "FAIL · within: tavern or inn" in markdown
+    assert "FAIL · location: tavern or inn" in markdown
     assert "PASS · missing: cellar" in markdown
     assert "PASS · present: corwin" in markdown
     assert "4/8 checks passed over 3 turns" in markdown
@@ -470,7 +468,7 @@ def test_places_scenario_checks_hierarchy_and_counts_saved_facts(
     assert "cannot apply: no entity 'cellar' for the location" in markdown
     assert "**Rejected** · 3" in markdown
     assert "PASS · inside: tavern or inn → thornby" in markdown
-    assert "PASS · within: tavern or inn" in markdown
+    assert "PASS · location: tavern or inn" in markdown
     assert "PASS · missing: cellar" in markdown
     assert "PASS · outside: tavern or inn" in markdown
     assert "PASS · absent: innkeeper or barkeep" in markdown
@@ -532,11 +530,15 @@ def test_map_scenario_checks_setting_travel_and_region_count(
     assert run["turns"][0]["facts_saved"] == 0
 
 
-def test_location_is_the_place_itself_and_within_its_ancestors_too() -> None:
+def test_location_matches_whole_words_in_the_current_place_and_its_ancestors() -> None:
     green = EntityView("thornby_green", label="the village green")
     town = EntityView("settlement", name="Thornby")
-    words = ("thornby", "green", "vill", "thornby_green")
-    checks = tuple(Check("within", word) for word in words)
+    checks = (
+        Check("location", "thornby"),
+        Check("location", "green"),
+        Check("location", "vill"),
+        Check("location", "thornby_green"),
+    )
     unlinked = SceneSnapshot(1, green, (), (green, town), place_chain=(green,))
     linked = SceneSnapshot(1, green, (), (green, town), place_chain=(green, town))
 
@@ -552,27 +554,6 @@ def test_location_is_the_place_itself_and_within_its_ancestors_too() -> None:
         False,
         True,
     ]
-    strict = tuple(Check("location", word) for word in words)
-    assert [check.passed for check in evaluate_checks(strict, linked, rolled=False)] == [
-        False,  # the hero is on the green, inside Thornby
-        True,
-        False,
-        True,
-    ]
-    nowhere = SceneSnapshot(1, None, (), (green, town))
-    assert not any(c.passed for c in evaluate_checks(strict, nowhere, rolled=False))
-
-
-@pytest.mark.parametrize("name", ["evening", "evening-d20"])
-def test_an_evening_stuck_on_the_dock_fails_its_village_turns(name: str) -> None:
-    dock, village = EntityView("east_landing", name="East Landing"), EntityView("alderbank")
-    stuck = SceneSnapshot(36, dock, (), (dock, village), place_chain=(dock, village))
-    lane = [t for t in load_scenario(PLAYTESTS / f"{name}.toml").turns if "lane" in t.say]
-    assert lane
-    for turn in lane:
-        where = tuple(c for c in turn.checks if c.kind in ("location", "within", "outside"))
-        passed = [c.passed for c in evaluate_checks(where, stuck, rolled=False)]
-        assert all(passed) == any(c.value == "east landing" and c.kind == "location" for c in where)
 
 
 @pytest.mark.parametrize(
@@ -953,6 +934,7 @@ def test_evening_reports_returning_identity_and_cost_growth(
         56: "east_landing",
         59: "alderbank",
     }
+    brenna = character("smith_1", name="Brenna", label="smith with the burned left hand")
     goblin = character("goblin", label="scrawny goblin")
     intents, narrations, extractions = [], [], []
     for turn in range(1, 61):
@@ -964,8 +946,8 @@ def test_evening_reports_returning_identity_and_cost_growth(
         if turn == 4:
             # A place named after her is not a second Brenna.
             forge = {"kind": "place", "name": "Brenna's Forge", "scale": "location"}
-            deltas.append({"op": "create", "target": "brenna_forge", "value": forge})
-            scene["arrived"] = ["brenna_smith"]  # the pack's smith (#924)
+            deltas += [brenna, {"op": "create", "target": "brenna_forge", "value": forge}]
+            scene["arrived"] = ["smith_1"]
         if turn == 22:
             deltas.append(goblin)
             scene["arrived"] = ["goblin"]
@@ -978,7 +960,7 @@ def test_evening_reports_returning_identity_and_cost_growth(
         if turn == 26:
             intent = {"kind": "rest"}
         if turn == 40:
-            scene["arrived"] = ["brenna_smith"]
+            scene["arrived"] = ["smith_1"]
             if duplicate:
                 # The original is present, so a simple presence check would pass.
                 deltas.append(character("smith_2", label="smith with the burned hand"))
@@ -1005,15 +987,14 @@ def test_evening_reports_returning_identity_and_cost_growth(
     assert run["error"] is None and len(run["turns"]) == 60
     assert run["turns"][59]["cost_usd"] == pytest.approx(0.02)
     assert {check["kind"]: check["passed"] for check in run["turns"][3]["checks"]} == {
-        "within": True,
-        "outside": True,
+        "location": True,
         "present": True,
         "named": True,
     }
-    *_, returning, mentions = run["turns"][39]["checks"]
+    _, returning, mentions = run["turns"][39]["checks"]
     assert mentions == {"kind": "mentions", "text": "key", "passed": True}
     assert returning["kind"] == "returning" and returning["passed"] is not duplicate
-    assert "from turn 4 · then brenna_smith" in returning["text"]
+    assert "from turn 4 · then smith_1" in returning["text"]
     assert ("smith_2" in returning["text"]) is duplicate
     assert run["totals"]["checks_passed"] == run["totals"]["checks_total"] - int(duplicate)
     assert run["average_cost_turns_1_10_usd"] == pytest.approx(0.01)
@@ -1021,7 +1002,7 @@ def test_evening_reports_returning_identity_and_cost_growth(
     assert run["cost_share_by_role_percent"] == pytest.approx(
         {"intent": 100 * 0.06 / 0.7, "narrator": 100 * 0.46 / 0.7, "extractor": 100 * 0.18 / 0.7}
     )
-    assert run["entity_count"] == 10 + int(duplicate)  # the pack's three people, the forge
+    assert run["entity_count"] == 9 + int(duplicate)  # the pack's ferryman, the forge
     markdown = (out / "report.md").read_text(encoding="utf-8")
     assert "| Turns 1–10 | Turns 51–60 |" in markdown
     assert "| $0.010000 | $0.020000 |" in markdown
@@ -1152,60 +1133,3 @@ def test_mentions_checks_the_narration_and_rejects_the_players_own_words(tmp_pat
     scenario.write_text(HEADER + "[[turns]]\nsay = 'Where is my key?'\nmentions = 'key'\n")
     with pytest.raises(ValueError, match="mentions 'key' is already in this turn's say"):
         load_scenario(scenario)
-
-
-def test_a_refusal_and_a_result_with_no_dice_are_in_the_report() -> None:
-    """#837: a held or refused action is visible in the report, not silent."""
-    from aigm.cli.playtest import TurnReport, _turn_markdown
-    from aigm.cli.playtest_style import TurnStyle
-    from aigm.session.campaign import SceneView
-
-    turn = TurnReport(
-        26,
-        "I strike at it once more.",
-        "You swing.",
-        SceneView(26, "Dock", ("Mira",)),
-        0.0,
-        (),
-        (),
-        TurnStyle(2, False, False, ()),
-        None,
-        None,
-        0,
-        0,
-        (),
-        refused="Not possible now. This action is only for time outside a fight.",
-        result="Mira has already used their action this turn.",
-    )
-    markdown = _turn_markdown(turn)
-    assert "**Result** · Mira has already used their action this turn." in markdown
-    assert "**Refused** · Not possible now. This action is only for time" in markdown
-
-
-def test_a_question_code_asked_for_is_no_failed_ending(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The narrator ends every turn with a question, and code asked for the fourth (D-201)."""
-    turns = 5
-    (tmp_path / "wait.toml").write_text(HEADER + '\n[[turns]]\nsay = "I wait."\n' * turns)
-    mill = {"kind": "place", "name": "Mill", "scale": "area", "description": "A water mill."}
-    made = [{"op": "create", "target": "mill", "value": mill}]
-    usage, scene = Usage(0, 0, 0.0), {"location": "mill", "came_along": []}
-    texts = [json.dumps({"deltas": d, "scene": scene}) for d in (made, *[[]] * (turns - 1))]
-    calm = json.dumps({"kind": "freeform", "quiet": True, "talking": False})
-    providers = Providers(
-        intent=FakeProvider([Completion(calm, usage)] * turns),
-        narrator=FakeProvider([Completion("The wheel turns.\n\nWho built it?", usage)] * turns),
-        extractor=FakeProvider([Completion(text, usage) for text in texts]),
-    )
-    monkeypatch.setattr("aigm.cli.playtest.live_providers", lambda _: providers)
-    config = tmp_path / "models.toml.cfg"
-    config.touch()
-    playtest(tmp_path / "wait.toml", runs=1, config=config, out=tmp_path, max_turns=turns)
-
-    (run,) = json.loads((tmp_path / "report.json").read_text())["runs"]
-    endings = [
-        next(c["passed"] for c in turn["style"]["checks"] if c["kind"] == "ending")
-        for turn in run["turns"]
-    ]
-    assert endings == [False, False, False, True, False]

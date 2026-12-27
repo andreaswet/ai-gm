@@ -4,13 +4,16 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass
 
-from aigm.pipeline.habits import BANNED, QUOTED_TEXT, STOP, WORD
 from aigm.session import SceneSnapshot
 
 from .playtest_scenario import CheckResult, whole_phrase_pattern
 
+WORD = re.compile(r"[^\W_]+(?:['’\-][^\W_]+)*")
 PARAGRAPH_BREAK = re.compile(r"\n\s*\n")
 SENTENCE_BREAK = re.compile(r"""[.!?]+["”’')\]]*(?:\s+|$)""")
+QUOTED_TEXT = re.compile(
+    r""""[^"]*"|“[^”]*”|(?<!\w)'(?:[^']|'(?=\w))*'(?!\w)|‘(?:[^’]|’(?=\w))*’(?!\w)"""
+)
 DIALOGUE = re.compile(
     r"""(?P<speaker>[^:"“”()\n]+?)(?:[ \t]+\([^()\n]+\))?:[ \t]+"""
     r"""(?:"(?P<straight>.+)"|“(?P<curly>.+)”)"""
@@ -24,12 +27,18 @@ STYLE_KINDS = (
     "ominous ending",
     "spent in scene",
 )
+BANNED = re.compile(r"[\u2014\u2013]")
+"""Dashes a turn must not contain (D-071; the word list was dropped in D-190)."""
 OMINOUS = re.compile(
     r"\b(?:something|someone|somewhere|watching|watched|waiting|unseen|shadows?|darkness"
     r"|lurk\w*|ominous|foreboding|not alone|yet to come|little do|unaware|stirs?)\b",
     re.IGNORECASE,
 )
 """Words that make a last sentence an ominous hint (D-071); a simple list, tuned in play."""
+STOP = frozenset(
+    "a an the and or but of to in on at by for with from as is are was were be it its"
+    " you your he she they them his her their this that these those i we our".split()
+)
 
 
 @dataclass(frozen=True)
@@ -46,12 +55,10 @@ def evaluate_style(
     scene: SceneSnapshot,
     earlier_sentences: set[str],
     spent: dict[str | None, set[str]] | None = None,
-    *,
-    asked: bool = False,
 ) -> TurnStyle:
     """Check narration and record its sentences for subsequent turns in this run. ``spent``
-    keeps the five-word phrases already used at each place, for D-071's "spent for the
-    scene" check. ``asked`` is a turn that code told to end with a question (D-201)."""
+    keeps the three-word phrases already used at each place, for D-071's "spent for the
+    scene" check."""
     player_name = player.strip()
     player_name = player_name[:1].upper() + player_name[1:]
     player_pattern = r"(?<!\w)" + r"\s+".join(map(re.escape, player_name.split())) + r"(?!\w)"
@@ -112,7 +119,7 @@ def evaluate_style(
         word_count > 350,
         (
             CheckResult("point of view", player if mentions_player else "", not mentions_player),
-            CheckResult("ending", "", asked or not ends_in_question),
+            CheckResult("ending", "", not ends_in_question),
             CheckResult("repetition", "; ".join(sorted(repeated)), not repeated),
             CheckResult(
                 "speaker", ", ".join(dict.fromkeys(invalid_speakers)), not invalid_speakers
@@ -165,14 +172,13 @@ def _speaker_name(text: str) -> str:
 
 
 def _phrases(prose: list[str]) -> set[str]:
-    """Five-word phrases in the narration (not dialogue) with at least four content words:
-    props, habits and comparisons a later turn in the same place shouldn't reuse (D-071).
-    Shorter phrases caught place words a scene must repeat, such as "the far bank" (#875)."""
+    """Three-word phrases in the narration (not dialogue) with at least two content words:
+    props, habits and comparisons a later turn in the same place shouldn't reuse (D-071)."""
     found = set()
     for paragraph in prose:
         words = [w.casefold() for w in WORD.findall(QUOTED_TEXT.sub(" ", paragraph))]
-        for i in range(len(words) - 4):
-            five = words[i : i + 5]
-            if sum(w not in STOP for w in five) >= 4:
-                found.add(" ".join(five))
+        for i in range(len(words) - 2):
+            three = words[i : i + 3]
+            if sum(w not in STOP for w in three) >= 2:
+                found.add(" ".join(three))
     return found

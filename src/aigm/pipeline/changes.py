@@ -14,13 +14,13 @@ comes back to it, as plain facts (D-194).
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 
 from aigm.core import CAMPAIGN_TARGET, GameState, entity_title
 from aigm.pipeline.barriers import BARRIERS
 from aigm.pipeline.extraction import LAST_PLACE, PAST_GOALS
 from aigm.pipeline.groups import groups
-from aigm.pipeline.plan import Plan, ended, finished, settled_moves
+from aigm.pipeline.plan import Plan, done_moves, ended, finished
 from aigm.pipeline.tasks import TASKS
 from aigm.ruleset import StateDelta
 
@@ -59,18 +59,15 @@ def _fold(lines: list[str]) -> list[str]:
     return [f"({total} earlier change{'s' if total > 1 else ''})", *lines[cut:]]
 
 
-def _cleared(
-    before: GameState, after: GameState, built: Mapping[str, tuple[str, str]]
-) -> list[tuple[str, str]]:
+def _cleared(before: GameState, after: GameState) -> list[tuple[str, str]]:
     """Tasks and things in the way at a place that were open and are done (cleared) or
-    failed now, and the rows of a game's own ``built`` (:attr:`aigm.pipeline.world.World.built`)."""
-    cleared = {TASKS: ("name", "cleared"), BARRIERS: ("what", "cleared"), **built}
+    failed now."""
     rows = []
     for pid, place in sorted(after.entities.items()):
         old = before.entities.get(pid)
         if place.kind != "place" or old is None:
             continue
-        for key, (label, done) in cleared.items():
+        for key, label in ((TASKS, "name"), (BARRIERS, "what")):
             was = {
                 r.get("id"): r.get("status", "open")
                 for r in old.attrs.get(key) or []
@@ -82,7 +79,7 @@ def _cleared(
                     and row.get("status", "open") != "open"
                     and was.get(row.get("id")) == "open"
                 ):
-                    word = "failed" if row.get("status") == "failed" else done
+                    word = "failed" if row.get("status") == "failed" else "cleared"
                     rows.append((pid, f"{word}: {row.get(label) or row.get('id')}"))
     return rows
 
@@ -108,16 +105,12 @@ def _deaths(before: GameState, after: GameState) -> list[tuple[str, str]]:
 
 
 def change_deltas(
-    before: GameState,
-    after: GameState,
-    plans: Sequence[Plan],
-    day: int,
-    built: Mapping[str, tuple[str, str]] = {},
+    before: GameState, after: GameState, plans: Sequence[Plan], day: int
 ) -> list[StateDelta]:
     """The turn's new lines, each dated ``day``: deaths and clearings at their place, plan
-    moves that are over under their place and plan, and plans that ended under the plan."""
-    rows = _deaths(before, after) + _cleared(before, after, built)
-    new_moves = settled_moves(after) - settled_moves(before)
+    moves under their place and plan, and plans that ended under the plan."""
+    rows = _deaths(before, after) + _cleared(before, after)
+    new_moves = done_moves(after) - done_moves(before)
     for plan in plans:
         for move in plan.moves:
             if move.id in new_moves:

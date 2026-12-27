@@ -97,12 +97,9 @@ lower case, with spaces and other signs turned into hyphens. A kin called
 - `[disease]` (issue #363) gives `damage = [dice, sides]`, the sick `condition`
   and an optional `herbs` item that gives a carer a boon. Each
   `[diseases.<name>]` has a `virulence`.
-- `[foes.<kind>]` (D-054) is a foe sheet. A setting's person can fight with one
-  (`fights_as` in the setting pack, D-334); in a d20_dr pack `unique = true` keeps such a
-  sheet out of the list the GM picks from for others. A monster's sheet has six `attacks` rows,
+- `[foes.<kind>]` (D-054) is a foe sheet. A monster's sheet has six `attacks` rows,
   rolled by code. A row has `text` and may have `damage` and `type`, `effect`
-  (`knock_down`, `push` with meters, `condition`, `fear`, `poison`, `disease`, `held`,
-  or `rally`: the others on its side get a boon on attacks until its next turn, D-208),
+  (`knock_down`, `push` with meters, `condition`, `fear`, `poison`, `disease`, `held`),
   `condition` (a pack condition or `any`, with any effect), `parry` (`true`, or
   `"shield"` for a shield only), `dodge = false`, `ignore_armor`, `area`, and (D-107)
   `target` (an attribute, or `metal`: code aims at the highest), `targets` (how many it
@@ -420,9 +417,8 @@ failed pathfinding roll draws from. A mishap row has `text` and any of:
 item that spares its carrier), `swap` (`from` items that become `to`) and
 `drop` (a random carried item is lost). With `encounter` (die sides), code
 rolls that die each shift of travel and once each shift rest the party camps in
-the `wild`; at `encounter_on` (default 1) or lower the party meets something,
-from the setting's table for the region or made up by the GM (D-119, D-206).
-See the sample pack.
+the `wild`; on a 1 the brief asks the GM to bring in an encounter that fits the
+place. There is no encounter table (D-119). See the sample pack.
 
 An optional `[mounts.<item>]` table gives an animal or vehicle `riders`,
 `carry` (extra inventory rows for its owner) and `pullers` (animals a vehicle

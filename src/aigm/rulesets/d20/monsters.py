@@ -35,7 +35,7 @@ def aim(rules: D20, row: MonsterAttack, options: list[str], changes: _Changes) -
         value = char.get(row.target)
         if isinstance(value, int):
             return value
-        return rules._target(char, row.target, changes.name(eid))[1]
+        return rules._target(char, row.target, changes.name(eid), npc=True)[1]
 
     return max(options, key=score)
 
@@ -250,7 +250,7 @@ def cowardly(char: JSON) -> bool:
     """A cowardly foe flees once it is down to half its HP (half its flock); a foe the
     setting gave a breaking point flees at that point (D-198)."""
     top, hp = char.get("max_hp", 0), char.get("hp", 0)
-    if char.get(BREAKS) in ("never", "leader"):  # "leader": only when its leader falls
+    if char.get(BREAKS) == "never":
         return False
     if char.get(BREAKS) == "first_blood":  # the setting says when this foe breaks (D-198)
         return 0 < hp < top
@@ -263,7 +263,7 @@ def sun_banes(char: JSON) -> list[str]:
 
 
 def action_specs(rules: D20) -> list[JSON]:
-    from aigm.rulesets.d20.schema import _action_spec
+    from aigm.rulesets.d20 import _action_spec
 
     targets = {"type": "array", "items": {"type": "string"}, "description": "Exact IDs."}
     sheets = rules.pack.foes.values()
@@ -412,10 +412,11 @@ def grip(
     from aigm.rulesets.d20 import STRETCH, lasting, roll_under
 
     char, name, foe = changes[target], changes.name(target), changes.name(eid)
+    pc = rules._party(fight, target, char)
     log = out.setdefault("log", [])
     if row.effect == "held":
         if row.avoid is not None:
-            attribute, chance = rules._target(char, row.avoid, name)
+            attribute, chance = rules._target(char, row.avoid, name, npc=not pc)
             banes = rules._condition_banes(char, attribute, row.avoid)
             boons = treasure.item_boons(char, row.avoid, changes.found)
             roll = roll_under(chance, boons, banes, dice, f"{name} {row.avoid} to avoid it")
@@ -447,7 +448,7 @@ def grip(
             log.append(f"{name} is carried {meters} m into the air")
     elif row.effect == "possess":
         wp = rules.pack.wp_attribute
-        attribute, chance = rules._target(char, wp, name)
+        attribute, chance = rules._target(char, wp, name, npc=not pc)
         banes = [*rules._condition_banes(char, attribute), "possession"]
         roll = roll_under(chance, [], banes, dice, f"{name} resists possession")
         out.setdefault("slip", []).append([name, f"{wp} {roll.kept} against {chance}"])
@@ -570,7 +571,7 @@ def thaw(rules: D20, state: JSON, changes: _Changes, dice: Dice) -> list[str]:
             changes.set(eid, FROZEN, None)
             continue
         name = changes.name(eid)
-        attribute, chance = rules._target(char, skill, name)
+        attribute, chance = rules._target(char, skill, name, npc=True)
         banes = rules._condition_banes(char, attribute, skill)
         boons = treasure.item_boons(char, skill, changes.found)  # D-137
         if roll_under(chance, boons, banes, dice, f"{name} {skill} to move").success:

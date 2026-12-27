@@ -270,27 +270,6 @@ def test_a_luck_reroll_redraws_the_helper_test_too(rs):
     assert again.success and again.details["test"]["d20"] == 15
 
 
-@pytest.mark.parametrize(("own", "saved"), [(2, False), (9, True)])
-def test_a_leaders_words_are_weighed_against_the_casters_own_roll(rs, own, saved):
-    state = _state(rs, rituals=["Cold fire"], inspired=3)
-    state["fight"] = {"first": "pcs", "foes": ["rat"]}
-    bob = {**state["entities"]["ann"], "name": "Bob", "casts": {"day": 0, "left": 2}}
-    state["entities"]["bob"] = {**bob, "inspired": 3}
-    state["scene"]["present"].append("bob")
-    action = Action(
-        "cast_ritual", "ann", {"ritual": "Cold fire", "targets": ["rat"], "helper": "bob"}
-    )
-    helped = 10 if not saved else 3  # Bob falls just short in the first, where Ann can't make it
-    failed = rs.resolve(action, state, Script(4, own, helped, 2))
-    assert not failed.success and failed.details["test"]["d20"] == own
-    offered = {c.id: c.hint for c in rs.choices(action, failed, state)}
-    assert ("inspired" in offered) is saved
-    if saved:
-        done = rs.choose(action, failed, Pick("inspired"), state, Script(3))
-        after = _apply(state, done)["entities"]
-        assert done.success and (after["ann"]["inspired"], after["bob"]["inspired"]) == (0, 3)
-
-
 def test_a_round_condition_on_a_foe_that_went_first_lasts_its_next_turn(rs):
     state = _state(rs, rituals=["Drowning curse"])
     state["fight"] = {"first": "foes", "foes": ["rat"]}
@@ -354,9 +333,7 @@ def test_a_helpers_new_day_is_kept_and_a_solo_caster_is_a_pc(rs):
         helper="bob",
     )
     assert _apply(state, done)["entities"]["bob"]["casts"] == {"day": 0, "left": 3}
-    from aigm.rulesets.d20_dr.sheet import Changes
-
-    here, pcs = rs._magic_here({**state, "party": []}, "ann", Changes(state))
+    here, pcs = rs._magic_here({**state, "party": []}, "ann")
     assert pcs == ["ann"]
 
 
@@ -402,6 +379,6 @@ def test_harmful_magic_gives_an_untouched_npc_hp_first(rs):
     state = _state(rs, rituals=["Cold fire"])
     state["entities"]["gull"] = {"kind": "character", "name": "Gull"}
     state["scene"]["present"].append("gull")
-    done = _do(rs, state, "cast_ritual", Dice(1), ritual="Cold fire", targets=["gull"])
+    done = _do(rs, state, "cast_ritual", Dice(3), ritual="Cold fire", targets=["gull"])
     gull = _apply(state, done)["entities"]["gull"]
     assert done.success and gull["max_hp"] == 4 and gull["hp"] == 0  # rolled, then hit

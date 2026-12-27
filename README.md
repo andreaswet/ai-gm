@@ -1,8 +1,8 @@
 # ai-gm
 
-An AI game master for long-running solo campaigns: one shared engine, and standalone games built on it.
+A rules-agnostic AI game master for long-running solo campaigns.
 
-- **Each game is its own.** Its rules and world live in code under `src/aigm/rulesets/<id>/`. A game uses the engine; the engine never knows a game (D-383).
+- **Rulesets are plug-ins.** Game mechanics live in code under `src/aigm/rulesets/`; the engine core knows only the `Ruleset` interface.
 - **Persistent memory.** Every turn and entity is stored in SQLite and retrieved when relevant, so long campaigns stay coherent.
 - **Split model roles.** A strong model narrates; cheaper models parse intent and extract state changes. Any provider can fill any role.
 
@@ -69,5 +69,5 @@ Add `[pricing.intent]`, `[pricing.narrator]`, and `[pricing.extractor]` tables
 to that file, each with `input_per_million` and `output_per_million` set to
 the configured model's USD rates per million tokens. Anthropic roles cache their
 fixed prompt for an hour; set `cache_read_per_million` and
-`cache_write_per_million` (the one-hour rate) too so cached tokens are priced
-right (they default to the input rate). Five-minute writes are priced in code.
+`cache_write_per_million` too so cached tokens are priced right (they default
+to the input rate).

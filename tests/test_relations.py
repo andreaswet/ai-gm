@@ -143,9 +143,7 @@ ENTER = {
 HELP = {
     "deltas": [],
     "scene": {"came_along": []},
-    "acts": [
-        {"id": "brannoc", "kind": "real help", "witness": "seen", "what": "You fixed my bellows."}
-    ],
+    "acts": [{"id": "brannoc", "kind": "real help", "witness": "seen"}],
 }
 
 
@@ -172,10 +170,7 @@ def test_a_turn_changes_the_score_the_people_tab_shows_it_and_replay_matches(
     session.play_turn("I fix his bellows")
     assert session._state.entities["brannoc"].attrs[RELATIONSHIP]["score"] == 6
     (person,) = session.people()
-    # The score stays underneath; the player meets the deed (D-273).
-    assert person.name == "Brannoc"
-    assert [what for what, _ in person.remembers] == ["You fixed my bellows."]
-    assert person.remembers[0][1].startswith("The Forge")
+    assert (person.name, person.step, person.score) == ("Brannoc", "Neutral", 6)
     assert person.place == "The Forge"
     with MemoryStore(session.path) as store:
         event = list(store.iter_events())[-1]
@@ -189,13 +184,3 @@ def test_a_turn_changes_the_score_the_people_tab_shows_it_and_replay_matches(
             player_id=session._player_id,
         )
     assert result.state.entities["brannoc"].attrs == session._state.entities["brannoc"].attrs
-
-
-def test_the_rules_thresholds_sit_on_step_edges() -> None:
-    """D-219's lines match the steps the player sees."""
-    from aigm.core.standing import DISLIKES, LIKES
-    from aigm.core.standing import NEUTRAL as LOWEST_NEUTRAL
-
-    assert step(LIKES) == "Friendly" and step(LIKES - 1) == "Warm"
-    assert step(DISLIKES) == "Unfriendly" and step(DISLIKES + 1) == "Wary"
-    assert step(LOWEST_NEUTRAL) == "Neutral" and step(LOWEST_NEUTRAL - 1) == "Wary"

@@ -3,7 +3,7 @@
 The extractor names the kind of act and how the character knew of it; code turns that
 into a number from the constants below. A character's first meeting with the player sets
 where their score starts. At most one change per character per turn. The score shapes the
-story; it also gates joins and jobs and tilts social rolls (D-219).
+story only, never the dice.
 """
 
 from __future__ import annotations
@@ -12,22 +12,26 @@ from collections.abc import Collection, Mapping
 
 from aigm.core import GameState
 from aigm.core.names import entity_title
-from aigm.core.standing import (
-    FLAG,
-    HIGH,
-    LOW,
-    NEUTRAL,
-    RELATIONSHIP,
-    STANDING,
-    group_score,
-    holder,
-    nations,
-    step,
-)
-from aigm.core.state import IN_SIGHT_OF
 from aigm.pipeline.deaths import dead
-from aigm.pipeline.extraction import world_faction
-from aigm.ruleset import JSON, NationRules, StateDelta
+from aigm.pipeline.extraction import STANDING, world_faction
+from aigm.ruleset import JSON, StateDelta
+
+RELATIONSHIP = "relationship"
+"""A character's relationship with the player, kept by code: ``score``, recent ``lost``
+points, the ``last_help`` kind and whether a ``defining`` act was made."""
+LOW, HIGH = -100, 100
+STEPS = (
+    ("Hostile", -70),
+    ("Unfriendly", -40),
+    ("Wary", -20),
+    ("Neutral", 19),
+    ("Warm", 39),
+    ("Friendly", 69),
+    ("Close", HIGH),
+)
+"""Each step and the highest score in it (the first takes everything up to -70)."""
+NEUTRAL = -19
+"""The lowest Neutral score."""
 
 FIRST_MEETINGS = {"afraid": -35, "hostile": -55, "wary": -15, "curious": 0, "welcoming": 10}
 """Where a score starts, by how the character first meets the player (D-067)."""
@@ -44,9 +48,6 @@ ACTS = {
 """Points for each kind of act, seen with the character's own eyes. Harm is about double
 the same size of help."""
 HELP = ("small help", "real help")
-BIG = ("real help", "real harm", "lie or theft found out", "betrayal", "defining act")
-"""Acts that stay with someone as a memory of the deed itself (D-273)."""
-WHAT_WORDS = 15
 WITNESS = {"seen": 1.0, "their people": 0.5, "heard": 0.25}
 """How much of an act counts, by how the character knew of it."""
 DEPTH = {"Warm": 0.75, "Friendly": 0.5, "Close": 0.25}
@@ -66,14 +67,14 @@ ACTS_SCHEMA: JSON = {
             "id": {"type": "string"},
             "kind": {"enum": list(ACTS)},
             "witness": {"enum": list(WITNESS)},
-            "what": {
-                "type": "string",
-                "description": f"Only for {', '.join(BIG)}: the deed as they would say it to the "
-                f"player, at most {WHAT_WORDS} plain words, such as 'You left me in the water.'",
-            },
         },
     },
 }
+
+
+def step(score: int) -> str:
+    """The step a score falls in."""
+    return next(name for name, top in STEPS if score <= top)
 
 
 def relationship(state: GameState, eid: str) -> JSON | None:
@@ -121,13 +122,6 @@ def relation_deltas(
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
     """Code's relationship changes from the extractor's ``knows`` first meetings and its
     ``acts``, and the rejected entries with why (D-067)."""
-    return priced_acts(report, state, pcs)[:2]
-
-
-def priced_acts(
-    report: object, state: GameState, pcs: Collection[str]
-) -> tuple[list[StateDelta], list[tuple[object, str]], list[JSON]]:
-    """``relation_deltas``, and the acts that were accepted and changed a feeling (D-273)."""
     data = report if isinstance(report, dict) else {}
     rels: dict[str, JSON] = {}
     bad: list[tuple[object, str]] = []
@@ -154,7 +148,6 @@ def priced_acts(
         bad.append((acts, "acts must be a list"))
         acts = []
     moved: set[str] = set()
-    counted: list[JSON] = []
     for row in acts:
         eid = row.get("id") if isinstance(row, dict) else None
         kind = row.get("kind") if isinstance(row, dict) else None
@@ -172,12 +165,10 @@ def priced_acts(
         else:
             rel = rels.get(eid) or relationship(state, eid) or start("curious")
             assert rel is not None
-            points, rels[eid] = price(rel, kind, witness)
+            _, rels[eid] = price(rel, kind, witness)
             moved.add(eid)
-            if points:
-                counted.append(row)
     deltas = [StateDelta("set", eid, RELATIONSHIP, rel) for eid, rel in rels.items()]
-    return deltas, bad, counted
+    return deltas, bad
 
 
 def _group(state: GameState, eid: object) -> bool:
@@ -186,25 +177,15 @@ def _group(state: GameState, eid: object) -> bool:
 
 
 def group_deltas(
-    report: object,
-    state: GameState,
-    belonged: Mapping[str, list[str]] | None = None,
-    before: GameState | None = None,
+    report: object, state: GameState, belonged: Mapping[str, list[str]] | None = None
 ) -> list[StateDelta]:
     """Groups' standing with the player, from the same ``acts`` (D-080). An act on the
     group itself counts in full; an act on a member counts ``MEMBER_SHARE``. ``belonged``
     gives each group's members from before this turn's dead left. Each group changes once
-    a turn, by its first act, and not when the rules have moved it since ``before`` (D-256).
-    Bad rows are reported by ``relation_deltas``."""
+    a turn, by its first act. Bad rows are reported by ``relation_deltas``."""
     data = report if isinstance(report, dict) else {}
     acts = data.get("acts")
-    old = before.entities if before is not None else {}
-    groups = {
-        eid: e
-        for eid, e in sorted(state.entities.items())
-        if world_faction(e)
-        and (eid not in old or old[eid].attrs.get(STANDING) == e.attrs.get(STANDING))
-    }
+    groups = {eid: e for eid, e in sorted(state.entities.items()) if world_faction(e)}
     after: dict[str, JSON] = {}
     for row in acts if isinstance(acts, list) else []:
         eid = row.get("id") if isinstance(row, dict) else None
@@ -256,40 +237,4 @@ def groups_brief(state: GameState) -> str:
     return (
         "\nGroups here. A member acts on their own feelings, works toward what their group "
         "wants, and treats the player by its standing:\n" + "\n".join(lines)
-    )
-
-
-def nations_brief(state: GameState, ruleset: object = None) -> str:
-    """Narrator context: the nations that hold the place the player is at or fly their flag on
-    a ship here or in sight, and their standing with the player (D-256).
-    What that does is the ruleset's to say."""
-    entities = {eid: e.attrs for eid, e in state.entities.items()}
-    held = nations(entities)
-    chain = [place.id for place in state.place_chain(state.scene.location)]
-    port = holder(entities, chain[0]) if chain else None
-    near = [e for e in entities.values() if e.get(IN_SIGHT_OF) in chain]
-    ships = [e for e in (*(entities[p] for p in chain), *near) if FLAG in e]
-    lines = []
-    names = {nid: str(nation["name"]) for nid, nation in held.items()}
-    for nid, nation in held.items():
-        flying = [entity_title(e) or "a ship" for e in ships if e[FLAG] == nid]
-        if nid != port and not flying:
-            continue
-        line = f"- {nation['name']}, {step(group_score(nation))} toward the player"
-        if nid == port:
-            line += ", holds this place"
-        if flying:
-            line += f"; its flag flies on: {', '.join(flying)}"
-        if isinstance(ruleset, NationRules) and (means := ruleset.nation_means(nation, names)):
-            line += f" ({'; '.join(means)})"
-        if nation.get("goal"):
-            line += f"; wants: {nation['goal']}"
-        if nation.get("description"):
-            line += f": {nation['description']}"
-        lines.append(line)
-    if not lines:
-        return ""
-    return (
-        "\nNations here. Their officials, soldiers and ships treat the player by this standing, "
-        "which code keeps:\n" + "\n".join(lines)
     )

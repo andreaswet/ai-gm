@@ -20,14 +20,12 @@ from aigm.core import Event, GameState
 from aigm.core.names import entity_name, entity_title
 from aigm.pipeline.appointments import APPOINTMENT_SCHEMAS
 from aigm.pipeline.beliefs import LIED_TO_SCHEMA, belief_lines
-from aigm.pipeline.companions import ID_ROWS, JOINS_SCHEMA, away_lines, companion_line, stay_line
+from aigm.pipeline.companions import ID_ROWS, JOINS_SCHEMA, away_lines, companion_line
 from aigm.pipeline.crimes import COMMON, CRIME_SCHEMAS, common_in, crime_lines
 from aigm.pipeline.deaths import DEATHS_SCHEMA
-from aigm.pipeline.deeds import memory_lines
 from aigm.pipeline.extraction import EXTRACTOR_SCHEMA, LAST_PLACE
 from aigm.pipeline.items import ITEMS_SCHEMA
 from aigm.pipeline.jobs import JOB_SCHEMAS
-from aigm.pipeline.moments import shared_lines
 from aigm.pipeline.people import PUBLIC, SHEET, STEP, WRITTEN
 from aigm.pipeline.promises import PROMISE_SCHEMAS, promise_lines
 from aigm.pipeline.relations import ACTS_SCHEMA, FIRST_MEETINGS, relationship, step
@@ -50,14 +48,13 @@ KNOWN_BY = "known_by"
 
 MINDS_SCHEMA: JSON = {
     "type": "array",
-    "description": "One state of mind for each person listed under People here, by their ID. "
-    "Nobody else gets one, such as a villager or a foe without a name.",
+    "description": "One state of mind for each named non-player character present.",
     "items": {
         "type": "object",
         "required": ["id", "mind", "stance"],
         "properties": {
             "id": {"type": "string"},
-            "mind": {"type": "string", "description": f"At most {MIND_LIMIT} words."},
+            "mind": {"type": "string"},
             "stance": {"enum": list(STANCES)},
         },
     },
@@ -233,11 +230,7 @@ def people_brief(
         lines.append(f"  - knows the player: {knows_player(state, eid)}")
         if (rel := relationship(state, eid)) is not None:
             lines.append(f"  - feels toward the player: {step(rel['score'])}")
-        lines += [f"  - {line}" for line in memory_lines(state, eid)]
-        lines += [f"  - {line}" for line in shared_lines(state, eid)]
         if (line := companion_line(state, eid)) is not None:
-            lines.append(f"  - {line}")
-        if (line := stay_line(state, eid)) is not None:
             lines.append(f"  - {line}")
         sheet = attrs.get(SHEET)
         if sheets and isinstance(sheet, dict):

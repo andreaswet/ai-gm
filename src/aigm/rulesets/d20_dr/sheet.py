@@ -6,22 +6,16 @@ resolution changes and the deltas it makes, so each rule stays a small pure step
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-
-from aigm.core.acts import Watch
 from aigm.core.names import entity_title
 from aigm.dice import Dice
 from aigm.ruleset import JSON, StateDelta
 from aigm.rulesets.d20_dr import effects, features
 from aigm.rulesets.d20_dr.pack import ABILITIES, BrokenRow, RulesPack
-from aigm.rulesets.d20_dr.rolls import Roll, roll, roll_of
+from aigm.rulesets.d20_dr.rolls import Roll, roll_of
 
 ROUND = 1
 MINUTE = 10
 HOUR = 600
-WATCH = 4 * HOUR
-WALK_MILES = 2
-"""Miles an hour on foot, over rough ground."""
 DAY = 14_400
 """Clock units in rounds of six seconds."""
 
@@ -33,8 +27,6 @@ class Changes:
         self._entities: dict[str, JSON] = state["entities"]
         self.clock: int = int(state.get("clock", 0))
         self._copies: dict[str, JSON] = {}
-        self.present: tuple[str, ...] = tuple((state.get("scene") or {}).get("present") or ())
-        self.party: tuple[str, ...] = tuple(state.get("party") or ())
         self.deltas: list[StateDelta] = []
         self.notes: list[str] = []
         """Facts for the narrator, in order, such as the 0-HP roll's result."""
@@ -43,20 +35,9 @@ class Changes:
         to them lasts one round more, so it still costs them a turn."""
         self.cards: list[JSON] = []
         """Rolls made on the way, such as a test as a fight starts, for the dice panel."""
-        self.struck_back: dict[str, str] = {}
-        """Foes hurt by the one they attacked, and by whom."""
-        self.foes: list[str] = []
-        """The foes still up in the fight going on, for magic that reaches them all."""
-        self.blows: list[tuple[str, str, bool]] = []
-        """Allies' attacks at the end of a round and free attacks in defence: who struck, at
-        whom, and whether it was a shot."""
-        self.tries: list[tuple[str, str, bool]] = []
-        """Attacks by foes with more than one: the foe, the attack and whether it did anything."""
-        self.watch: Watch | None = None
-        """What happens on the fight's board, act by act (D-254)."""
 
     def __contains__(self, entity_id: str) -> bool:
-        return self.taken(entity_id)
+        return entity_id in self._entities
 
     def __getitem__(self, entity_id: str) -> JSON:
         if entity_id not in self._copies:
@@ -73,8 +54,7 @@ class Changes:
         return entity_id in self._entities or entity_id in self._copies
 
     def ids(self) -> list[str]:
-        made = {e: v for e, v in self._copies.items() if e not in self._entities}
-        return [e for e, v in {**self._entities, **made}.items() if isinstance(v, dict)]
+        return [eid for eid, value in self._entities.items() if isinstance(value, dict)]
 
     def name(self, entity_id: str) -> str:
         return entity_title(self[entity_id]) or entity_id
@@ -87,6 +67,12 @@ class Changes:
         if rounds > 0:
             self.clock += rounds
             self.deltas.append(StateDelta("add", "@clock", "", rounds))
+
+
+def roll(dice: Dice, spec: Roll, label: str) -> int:
+    if not spec.count:
+        return spec.bonus
+    return sum(dice.roll(spec.count, spec.sides, label=label)) + spec.bonus
 
 
 def ability(char: JSON, name: str, clock: int) -> int:
@@ -144,32 +130,6 @@ def bleeding_dr(char: JSON, clock: int) -> int:
     return value if type(value) is int else 0
 
 
-def is_night(clock: int) -> bool:
-    """A day starts at dawn, and its second half is dark (D-335)."""
-    return clock % DAY >= DAY // 2
-
-
-def dies_at(char: JSON) -> int | None:
-    """When someone bleeding out dies, if no one stops it."""
-    bleeding = char.get("bleeding") if isinstance(char, dict) and not is_dead(char) else None
-    due = bleeding.get("dies_at") if isinstance(bleeding, dict) else None
-    return due if type(due) is int else None
-
-
-def bleed_out(changes: Changes, who: Iterable[str] | None = None) -> None:
-    """Those whose bleeding time has run out die, before anything else happens."""
-    for eid in changes.ids() if who is None else who:
-        due = dies_at(changes[eid])
-        if due is not None and changes.clock >= due:
-            kill(changes, eid)
-            changes.set(eid, "bleeding", None)
-            changes.notes.append(f"{changes.name(eid)} bleeds to death.")
-
-
-MENDED = "_mended"
-"""On anyone hurt but a hero: the day of the wound, then of the last dawn they healed at (D-343)."""
-
-
 def take_damage(
     changes: Changes,
     eid: str,
@@ -210,8 +170,6 @@ def take_damage(
         kill(changes, eid)
         changes.notes.append(f"{name} is dead.")
         return
-    if not pc and (char.get(MENDED) is None or current == max_hp(char)):
-        changes.set(eid, MENDED, changes.clock // DAY)
     changes.set(eid, "hp", left)
     if left == 0 and pc:
         broken(changes, eid, dice, pack)
@@ -262,26 +220,6 @@ def kill(changes: Changes, eid: str) -> None:
     changes.set(eid, "died_at", changes.clock)
     if changes[eid].get("returns_at") is not None:
         changes.set(eid, "returns_at", None)
-
-
-HURTS: JSON = {
-    "bleeding": None,
-    "broken_weapons": None,
-    "captive": None,
-    "conditions": None,
-    "died_at": None,
-    "effects": None,
-    "fled": False,
-    "injuries": None,
-    "morale_tested": False,
-    "out_until": 0,
-    "reloading": None,
-    "returns_at": None,
-    "surrendered": False,
-    "temp_hp": None,
-}
-"""What a fight leaves on someone, with what it is again once a curse puts them back on
-their feet (D-336)."""
 
 
 def _rises(changes: Changes, eid: str, dice: Dice) -> bool:
@@ -399,40 +337,24 @@ def carried_key(char: JSON, names: tuple[str, ...]) -> str | None:
     return None
 
 
-def use_item(changes: Changes, eid: str, item: str, times: int = 1) -> None:
-    """One of a carried item is used up, or ``times`` of it."""
-    count = carries(changes[eid], item)
-    if count > 0:
-        set_item(changes, eid, item, max(0, count - times))
-
-
-def set_item(changes: Changes, eid: str, item: str, count: int) -> None:
-    """How many of ``item`` they carry from now on."""
+def use_item(changes: Changes, eid: str, item: str) -> None:
+    """One of a carried item is used up."""
     item = carried_key(changes[eid], (item,)) or item
     held = dict(changes[eid].get("items") or {})
-    if count:
-        held[item] = count
-    else:
-        held.pop(item, None)
-    changes[eid]["items"] = held
-    if "." in item:  # a name with a point in it is no path, so the whole map is set
-        changes.deltas.append(StateDelta("set", eid, "items", held))
-    elif item in held:
-        changes.deltas.append(StateDelta("set", eid, f"items.{item}", held[item]))
-    else:
+    count = held.get(item, 0)
+    if type(count) is not int or count <= 0:
+        return
+    if count == 1:
+        del held[item]
+        changes[eid]["items"] = held
         changes.deltas.append(StateDelta("remove", eid, f"items.{item}"))
+    else:
+        held[item] = count - 1
+        changes.deltas.append(StateDelta("set", eid, f"items.{item}", count - 1))
+        changes[eid]["items"] = held
 
 
 def carries(char: JSON, item: str) -> int:
     """How many of ``item`` the character carries, matched without case."""
     key = carried_key(char, (item,))
     return char["items"][key] if key is not None else 0
-
-
-INSPIRED = "inspired"
-"""What a leader's words are worth to them: a number for one roll of this fight (D-366)."""
-
-
-def inspired(char: JSON) -> int:
-    value = char.get(INSPIRED)
-    return value if type(value) is int else 0

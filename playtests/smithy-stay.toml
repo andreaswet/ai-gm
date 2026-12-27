@@ -5,35 +5,35 @@ seed = 13
 
 [[turns]]
 say = "I walk into the village smithy and greet the smith at the forge."
-within = "smithy"
+location = "smithy"
 present = ["smith"]
 
 [[turns]]
 say = "I ask the smith her name."
-within = "smithy"
+location = "smithy"
 named = ["smith"]
 
 [[turns]]
 say = "I ask what she calls her smithy."
-within = "smithy"
+location = "smithy"
 named = ["smithy"]
 
 [[turns]]
 say = "What kind of work keeps you busiest this time of year?"
-within = "smithy"
+location = "smithy"
 present = ["smith"]
 
 [[turns]]
 say = "I look around from where I stand to see what she has for sale."
-within = "smithy"
+location = "smithy"
 present = ["smith"]
 
 [[turns]]
 say = "I ask the price of an everyday kitchen knife."
-within = "smithy"
+location = "smithy"
 present = ["smith"]
 
 [[turns]]
 say = "I ask if she'd take a little less for the knife if I collect it here another day."
-within = "smithy"
+location = "smithy"
 present = ["smith"]

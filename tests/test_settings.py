@@ -176,7 +176,7 @@ def test_campaign_copies_places_and_resumes_with_the_same_setting(
     assert scene.turn == 0
     assert scene.location is not None and scene.location.id == "alderbank"
     assert [place.id for place in scene.place_chain] == ["alderbank", "mereward"]
-    assert len(scene.entities) == 8  # four places, the player and the pack's people (#231)
+    assert len(scene.entities) == 6  # four places, the player and the ferryman (#231)
     with MemoryStore(path) as store:
         assert store.campaign_setting_id() == pack.name
         _, _, _, state = store.load_campaign()
@@ -306,41 +306,6 @@ def test_running_campaign_gains_new_pack_places_on_load(pack: Path, tmp_path: Pa
         assert state.entities["alderbank"].attrs["name"] == "Alderbank"  # left as it was
     reopened = CampaignSession.open(path, providers_factory=fake_providers, data_dir=tmp_path)
     assert [p.id for p in reopened.scene_snapshot().place_chain] == ["saltgate", "saltmarch"]
-
-
-def test_a_person_may_name_the_foe_sheet_they_fight_with(pack: Path) -> None:
-    manifest = pack / "setting.toml"
-    person = '\n[[people]]\nid = "brin"\nname = "Brin"\nhome = "alderbank"\nfights_as = '
-    text = manifest.read_text()
-    manifest.write_text(text + person + '"reeve"\n')
-    assert load_setting_pack(pack).people[-1].attrs["fights_as"] == "reeve"
-    manifest.write_text(text + person + "3\n")
-    with pytest.raises(SettingPackError, match="fights_as"):
-        load_setting_pack(pack)
-
-
-def test_a_person_may_be_a_captain(pack: Path) -> None:
-    manifest = pack / "setting.toml"
-    text = manifest.read_text() + '\n[[people]]\nid = "brin"\nname = "Brin"\n'
-    text += 'home = "alderbank"\n[people.captain]\ntemper = "bold"\nvision = "a free port"\n'
-    manifest.write_text(text + 'ambition = "free"\n')
-    assert load_setting_pack(pack).people[-1].attrs["captain"]["ship"] == 1
-    manifest.write_text(text + 'ambition = "tea"\n')
-    with pytest.raises(SettingPackError, match="ambition"):
-        load_setting_pack(pack)
-
-
-def test_a_place_may_have_works(pack: Path) -> None:
-    manifest = pack / "setting.toml"
-    text = manifest.read_text() + '\n[[places]]\nid = "cove"\nname = "Cove"\nscale = "location"\n'
-    text += 'description = "Mud."\n[[places.works]]\nid = "quay"\nname = "a quay"\nsuits = []\n'
-    text += 'done = "Stone."\nnews = "a quay"\n'
-    manifest.write_text(text + "price = 500\n")
-    (cove,) = [p for p in load_setting_pack(pack).places if p.id == "cove"]
-    assert cove.attrs["works"][0]["price"] == 500
-    manifest.write_text(text + "price = 0\n")
-    with pytest.raises(SettingPackError, match="price"):
-        load_setting_pack(pack)
 
 
 def test_a_grown_pack_skips_places_under_a_made_up_place_with_the_same_id() -> None:

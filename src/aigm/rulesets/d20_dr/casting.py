@@ -13,17 +13,16 @@ caster. Kept on the sheet: ``rituals`` (known), ``casts`` (``day`` and ``left``)
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from aigm.core.delta import SCENE_TARGET
-from aigm.core.state import LAST_PLACE
 from aigm.dice import Dice
 from aigm.ruleset import JSON, IntentError, StateDelta
-from aigm.rulesets.d20_dr import defeat, effects, features, fight, rites, sheet
+from aigm.rulesets.d20_dr import effects, features, fight, sheet
 from aigm.rulesets.d20_dr.magic import UNITS, Effect, Magic
 from aigm.rulesets.d20_dr.pack import RulesPack
-from aigm.rulesets.d20_dr.pets import free_id
 from aigm.rulesets.d20_dr.rolls import Roll
 from aigm.rulesets.d20_dr.sheet import DAY, HOUR, MINUTE, ROUND, Changes
 
@@ -46,7 +45,6 @@ SHEET_KEYS = (
     "_prayed",
     SPELL_RANKS,
     "_spelled",
-    "_lingers",
     SUMMONED,
     "_powers",
     "_fed",
@@ -77,89 +75,24 @@ def _dawn(clock: int) -> int:
     return (clock // DAY + 1) * DAY
 
 
-def named(params: JSON) -> list:
-    """Whom an action names, as ``targets`` or as one ``target``."""
-    raw = params.get("targets")
-    if raw is None and isinstance(params.get("target"), str):
-        return [params["target"]]
-    return raw if isinstance(raw, list) else []
-
-
 def _targets(
     effect: Effect, caster: str, params: JSON, changes: Changes, here: set[str]
 ) -> list[str]:
     if not effect.needs_targets:
         return [caster]
-    if effect.target == "foes":
-        if not changes.foes:
-            raise IntentError(f"{effect.name} is for a fight, and there are no foes here")
-        return _suited(effect, changes, changes.foes)
-    if effect.target == "random":  # who it is gets rolled when it works
-        others = [e for e in sorted(here - {caster}) if _creature(changes[e])]
-        if not others:
-            raise IntentError(f"there is no one else here for {effect.name}")
-        return _suited(effect, changes, others)
-    raw = named(params)
-    if effect.met:
-        if not raw or any(t not in here and not _met(changes, t) for t in raw):
-            raise IntentError("name someone the party has met (targets)")
-    elif not raw or any(t not in here for t in raw):
+    raw = params.get("targets")
+    if raw is None and isinstance(params.get("target"), str):
+        raw = [params["target"]]
+    if not isinstance(raw, list) or not raw or any(t not in here for t in raw):
         raise IntentError("name the target(s) here (targets)")
     if len(set(raw)) != len(raw):
         raise IntentError("name each target once")
     if effect.target == "one" and len(raw) != 1:
         raise IntentError(f"{effect.name} has one target")
-    if effect.most and len(raw) > effect.most:
-        raise IntentError(f"{effect.name} reaches {effect.most} at most")
-    if effect.effect == "sway" and any(t in (caster, *changes.party) for t in raw):
-        raise IntentError(f"{effect.name} is for someone the player doesn't play")
-    for target in raw:
-        if why := _unsuited(effect, changes, str(target)):
-            raise IntentError(why)
     return [str(t) for t in raw]
 
 
-def _met(changes: Changes, target: object) -> bool:
-    """Code keeps a last known place for everyone who has been in a scene with the party."""
-    return isinstance(target, str) and target in changes and bool(changes[target].get(LAST_PLACE))
-
-
-def _creature(char: JSON) -> bool:
-    return char.get("kind") == "character" and not sheet.is_dead(char)
-
-
-def _suited(effect: Effect, changes: Changes, targets: list[str]) -> list[str]:
-    """Those of a group the effect can work on. Refused, before anything is spent, when
-    there is nobody among them."""
-    why = {t: _unsuited(effect, changes, t) for t in targets}
-    fit = [t for t in targets if not why[t]]
-    if not fit:
-        raise IntentError(why[targets[0]])
-    return fit
-
-
-def _unsuited(effect: Effect, changes: Changes, target: str) -> str:
-    """Why the effect can't work on them, or an empty text."""
-    char, name = changes[target], changes.name(target)
-    if effect.living and (defeat.undead(char) or not _creature(char)):
-        return f"{effect.name} works only on the living, and {name} isn't"
-    if effect.effect != "revive" or not sheet.is_dead(char):
-        return ""
-    died = char.get("died_at")
-    if effect.within and type(died) is int and changes.clock - died > effect.within:
-        return f"{name} died too long ago for {effect.name}"
-    if any(_walks(changes[e]) for e in changes.ids() if changes[e].get(RISEN_FROM) == target):
-        return f"{name}'s body got up and walks"
-    return ""
-
-
-def _walks(risen: JSON) -> bool:
-    return not sheet.is_dead(risen) and (sheet.hp(risen) or 0) > 0
-
-
-RISEN_FROM = "risen_from"
-"""On a foe that got up: whose body it was (as under a curse, D-336)."""
-ON_TARGET = ("harm", "heal", "condition", "lift", "revive", "temp_hp", "boost", "sway")
+ON_TARGET = ("harm", "heal", "condition", "lift", "revive", "temp_hp", "boost")
 
 
 def apply(
@@ -171,36 +104,19 @@ def apply(
     dice: Dice,
     party: list[str],
     ritual: str = "",
-    wind: object = None,
 ) -> None:
-    """Work one relic, ritual or mishap's effect. ``wind`` is what the caster asks of it."""
+    """Work one relic, ritual or mishap's effect."""
     notes, clock = changes.notes, changes.clock
-    kind = effect.effect
-    # How long a love lasts is rolled only for someone who falls in love.
-    rolls = kind != "sway" or any(rites.smitten(pack, changes, t) for t in targets)
-    amount = sheet.roll(dice, effect.roll, effect.name) if effect.roll and rolls else 0
+    amount = sheet.roll(dice, effect.roll, effect.name) if effect.roll is not None else 0
     if effect.spirit:
         amount += sheet.ability(changes[caster], "spirit", clock)
     amount = max(0, amount)
     if effect.text:
         notes.append(f"{effect.name}: {effect.text}")
-    if effect.count is not None and len(targets) > 1:
-        most = sheet.roll(dice, effect.count, f"{effect.name}: how many")
-        if effect.count_spirit:
-            most += sheet.ability(changes[caster], "spirit", clock)
-        spared = [changes.name(t) for t in targets[max(1, most) :]]
-        targets = targets[: max(1, most)]
-        if spared:
-            rest = " and ".join([", ".join(spared[:-1]), spared[-1]] if spared[1:] else spared)
-            notes.append(f"It reaches {len(targets)} and spares {rest}.")
-    if effect.target == "random" and len(targets) > 1:
-        (pick,) = dice.roll(1, len(targets), label=f"{effect.name}: who")
-        targets = [targets[pick - 1]]
+    kind = effect.effect
     if kind == "note":
         if effect.roll is not None:
-            lasts = not effect.name.startswith("Mishap ")  # a mishap's roll may count anything
-            time = _time(amount, effect.unit)
-            notes.append(f"It lasts {time}." if lasts else f"({amount} {effect.unit})")
+            notes.append(f"({amount} {effect.unit})")
         return
     if kind == "self_harm":
         spec = effect.roll
@@ -222,67 +138,39 @@ def apply(
         notes.append(f"{changes.name(caster)}'s {effect.ability} rises from {now}.")
     elif kind == "summon":
         _summon(effect, pack, changes, caster, max(1, amount) if effect.roll else 1, dice)
-    elif kind == "weather":
-        until = _until(changes, caster, amount, effect.unit)
-        notes.append(
-            f"The weather obeys {changes.name(caster)} for {_time(max(1, amount), effect.unit)}."
-        )
-        rites.command_wind(effect, changes, caster, until, wind)
-    elif kind == "call":
-        rites.call(effect, pack, changes, caster)
-    elif kind == "supply":
-        (body,) = targets
-        changes.set(body, BUTCHERED, True)
-        sheet.set_item(
-            changes, caster, effect.item, sheet.carries(changes[caster], effect.item) + amount
-        )
-        notes.append(f"{changes.name(caster)} gets {amount} {effect.item}.")
-    given: dict[str, list[str]] = {}
     for eid in targets if kind in ON_TARGET else ():
-        got = _on_target(effect, pack, changes, eid, amount, dice, party)
-        if got:
-            given.setdefault(got, []).append(changes.name(eid))
-    for condition, names in given.items():  # said once for all who got it
-        many = len(names) > 1
-        who = f"{', '.join(names[:-1])} and {names[-1]}" if many else names[0]
-        if effect.target == "foes" and len(names) > 2:
-            who = f"All {len(names)} foes"
-        time = f" for {_time(amount, effect.unit)}" if effect.roll is not None else ""
-        does = pack.gear.conditions[condition].does
-        does = f": {does}" if does else ""
-        notes.append(f"{who} {'are' if many else 'is'} {condition}{time}{does}.")
+        _on_target(effect, pack, changes, eid, amount, dice, party)
 
 
 def _summon(
     effect: Effect, pack: RulesPack, changes: Changes, caster: str, count: int, dice: Dice
 ) -> None:
-    """``count`` creatures of the effect's foe kind, at the caster's side until dawn or
-    sunset."""
-    until = _dawn(changes.clock)
-    if effect.dusk:
-        until = _dawn(changes.clock - DAY // 2) + DAY // 2
+    """``count`` creatures of the effect's foe kind, at the caster's side until dawn."""
     kind = pack.gear.foes[effect.foe]
+    slug = re.sub(r"[^a-z0-9_-]+", "-", effect.foe.lower()).strip("-_")[:50] or "helper"
     made = []
     for _ in range(count):
-        eid = free_id(changes, effect.foe)
-        name = f"{kind.kind.replace('-', ' ').capitalize()} {eid.rsplit('-', 1)[1]}"
+        n = 1
+        while changes.taken(f"{slug}-{n}"):
+            n += 1
+        eid, name = f"{slug}-{n}", f"{kind.kind.replace('-', ' ').capitalize()} {n}"
         changes.create(eid, {"kind": "character", "name": name, "companion": True})
         hp = max(1, sheet.roll(dice, kind.hp, f"{name} HP"))
         for key, value in fight.foe_values(kind, hp).items():
             changes.set(eid, key, value)
-        changes.set(eid, SUMMONED, {"by": caster, "until": until})
+        changes.set(eid, SUMMONED, {"by": caster, "until": _dawn(changes.clock)})
         changes.deltas.append(StateDelta("add", SCENE_TARGET, "present", eid))
         made.append(name)
     changes.notes.append(
         f"{', '.join(made)} {'comes' if count == 1 else 'come'} to "
-        f"{changes.name(caster)}'s side until {'sunset' if effect.dusk else 'dawn'}."
+        f"{changes.name(caster)}'s side until dawn."
     )
 
 
 def dismiss(changes: Changes, party: list[str], present: list[str]) -> None:
     """Summoned creatures whose time is up leave the scene; one the player took over
     after the party fell stays as the new party."""
-    gone, when = [], "dawn"
+    gone = []
     for eid in changes.ids():
         record = changes[eid].get(SUMMONED)
         if not isinstance(record, dict) or type(record.get("until")) is not int:
@@ -298,33 +186,9 @@ def dismiss(changes: Changes, party: list[str], present: list[str]) -> None:
         changes.deltas.append(StateDelta("remove", SCENE_TARGET, "present", eid))
         if not sheet.is_dead(changes[eid]):
             gone.append(changes.name(eid))
-            when = "sunset" if record["until"] % DAY else when
     if gone:
         verb = "is" if len(gone) == 1 else "are"
-        changes.notes.append(f"{', '.join(gone)} {verb} gone with the {when}.")
-
-
-def _rise(effect: Effect, pack: RulesPack, changes: Changes, body: str, dice: Dice) -> None:
-    """The dead get up as a foe; one who is no hero leaves no body behind (D-368)."""
-    kind, name = pack.gear.foes[effect.rises_as], changes.name(body)
-    up = f"The risen {name.removeprefix('The ').removeprefix('the ')}"
-    eid = free_id(changes, up)
-    changes.create(eid, {"kind": "character", "name": up, RISEN_FROM: body})
-    hp = max(1, sheet.roll(dice, kind.hp, f"{up} HP"))
-    for key, value in fight.foe_values(kind, hp).items():
-        changes.set(eid, key, value)
-    if changes[body].get("companion") or changes[body].get("foe_kind"):
-        changes.deltas.append(StateDelta("remove", SCENE_TARGET, "present", body))
-    changes.deltas.append(StateDelta("add", SCENE_TARGET, "present", eid))
-    changes.notes.append(f"{name} gets up as a foe and attacks.")
-
-
-def _time(amount: int, unit: str) -> str:
-    if unit == "ten minutes":
-        amount, unit = (amount // 6, "hours") if amount % 6 == 0 else (amount * 10, "minutes")
-    if unit == "rounds" and amount == MINUTE:
-        return "1 minute"
-    return f"{amount} {unit}" if amount > 1 else f"1 {unit.removesuffix('s')}"
+        changes.notes.append(f"{', '.join(gone)} {verb} gone with the dawn.")
 
 
 def _until(changes: Changes, eid: str, amount: int, unit: str) -> int:
@@ -342,11 +206,8 @@ def _on_target(
     amount: int,
     dice: Dice,
     party: list[str],
-) -> str:
-    """Work the effect on one target. Returns the condition it gave them, if any."""
+) -> None:
     notes, name = changes.notes, changes.name(eid)
-    if effect.foe_condition and eid in changes.foes:
-        effect = replace(effect, condition=effect.foe_condition)
     if effect.save and effect.effect in ("harm", "condition"):
         mod = (
             sheet.ability(changes[eid], effect.save_ability, changes.clock)
@@ -358,8 +219,8 @@ def _on_target(
             dr = fight.dr_for(pack, changes[eid], effect.save_ability, dr, changes.clock, [])
         (d20,) = dice.roll(1, 20, label=f"{name} resists {effect.name}")
         if d20 + mod >= dr:
-            notes.append(f"{name} resists ({d20 + mod} against DR {dr}).")
-            return ""
+            notes.append(f"{name} resists ({d20 + mod} vs DR {dr}).")
+            return
     if effect.effect == "harm":
         notes.append(f"{name} loses {amount} HP.")
         # The dice are rolled again to reform; a Spirit bonus is not part of them.
@@ -368,25 +229,14 @@ def _on_target(
         gained = sheet.heal(changes, eid, amount)
         notes.append(f"{name} regains {gained} HP.")
     elif effect.effect == "condition":
-        if features.immune(pack.features, changes[eid], effect.condition):
-            notes.append(f"{name} can't be {effect.condition}.")
-            return ""
         if effect.roll is None:
             fight.give_condition(changes, eid, effect.condition, None, dice)
-            notes.pop()
-            return effect.condition
+            return
         timed = dict(changes[eid].get("effects") or {})
         until = _until(changes, eid, amount, effect.unit)
         timed[effect.condition] = max(until, int(timed.get(effect.condition, 0)))
         changes.set(eid, "effects", timed)
-        return effect.condition
-    elif effect.effect == "sway":
-        got = rites.sway(effect, pack, changes, eid, dice)
-        if got:
-            timed = {**(changes[eid].get("effects") or {})}
-            timed[got] = _until(changes, eid, amount, effect.unit)
-            changes.set(eid, "effects", timed)
-        return got
+        notes.append(f"{name} is {effect.condition} for {max(1, amount)} {effect.unit}.")
     elif effect.effect == "lift":
         held = effects.active(changes[eid], changes.clock)
         if effect.condition in held:
@@ -407,20 +257,18 @@ def _on_target(
         names = ", ".join(named[:-1]) + " and " + named[-1] if len(named) > 1 else named[0]
         verb = "are" if len(named) > 1 else "is"
         notes.append(
-            f"{name}'s {names} {verb} {effect.amount:+d} for {_time(amount, effect.unit)}."
+            f"{name}'s {names} {verb} {effect.amount:+d} for {max(1, amount)} {effect.unit}."
         )
     elif effect.effect == "revive":
         if not sheet.is_dead(changes[eid]):
             notes.append(f"{name} isn't dead.")
-            return ""
-        back = max(1, sheet.max_hp(changes[eid]) or 1) if effect.whole else 1
+            return
         changes.set(eid, "dead", False)
-        changes.set(eid, "hp", back)
+        changes.set(eid, "hp", 1)
         changes.set(eid, "bleeding", None)
         if changes[eid].get("returns_at") is not None:  # a waiting relic return is spent
             changes.set(eid, "returns_at", None)
-        notes.append(f"{name} comes back with {back} HP.")
-    return ""
+        notes.append(f"{name} comes back with 1 HP.")
 
 
 def learn(pack: RulesPack, changes: Changes, eid: str, asked: object) -> str:
@@ -580,11 +428,8 @@ def cast(
     rows: list[list[str]] = []
     strike = fight.test(pack, changes, eid, "spirit", dr, dice, rows, over)
     if helper is not None and not strike.hit:  # the other caster's test can carry it
-        # What a leader's words or a prayer add is for the caster's own roll.
-        alone = replace(over, inspired=False, helped=()) if over is not None else None
-        second = fight.test(pack, changes, helper, "spirit", dr, dice, rows, alone)
-        if second.hit:  # their cast is spent; a failure locks the ritual for them too
-            strike = second
+        strike = fight.test(pack, changes, helper, "spirit", dr, dice, rows, over)
+        if strike.hit:  # their cast is spent; a failure locks the ritual for them too
             changes.set(helper, "casts", {**theirs, "left": int(theirs["left"]) - 1})
         else:
             changes.set(helper, "casts", theirs)
@@ -596,16 +441,11 @@ def cast(
         changes.notes.append(f"A natural {strike.d20}: the GM decides what more comes of it.")
     if strike.hit:
         changes.set(eid, "casts", {**casts, "left": int(casts["left"]) - 1})
-        wind = params.get("wind")
-        apply(ritual, pack, changes, eid, targets, dice, party, ritual=name, wind=wind)
+        apply(ritual, pack, changes, eid, targets, dice, party, ritual=name)
         return True, strike
     changes.set(eid, "casts", casts)
     changes.set(eid, "rituals_locked", {**(char.get("rituals_locked") or {}), name: dawn})
-    if ritual.rebound:
-        changes.notes.append(f"It turns on {who}.")
-        apply(ritual, pack, changes, eid, [eid], dice, party, ritual=name)
-    else:
-        mishap(magic, pack, changes, eid, dice, party, name)
+    mishap(magic, pack, changes, eid, dice, party, name)
     return False, strike
 
 
@@ -630,8 +470,7 @@ def _gifted(
     changes.acted.add(eid)
     changes.set(eid, GIFT, None)
     changes.notes.append(f"{name}: the spirits cast it through {changes.name(eid)}, then leave.")
-    wind = params.get("wind")
-    apply(ritual, pack, changes, eid, targets, dice, party, ritual=name, wind=wind)
+    apply(ritual, pack, changes, eid, targets, dice, party, ritual=name)
     return True
 
 
@@ -686,41 +525,8 @@ def pray(
         known = ", ".join(char.get("prayers") or ()) or "none"
         raise IntentError(f"{who} knows these prayers: {known}")
     prayer = magic.prayers[name]
-    if prayer.effect == "aid":
-        raise IntentError(f"{name} is said after a roll")
     use = (prayer, PRAYERS, magic.prayer_uses)
     return _daily(pack, changes, eid, name, use, params, dice, here, party, over)
-
-
-def _today_left(char: JSON, daily: Daily, clock: int) -> int | None:
-    """The uses left of the day's, or ``None`` when they aren't rolled yet."""
-    uses = char.get(daily.key)
-    if not isinstance(uses, dict) or uses.get("day") != (clock - daily.offset) // DAY:
-        return None
-    return max(0, int(uses.get("left", 0)))
-
-
-def prayers_left(char: JSON, clock: int) -> int | None:
-    return _today_left(char, PRAYERS, clock)
-
-
-def spend_prayer(pack: RulesPack, changes: Changes, eid: str, dice: Dice) -> bool:
-    """One of the day's prayers goes; false when there is none."""
-    return _spend(changes, eid, PRAYERS, _magic(pack).prayer_uses, dice)
-
-
-def _spend(changes: Changes, eid: str, daily: Daily, roll: Roll, dice: Dice) -> bool:
-    char, who, clock = changes[eid], changes.name(eid), changes.clock
-    left = _today_left(char, daily, clock)
-    if left is None:  # rolled at the first use of the day
-        spirit = sheet.ability(char, "spirit", clock)
-        left = max(0, sheet.roll(dice, roll, f"{who}'s {daily.label}") + spirit)
-        times = "once" if left == 1 else f"{left} times"
-        can = f"can {daily.can} {times}" if left else f"can't {daily.can}"
-        changes.notes.append(f"{who} {can} {daily.when}.")
-    day = (clock - daily.offset) // DAY
-    changes.set(eid, daily.key, {"day": day, "left": max(0, left - 1)})
-    return left > 0
 
 
 def cast_spell(
@@ -762,44 +568,20 @@ def _daily(
     effect, daily, roll = use
     char, who, clock = changes[eid], changes.name(eid), changes.clock
     targets = _targets(effect, eid, params, changes, here)
-    waits = dict(char.get(LINGERS) or {})
-    until = waits.get(name)
-    if type(until) is int and clock < until:  # still there from an earlier try
-        return _try(pack, changes, eid, name, effect, targets, dice, party, over, waits)
-    if not _spend(changes, eid, daily, roll, dice):
+    day = (clock - daily.offset) // DAY
+    uses = dict(char.get(daily.key) or {})
+    if uses.get("day") != day:  # rolled at the first use of the day
+        spirit = sheet.ability(char, "spirit", clock)
+        left = max(0, sheet.roll(dice, roll, f"{who}'s {daily.label}") + spirit)
+        uses = {"day": day, "left": left}
+        times = {0: "not at all", 1: "once"}.get(left, f"{left} times")
+        changes.notes.append(f"{who} can {daily.can} {times} {daily.when}.")
+    if int(uses.get("left", 0)) <= 0:
+        changes.set(eid, daily.key, uses)
         changes.notes.append(f"{who} has {daily.spent}.")
         return None, None
-    if effect.tries:
-        waits = {**waits, name: clock + effect.tries}
-        return _try(pack, changes, eid, name, effect, targets, dice, party, over, waits)
+    changes.set(eid, daily.key, {**uses, "left": int(uses["left"]) - 1})
     return _work(pack, changes, eid, name, effect, targets, dice, party, over, daily.failed)
-
-
-LINGERS = "_lingers"
-"""What was called and has not struck yet, and the clock time until which it stays."""
-
-
-def _try(
-    pack: RulesPack,
-    changes: Changes,
-    eid: str,
-    name: str,
-    effect: Effect,
-    targets: list[str],
-    dice: Dice,
-    party: list[str],
-    over: fight.Overrides | None,
-    waits: dict[str, int],
-) -> tuple[bool, fight.Strike | None]:
-    """One try with something that stays until it strikes or its time is up (D-368)."""
-    left = waits[name] - changes.clock
-    missed = f"It misses but stays {_time(left, 'rounds')}: trying again is free."
-    ok, strike = _work(pack, changes, eid, name, effect, targets, dice, party, over, missed)
-    if ok or (strike is not None and strike.fumble):
-        waits = {k: v for k, v in waits.items() if k != name}
-    if waits != (changes[eid].get(LINGERS) or {}):
-        changes.set(eid, LINGERS, waits or None)
-    return ok, strike
 
 
 def _work(
@@ -818,45 +600,15 @@ def _work(
     changes.acted.add(eid)  # this is their turn: a round-long effect on them lasts their next
     strike = None
     if effect.dr:
-        dr = effect.dr
-        if effect.dr_hurt and all(_hurt(changes[t]) for t in targets):
-            dr = effect.dr_hurt
-        strike = fight.test(pack, changes, eid, "spirit", dr, dice, [], over)
+        strike = fight.test(pack, changes, eid, "spirit", effect.dr, dice, [], over)
         changes.notes.append(f"{name}: d20 {strike.d20} {strike.modifier:+d} vs DR {strike.dr}.")
-        ruled = (effect.crit or effect.whole) if strike.crit else effect.backlash or effect.rises_as
-        if (strike.crit or strike.fumble) and not ruled:
+        if strike.crit or strike.fumble:
             changes.notes.append(f"A natural {strike.d20}: the GM decides what more comes of it.")
         if not strike.hit:
-            if strike.fumble and effect.backlash is not None:
-                lost = max(0, sheet.roll(dice, effect.backlash, f"{name} backlash"))
-                changes.notes.append(f"It turns on {changes.name(eid)} for {lost} damage.")
-                spec = effect.backlash
-                sheet.take_damage(changes, eid, lost, dice, pack, pc=eid in party, spec=spec)
-            elif strike.fumble and effect.rises_as and sheet.is_dead(changes[targets[0]]):
-                _rise(effect, pack, changes, targets[0], dice)
-            else:
-                changes.notes.append(effect.failed or failed)
-                if effect.failed:
-                    apply(effect, pack, changes, eid, targets, dice, party)
+            changes.notes.append(failed)
             return False, strike
-        effect = replace(effect, whole=effect.whole and strike.crit)
-        if effect.passed:
-            changes.notes.append(effect.passed)
     apply(effect, pack, changes, eid, targets, dice, party)
-    if strike is not None and strike.crit and effect.crit is not None and changes.foes:
-        foe = changes.foes[0]
-        if len(changes.foes) > 1:
-            (pick,) = dice.roll(1, len(changes.foes), label=f"{name}: who")
-            foe = changes.foes[pick - 1]
-        lost = max(0, sheet.roll(dice, effect.crit, f"{name} strikes"))
-        changes.notes.append(f"It strikes {changes.name(foe)} for {lost} damage.")
-        sheet.take_damage(changes, foe, lost, dice, pack, pc=False, spec=effect.crit)
     return True, strike
-
-
-def _hurt(char: JSON) -> bool:
-    now, most = sheet.hp(char), sheet.max_hp(char)
-    return now is not None and most is not None and now < most
 
 
 POWERS_USED = "_powers"
@@ -872,44 +624,6 @@ GIFT = "_gift"
 PERIODS = {"night": (DAY, DAY // 2), "hour": (HOUR, 0), "day": (DAY, 0)}
 """A period's length and its start: a night runs from sunset."""
 PER_WORDS = {"night": "tonight", "hour": "this hour", "day": "today"}
-
-
-BUTCHERED = "butchered"
-"""A dead animal whose meat was taken."""
-
-
-def _edible(char: JSON) -> bool:
-    fresh = sheet.is_dead(char) and char.get(BUTCHERED) is not True
-    return fresh and char.get("creature") == "animal" and not defeat.undead(char)
-
-
-def _period(power: Effect, clock: int) -> int:
-    """The number of the night, hour or day it is now, for a limited power."""
-    length, start = PERIODS[power.per]
-    return (clock - start) // length
-
-
-def _refill(power: Effect, char: JSON) -> str | None:
-    return next((d for d in power.refill if sheet.carries(char, d)), None)
-
-
-def costs(pack: RulesPack, char: JSON, name: str, clock: int) -> str:
-    """What using a power again now takes from their pack, or nothing."""
-    power = _magic(pack).powers[name]
-    used = (char.get(POWERS_USED) or {}).get(power.group or name)
-    drink = _refill(power, char) if power.per and used == _period(power, clock) else None
-    return f"Uses 1 {drink}" if drink else ""
-
-
-def why_not(pack: RulesPack, char: JSON, name: str, clock: int) -> str:
-    """Why someone can't use their power now, or nothing."""
-    power = _magic(pack).powers[name]
-    if power.item and not sheet.carries(char, power.item):
-        return f"No {power.item} left."
-    used = (char.get(POWERS_USED) or {}).get(power.group or name)
-    if power.per and used == _period(power, clock) and _refill(power, char) is None:
-        return f"Used {PER_WORDS[power.per]}."
-    return ""
 
 
 def use_power(
@@ -932,27 +646,14 @@ def use_power(
         raise IntentError(f"{who} has these powers: {', '.join(own) or 'none'}")
     power = magic.powers[name]
     targets = _targets(power, eid, params, changes, here)
-    if power.effect == "supply" and not _edible(changes[targets[0]]):
-        raise IntentError(f"{changes.name(targets[0])} is no dead animal with meat left on it")
-    if power.effect != "supply" and power.item and not sheet.carries(char, power.item):
-        raise IntentError(f"{who} has no {power.item}")
-    if power.again and own.count(name) > 1:
-        power = replace(power, roll=power.again)
     if power.per:
-        now, key = _period(power, clock), power.group or name
+        length, start = PERIODS[power.per]
+        now, key = (clock - start) // length, power.group or name
         used = dict(char.get(POWERS_USED) or {})
         if used.get(key) == now:
-            drink = _refill(power, char)
-            if drink is None:
-                changes.notes.append(
-                    f"{who} has used {power.group or name} {PER_WORDS[power.per]}."
-                )
-                return None, None
-            sheet.use_item(changes, eid, drink)
-            changes.notes.append(f"{who} drinks the {drink} first.")
+            changes.notes.append(f"{who} has used {power.group or name} {PER_WORDS[power.per]}.")
+            return None, None
         changes.set(eid, POWERS_USED, {**used, key: now})
-    if power.effect != "supply" and power.item:
-        sheet.use_item(changes, eid, power.item)
     if power.feeds:  # kept for a few days: a dawn may not be settled yet
         old = char.get(FED) if isinstance(char.get(FED), list) else []
         settled = char.get(DAWN) if type(char.get(DAWN)) is int else clock // DAY - 2
@@ -963,21 +664,16 @@ def use_power(
     return _work(pack, changes, eid, name, power, targets, dice, party, over, "It fails.")
 
 
-def dawn(
-    pack: RulesPack, changes: Changes, party: list[str], dice: Dice, harmless: bool = False
-) -> None:
+def dawn(pack: RulesPack, changes: Changes, party: list[str], dice: Dice) -> None:
     """At each dawn: the hungry who did not feed the day before lose HP, luck that is
     rolled daily is rolled anew, and a ritual left unused costs HP before the spirits bring
-    a new one. A character's first check notes the day and brings the first ritual. A
-    ``harmless`` dawn passes over those whom one may hurt (D-341)."""
+    a new one. A character's first check notes the day and brings the first ritual."""
     today = changes.clock // DAY
     for eid in party:
         if eid not in changes:
             continue
         char = changes[eid]
         held = [f for f, _ in features.held(pack.features, char)]
-        if harmless and any(f.hunger or f.dawn_ritual or f.dries_out for f in held):
-            continue
         if sheet.is_dead(char):
             if any(f.dries_out for f in held) and type(char.get(SOAKED)) is int:
                 if char[SOAKED] < today:  # days spent dead are not dry days
@@ -998,8 +694,7 @@ def dawn(
         luck = [f.daily_luck for f in held if f.daily_luck]
         unused = [f.dawn_ritual for f in held if f.dawn_ritual]
         dries = any(f.dries_out for f in held)
-        brew = features.brew(pack.features, char)
-        if not hunger and not luck and not unused and not dries and not brew:
+        if not hunger and not luck and not unused and not dries:
             continue
         last = char.get(DAWN)
         if type(last) is int and last >= today:
@@ -1021,29 +716,10 @@ def dawn(
                 lost = sheet.roll(dice, unused[0], f"{who} unused ritual")
                 changes.notes.append(f"{who} did not cast {char[GIFT]} and loses {lost} HP.")
                 sheet.take_damage(changes, eid, lost, dice, pack, pc=True, spec=unused[0])
-        if brew is not None and not sheet.is_dead(changes[eid]):
-            made = sheet.roll(dice, brew.servings, f"{who} {brew.item}")
-            sheet.set_item(changes, eid, brew.item, made)
-            changes.notes.append(f"{who} brews {made} servings of {brew.item}.")
         if dries and not sheet.is_dead(changes[eid]):
             _dry_out(changes, eid, today)
         if unused and not sheet.is_dead(changes[eid]):
             _bring_ritual(pack, changes, eid, dice)
-
-
-def looked_after(pack: RulesPack, changes: Changes, eid: str) -> None:
-    """Weeks passed in which the character saw to their own needs: they fed, bathed in the sea
-    and cast what the spirits brought. Only the last dawn is still to come."""
-    today, char = changes.clock // DAY, changes[eid]
-    held = [f for f, _ in features.held(pack.features, char)]
-    if type(char.get(DAWN)) is int:
-        changes.set(eid, DAWN, today - 1)
-    if any(f.hunger for f in held):
-        changes.set(eid, FED, [today - 1, today])
-    if any(f.dries_out for f in held):
-        changes.set(eid, SOAKED, today)
-    if char.get(GIFT):
-        changes.set(eid, GIFT, None)
 
 
 def dry_days(char: JSON) -> int:

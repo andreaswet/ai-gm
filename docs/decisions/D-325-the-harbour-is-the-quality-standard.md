@@ -17,4 +17,4 @@
 
 **Why:** Andreas judged the full set of pictures: before and after, day, sunset, night, browser and desktop, and a fight. With a fixed standard, each new place can be checked against the same pictures, and nobody has to guess what is good enough. This rules out another round on the harbour, lowering the standard for places seen less often, and tuning for speed that visibly moves the browser version away from the desktop one.
 
-**Status:** accepted; what comes first changed by D-396
+**Status:** superseded by D-398

@@ -20,4 +20,4 @@
 
 **Why:** Andreas tried it on 2026-12-23 with a human hero, and three rounds of tests followed with a mallard, a wolfkin, a crab and code-made pirates. He found that converting illustrated characters into 3D works, that the characters stay recognisable and look like one game, and said he would commit to this direction and refine the pipeline. A paid 3D service would cost more and give one-piece models that must be remade whenever gear changes. This rules out models generated whole by an outside service, and shading painted into textures.
 
-**Status:** accepted
+**Status:** superseded by D-398

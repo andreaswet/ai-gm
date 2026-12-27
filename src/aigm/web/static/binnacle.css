@@ -107,10 +107,10 @@
 .act-plate[aria-disabled="true"] img { filter: grayscale(.85) brightness(.6); }
 .act-plate[aria-disabled="true"] .line-icon { opacity: .45; }
 .act-plate[aria-disabled="true"] .plate-face::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(-45deg, transparent 0 6px, var(--paper) 6px 8px); }
-.plate-line, .action-bar .f3-sheet, .action-bar > .notice, .f3-tip, .f3-acting-out p, .f3-loading span { padding: .45rem 1.6rem .55rem; border: 0; background: linear-gradient(90deg, transparent, var(--glass-edge) 9% 91%, transparent); font: 500 1.05rem/1.45 var(--serif); }
-.action-bar .f3-sheet, .f3-tip { background: var(--glass-edge); box-shadow: inset 0 0 0 1px var(--rule); }
-.plate-line strong, .f3-sheet-name strong, .f3-tip strong { margin-inline-end: .6rem; color: var(--red); font: 400 1.5rem/1 var(--display); }
-.plate-why, .f3-tip .muted, .f3-sheet .fight-why { color: var(--muted); }
+.plate-line, .action-bar .f3-sheet, .action-bar > .notice { padding: .45rem 1.6rem .55rem; border: 0; background: linear-gradient(90deg, transparent, var(--glass-edge) 9% 91%, transparent); font: 500 1.05rem/1.45 var(--serif); }
+.action-bar .f3-sheet { background: var(--glass-edge); box-shadow: inset 0 0 0 1px var(--rule); }
+.plate-line strong, .f3-sheet-name strong { margin-inline-end: .6rem; color: var(--red); font: 400 1.5rem/1 var(--display); }
+.plate-why, .f3-sheet .fight-why { color: var(--muted); }
 .act-plate[aria-disabled="true"] .plate-why, .action-bar > .notice { color: var(--bad); }
 .f3-sheet .button.secondary { min-block-size: 2.75rem; border-color: var(--rule); background: var(--card); color: var(--ink); }
 .f3-sheet .button.secondary:hover { border-color: var(--lit); }
@@ -161,16 +161,6 @@
 .turn-order meter::-moz-meter-bar { background: var(--health); }
 
 /* A blow close up: brass for the die, red for the harm, over whatever the view shows. */
-.f3-shot { color: var(--ink); text-shadow: var(--scene-ink); }
-.f3-die strong { display: grid; place-items: center; inline-size: 6.5rem; block-size: 7rem; background: var(--red); color: var(--on-red); clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); font: 400 4rem/1 var(--display); text-shadow: none; }
-.f3-damage { color: var(--bad); font: 400 clamp(6rem, 18vh, 13rem)/.8 var(--display); }
-.f3-target { font-weight: 600; }
-.f3-target meter { box-shadow: 0 0 0 1.5px var(--red); }
-.f3-target meter, .f3-target meter::-webkit-meter-bar { border: 0; border-radius: 0; background: var(--well); }
-.f3-target meter::-webkit-meter-optimum-value { border-radius: 0; background: var(--health); }
-.f3-target meter::-moz-meter-bar { background: var(--health); }
-.f3-float { color: var(--ink); font: 400 2.6rem/1 var(--display); text-shadow: var(--scene-ink); }
-.f3-float.hurts { color: var(--bad); }
 
 .edge-name, .edge-told, .tool-name { padding: .1rem .9rem .15rem; background: linear-gradient(90deg, transparent, var(--glass-edge) .9rem calc(100% - .9rem), transparent); font: 500 1.05rem/1.5 var(--serif); }
 @media (hover: none) {

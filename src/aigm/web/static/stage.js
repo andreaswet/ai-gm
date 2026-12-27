@@ -105,7 +105,7 @@ document.addEventListener("click", (event) => {
   keep("pane-folded", folded ? "1" : "0");
   setFold(folded);
   if (!folded) showNewest();
-  window.dispatchEvent(new Event("resize")); // a 3D fight behind it takes the new room
+  window.dispatchEvent(new Event("resize"));
 });
 
 const recapOpen = document.querySelector("#recap:not([hidden])");
@@ -113,11 +113,6 @@ if (!recapOpen && ["", "#latest-turn"].includes(window.location.hash)) {
   showNewest();
   window.addEventListener("load", showNewest); // after the browser's own move to the address
 }
-// fight3d.js has put the page after a press in place (D-354).
-document.addEventListener("placed", () => {
-  setUpPane();
-  showNewest();
-});
 
 // What the menu opens shuts the menu.
 document.querySelectorAll(".settings button[aria-haspopup]").forEach((button) => {
@@ -268,7 +263,7 @@ if (water) {
 // A number presses the picture that shows it, and Escape shuts what is open.
 document.addEventListener("keydown", (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
-  if (document.querySelector("dialog[open], #fight3d.busy")) return;
+  if (document.querySelector("dialog[open]")) return;
   if (event.key === "Escape") {
     const open = [...document.querySelectorAll(".f3-pick[open]")].at(-1); // the innermost
     if (!open) return;

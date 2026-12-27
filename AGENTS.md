@@ -46,17 +46,10 @@ The human is not a programmer. Don't ask them to approve technical fixes.
 
 ## Screens the player sees (D-132)
 - Every change to what the player sees follows `docs/ui-guide.md`.
-- This is not a browser project anymore (D-393). Build and judge everything in 3D for Godot's desktop renderer, Forward+. The web version keeps working until the move is planned, but sets no limits.
+- The game is the web app. There is no desktop program, and no 3D except the Caribbean map, which is kept but isn't in the game yet (D-398). Don't plan or build any other.
 - Design for desktop first. A phone sets no limits, but don't remove what works there (D-234).
 - Claude runs the `ui-ux` agent (`.claude/agents/ui-ux.md`) in plan mode before building a new or changed screen, and in check mode before opening a PR that changes `src/aigm/web/` or text a ruleset shows the player. The PR's "How I tested it" gives the verdict. No PR opens while it says FIX FIRST.
 - Codex reviews screen changes against the same guide.
-
-## 3D assets (D-324, D-386, D-391)
-- Look at real photographs or 3D scans before you design any 3D asset, plants, animals, people, clothes, hair and creatures included, and compare the result with them. Name them in the asset's notes. An AI-made picture is never the only reference, except for characters and monsters (D-391). The library, its study sheets and the list of concept art requests are in `reference-library/` in the project files.
-- Look for textures at Poly Haven (CC0) first, and work them into the setting's own look (D-386).
-- Record the source and licence of each picture or scan when you add it. Never copy a real private person's face. Never wait for a concept picture.
-- Never call your own 3D asset finished. An independent reviewer decides that (D-326). Small props get at most three review rounds, then the builder finishes the last list alone (D-387).
-- The pirate game must run well on an affordable PC (D-384), but its graphics never get worse for that. Any change for speed or memory that could be seen needs pictures before and after, and Andreas's yes, before it is merged (D-385).
 
 ## Commands
 ```bash

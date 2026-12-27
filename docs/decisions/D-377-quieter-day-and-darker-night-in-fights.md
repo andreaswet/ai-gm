@@ -18,4 +18,4 @@ The numbers are in each mood in `fight3d/light/`, under "In a fight". A person i
 
 **Why:** With this much detail the people were no longer what one saw first: roofs, sea and plants were as strong as they were, and the night was so bright that its lamps hardly mattered. It follows how Howard Pyle painted fights, with few strong colours kept for the people. This rules out making people stand out with drawn outlines (D-322), a night so dark that a square or a foe is hard to find, and a place that loses its colours altogether.
 
-**Status:** accepted
+**Status:** superseded by D-398

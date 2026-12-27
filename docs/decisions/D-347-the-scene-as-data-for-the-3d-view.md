@@ -17,4 +17,4 @@
 
 **Not in it yet:** the ways on, what lies around the party, and what people are doing. They come when the play screen needs them, as new fields.
 
-**Status:** accepted
+**Status:** superseded by D-398

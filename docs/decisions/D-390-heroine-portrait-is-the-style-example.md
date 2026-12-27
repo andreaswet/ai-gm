@@ -14,4 +14,4 @@
 
 **Why:** Andreas compared the captain and the heroine on 26 December 2026 and found that they don't look alike. He was chunky and simplified, with bold strokes and bright colours. She is realistic. Since he was chosen, the game has moved towards realism (D-388), so pictures made after him would not fit the world she lives in. This rules out asking for broad strokes, bold simple shapes or simplified details in a concept prompt.
 
-**Status:** accepted
+**Status:** superseded by D-398

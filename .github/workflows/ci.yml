@@ -25,13 +25,7 @@ jobs:
           python-version: "3.12"
       - run: pip install -e ".[dev,browser]"
       - run: playwright install --with-deps chromium
-      # The 3D fight view (D-259): Godot is fetched once and kept until build.py changes.
-      - uses: actions/cache@v4
-        with:
-          path: ~/.cache/aigm-godot
-          key: godot-${{ hashFiles('fight3d/build.py') }}
-      - run: python fight3d/build.py
-      - run: pytest -q tests/test_browser.py tests/test_fight3d_browser.py -rs
+      - run: pytest -q tests/test_browser.py -rs
         env:
           AIGM_SCREENSHOTS: screenshots
       - uses: actions/upload-artifact@v4
@@ -39,51 +33,6 @@ jobs:
         with:
           name: browser-screenshots
           path: screenshots
-          if-no-files-found: ignore
-  program:
-    # The Windows program, made from the same view (D-394).
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: pip install -e ".[dev]"
-      - uses: actions/cache@v4
-        with:
-          path: ~/.cache/aigm-godot
-          key: godot-windows-${{ hashFiles('fight3d/build.py') }}
-      - run: python fight3d/build.py --windows
-      - run: pytest -q tests/test_program.py -rs
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows-program
-          path: dist/ai-gm.exe
-          retention-days: 14
-  windows:
-    # It starts on Windows, in Forward+. There is no graphics card, so this says nothing of speed.
-    needs: program
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: windows-program
-      - name: Start it and keep a picture
-        shell: bash
-        run: |
-          here=$(pwd -W)
-          timeout 300 ./ai-gm.exe --log-file "$here/log.txt" --audio-driver Dummy \
-            --resolution 960x600 -- picture="$here/windows.png" || true
-          cat log.txt
-          grep -F "PICTURE OK, drawn with forward_plus" log.txt
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: windows-picture
-          path: |
-            windows.png
-            log.txt
           if-no-files-found: ignore
   docker:
     runs-on: ubuntu-latest

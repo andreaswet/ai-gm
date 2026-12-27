@@ -30,7 +30,7 @@ The round above, good enough to play again and again: one tiny home port on a sm
 
 ## Limits
 - One player, playing alone.
-- Made for a computer, as a program of its own and not in a browser (D-393). Until that exists it is played in a desktop browser against a password-protected, cloud-hosted server (D-012, D-234).
+- Played in a desktop browser against a password-protected, cloud-hosted server (D-012, D-234). No desktop program, and no 3D except the Caribbean map, which is kept but isn't in the game yet (D-398).
 - Rolls and their results are always visible on request. Save, quit and resume later with full continuity.
 
 ## Out of scope

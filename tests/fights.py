@@ -1,21 +1,16 @@
-"""Fights for the play screens' tests (D-259, D-354): a saved duel in either ruleset, a fight at
-sea, and a stand-in for the built Godot view that answers the page at once."""
+"""Fights for the play screens' tests (D-354): a saved duel in either ruleset and a fight at sea."""
 
 from __future__ import annotations
 
-import gzip
 import json
 import shutil
 import sqlite3
-import struct
-import zipfile
 from contextlib import closing
 from pathlib import Path
 
 from test_fight_data import BORG, DRAGONS, _state
 
 from aigm.session import CampaignSession, fake_providers
-from aigm.web import fight3d
 
 RULES = Path(__file__).resolve().parents[1] / "playtests" / "rules"
 SETTINGS = RULES.parent / "settings"
@@ -140,79 +135,3 @@ def sea_fight(data: Path, name: str, foes: int = 1, peace: bool = False, **ship:
             del state["fight"]
         db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
     return path
-
-
-BURNING = ("flame", "lamp_glass", "window")
-TILE = """[gd_resource type="PlaneMesh" format=3]
-
-[resource]
-size = Vector2(1.3, 4.3)
-center_offset = Vector3({middle})
-"""
-
-
-def finished_place(data: Path, setting: str, place: str) -> Path:
-    """A place of one large violet slab, 3 m high, that has the duel's board (#1097). A flame covers
-    column C, lamp glass D and a window E."""
-    path = data / fight3d.PLACES / setting / f"{place}.zip"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    about = {
-        "looks": {
-            "slab": {"colour": "#c030ff", "hue": [0, 0, 0], "grime": 0},
-            **{kind: {"kind": kind} for kind in BURNING},
-        },
-        "boards": {"yard": {"at": [40, -20]}},
-        "lamps": [{"at": [44, 5, -19], "strength": 6, "colour": "#ffbc73"}],
-    }
-    slab = '[gd_resource type="BoxMesh" format=3]\n\n[resource]\nsize = Vector3(200, 6, 200)\n'
-    rows = GRID.split("\n")
-    corners = ((len(rows[0]) + 10) * 4 + 1) * ((len(rows) + 10) * 4 + 1)
-    with zipfile.ZipFile(path, "w") as file:
-        file.writestr("place/place.json", json.dumps(about))
-        file.writestr("place/shapes/slab.tres", slab)
-        for at, kind in enumerate(BURNING):
-            middle = f"{40 + (at + 2.5) * 1.5}, 3.03, {-20 + 2.25}"  # a square is 1.5 m
-            file.writestr(f"place/shapes/{kind}.tres", TILE.format(middle=middle))
-        file.writestr("place/boards/yard.heights", struct.pack("<f", 3.0) * corners)
-    return path
-
-
-STAND_IN = """
-window.Engine = class {
-  constructor(config) { this.config = config; }
-  async startGame() {
-    const host = window.fightHost;
-    const log = (window.viewLog = []);
-    window.fightView = {
-      settle(text) { this.data = JSON.parse(text); log.push(["settle", this.data.turn]); },
-      play(text) {
-        const { events } = JSON.parse(text);
-        log.push(["play", events.map((one) => one.do)]);
-        events.forEach((one, at) => {
-          host.act(at);
-          if (one.shot) host.shot(at);
-          if (one.do === "attack") host.landed(JSON.stringify({ at, x: 0.5, y: 0.5 }));
-          if (one.shot) host.shot(-1);
-        });
-        setTimeout(() => host.done(), window.slowView ?? 50);
-      },
-      skip() { log.push(["skip"]); host.done(); },
-      hurry() { log.push(["hurry"]); },
-      mark(text) { log.push(["mark", JSON.parse(text)]); },
-      fit(...edges) { log.push(["fit", edges]); },
-      over() {},
-    };
-    host.rate(JSON.stringify({ frames: 60, draws: 10, triangles: 1000 }));
-    host.ready();
-  }
-};
-"""
-
-
-def stand_in(folder: Path) -> Path:
-    """The files of a built view whose engine is the stand-in."""
-    folder.mkdir(parents=True, exist_ok=True)
-    files = {"index.js": STAND_IN.encode(), "index.wasm": b"wasm", "index.pck": b"pack"}
-    for name, content in files.items():
-        (folder / f"{name}.gz").write_bytes(gzip.compress(content, mtime=0))
-    return folder

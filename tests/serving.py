@@ -1,5 +1,4 @@
-"""The web app on a port of its own with the fake models, for tests that need a real server: the
-browser's (``test_browser.py``) and the desktop program's (``test_program.py``)."""
+"""The web app on a port of its own with the fake models, for tests in a real browser."""
 
 from __future__ import annotations
 

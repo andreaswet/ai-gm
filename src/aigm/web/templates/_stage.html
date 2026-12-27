@@ -1,7 +1,7 @@
 {# The world and what stands on its edges on the pirate game's play screens (D-354): who is
    here at the top left, the party at the bottom left and the tools beside it. In a land fight
-   the turn order stands at the top and the action bar in the tools' place; the 3D view behind it
-   is drawn on play.html's canvas. In a sea fight the enemy ships stand at the top and the party's
+   the turn order stands at the top and the action bar in the tools' place, with the
+   board between them. In a sea fight the enemy ships stand at the top and the party's
    ship before its crew, over a picture of the water (D-295), and so do ships that lie alongside. #}
 {% from "_line_icon.html" import line_icon %}
 {% from "_room_plan.html" import room_plan %}
@@ -89,7 +89,7 @@
   {% elif world and world.plan %}
   <div class="world-plan">{{ room_plan(world.plan, world.name, url_for("campaign_map", name=name).path) }}</div>
   {% elif world and not world.found %}
-  {# The map until the 3D view can show the place (#1097), with the party's own spot in view. #}
+  {# The map, with the party's own spot in view. #}
   {% set aboard = ship and not ship.remedy and not world.place %}
   {% set spot = ship.at if aboard else (world.marker.x, world.marker.y) if world.marker else none %}
   <div class="world-map"{% if spot %} style="--x: {{ spot[0] }}%; --y: {{ spot[1] }}%"{% endif %}>

@@ -1,17 +1,15 @@
-"""A fight on a board as data for the 3D view (D-254, issue #905): the map, the figures, what
+"""A fight on a board as data (D-254, issue #905): the map, the figures, what
 happened in order, the squares in reach and the chances to hit, in both rulesets."""
 
 from __future__ import annotations
 
 import copy
 import json
-import re
 import shutil
 import sqlite3
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 from test_d20 import _push
 from test_d20_board import RS as DRAGONS
 from test_d20_fear import RULES as FEARS
@@ -39,7 +37,6 @@ from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20_dr import with_rules_pack
 from aigm.session import CampaignSession, WaitingView, fake_providers
 from aigm.session.fight_data import fight_data
-from aigm.web import create_app
 
 RULES = Path(__file__).resolve().parents[1] / "playtests" / "rules"
 BORG = with_rules_pack(RULES / "d20_dr-sample")
@@ -331,33 +328,6 @@ def test_a_replay_from_the_seed_gives_the_same_events(tmp_path: Path) -> None:
             details = result.event.resolution.details
             again += [{"turn": event.turn, **act} for act in acts_in(details)]
     assert again == told
-
-
-def test_the_web_app_sends_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    session = _session(tmp_path)
-    monkeypatch.setenv("AIGM_PASSWORD", "pw")
-    monkeypatch.setenv("AIGM_SECRET_KEY", "key")
-    monkeypatch.setenv("AIGM_DATA_DIR", str(tmp_path / "data"))
-    app = create_app(providers_factory=fake_providers)
-    with TestClient(app, base_url="https://testserver") as client:
-        url = "/campaigns/duel/fight"
-        assert client.get(url, follow_redirects=False).status_code != 200  # not logged in
-        token = re.search(r'name="csrf" value="([^"]+)"', client.get("/login").text).group(1)
-        client.post("/login", data={"password": "pw", "csrf": token})
-        start = client.get(url).json()
-        now = client.get("/campaigns/duel/scene").json()
-        assert now["fight"] and now["scene"] == start["scene"]
-        assert {p["id"] for p in now["people"]} == {f["id"] for f in start["figures"]}
-        assert start["turn"] == 0 and start["events"] == [] and start["actor"] == "player"
-        _play(session, "attack", "orc")
-        _play(session, "hold")
-        last = client.get(url).json()
-        assert {e["turn"] for e in last["events"]} == {2}
-        assert client.get(url, params={"since": 2}).json()["events"] == []
-        every = client.get(url, params={"since": 0}).json()
-        assert {e["turn"] for e in every["events"]} == {1, 2}
-        assert every["figures"] == last["figures"]
-        assert client.get("/campaigns/nobody/fight").status_code == 404
 
 
 def test_a_fight_that_is_over_still_tells_how_it_ended() -> None:

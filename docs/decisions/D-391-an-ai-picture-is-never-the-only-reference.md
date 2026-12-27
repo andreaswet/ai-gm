@@ -14,4 +14,4 @@
 
 **Why:** Generated pictures look convincing but often get construction wrong, and they repeat each other. Real buildings and ships bring the odd, true details that make a place believable. A character or a monster is mostly invented, so there a painting can be the best source there is. This rules out modelling a fort, a house or a ship from a generated painting alone, however good it is.
 
-**Status:** accepted
+**Status:** superseded by D-398

@@ -10,4 +10,4 @@
 
 **Why:** The shader before treated hair like any other surface: no shine across it, loose hair about a third too full from a distance, and an olive tint by night. Fourfold smoothing also lets the edge of a hair be partly see-through, so don't lower it for speed without new pictures and Andreas's yes (D-385). What the two settings cost on a real graphics card hasn't been measured. If the target PC (D-384) can't carry them, that is a new question for Andreas.
 
-**Status:** accepted
+**Status:** superseded by D-398

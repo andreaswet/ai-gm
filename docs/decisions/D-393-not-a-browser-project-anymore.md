@@ -24,4 +24,4 @@
 
 **Why:** Until now everything in 3D had to work in two renderers, and the weaker one set the limits: hair needed a second method, soft edges and contact shadows were missing, and lamps had to be simplified. This rules out browser variants of new shaders, holding the art back for WebGL, and removing the web version before there is something to play instead.
 
-**Status:** accepted; D-394 settles the words and buttons, and Windows first
+**Status:** superseded by D-398

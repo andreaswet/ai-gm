@@ -15,4 +15,4 @@
 
 **Why:** The view must be able to act out a round and show a player their options without deciding anything (golden rules 1, 4 and 7). Reading acts out of the summaries or the finished state would lose the order and the paths; computing chances in the view would copy the rules. This rules out both, and a facing kept in the saved game.
 
-**Status:** accepted
+**Status:** accepted; amended by D-398 (only the page uses it)

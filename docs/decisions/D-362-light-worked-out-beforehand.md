@@ -13,4 +13,4 @@
 
 **Why:** the approved harbour (D-325) owes most of its look to this light, and the browser's renderer can't work it out while the game runs. Our shapes are fine enough that their corners hold it well, and pictures of light would be larger than the shapes. This rules out Godot's own light maps, global illumination and lamps with live shadows in places, for both renderers, so that a place looks the same in the browser and on a desktop. The desktop may add to it later (D-359's places don't change for that).
 
-**Status:** accepted; amended by D-393 (not a browser project anymore)
+**Status:** superseded by D-398

@@ -147,7 +147,6 @@ from aigm.session.looks import LOOK, Look
 from aigm.session.loot import FindView, LootView, carried_finds, loot_view
 from aigm.session.past import PAST, bring_in, checked
 from aigm.session.sailing import AT_SEA, CourseView, Order, Sea, SeaView, VoyageView, passage_text
-from aigm.session.scene_data import surroundings
 from aigm.session.settings import (
     CARD,
     START_KEY,
@@ -2004,7 +2003,7 @@ class CampaignSession:
         return BoardView(board, tuple(markers), reach_squares, size, picture, unit)
 
     def fight_data(self, since: int | None = None, actor: str | None = None) -> JSON:
-        """The fight on a square board as data for a 3D view, with what happened after turn
+        """The fight on a square board as data, with what happened after turn
         ``since``, or on the last turn (D-254). A turn that waits for the player's choice is
         shown as far as it has come, and nothing can be pressed meanwhile (D-259). See
         :mod:`aigm.session.fight_data`."""
@@ -2023,36 +2022,7 @@ class CampaignSession:
         data = fight_data(self.ruleset, state, pcs, events, actor)
         if waiting is not None:
             data |= {"reach": [], "targets": {}}
-        # The map holds names; which setting's looks go with them is said beside it.
-        return {**data, **self._surroundings(state)}
-
-    def scene_data(self) -> JSON:
-        """Where the party is and who is there as data for a 3D view, in a fight or not
-        (D-347). The people are those the Play page lists. See
-        :mod:`aigm.session.scene_data`."""
-        with self._lock:  # both looks are at the same turn
-            seen = self.scene_snapshot()
-            state = self._state
-        party = {*(state.party or [self._player_id])}
-        people = [
-            {
-                "id": who.id,
-                "name": who.title,
-                "party": who.id in party,
-                "companion": who.companion,
-                "foe": who.foe,
-                "down": who.dead or (who.health is not None and who.health[0] <= 0),
-            }
-            for who in seen.present
-        ]
-        fight = state.fight is not None
-        return {"turn": state.turn, "fight": fight, "people": people, **self._surroundings(state)}
-
-    def _surroundings(self, state: GameState) -> JSON:
-        pack = self.setting
-        atlas, climate = (pack.atlas, pack.climate) if pack is not None else (None, None)
-        where = surroundings(self.ruleset, state, atlas, climate, self._campaign_seed)
-        return {"setting": pack.id if pack is not None else "", "scene": where}
+        return data
 
     def board_picture(self, board_id: str) -> tuple[bytes, str] | None:
         return self.setting.read_board_picture(board_id) if self.setting is not None else None

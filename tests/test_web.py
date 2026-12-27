@@ -18,7 +18,7 @@ from threading import Event as ThreadEvent
 
 import pytest
 from fastapi.testclient import TestClient
-from fights3d import sea_fight
+from fights import sea_fight
 from httpx import Response
 
 from aigm import web

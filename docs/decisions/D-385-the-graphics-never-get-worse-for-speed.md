@@ -13,4 +13,4 @@
 
 **Why:** D-384 let agents make changes they judged invisible, and nobody but the agent would have checked that. This rules out quiet trade-offs between looks and speed, and calling a small loss no loss.
 
-**Status:** accepted
+**Status:** superseded by D-398

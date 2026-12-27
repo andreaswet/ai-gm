@@ -19,4 +19,4 @@
 
 **Why:** A picture that repeats has nothing to do with the waves above it. This rules out going back to one for the sea on a map, and it rules out changing the waves in the water's shader alone, because then the net would no longer fit them.
 
-**Status:** accepted
+**Status:** superseded by D-398

@@ -15,4 +15,4 @@
 
 **Why:** The weed makes the thin man a drowned man at first glance, where he could have been a sick beggar before. The reef man's second sheet had oysters shaped like roses and weed like golden garlands. It looked dry and decorated, so the first sheet stays and only the paler crust was taken from the second. This rules out building from that second sheet, and shells or weed from cold northern seas.
 
-**Status:** accepted
+**Status:** superseded by D-398

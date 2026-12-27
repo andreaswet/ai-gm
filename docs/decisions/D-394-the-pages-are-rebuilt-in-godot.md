@@ -17,4 +17,4 @@
 
 **Why:** The other way was a hidden browser inside the game. It is quicker, but adds 100 MB or more and a part made by others, and the pages would lie on top of the world instead of belonging to it. The new play screen isn't chosen yet, so in Godot it is only built once. This rules out new web pages for things that only the desktop game needs, and turning off a page before its screen in Godot can replace it.
 
-**Status:** accepted
+**Status:** superseded by D-398

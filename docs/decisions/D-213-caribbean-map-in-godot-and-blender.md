@@ -15,4 +15,4 @@
 - The three.js map in open PR #796 chose three.js with no model files and named Godot's heavy web export as the reason to rule it out. That still holds for the Misty Vale map in that PR. This decision applies to the Caribbean map only, until Andreas decides otherwise.
 - In the trial, the Godot web build was about 24 MB gzipped against about 0.5 MB for three.js, and slower under software rendering. A map about eight times the Misty Vale's area therefore has to load in regions. Loading extra files in a Godot web export has mixed reports and must be tested before any region is built.
 
-**Status:** accepted; amended by D-393 (not a browser project anymore)
+**Status:** accepted; D-398 keeps the Caribbean map as the only 3D work

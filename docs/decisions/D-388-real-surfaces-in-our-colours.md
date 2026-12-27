@@ -21,4 +21,4 @@
 
 **Why:** Strokes work in a painting because the whole picture is made of them. On a face that moves, or on a barrel you can walk up to, they look like dirt. The same casks, chest and plants were drawn with strokes, with the strokes only taken out, and with real grain in our colours. Taking them out left wood that looked blurred. Real grain looked like wood up close and the same as before from playing distance. This rules out brushwork as a way to make a surface interesting, and it rules out plain smooth surfaces in its place.
 
-**Status:** accepted
+**Status:** superseded by D-398

@@ -20,4 +20,4 @@
 
 **Why:** The first human, mallard and wolfkin came from three separate piles of scripts, with painted shadows in their colours and faults that came back in each. Andreas asked for one reusable way of working that keeps getting better and doesn't depend on a setting or a style. This rules out one-off scripts per character, light painted into textures, and moves made for a single body.
 
-**Status:** accepted
+**Status:** superseded by D-398

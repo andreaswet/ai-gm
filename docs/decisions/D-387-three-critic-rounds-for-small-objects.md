@@ -14,4 +14,4 @@ Everything else in D-326 stays, also for small objects in their first three roun
 
 **Why:** The casks and cargo went through five rounds, and each round costs a lot for details that players hardly see. This rules out endless rounds on background objects. It is no reason to review characters, ships or buildings less.
 
-**Status:** accepted
+**Status:** superseded by D-398

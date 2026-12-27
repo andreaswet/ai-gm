@@ -20,8 +20,6 @@ Then fix this guide in the same PR.
   a plain page load, nor after a press settled without a test (D-305).
 - The pop-up about a line with several acts (section 6, D-270) covers the story too. It opens
   once, as the answer to a sent line, never on a plain page load.
-- The 3D fight page has no story column: there the board takes its place, and the words
-  stand on panels at its edges (section 6, D-259).
 - On the pirate game's play screens (D-354) the world fills the window and the story is a pane
   over its right side, about 29% wide and never under 26rem. Nothing covers the pane but a
   drawer or pop-up the player opened. The party and the bar stand on the world's edges, and
@@ -65,8 +63,7 @@ sections, Bonds and Portrait sit behind tabs, one at a time (D-168).
 - A fold remembers nothing between turns unless the player would be annoyed to
   reopen it every turn. Say which in the PR.
 - One thing in one place. Show a value once per screen: one target picker that
-  all actions share, one HP bar per creature. What stands beside the mouse on the 3D fight
-  board, or above the bar after a tap, may repeat a name and its HP (D-259, D-265).
+  all actions share, one HP bar per creature.
 - A portrait of someone the player has met opens that person's profile, a
   drawer of its own: the picture, name, role, last place, HP, what they
   remember and "What you know". It shows only what the People page shows. A companion who
@@ -130,10 +127,6 @@ characters.
 - Design for a desktop browser (D-234) and check every changed screen at
   **1440 × 900**. A phone's size or speed is never a reason to drop or shrink
   something on desktop.
-- In the desktop program (D-394) the screens are drawn by Godot from the same rules, at the sizes
-  of the page. Everything but the 3D world grows with the window's height from 900 pixels up, and
-  the smallest window is 1280 × 720. Check every screen there at **1280 × 720**, **1440 × 900** and
-  **2560 × 1440**. A button that opens today's page instead ends in "· in the browser".
 - What works on a phone today stays for now. Give a changed screen one quick look
   at **390 × 844**: it opens, the story can be read, the main buttons can be
   reached. A new feature may be desktop only; the PR says so.
@@ -154,13 +147,12 @@ characters.
   are in the menu, and Orders stands above the text field. With more than one play screen, the
   menu picks it, one choice per browser. Below 64rem the world is drawn only in a fight, and else
   the pane is the page.
-- A land fight there is the same page (D-354): the 3D board fills the world, the turn order stands
-  in one row at its top, and the bar holds the fight's actions, at most six pictures with the last
+- A land fight there is the same page (D-354): the flat board stands in the world, the turn order
+  in one row above it, and the bar holds the fight's actions, at most six pictures with the last
   one for the rest. What a picture does, its chance and its cost stand in one line above the bar
   while it is pointed at, focused or open; a finger's first tap shows the line and the second does
   it. The ring round End turn is the movement left, and the part a way pointed at would use is
-  marked on it. Keys 1 to 9 press the pictures. While the figures act the bar leaves; a close shot
-  shows only the die, the damage and the target's health. Each press swaps the page in place. On a
+  marked on it. Keys 1 to 9 press the pictures. On a
   phone the board keeps the upper half, or the left one when it lies on its side.
 - In the story, a turn's rolls open from a die button inside its result box; its name for
   screen readers is "Show the dice". Result boxes share one width so the die buttons line up.
@@ -178,15 +170,6 @@ characters.
   the bodies of an earlier fight with their squares (#933, D-249).
 - A boarding is one board with both ships on it, named after them, with up to three floors: the
   holds are the lowest (D-261).
-- A fight on a square board can open as a 3D page of its own from the Board fold, in any browser
-  with WebGL 2; the flat board is the fallback (D-236, D-259). There the board takes the story's place:
-  words stand on opaque panels at the edges (the result top centre, the GM's telling left, the
-  turn order right, the actions at the bottom), and the spinning roll card does not open. While
-  a result is acted out, the action bar gives way to "Skip to the result". Every click on the
-  board has a control beside it for the keyboard. Below 80rem the panels stack over and under the
-  board, or stand left and right of it on a phone on its side, with the order and the telling
-  shut. A tap points, with its words above the bar, and a second tap on the same thing acts
-  (D-265).
 - A sea fight there is the same page too (D-295, D-354). Its hexes are drawn as water seen aslant
   from above, north up, and framed on the ships, clear of the strip, the party, the bar and the
   folded story's last lines; a coast runs on past the board, a reef is pale shallows and rocks
@@ -389,8 +372,6 @@ characters.
   chosen thing, the focus and the main button; red only harm and foes. IM Fell English is for
   names and headings, Source Serif 4 for the story and every number. Only icons and buttons have
   outlines. A page not yet rebuilt keeps the rules above, and so do the other games.
-- Shape as well as colour tells who is who on the 3D board: a double ring for the hero who
-  acts, a single one for friends, a broken one for foes (D-322).
 
 ## 8. Readable and reachable
 
@@ -402,9 +383,8 @@ characters.
   press, focus goes to the latest turn, so its result is read out first.
   Three exceptions: a press in the Port drawer that comes back to it, where the focus is on the line
   that says what it did, and on the latest turn once the drawer closes (D-294); a press that only walked, with the hero still to act and no dice rolled,
-  goes to the fight board (D-244), or on the 3D fight page keeps the focus where it was; and a change on the Inventory page needs no turn, so focus
-  stays on the thing and a status line says what changed (D-250). A telling that arrives by
-  itself takes no focus on the 3D fight page (D-259).
+  goes to the fight board (D-244); and a change on the Inventory page needs no turn, so focus
+  stays on the thing and a status line says what changed (D-250).
 - Headings sit outside clickable fold summaries.
 - Respect reduced motion.
 

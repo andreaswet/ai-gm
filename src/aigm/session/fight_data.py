@@ -1,4 +1,4 @@
-"""A fight on a square board as plain data, for a view that draws and replays it (D-236, D-254).
+"""A fight on a square board as plain data, for the play screens (D-254).
 
 Everything a view needs to know is here and nothing it could decide: the ruleset gives the
 squares in reach and the chances, and the acts were written down as the dice fell. Squares

@@ -22,7 +22,7 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 
 from charted import sail_in_sight, sailing_saltreach  # noqa: E402
-from fights3d import sea_fight  # noqa: E402
+from fights import sea_fight  # noqa: E402
 from serving import PASSWORD, SEED, serving  # noqa: E402
 
 from aigm.session import CampaignSession, fake_providers  # noqa: E402

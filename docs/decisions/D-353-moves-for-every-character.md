@@ -12,4 +12,4 @@
 
 **Still open:** the grounded set has no shot and no spell of its own and nothing for two-handed weapons, so those moves stay lively. How the hand closes round a leaning sword has to be looked at on the first character of the real game.
 
-**Status:** accepted
+**Status:** superseded by D-398

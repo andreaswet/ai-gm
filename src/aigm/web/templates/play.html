@@ -287,8 +287,6 @@
   {% endif %}
 </figure>
 {% endmacro %}
-{# The dice of a turn's first roll, for the 3D view's close shot of its blow (D-259). #}
-{% macro thrown(turn) %}{% set rolled = turn.cards|selectattr("dice")|first if swapped %}{% if rolled %} data-die="{% for die in rolled.dice %}d{{ die.sides }}: {{ die.face }}{{ ", " if not loop.last }}{% endfor %}"{% endif %}{% endmacro %}
 {% block title %}{{ name|replace("-", " ") }} · AI Game Master{% endblock %}
 {% block viewport %}, viewport-fit=cover, interactive-widget=resizes-content{% endblock %}
 {# The pirate game's play screens (D-354) are this same page, arranged by stage.css and styled
@@ -332,23 +330,13 @@
   </li>
   {% if summary and not waiting and not ended %}<li><button class="button secondary" id="open-plot" type="button" aria-controls="plot" aria-haspopup="dialog">Plot: {{ paces[plot][0] }}</button></li>{% endif %}
   {# On a phone Undo sits here, not under the text box where it was cut off (#451). #}
-  {# A fight on a play screen swaps the page but the menu: fight3d.js puts the newest one here. #}
-  {% if (latest or (summary and summary.sailed)) and not waiting and not ended %}<li class="settings-undo">{{ undo_fold() }}</li>{% elif swapped %}<li class="settings-undo" hidden></li>{% endif %}
+  {% if (latest or (summary and summary.sailed)) and not waiting and not ended %}<li class="settings-undo">{{ undo_fold() }}</li>{% endif %}
   <li><button class="button secondary" id="open-help" type="button" aria-controls="help" aria-haspopup="dialog">Help</button></li>
 {% endblock %}
 {% block page %}
   {% set docked = look and panel and panel.docked and not in_fight %}
   {% set rest_panel = panel and not turn_of and not in_fight and not docked %}
   {% set orders_each = summary and summary.party|length > 1 and not in_fight and not turn_of and not waiting and not ended %}
-  {% if swapped %}
-  {# The 3D view draws on this canvas; fight3d.js puts the server's next #hud in place of this
-     one after each press, as on the 3D fight page (D-259). #}
-  <div id="fight3d" data-home="{{ url_for('play', name=name).path }}" data-build="{{ url_for('fight_3d_file', version=fight3d_version, file='index').path if has_fight3d else '' }}">
-  <canvas id="fight-canvas" aria-hidden="true" tabindex="-1"></canvas>
-  <p class="visually-hidden" id="f3-said" role="status"></p>
-  <div id="hud">
-  <script type="application/json" id="fight-data">{{ data|tojson }}</script>
-  {% endif %}
   {% if look %}{% include "_stage.html" %}{% endif %}
   <div class="{{ 'pane' if look else 'wrapper' }}">
     {% if look %}<button class="pane-fold" id="pane-fold" type="button" aria-expanded="true" aria-controls="pane-story" aria-label="Fold the story">{{ line_icon("fold") }}</button>{% endif %}
@@ -411,8 +399,6 @@
         {% if board_floors and not look %}
         <details class="fight-board" id="fight-board" tabindex="-1" open>
           <summary>Board · {{ board.board.name }}</summary>
-          {# Shown by play.js where the browser can draw it (D-259, D-265). #}
-          {% if has_fight3d %}<p class="board-3d" data-needs-3d hidden><a class="button secondary" href="{{ url_for('fight_3d', name=name).path }}">Fight in 3D</a></p>{% endif %}
           {{ board_figure() }}
         </details>
         {% endif %}
@@ -439,7 +425,7 @@
           {% for turn in history %}
             {% if not loop.first and not (loop.previtem.result and turn.result) %}<div class="ornament" aria-hidden="true"><span class="imprint"></span></div>{% endif %}
             {% if loop.last and not waiting %}{{ last_time() }}{% endif %}
-            <article class="turn" aria-label="Turn {{ turn.turn }}"{% if loop.last and not waiting %} id="latest-turn" tabindex="-1"{{ thrown(turn) }}{% endif %}>
+            <article class="turn" aria-label="Turn {{ turn.turn }}"{% if loop.last and not waiting %} id="latest-turn" tabindex="-1"{% endif %}>
               {{ story_turn(turn, summary.player_name, dice=true, faces=look, open_question=loop.last and not waiting and summary.open_question) }}
             </article>
           {% endfor %}
@@ -462,7 +448,7 @@
           {% if waiting %}
             {% if history %}<div class="ornament" aria-hidden="true"><span class="imprint"></span></div>{% endif %}
             {{ last_time() }}
-            <article class="turn waiting-turn" aria-label="Turn {{ waiting.turn.turn }}, waiting" id="latest-turn" tabindex="-1"{{ thrown(waiting.turn) }}>
+            <article class="turn waiting-turn" aria-label="Turn {{ waiting.turn.turn }}, waiting" id="latest-turn" tabindex="-1">
               {{ story_turn(waiting.turn, summary.player_name, dice=true, faces=look) }}
             </article>
           {% endif %}
@@ -1000,26 +986,10 @@
       {% endif %}
     </div>
   </div>
-  {% if swapped %}
-  </div>
-  {# Shown while figures act, in the action bar's place. #}
-  <div class="f3-acting-out" id="f3-acting" hidden><p><span id="f3-doing"></span> <button class="button secondary" type="button" id="f3-skip">Skip</button></p></div>
-  {# The close shot of a blow: only the die, the damage and the target's health. #}
-  <div class="f3-shot" id="f3-shot" hidden>
-    <p class="f3-die"></p><p class="f3-damage"></p>
-    <p class="f3-target"><span></span><meter min="0"></meter></p>
-    <button class="button secondary" type="button">Skip</button>
-  </div>
-  <div class="f3-tip" id="f3-tip" hidden></div>
-  <p class="visually-hidden" id="f3-rate" aria-hidden="true"></p>
-  <p class="f3-loading" id="f3-loading"><span>Loading the board…</span><progress id="f3-progress" max="1"></progress></p>
-  </div>
-  {% endif %}
   {% if summary %}{% include "_help.html" %}{% endif %}
 {% endblock %}
 {% block scripts %}
   <script src="{{ url_for('static', path='/play.js').path }}?v={{ asset_version }}" defer></script>
   {% if look %}<script src="{{ url_for('static', path='/stage.js').path }}?v={{ asset_version }}" defer></script>{% endif %}
-  {% if swapped %}<script type="module" src="{{ url_for('static', path='/fight3d.js').path }}?v={{ asset_version }}"></script>
-  {% else %}<script src="{{ url_for('static', path='/dice.js').path }}?v={{ asset_version }}" defer></script>{% endif %}
+  <script src="{{ url_for('static', path='/dice.js').path }}?v={{ asset_version }}" defer></script>
 {% endblock %}

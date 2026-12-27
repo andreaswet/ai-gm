@@ -97,18 +97,12 @@
 .tool-plate .line-icon { z-index: 1; inline-size: 1.9rem; block-size: 1.9rem; }
 .tool-plate .badge { position: absolute; z-index: 1; inset: -.3rem -.3rem auto auto; }
 
-/* --- a land fight: the 3D view fills the window, behind the pane too */
-.stage :is(#fight3d, #hud) { display: contents; }
-#fight-canvas { position: absolute; inset: 0; display: block; inline-size: 100%; block-size: 100%; outline: none; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-#fight3d .world { background: none; pointer-events: none; }
-#fight3d .world > :not(.world-foot) { pointer-events: auto; }
-/* The flat board stands in where the 3D view can't run, between the turn order and the party. */
+/* --- a land fight: the board stands between the turn order and the party */
 .world:has(> .world-board) { display: flex; flex-direction: column; justify-content: end; }
 .world:has(> .world-board) .world-foot { position: relative; inset: auto; margin: 0 1.4rem 1.2rem; }
 .world-board { flex: 1; min-block-size: 0; margin: 6.5rem 1.4rem 1rem; display: grid; place-items: center; overflow: auto; container-type: size; }
 .world-board .board-figure { inline-size: 100%; }
 .world-board .board-svg { max-block-size: max(18rem, 100cqb - 6rem); }
-#fight3d:not([data-state="cannot"]) .world-board { display: none; }
 
 /* --- a sea fight: the picture is framed on the ships, clear of the strip and the bar, and the
    rest of the board runs on to the world's edges */
@@ -165,7 +159,7 @@
 .dial circle { fill: none; }
 .dial-word { z-index: 1; inline-size: 3rem; }
 /* One line over the bar: the name and numbers of what is pointed at, or what is open.
-   fight3d.js moves an open one clear of the party and the pane. */
+   stage.js moves an open one clear of the party and the pane. */
 .plate-line, .action-bar .f3-sheet, .action-bar > .notice { position: absolute; z-index: 2; inset: auto auto calc(100% + .9rem) 50%; translate: -50%; inline-size: max-content; max-inline-size: min(36rem, 100vw - var(--pane) - 2rem); }
 .plate-line { opacity: 0; pointer-events: none; transition: opacity .14s; }
 :is(.act-plate, .dial):is(:hover, :focus-visible, .armed) .plate-line { opacity: 1; }
@@ -180,28 +174,6 @@
 .f3-sheet-name { flex-basis: 100%; margin: 0; text-align: center; }
 .action-bar .tool-name { display: none; }
 
-/* The bar leaves while the figures act, and everything does for a close shot. */
-.action-bar, .stage .masthead, #fight3d :is(.turn-order, .party-row, .pane) { transition: translate .34s cubic-bezier(.2, .8, .3, 1), opacity .24s, visibility .24s; }
-#fight3d.acting .action-bar { translate: 0 9rem; opacity: 0; visibility: hidden; }
-#fight3d.close :is(.turn-order, .party-row, .pane), .stage:has(#fight3d.close) .masthead { opacity: 0; pointer-events: none; }
-.f3-acting-out { position: absolute; inset: auto var(--pane) 2.2rem 0; display: grid; justify-items: center; }
-[data-folded] .f3-acting-out { inset-inline-end: 0; }
-.f3-acting-out p { display: flex; align-items: center; gap: 1rem; }
-.f3-shot { position: absolute; inset: 0; pointer-events: none; }
-.f3-shot > * { position: absolute; inset: auto auto 6% 50%; translate: -50%; }
-.f3-shot > .button:not(:focus-visible) { opacity: 0; } /* a press anywhere goes on */
-.f3-die { display: grid; justify-items: center; }
-.f3-damage { inset-block: 24% auto; }
-.f3-target { inset-block: 16% auto; display: grid; justify-items: center; inline-size: 18rem; }
-.f3-target meter { inline-size: 100%; block-size: .8rem; }
-.f3-float { position: absolute; z-index: 1; translate: -50% -100%; pointer-events: none; animation: f3-rise .9s ease-out forwards; }
-@keyframes f3-rise { 70% { opacity: 1; } to { translate: -50% calc(-100% - 2.2rem); opacity: 0; } }
-.f3-tip { position: absolute; z-index: 3; inset: 0 auto auto 0; display: grid; max-inline-size: 24rem; pointer-events: none; }
-/* A finger would hide what stands beside it. */
-.f3-tip.touch { inset: auto auto calc(var(--f3-bottom, 0px) + .5rem) calc((100vw - var(--pane)) / 2); translate: -50%; }
-.f3-loading { position: absolute; inset: 50% var(--pane) auto 0; display: grid; justify-items: center; gap: .75rem; }
-[data-folded] .f3-loading { inset-inline-end: 0; }
-:is(.f3-acting-out, .f3-shot, .f3-tip, .f3-loading)[hidden] { display: none; }
 
 /* A name shows when its picture is pointed at or has the focus; a touch screen, where nothing
    can be pointed at, always shows it. */
@@ -311,7 +283,6 @@
 @media (prefers-reduced-motion: reduce) {
   .stage, .stage *, .stage *::before, .stage *::after { transition: none !important; }
   .stage .drawer[open] { animation: none; }
-  .f3-float { display: none; }
 }
 
 /* A narrower world has the party over the tools instead of beside them. */
@@ -342,12 +313,18 @@
   .stage:has(.dock) .turn-order { margin-inline-end: 3.5rem; }
   .stage :is(.drawer, .roll-show, .ask-first, .brings) { inset-inline-end: 0; }
   .pane-last { display: none; }
-  /* A fight needs its board: the view keeps the upper half, or the left one on its side. */
-  :is(#fight3d, .at-sea) .world { position: relative; flex: 1 1 52%; min-block-size: 0; }
-  :is(#fight3d, .at-sea) .world-foot { position: absolute; inset: auto .6rem .5rem; gap: .5rem; padding: 0; overflow: visible; }
-  :is(#fight3d, .at-sea) .world-foot::after { content: none; }
-  :is(#fight3d, .at-sea) .party-row { flex: 0 1 auto; min-inline-size: 0; max-inline-size: 100%; margin: -.4rem; padding: .4rem; overflow-x: auto; }
-  :is(#fight3d, .at-sea) .pane { flex: 1 1 48%; }
+  /* A fight needs its board: it keeps the upper half, or the left one on its side. */
+  .stage:is(.at-sea, :has(.world-board)) .world { position: relative; flex: 1 1 52%; min-block-size: 0; }
+  .stage:is(.at-sea, :has(.world-board)) .world-foot { position: absolute; inset: auto .6rem .5rem; gap: .5rem; padding: 0; overflow: visible; }
+  .stage:is(.at-sea, :has(.world-board)) .world-foot::after { content: none; }
+  .stage:is(.at-sea, :has(.world-board)) .party-row { flex: 0 1 auto; min-inline-size: 0; max-inline-size: 100%; margin: -.4rem; padding: .4rem; overflow-x: auto; }
+  .stage:is(.at-sea, :has(.world-board)) .pane { flex: 1 1 48%; }
+  /* The flat board keeps the room above the party instead of running on behind it. */
+  .stage:has(.world-board) .world { flex-basis: 62%; }
+  .stage:has(.world-board) .pane { flex-basis: 38%; }
+  .stage .world:has(> .world-board) .world-foot { position: relative; inset: auto; margin: 0 .6rem .5rem; }
+  .world-board { margin: 5rem .6rem .5rem; }
+  .world-board .board-svg { max-block-size: max(12rem, 100cqb - 1rem); }
   .world .turn-order { inset-inline: 0 3.5rem; translate: none; justify-content: safe center; inline-size: auto; max-inline-size: none; padding-inline: 1rem; overflow-x: auto; }
   .turn-order .edge-name { display: none; }
   .turn-order:has(.ship-state) li { flex: none; }
@@ -358,24 +335,23 @@
   .at-sea .turn-order:has(> :nth-child(4)) { inset-inline: 0 3.5rem; max-inline-size: none; }
   .sea-svg { --above: 4.5rem; --below: calc(var(--foot, 9rem) + var(--note, 0px) + .65rem); inset-inline-start: .6rem; inline-size: calc(100% - 1.2rem); }
   .sea-note { inset: auto .6rem calc(var(--foot, 9rem) + .65rem); max-inline-size: none; text-align: center; text-wrap: balance; }
-  :is(#fight3d, .at-sea) .tool-plate { inline-size: 3.4rem; block-size: 3.4rem; }
+  .stage:is(.at-sea, :has(.world-board)) .tool-plate { inline-size: 3.4rem; block-size: 3.4rem; }
   .plates { gap: .3rem; }
   .action-bar { position: static; flex-wrap: wrap; justify-content: end; gap: .5rem; margin-inline-start: auto; }
   .dial { inline-size: 4.4rem; block-size: 4.4rem; font-size: 1.05rem; }
   .plate-line, .action-bar .f3-sheet, .action-bar > .notice { inset-block-end: 5.2rem; max-inline-size: calc(100vw - 1.2rem); }
-  .f3-tip.touch { inset-block-end: calc(48% + 5.4rem); inset-inline-start: 50%; inline-size: max-content; max-inline-size: calc(100vw - 1.2rem); }
-  .f3-acting-out { inset: auto 0 calc(48% + 1rem); }
-  .f3-shot > * { inset-block-end: calc(48% + 1rem); }
-  .f3-loading { inset: 25% 0 auto; }
   [data-folded] .pane-sheet::before, [data-folded] :is(.pane-head, .play-scroll) { transform: none; visibility: visible; }
   [data-folded] .world-foot:has(.action-bar) { inset-inline-end: .6rem; }
   [data-folded] .world:has(> .world-board) .world-foot { inset-inline-end: auto; margin-inline-end: .6rem; }
 }
 @media (max-width: 63.99rem) and (orientation: landscape) {
-  .stage:is(.at-sea, :has(#fight3d)) { flex-direction: row; }
+  .stage:is(.at-sea, :has(.world-board)) { flex-direction: row; }
+  .stage:has(.world-board) :is(.world, .pane) { flex-basis: 50%; }
+  /* On its side there is no height for faces: names and health share one row with the bar. */
+  .stage:has(.world-board) .party-hero :is(.face, .plate-portrait) { display: none; }
+  .stage:has(.world-board) .party-hero > :is(a, button, .acts-pick) { position: absolute; z-index: 1; inset: 0; border-radius: 0; } /* the whole plate is pressed */
+  .stage:has(.world-board) .world-foot { flex-wrap: nowrap; }
+  .stage:has(.world-board) .world-foot .party-row { flex: 1 1 0; min-inline-size: 0; }
+  .stage:has(.world-board) .action-bar { flex-wrap: nowrap; }
   .plate-line, .action-bar .f3-sheet, .action-bar > .notice { max-inline-size: calc(52vw - 1.2rem); }
-  .f3-tip.touch { inset-block-end: 5.4rem; inset-inline-start: 26%; max-inline-size: calc(52vw - 1.2rem); }
-  .f3-acting-out { inset: auto 48% 1rem 0; }
-  .f3-shot > * { inset-block-end: 6%; }
-  .f3-loading { inset: 45% 48% auto 0; }
 }

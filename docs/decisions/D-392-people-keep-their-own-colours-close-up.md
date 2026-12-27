@@ -10,4 +10,4 @@ Hair, and whatever else is see-through between its strands, has a shader of its 
 
 **Why:** Up close the extra richness turned the heroine's skin and straw-blonde hair orange by day and at dusk, and Andreas had approved her colours without it. The fight camera normally stands further away than 16 metres, so the fights that Andreas picked for D-377 look the same. This rules out painting people paler to make up for the light. The sharper filter that suits walls and clothes left a pattern of dots in hair, because hair pictures are stretched along the strands.
 
-**Status:** accepted
+**Status:** superseded by D-398

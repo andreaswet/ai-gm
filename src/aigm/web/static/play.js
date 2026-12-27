@@ -1,7 +1,4 @@
-// On a page with a 3D fight fight3d.js sends every turn and puts the server's next page in
-// place of this one, with a "placed" event, so what belongs to those parts is set up again (D-354).
-const swapped = document.querySelector("#fight3d") !== null;
-const forms = swapped ? [] : document.querySelectorAll("form[data-turn]");
+const forms = document.querySelectorAll("form[data-turn]");
 const action = document.querySelector("#action");
 const desktop = window.matchMedia("(hover: hover) and (pointer: fine)");
 
@@ -69,7 +66,7 @@ askAboutLine();
 // A fight's round is over, or something big happened: the GM tells it, with no button to
 // press (D-253). Sent in the background, so the roll card and the result can be read
 // meanwhile. Sent once for each telling: after a failure or a reload the button is there.
-const tell = swapped ? null : document.querySelector("#tell[data-tell]");
+const tell = document.querySelector("#tell[data-tell]");
 function tellTried() {
   const key = `${window.location.pathname} ${tell.dataset.tell}`;
   try {
@@ -163,7 +160,7 @@ function showPart(list, name) {
   });
   return pick;
 }
-const setUpTabs = () => document.querySelectorAll(".sheet-tabs").forEach((list) => {
+document.querySelectorAll(".sheet-tabs").forEach((list) => {
   list.hidden = false;
   list.closest(".sheet").classList.add("tabbed");
   showPart(list, savedPart());
@@ -189,7 +186,6 @@ const setUpTabs = () => document.querySelectorAll(".sheet-tabs").forEach((list) 
     next.click();
   });
 });
-setUpTabs();
 showSheet("");
 // The Sheet tab opens the sheet drawer here, on the hero picked to act (D-175).
 function openSheet() {
@@ -518,7 +514,7 @@ if (actingNow) {
 
 // A large fight board scrolls inside its frame: start with whoever acts now in the middle, on
 // every floor. The column letters and row numbers stay in view.
-const setUpBoards = () => document.querySelectorAll(".board-scroll").forEach((frame) => {
+document.querySelectorAll(".board-scroll").forEach((frame) => {
   const picture = frame.querySelector("svg");
   const label = frame.dataset.label ?? "Fight board, scrolls";
   const [columns, rows, corner] = ["cols", "rows", "corner"].map((part) => frame.querySelector(`.b-${part}`));
@@ -549,13 +545,6 @@ const setUpBoards = () => document.querySelectorAll(".board-scroll").forEach((fr
   // A folded floor has no size until it is opened for the first time.
   const fold = frame.closest(".board-floor:not([open])");
   fold?.addEventListener("toggle", centre, { once: true });
-});
-setUpBoards();
-document.addEventListener("placed", () => {
-  askAboutLine();
-  setUpTabs();
-  showSheet("");
-  setUpBoards();
 });
 
 // After each result a phone shows the story first: the fight panel starts folded to its one
@@ -614,7 +603,3 @@ picks.forEach((pick) => {
 window.addEventListener("pageshow", () => {
   if (actor) pickActor(firstActor);
 });
-
-// The way to the 3D fight shows where the browser can draw it (D-259).
-const in3d = document.querySelector("[data-needs-3d]");
-if (in3d && document.createElement("canvas").getContext("webgl2")) in3d.hidden = false;

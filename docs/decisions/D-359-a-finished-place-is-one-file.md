@@ -16,4 +16,4 @@
 
 **Not in it yet:** worn and dirty surfaces with worked-out light, lamps, the sea, wind, marks painted on the ground, and doors or crates that change during a fight. They follow one at a time (#1097).
 
-**Status:** accepted
+**Status:** superseded by D-398

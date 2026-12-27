@@ -16,7 +16,8 @@ src/aigm/
 prompts/            # versioned prompt templates
 ```
 
-Dependency direction: `rulesets → ruleset.py ← core/memory/llm/pipeline`. Nothing outside `rulesets/` imports a specific ruleset; it goes through `registry`.
+The platform is everything outside `rulesets/`; each folder in `rulesets/` is a game loaded on top of it (D-399).
+Dependency direction: `rulesets → ruleset.py ← core/memory/llm/pipeline`. Nothing outside `rulesets/` imports or names a specific ruleset; it goes through `registry`. Games never import each other. `tests/test_games_apart.py` checks both.
 Front ends (`cli/`, later the web app) depend on `session/` and hold no game logic; `session/` never imports a front end.
 
 ## The turn pipeline

@@ -4,6 +4,9 @@ Skipped unless Playwright and a Chromium are installed (``pip install -e ".[dev,
 then ``playwright install chromium``), so a plain ``pytest`` stays fast. CI runs it on every
 pull request at a desktop and a phone size. ``AIGM_CHROMIUM`` may name a Chromium binary.
 ``AIGM_SCREENSHOTS`` names a folder for the screenshots (CI uploads them).
+
+Whatever sends a form or opens a page is wrapped in ``page.expect_navigation()``. A plain
+``wait_for_load_state()`` after the click can return while the old page is still there.
 """
 
 from __future__ import annotations
@@ -166,8 +169,8 @@ def _settle(page: object) -> None:
     for _ in range(10):
         if not page.locator("#waiting").count():
             return
-        page.locator("#waiting [data-go-on]").click()
-        page.wait_for_load_state()
+        with page.expect_navigation():
+            page.locator("#waiting [data-go-on]").click()
         _read_on(page)
     raise AssertionError("a roll kept waiting")
 
@@ -182,14 +185,15 @@ def _attack(page: object) -> bool:
     done = page.locator(".fight-actions button", has_text=re.compile("^End my turn$"))
     if pick.count():
         pick.locator("summary").click()
-        pick.locator("button").first.click()
+        button = pick.locator("button").first
     elif attack.count():
-        attack.click()
+        button = attack
     elif done.count():
-        done.click()
+        button = done
     else:
         return False
-    page.wait_for_load_state()
+    with page.expect_navigation():
+        button.click()
     _read_on(page)
     return True
 
@@ -202,8 +206,8 @@ def _beat_the_foe(page: object) -> None:
             return
         if not _attack(page):
             page.fill("#action", f'{{"kind":"attack","params":{{"target":"{FOE}"}}}}')
-            page.locator("#action").press("Enter")
-            page.wait_for_load_state()
+            with page.expect_navigation():
+                page.locator("#action").press("Enter")
             _read_on(page)
         _settle(page)
     raise AssertionError("the foe never went down")
@@ -231,17 +235,17 @@ def test_the_main_play_path(server: str, browser: object, size: str) -> None:
     page.locator("form:has(#name) button[type=submit]").click()
 
     # 1. The creator: one pick by hand, Roll the rest, then the name is typed here (D-174).
-    page.locator("button.option").first.click()
-    page.wait_for_load_state()
-    page.locator("button[name=action][value=roll_rest]").first.click()
-    page.wait_for_load_state()
+    with page.expect_navigation():
+        page.locator("button.option").first.click()
+    with page.expect_navigation():
+        page.locator("button[name=action][value=roll_rest]").first.click()
     page.goto(page.url.split("?")[0].split("#")[0] + "?step=name")
     page.fill("#own-name", "Wren")
-    page.locator("form.free-text:has(#own-name) button").click()
-    page.wait_for_load_state()
+    with page.expect_navigation():
+        page.locator("form.free-text:has(#own-name) button").click()
     expect(page).to_have_title(re.compile("^Make Wren"))
-    page.locator("button[name=action][value=finish]").first.click()
-    page.wait_for_load_state()
+    with page.expect_navigation():
+        page.locator("button[name=action][value=finish]").first.click()
 
     # 2. The play page: the party, the foe and the story.
     expect(page.locator(".name-plate.in-party")).to_have_count(1)
@@ -274,8 +278,8 @@ def test_the_main_play_path(server: str, browser: object, size: str) -> None:
     # 3. The roll card (D-155): a sent attack opens it, a click on the dice lands them at
     # once, Read on closes it, and a plain reload does not open it again.
     page.fill("#action", f'{{"kind":"attack","params":{{"target":"{FOE}"}}}}')
-    page.locator("#action").press("Enter")
-    page.wait_for_load_state()
+    with page.expect_navigation():
+        page.locator("#action").press("Enter")
     card = page.locator("#roll-show")
     expect(card).to_be_visible()
     expect(card.locator(".roll-badge")).to_be_hidden()
@@ -305,8 +309,8 @@ def test_the_main_play_path(server: str, browser: object, size: str) -> None:
         page.locator(".settings > summary").click()
     undo = page.locator("details.undo-turn:visible")
     undo.locator("summary").click()
-    undo.locator("button[type=submit]").click()
-    page.wait_for_load_state()
+    with page.expect_navigation():
+        undo.locator("button[type=submit]").click()
     _settle(page)
     expect(page.locator(".name-plate.foe")).to_have_count(1)
     assert _foe_hp(page) != hp_after
@@ -322,11 +326,12 @@ def test_the_main_play_path(server: str, browser: object, size: str) -> None:
     expect(page.locator("#character-sheet")).to_contain_text("Wren")
     page.keyboard.press("Escape")
     for tab in ("Map",):  # People and Story are in the settings menu (D-175)
-        page.locator(".campaign-tabs a", has_text=tab).click()
-        page.wait_for_load_state()
+        with page.expect_navigation():
+            page.locator(".campaign-tabs a", has_text=tab).click()
         expect(page.locator(".campaign-tabs a[aria-current=page]")).to_have_text(tab)
         _shot(page, size, f"4-{tab.lower()}")
-    page.locator(".campaign-tabs a", has_text="Play").click()
+    with page.expect_navigation():
+        page.locator(".campaign-tabs a", has_text="Play").click()
 
     # 6. A journey once the fight is over.
     _beat_the_foe(page)
@@ -334,8 +339,8 @@ def test_the_main_play_path(server: str, browser: object, size: str) -> None:
         '{"kind":"travel","params":{"to":"beech_hollow","km":5,"reason":"near","terrain":"road"}}'
     )
     page.fill("#action", trip)
-    page.locator("#action").press("Enter")
-    page.wait_for_load_state()
+    with page.expect_navigation():
+        page.locator("#action").press("Enter")
     _settle(page)
     expect(page.locator(".scene-overview h1")).to_contain_text("Beech Hollow")
     _shot(page, size, "5-journey")
@@ -374,8 +379,8 @@ def test_a_new_job_shows_on_the_jobs_button(server: str, browser: object, size: 
     page.locator("form button[type=submit]").click()
     page.fill("#name", f"news-{size}")
     page.select_option("#ruleset", "simple_d6")
-    page.locator("form:has(#name) button[type=submit]").click()
-    page.wait_for_load_state()
+    with page.expect_navigation():
+        page.locator("form:has(#name) button[type=submit]").click()
     expect(page.locator("#open-jobs")).to_have_count(0)
 
     _add_job(Path(os.environ["AIGM_DATA_DIR"]) / f"news-{size}.sqlite3")

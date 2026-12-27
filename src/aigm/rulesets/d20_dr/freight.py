@@ -40,7 +40,8 @@ def ok(value: object) -> bool:
 
 
 def ports(changes: Changes, ship: str) -> list[str]:
-    """The ports with somebody to take the goods, by name, but not the one the ship lies in."""
+    """The ports the party knows with somebody to take the goods, by name, but not the one
+    the ship lies in."""
     entities = {eid: changes[eid] for eid in changes.ids()}
     held = {pid for nation in nations(entities).values() for pid in nation["ports"]}
     here = changes[ship].get("inside")
@@ -49,6 +50,7 @@ def ports(changes: Changes, ship: str) -> list[str]:
         for pid, place in entities.items()
         if place.get("scale") == "location"
         and pid != here
+        and not place.get("unheard")  # `pipeline.charts.UNHEARD`: the party must find it first
         and (pid in held or place.get("law") or MARKET in place)
     ]
     return sorted(found, key=changes.name)

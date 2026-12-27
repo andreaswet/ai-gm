@@ -11,20 +11,14 @@ from string import Template
 from typing import Any
 
 from aigm.core import CAMPAIGN_TARGET, SCENE_TARGET, Entity, GameState, entity_title
-from aigm.core.state import LAST_PLACE
 from aigm.pipeline.companions import COMPANION
 from aigm.pipeline.minds import MINDS_SCHEMA
-from aigm.pipeline.tables import fits
-from aigm.pipeline.unread import ALSO_WORDS
 from aigm.ruleset import (
-    ALLY,
     CREATURE_WORDS,
     DANGER_WORDS,
-    FOE_AIM,
     FOE_BREAKS,
     FOE_DISTANCE_MAX,
     FOE_PURPOSE,
-    FOE_WHEN,
     JSON,
     START_DISTANCE,
     START_FOE,
@@ -38,69 +32,6 @@ log = logging.getLogger("aigm.pipeline.turn")  # one logger for the whole turn, 
 FREEFORM = "freeform"
 
 _NOT_JSON = object()
-
-LEAVES = "leaves_fight"
-LEAVES_SCHEMA: JSON = {
-    LEAVES: {
-        "type": "boolean",
-        "description": "True when the player's character tries to get away from the fight "
-        "this turn: runs, flees, backs off, or walks or travels somewhere else; false "
-        "otherwise. When they are heading for another place, still choose the action that "
-        "takes them there: code plays the getaway first, then the trip.",
-    }
-}
-"""Offered only in a fight: code plays the rules' own way out for a typed flight (#837)."""
-
-GOES_TO = "goes_to"
-HANDS_OVER = "hands_over"
-TRIES_SCHEMA: JSON = {
-    GOES_TO: {
-        "type": "string",
-        "description": "Only when the player's character tries to go to another place "
-        "this turn: that place's ID from the entities above, or its name. Leave out "
-        "otherwise.",
-    },
-    HANDS_OVER: {
-        "type": "array",
-        "description": "Only when the player's character tries this turn to pay, give, "
-        "lend, use up or drop coins or items they carry: one row each. Coins by the coin's "
-        "name, such as silver, with the number as count. Leave out otherwise.",
-        "items": {
-            "type": "object",
-            "required": ["id", "item", "change"],
-            "properties": {
-                "id": {"type": "string", "description": "The player character's ID."},
-                "item": {"type": "string"},
-                "change": {"enum": ["used", "dropped", "given", "lent"]},
-                "count": {"type": "integer", "minimum": 1},
-                "to": {"type": "string", "description": "For given or lent: who gets it."},
-            },
-        },
-    },
-}
-"""What the player tries that code rules on before the narrator tells it (D-222): a move
-to another place, and coins or items the character carries changing hands. What they find
-or are given is for the story to show, so the extractor alone reports it. Code runs the
-same checks the extractor's report gets; the extractor still records what the story shows."""
-
-
-def tried_move(data: Any, state: GameState) -> str | None:
-    """The saved place the intent says the player tries to go to, or ``None`` (D-222)."""
-    name = data.get(GOES_TO) if isinstance(data, dict) else None
-    places = [eid for eid, e in state.entities.items() if e.kind == "place"]
-    return loose_id(name, state, places)
-
-
-def tried_items(data: Any, pcs: Sequence[str]) -> list[JSON]:
-    """The intent's item rows for the player characters, in the extractor's own form: only
-    what they pay, give, lend, use up or drop."""
-    rows = data.get(HANDS_OVER) if isinstance(data, dict) else None
-    if not isinstance(rows, list):
-        return []
-    own = ("used", "dropped", "given", "lent")
-    return [
-        r for r in rows if isinstance(r, dict) and r.get("id") in pcs and r.get("change") in own
-    ]
 
 
 _ARTICLES = ("the ", "a ", "an ")
@@ -159,11 +90,7 @@ def with_loose_target(action: Action, state: GameState) -> Action:
 
 
 def _intent_schema(
-    environments: Sequence[str] = (),
-    omen: JSON | None = None,
-    extra: JSON | None = None,
-    asked: JSON | None = None,
-    fought: Sequence[str] = (),
+    environments: Sequence[str] = (), omen: JSON | None = None, extra: JSON | None = None
 ) -> JSON:
     """The shape every intent answer must have, whatever the ruleset.
 
@@ -173,28 +100,19 @@ def _intent_schema(
     Whether an action is legal is still decided by ``ruleset.resolve``.
 
     ``environments`` are the kinds of fight board the setting offers when a fight here
-    would need one (D-120); the ``board`` field is offered only then. ``asked`` holds the
-    fields the GM fills for a map that code makes (D-245), and
-    ``fought`` the kinds of ground whose maps this place keeps (D-249). ``omen`` is the
+    would need one (D-120); the ``board`` field is offered only then. ``omen`` is the
     ``omen`` field's schema, offered only while the GM may ask for an omen (D-128).
     ``extra`` holds more fields offered this turn, such as giving up to the law (D-143)
     or a task here (D-145).
     """
-    ground: JSON = {"enum": list(environments)}
-    if fought:
-        ground["description"] = (
-            f"Fought on here before: {', '.join(fought)}. Name it again unless this fight is "
-            "in another spot."
-        )
     board: JSON = {
         "board": {
             "type": "object",
             "description": "Only when a fight begins this turn: as game master, the kind "
             "of ground it is fought on, for the fight board.",
-            "required": ["environment", *(asked or {}), "reason"],
+            "required": ["environment", "reason"],
             "properties": {
-                "environment": ground,
-                **(asked or {}),
+                "environment": {"enum": list(environments)},
                 "reason": {"type": "string"},
             },
         }
@@ -207,7 +125,7 @@ def _intent_schema(
             "kind",
             "foes",
             "surprise",
-            *(k for k in ("quiet", "talking", "touches_find", LEAVES) if k in (extra or {})),
+            *(k for k in ("quiet", "talking", "touches_find") if k in (extra or {})),
         ],
         "properties": {
             "kind": {
@@ -226,7 +144,6 @@ def _intent_schema(
                         "kind": {"type": "string"},
                         "actor": {"type": "string"},
                         "params": {"type": "object"},
-                        **ALSO_WORDS,
                     },
                 },
             },
@@ -367,8 +284,6 @@ def _parse_foes(data: Any, state: GameState, defender: str, turn: int) -> tuple[
             reason = "in the party"
         elif state.entities[eid].attrs.get(COMPANION) is True and target != eid:
             reason = "a companion the player isn't attacking"
-        elif state.entities[eid].attrs.get(ALLY) is True:
-            reason = "fighting on the party's side"
         else:
             danger = item.get("danger")
             if danger is not None and danger not in DANGER_WORDS:
@@ -417,49 +332,11 @@ WAITING_FOE = "waiting_foe"
 """A setting place's foe, by the place it waited at: no fight until the story starts one,
 not even on the first turn (D-180)."""
 PLACED_FOES = "placed_foes"
-"""The campaign record's list of places whose waiting foes are in play (D-180). Those there
-only by day or by night are listed apart, as ``<place>@night`` (D-335)."""
-WITHDRAWN = "withdrawn"
-"""A foe that code took out of the scene until its hours come round again (D-335)."""
-
-
-def _batch(place: str, foe: Entity) -> str:
-    when = foe.attrs.get(FOE_WHEN)
-    return f"{place}@{when}" if when else place
-
-
-def _hours_deltas(state: GameState, dark: bool | None) -> list[StateDelta]:
-    """The foes of the party's place that keep to the day or the night: gone when their
-    hours are over, back when they return (D-335). A fight is fought out first."""
-    if state.fight or dark is None:
-        return []
-    deltas: list[StateDelta] = []
-    for eid, entity in state.entities.items():
-        when, attrs = entity.attrs.get(FOE_WHEN), entity.attrs
-        if not when or attrs.get(WAITING_FOE) != state.scene.location or attrs.get("dead"):
-            continue
-        if attrs.get(COMPANION) is True or attrs.get(ALLY) is True:
-            continue
-        there, away = fits(when, dark), attrs.get(WITHDRAWN) is True
-        if there and away:
-            deltas.append(StateDelta("remove", eid, WITHDRAWN))
-            if eid not in state.scene.present:
-                deltas.append(StateDelta("add", SCENE_TARGET, "present", eid))
-        elif not there:  # also one that the story brought back too early
-            if not away:
-                deltas.append(StateDelta("set", eid, WITHDRAWN, True))
-            if LAST_PLACE in attrs:
-                deltas.append(StateDelta("remove", eid, LAST_PLACE))
-            if eid in state.scene.present:
-                deltas.append(StateDelta("remove", SCENE_TARGET, "present", eid))
-    return deltas
+"""The campaign record's list of places whose waiting foes are in play (D-180)."""
 
 
 def place_foe_deltas(
-    state: GameState,
-    waiting: Mapping[str, Sequence[Entity]],
-    fresh: Sequence[str] = (),
-    dark: bool | None = None,
+    state: GameState, waiting: Mapping[str, Sequence[Entity]], fresh: Sequence[str] = ()
 ) -> list[StateDelta]:
     """The foes a setting keeps at the party's place, put in the scene the first time the
     party is there (D-180): code places them, so the hero can always target them.
@@ -468,22 +345,16 @@ def place_foe_deltas(
     foes are never made again, even if they die or leave. ``fresh`` are the characters the
     extractor created this turn: one present whose ID, name or label holds a waiting foe's
     name or kind is taken as that foe, so the scene never holds the same foe twice.
-    ``dark`` is whether it is night: some foes are there only by day or by night (D-335).
     """
-    here = state.scene.location or ""
+    here = state.scene.location
+    foes = waiting.get(here or "")
     record = dict(state.campaign or {})
     placed = record.get(PLACED_FOES)
     placed = list(placed) if isinstance(placed, list) else []
-    foes = [
-        f
-        for f in waiting.get(here, ())
-        if _batch(here, f) not in placed and fits(f.attrs.get(FOE_WHEN, ""), dark)
-    ]
-    hours = _hours_deltas(state, dark)
-    if not foes:
-        return hours
+    if not foes or here in placed:
+        return []
     free = [e for e in fresh if e in state.scene.present and e in state.entities]
-    deltas = hours
+    deltas: list[StateDelta] = []
     taken = set(state.entities)
     for foe in foes:
         kind = str(foe.attrs.get(START_FOE, ""))
@@ -491,8 +362,7 @@ def place_foe_deltas(
             free.remove(same)
             deltas.append(StateDelta("set", same, START_FOE, kind))
             deltas.append(StateDelta("set", same, WAITING_FOE, here))
-            # What the setting gave it (D-198).
-            for key in (FOE_PURPOSE, FOE_BREAKS, FOE_AIM, FOE_WHEN):
+            for key in (FOE_PURPOSE, FOE_BREAKS):  # what the setting gave it (D-198)
                 if key in foe.attrs:
                     deltas.append(StateDelta("set", same, key, foe.attrs[key]))
             continue
@@ -506,16 +376,11 @@ def place_foe_deltas(
         attrs = {**foe.attrs, WAITING_FOE: here}
         deltas.append(StateDelta("create", eid, "", {"kind": foe.kind, **attrs}))
         deltas.append(StateDelta("add", SCENE_TARGET, "present", eid))
-    record[PLACED_FOES] = [*placed, *dict.fromkeys(_batch(here, f) for f in foes)]
+    record[PLACED_FOES] = [*placed, here]
     return [*deltas, StateDelta("set", CAMPAIGN_TARGET, "", record)]
 
 
-def foe_signs(
-    state: GameState,
-    waiting: Mapping[str, Sequence[Entity]],
-    template: str,
-    dark: bool | None = None,
-) -> str:
+def foe_signs(state: GameState, waiting: Mapping[str, Sequence[Entity]], template: str) -> str:
     """For the narrator: the places next to the party's, or inside it, where a setting's
     foes still wait unmet, so they can be seen or heard before the party walks in (D-196)."""
     here = state.entities.get(state.scene.location or "")
@@ -528,11 +393,7 @@ def foe_signs(
     names = [
         entity_title(p.attrs) or p.id
         for p in near
-        if p.id != here.id
-        and any(
-            _batch(p.id, f) not in placed and fits(f.attrs.get(FOE_WHEN, ""), dark)
-            for f in waiting.get(p.id, ())
-        )
+        if p.id != here.id and waiting.get(p.id) and p.id not in placed
     ]
     if not names:
         return ""

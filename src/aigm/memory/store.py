@@ -200,28 +200,12 @@ class MemoryStore:
         return row["rules_pack"] if row is not None else None
 
     def iter_events(self, after_turn: int = 0) -> Iterator[Event]:
-        """Read recorded turns after ``after_turn`` in order, from a single database snapshot.
-        Below 0, what was travelled before the first turn comes first (:meth:`opening`)."""
-        if after_turn < 0 and (opening := self.opening()) is not None:
-            yield opening
+        """Read recorded turns after ``after_turn`` in order, from a single database snapshot."""
         rows = self._connection.execute(
             "SELECT * FROM events WHERE turn > ? ORDER BY turn", (after_turn,)
         )
         for row in rows:
             yield _read_event(row).event
-
-    def opening(self) -> Event | None:
-        """What was travelled before the first turn, as the legs of a turn 0 (D-238), if any."""
-        self._opening_table()
-        row = self._connection.execute("SELECT record FROM opening WHERE id = 1").fetchone()
-        return None if row is None else Event.from_json(json.loads(row["record"]))
-
-    def _opening_table(self) -> None:
-        # Made on first use, like the successor table, so older files still open (D-034).
-        self._connection.execute(
-            "CREATE TABLE IF NOT EXISTS opening "
-            "(id INTEGER PRIMARY KEY CHECK (id = 1), record TEXT NOT NULL)"
-        )
 
     def recent_events(self, limit: int, offset: int = 0) -> list[Event]:
         """Up to ``limit`` recorded turns, newest first, skipping the newest ``offset``."""
@@ -264,29 +248,6 @@ class MemoryStore:
             for entity in entities:
                 self._write_entity(entity, event.turn)
             self._write_event(event, tokens, cost, narrator_input)
-
-    def save_legs(self, event: Event, entities: Iterable[Entity]) -> None:
-        """Save what was travelled after the latest turn, ``event`` (D-238), and the
-        records as they stand after it, in one transaction. Turn 0 is before the first."""
-        with self._connection:
-            latest = self._connection.execute("SELECT MAX(turn) FROM events").fetchone()[0] or 0
-            if latest != event.turn:
-                raise ValueError("Campaign turn is out of date. Reopen the campaign.")
-            if event.turn == 0:
-                self._opening_table()
-                self._connection.execute("DELETE FROM opening")
-                if event.legs:
-                    self._connection.execute(
-                        "INSERT INTO opening (id, record) VALUES (1, ?)",
-                        (json.dumps(event.to_json()),),
-                    )
-            else:
-                legs = json.dumps([leg.to_json() for leg in event.legs]) if event.legs else None
-                self._connection.execute(
-                    "UPDATE events SET legs = ? WHERE turn = ?", (legs, event.turn)
-                )
-            for entity in entities:
-                self._write_entity(entity, event.turn)
 
     def written_on(self, turn: int) -> list[str]:
         """The IDs of the records last written on ``turn``."""
@@ -365,8 +326,8 @@ class MemoryStore:
             """
             INSERT INTO events
                 (turn, player_input, action, resolution, narration, seed, tokens, cost, rolls,
-                 llm_calls, extracted, narrator_input, refused)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 llm_calls, extracted, narrator_input)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(turn) DO UPDATE SET
                 player_input = excluded.player_input,
                 action = excluded.action,
@@ -378,8 +339,7 @@ class MemoryStore:
                 rolls = excluded.rolls,
                 llm_calls = excluded.llm_calls,
                 extracted = excluded.extracted,
-                narrator_input = excluded.narrator_input,
-                refused = excluded.refused
+                narrator_input = excluded.narrator_input
             """,
             (
                 event.turn,
@@ -394,7 +354,6 @@ class MemoryStore:
                 json.dumps(data["llm_calls"]),
                 json.dumps(data["extracted"]),
                 None if narrator_input is None else json.dumps(narrator_input.to_json()),
-                json.dumps(event.refused) if event.refused else None,
             ),
         )
 
@@ -488,8 +447,6 @@ def _read_event(row: sqlite3.Row) -> EventRecord:
     data = dict(row)
     for field in ("action", "resolution", "rolls", "llm_calls", "extracted"):
         data[field] = json.loads(data[field])
-    for field in ("refused", "legs"):
-        data[field] = json.loads(data[field]) if data.get(field) else []
     return EventRecord(Event.from_json(data), tokens=row["tokens"], cost=row["cost"])
 
 

@@ -156,11 +156,9 @@ def _archive_files(
                 "Put rules.toml directly inside one pack folder, and pictures in its "
                 "pictures folder."
                 if rules
-                else "Put setting.toml, map files and pictures directly inside one pack folder."
+                else "Put setting.toml and pictures directly inside one pack folder."
             )
-        elif rest[0] != manifest and (
-            rules or Path(rest[0]).suffix.lower() not in (*_PICTURE_TYPES, ".toml", ".terrain")
-        ):  # a setting's other .toml files are its world maps (D-217), .terrain their charts
+        elif rest[0] != manifest and (rules or Path(rest[0]).suffix.lower() not in _PICTURE_TYPES):
             raise SettingPackError(f"Unsupported file type in ZIP: {rest[0]!r}.")
         name = "/".join(rest)
         key = name.casefold()

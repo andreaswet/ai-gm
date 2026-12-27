@@ -3,18 +3,13 @@ treatment, reaction and morale."""
 
 from __future__ import annotations
 
-import json
 import shutil
 from pathlib import Path
 
 import pytest
 
 from aigm import registry
-from aigm.core import Entity, GameState
 from aigm.dice import Dice
-from aigm.llm import Completion, FakeProvider, Usage
-from aigm.memory import MemoryStore
-from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.ruleset import Action, CardDie, Foe, IntentError, RulesPackError, StateDelta
 from aigm.rulesets.d20_dr import D20DR, with_rules_pack
 from aigm.rulesets.d20_dr import sheet as sh
@@ -186,135 +181,6 @@ def test_a_character_out_cold_cannot_act(rs):
     assert any(d.target == "@clock" for d in rest.deltas)  # time still passes
 
 
-def test_a_lone_hero_out_cold_lies_there_until_they_wake(rs):
-    # D-302, #840: whatever the player writes, the turn is spent coming to.
-    state = {**_state(rs, out_until=630), "clock": 30}
-    for action in (Action("freeform", "pc"), Action("test", "pc", {"ability": "strength"})):
-        result = rs.resolve_compelled(action, state, Dice(2))
-        assert result.deltas == [StateDelta("add", "@clock", "", 600)]
-        assert "After 60 minutes Hero comes to" in result.summary
-    assert rs.resolve_compelled(Action("rest", "pc", {"length": "long"}), state, Dice(2)) is None
-    state["clock"] = 630
-    assert rs.resolve_compelled(Action("freeform", "pc"), state, Dice(2)) is None
-
-
-def test_a_hero_out_cold_does_nothing_in_a_fight_or_beside_a_friend(rs):
-    state = {**_state(rs, out_until=600), "fight": {"round": 1, "foes": ["foe"]}}
-    result = rs.resolve_compelled(Action("freeform", "pc"), state, Dice(2))
-    assert not result.success and not result.deltas and "does nothing" in result.summary
-    state["fight"] = None
-    state["entities"]["mate"] = {"kind": "character", **rs.new_character({"name": "Mate"})}
-    state |= {"party": ["pc", "mate"], "scene": {"present": ["pc", "mate"]}}
-    result = rs.resolve_compelled(Action("freeform", "pc"), state, Dice(2))
-    assert not result.success and not result.deltas
-    state["entities"]["mate"]["out_until"] = 50  # both are out: the first to wake wakes
-    result = rs.resolve_compelled(Action("freeform", "pc"), state, Dice(2))
-    assert result.deltas == [StateDelta("add", "@clock", "", 50)]
-    assert "Mate comes to" in result.summary
-    state["entities"]["mate"]["dead"] = True  # the dead never come to
-    result = rs.resolve_compelled(Action("freeform", "pc"), state, Dice(2))
-    assert result.deltas == [StateDelta("add", "@clock", "", 600)]
-    assert "Hero comes to" in result.summary
-
-
-def test_a_turn_out_cold_moves_nobody(rs, tmp_path):
-    usage = Usage(0, 0, 0.0)
-    state = GameState.from_json(
-        {**_state(rs, out_until=20), "party": ["pc"], "scene": {"present": ["pc"]}}
-    )
-    for place in ("dock", "lane"):
-        state.add(Entity(place, "place", {"name": place, "scale": "location"}))
-    state.scene.location = "dock"
-    report = {"deltas": [], "scene": {"location": "lane", "came_along": [], "shown": []}}
-    providers = Providers(
-        *(
-            FakeProvider([Completion(text, usage)])
-            for text in (
-                json.dumps({"kind": "freeform", "foes": [], "surprise": []}),
-                "The hero wakes on the dock.",
-                json.dumps(report),
-            )
-        )
-    )
-    with MemoryStore(tmp_path / "c.sqlite") as store:
-        pipeline = TurnPipeline(rs, providers, store, TurnPrompts.load(), "pc")
-        result = pipeline.run("I walk up the lane.", state, 1)
-    assert (result.state.scene.location, result.state.clock) == ("dock", 20)
-    brief = providers.narrator.calls[0].messages[-1]["content"]
-    assert "does nothing of what was meant" in brief
-
-
-def _play(rs, tmp_path, state, line, intent, location):
-    """One typed turn from the dock that the narration ends at ``location``."""
-    usage = Usage(0, 0, 0.0)
-    report = {"deltas": [], "scene": {"location": location, "came_along": [], "shown": []}}
-    intent = {"foes": [], "surprise": [], **intent}
-    texts = (json.dumps(intent), "So it goes.", json.dumps(report))
-    providers = Providers(*(FakeProvider([Completion(text, usage)]) for text in texts))
-    with MemoryStore(tmp_path / "c.sqlite") as store:
-        pipeline = TurnPipeline(rs, providers, store, TurnPrompts.load(), "pc")
-        return pipeline.run(line, state, 1).state
-
-
-def _fight_on_the_dock(rs) -> GameState:
-    state = _state(rs, hp=40, max_hp=40)
-    state["entities"]["foe"] |= {"hp": 9, "max_hp": 9, "armor": 0, "damage": "d2", "morale": 12}
-    state |= {"party": ["pc"], "scene": {"present": ["pc", "foe"]}}
-    made = GameState.from_json({**state, "fight": {"first": "pcs", "round": 1, "foes": ["foe"]}})
-    for place in ("dock", "lane"):
-        made.add(Entity(place, "place", {"name": place, "scale": "location"}))
-    made.scene.location = "dock"
-    return made
-
-
-@pytest.mark.parametrize("kind", [None, "thug"])
-def test_a_named_person_fights_with_their_own_sheet(tmp_path, kind):
-    # D-334: the setting's person has the pack's numbers, with or without a kind from the GM.
-    text = (SAMPLE / "rules.toml").read_text() + (
-        "\n[foes.old-mara]\nunique = true\nhp = 31\nmorale = 11\narmor = 3\n"
-        'attacks = [{ name = "Cold hand", damage = "d10" }]\n'
-    )
-    (tmp_path / "rules.toml").write_text(text)
-    rs = with_rules_pack(tmp_path)
-    kinds = rs.action_schema()["foe_kinds"]
-    assert "thug" in kinds["enum"] and "old-mara" not in [*kinds["enum"], *kinds["creatures"]]
-    state = _fight_on_the_dock(rs)
-    state.fight = None
-    mara = {"name": "Mara", "home": "dock", "fights_as": "old-mara"}
-    state.add(Entity("mara", "character", mara))
-    state.scene.present.append("mara")
-    foes = [{"id": "mara", **({"kind": kind} if kind else {})}]
-    attack = {"kind": "attack", "params": {"target": "mara"}, "foes": foes}
-    met = _play(rs, tmp_path, state, "I strike at Mara.", attack, "dock").entities["mara"].attrs
-    assert (met["max_hp"], met["armor"], met["foe_kind"]) == (31, 3, "old-mara")
-    assert [a["name"] for a in met["attacks"]] == ["Cold hand"]
-
-
-def test_naming_no_foe_keeps_the_fight_going(rs, tmp_path):
-    # D-304, #1030: the foe is still up and here, so it still fights.
-    state = _fight_on_the_dock(rs)
-    after = _play(rs, tmp_path, state, "I shout at it.", {"kind": "freeform"}, "dock")
-    assert after.fight["foes"] == ["foe"] and after.fight["round"] == 2
-    state.scene.present.remove("foe")  # one who left the scene drops out
-    assert _play(rs, tmp_path, state, "I look.", {"kind": "freeform"}, "dock").fight is None
-
-
-def test_a_fight_the_party_ran_from_is_over_the_same_turn(rs, tmp_path):
-    state = _fight_on_the_dock(rs)
-    away = _play(rs, tmp_path, state, "I run up the lane.", {"kind": "freeform"}, "lane")
-    assert (away.scene.location, away.fight) == ("lane", None)
-    rest = {"kind": "rest", "params": {"length": "short"}}
-    assert _play(rs, tmp_path, away, "I rest.", rest, "lane").clock > away.clock + 50
-
-
-def test_a_fight_goes_on_while_a_foe_is_here_or_ships_fight(rs):
-    state = _fight_on_the_dock(rs).to_json()
-    assert rs.fight_left(state) is None
-    state["scene"]["present"] = ["pc"]
-    assert rs.fight_left(state).deltas == [StateDelta("set", "@fight", "", None)]
-    assert rs.fight_left({**state, "fight": {"sea": True, "foes": ["raven"]}}) is None
-
-
 def test_items_are_matched_without_case(rs):
     state = _state(rs, hp=1, items={"Bandages": 1, "Ration": 2})
     treated = rs.resolve(Action("treat", "pc", {"target": "pc"}), state, Dice(2))
@@ -372,68 +238,6 @@ def test_no_food_heals_nothing_then_starves(rs):
     state["entities"]["pc"]["unfed_days"] = 2
     result = rs.resolve(Action("rest", "pc", {"length": "long"}), state, Dice(1))
     assert "starving" in result.summary
-
-
-def _nights(rs, state: dict, hours: tuple[int, ...]) -> list[str]:
-    """Long rests that begin at ``hours``; returns what each did, with the changes applied."""
-    told = []
-    for hour in hours:
-        state["clock"] = hour * sh.HOUR
-        done = rs.resolve(Action("rest", "pc", {"length": "long"}), state, Dice(1))
-        told.append(done.summary)
-        for delta in done.deltas:
-            if delta.target != "pc":
-                continue
-            assert rs.validate_delta(delta, state)
-            where, _, item = delta.path.partition(".")
-            hero = state["entities"]["pc"]
-            if item and delta.op == "remove":
-                hero[where].pop(item, None)
-            elif item:
-                hero[where] = {**hero[where], item: delta.value}
-            else:
-                hero[where] = delta.value
-    return told
-
-
-def test_three_rests_in_a_day_eat_one_meal(rs):
-    state = _state(rs, hp=1, max_hp=99, items={"ration": 3})
-    told = _nights(rs, state, (0, 8, 16, 24))
-    assert ["eats" in line for line in told] == [True, False, False, True]
-    assert all("heals" in line for line in told)
-    assert state["entities"]["pc"]["items"]["ration"] == 1
-
-
-def test_three_rests_in_a_day_are_one_day_without_food(rs):
-    state = _state(rs, hp=50, max_hp=99, luck=1)
-    told = _nights(rs, state, (0, 8, 16, 24, 48, 56))
-    assert state["entities"]["pc"]["unfed_days"] == 3
-    assert ["starving" in line for line in told] == [False] * 4 + [True, False]
-    state["entities"]["pc"]["items"] = {"ration": 1}  # found the same day: eaten at once
-    assert "and heals" in _nights(rs, state, (62,))[0]
-    assert state["entities"]["pc"]["unfed_days"] == 0
-    # That meal lasts from when it was eaten, not from the hungry rest before it.
-    assert "nothing to eat" not in _nights(rs, state, (70, 78))[1]
-
-
-def test_the_sick_pay_once_a_day(rs):
-    state = _state(rs, hp=50, max_hp=99, luck=1, items={"ration": 5}, conditions=["sick"])
-    told = _nights(rs, state, (0, 8, 16, 24))
-    assert ["loses" in line for line in told] == [True, False, False, True]
-    assert not any("and heals 1" in line for line in told)
-
-
-@pytest.mark.parametrize(("stores", "eats"), [((5, 5), True), ((0, 5), False), ((5, 0), False)])
-def test_a_rest_aboard_eats_from_the_ship(rs, stores, eats):
-    state = _state(rs, hp=2, luck=1, unfed_days=2)
-    food, water = stores
-    ship = {"type": "sloop", "food": food, "water": water}
-    state["entities"]["gull"] = {"kind": "place", "name": "The Gull", "ship": ship}
-    state["entities"]["cabin"] = {"kind": "place", "name": "Cabin", "inside": "gull"}
-    state["scene"] = {"location": "cabin", "present": ["pc"]}
-    (told,) = _nights(rs, state, (0,))
-    assert ("eats and heals" in told) is eats
-    assert state["entities"]["pc"]["unfed_days"] == (0 if eats else 3)
 
 
 def test_the_sick_lose_hp_instead_of_healing(rs):

@@ -22,10 +22,9 @@ from collections.abc import Collection
 
 from aigm.core import CAMPAIGN_TARGET, GameState
 from aigm.core.names import entity_title
-from aigm.pipeline.appointments import QUOTE_LIMIT, _quoted, _words
+from aigm.pipeline.appointments import _quoted, _words
 from aigm.pipeline.companions import bond
 from aigm.pipeline.extraction import HOME
-from aigm.pipeline.people import words
 from aigm.ruleset import JSON, StateDelta
 
 FOCUS = "focus"
@@ -35,7 +34,7 @@ RUN = 2
 
 _SAID = {
     "type": "object",
-    "properties": {"who": {"type": "string"}, "quote": words(QUOTE_LIMIT)},
+    "properties": {"who": {"type": "string"}, "quote": {"type": "string"}},
     "required": ["who", "quote"],
 }
 FOCUS_SCHEMA: JSON = {
@@ -122,11 +121,6 @@ def focus_brief(state: GameState, now: GameState, player_input: str, ignored: bo
     if ignored and isinstance(asked, str):
         lines.append(f'The player let "{asked}" pass: take it as answered; don\'t ask it again.')
     return "".join(f"\n{line}" for line in lines)
-
-
-def sidelined(state: GameState) -> list[str]:
-    """Who has been told to stay out of the player's business here until turned to."""
-    return [e for e in _record(state).get("out", []) if isinstance(e, str)]
 
 
 def focus_open(state: GameState, pcs: Collection[str]) -> bool:

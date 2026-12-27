@@ -20,10 +20,8 @@ from __future__ import annotations
 from collections.abc import Collection
 
 from aigm.core import GameState, entity_title
-from aigm.core.standing import STANDING, STEPS, step
-from aigm.core.standing import group_score as score
-from aigm.pipeline.extraction import FACTION, PAST_GOALS, world_faction
-from aigm.pipeline.relations import price
+from aigm.pipeline.extraction import FACTION, PAST_GOALS, STANDING, world_faction
+from aigm.pipeline.relations import STEPS, price, step
 from aigm.ruleset import JSON, StateDelta
 
 GOAL_DAY = "goal_day"
@@ -33,6 +31,12 @@ KILLED = ("real harm", "their people")
 HELPED = ("real help", "their people")
 """The act a member's death in a fight with the party, and a job finished for a member,
 count as toward their group."""
+
+
+def score(group: JSON) -> int:
+    standing = group.get(STANDING)
+    value = standing.get("score", 0) if isinstance(standing, dict) else 0
+    return value if type(value) is int else 0
 
 
 def level(group: JSON) -> int:

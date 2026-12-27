@@ -12,7 +12,7 @@ aigm-web = "aigm.web:main"
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6", "httpx>=0.28", "aigm[web]"]
 openai = ["openai>=1.66"]
-anthropic = ["anthropic>=0.64"]
+anthropic = ["anthropic>=0.49"]
 browser = ["playwright>=1.45"]
 web = [
     "fastapi>=0.115.2",
@@ -32,8 +32,7 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.package-data]
 "aigm.llm._prompt_data" = ["*.v*.md"]
-"aigm.rulesets.d20_dr.prompts" = ["*.v*.md"]
-"aigm.web" = ["templates/*.html", "static/**/*", "fight3d/*.gz"]
+"aigm.web" = ["templates/*.html", "static/*.js", "static/*.css", "static/fonts/*.woff2", "static/fonts/*-OFL.txt"]
 
 [tool.ruff]
 line-length = 100

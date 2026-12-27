@@ -9,7 +9,7 @@ import pytest
 
 from aigm.core import GameState
 from aigm.core.delta import apply_delta
-from aigm.dice import BACKGROUND, Dice, Roll
+from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPrompts, replay
@@ -24,11 +24,6 @@ RULES = D20(load_rules_pack(SAMPLE))
 PROMPTS = TurnPrompts.load()
 USAGE = Usage(1, 1, 0)
 SEEDS = [10, 6, 7, 58, 12, 9, 0, 11]
-
-
-def _shown(result: TurnResult) -> list[Roll]:
-    """The turn's dice without the ones rolled out of the player's sight, such as weather."""
-    return [r for r in result.event.rolls if not r.label.startswith(BACKGROUND)]
 
 
 def _state(*, in_fight: bool = False, party: bool = False) -> GameState:
@@ -211,16 +206,6 @@ def test_paralysis_and_panic_consume_the_next_turn_then_roll_to_recover(
     assert recovered.deltas[0].op == "remove"
 
 
-def test_panic_with_no_way_to_move_still_spends_the_turn() -> None:
-    state, _, _ = _attack(_state(in_fight=True), SEEDS[7])
-    now = state.to_json()
-    now["entities"]["pc"]["movement"] = 0
-    result = RULES.resolve_compelled(Action("hold", "pc"), now, Dice(1))
-    assert result is not None and result.details["fear_turn"]
-    assert "panics but can't run" in result.summary
-    assert any(d.path == "fear_effect" for d in result.deltas)
-
-
 def test_compelled_freeform_turn_replays_without_the_player_cooperating() -> None:
     state, _, _ = _attack(_state(), SEEDS[6])
     with MemoryStore(":memory:") as memory:
@@ -228,7 +213,7 @@ def test_compelled_freeform_turn_replays_without_the_player_cooperating() -> Non
         result = loop.run("I step back.", state, 2)
     assert result.event.resolution is not None
     assert result.event.resolution.details["fear_turn"]
-    assert not _shown(result)
+    assert not result.event.rolls
     _replay(state, result)
 
 

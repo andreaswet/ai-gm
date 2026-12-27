@@ -5,7 +5,6 @@ import pytest
 
 from aigm.llm import load_prompt
 from aigm.pipeline import TurnPrompts
-from aigm.rulesets.d20_dr import prompts as pirate
 
 SNAPSHOTS = Path(__file__).with_name("snapshots")
 SCENE = "Mira stands at the toll gate."
@@ -53,7 +52,7 @@ SNAPSHOT_CASES = [
         },
     ),
     ("narrator", 14, {**RENDER_CASES["narrator"], "people": "(none)", "sheets": "(none)"}),
-    ("extractor", 30, RENDER_CASES["extractor"]),
+    ("extractor", 25, RENDER_CASES["extractor"]),
     (
         "foe",
         3,
@@ -105,7 +104,7 @@ SNAPSHOT_CASES = [
     ),
     (
         "prep",
-        8,
+        6,
         {
             "today": "3",
             "party": "Wren",
@@ -120,46 +119,10 @@ SNAPSHOT_CASES = [
             "campaign_wanted": "2",
             "more_moves": "none",
             "site_roll": "Natural cave (Damp walls)",
-            "play_mix": "Of the last 20 turns: 4 fighting, 10 talking, 6 other things.",
             "player_facts": "- wren (Wren): Wren's father drowned in the mill race.",
         },
     ),
 ]
-PIRATE_CASES = [
-    (
-        "captain",
-        2,
-        {
-            "count": "37",
-            "ports": "- beach: Beach (Northern)",
-            "living": "Ann, Bob",
-            "story": "(just begun)",
-        },
-    ),
-    (
-        "developments",
-        1,
-        {
-            "days": "3",
-            "most": "3",
-            "far": "1",
-            "story": "They came by sea.",
-            "near": "- beach: Beach, a place they use",
-            "places": "beach, hills",
-            "sea": "And `at sea`, for `comes` alone: the heroes have a ship.",
-            "mood": "- They are in beach.",
-            "faces": "- cook: Hob, the cook",
-            "coming": "(nobody)",
-            "world": "(no nations)",
-            "works": "(nothing)",
-            "crowns": "(nothing: no wars, prices or letters yet)",
-            "player": '- p1: cook remembers Wren for a wrong, 100 days ago: "You burned my boat."',
-            "deeds": "(nothing yet: these are the first)",
-            "captains": "- cat: Cat, of hills",
-        },
-    ),
-]
-"""The pirate game's own prompts (D-383)."""
 
 
 def test_only_the_loaded_prompt_versions_are_kept() -> None:
@@ -168,20 +131,17 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
     assert kept == {
         "intent.v14.md",
         "narrator.v14.md",
-        "extractor.v30.md",
+        "extractor.v25.md",
         "foe.v3.md",
         "foe_choice.v3.md",
         "sheet.v4.md",
         "sheet_more.v3.md",
         "summary.v1.md",
-        "prep.v8.md",
+        "prep.v6.md",
         "changed.v1.md",
-        "round.v2.md",
-        "business.v1.md",
         "ending.v1.md",
         "secrets.v1.md",
-        "side_story.v1.md",
-        "secrets_report.v2.md",
+        "secrets_report.v1.md",
         "anthropic-respond.v1.md",
         "jobs.v1.md",
         "open_only.v1.md",
@@ -193,11 +153,6 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "lore_change.v1.md",
         "rumors.v1.md",
         "leads.v1.md",
-        "map.v1.md",
-        "false_leads.v1.md",
-        "sparks.v2.md",
-        "torn_maps.v1.md",
-        "spark_examples.v1.md",
         "piece.v1.md",
         "shut.v1.md",
         "find.v1.md",
@@ -207,19 +162,11 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "tell.v1.md",
         "threat_sign.v1.md",
         "foes_near.v1.md",
-        "risen.v1.md",
-        "dead_here.v1.md",
-        "rooms.v1.md",
-        "curse_lifted.v1.md",
         "cost.v1.md",
         "foe_purpose.v1.md",
         "foe_purpose_end.v1.md",
         "grimoire.v1.md",
         "encounter.v2.md",
-        "encounter_own.v1.md",
-        "company.v1.md",
-        "walk.v1.md",
-        "hour.v1.md",
         "omen.v1.md",
         "new_place.v1.md",
         "law.v1.md",
@@ -228,7 +175,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "way.v1.md",
         "path.v1.md",
         "move.v1.md",
-        "detail.v2.md",
+        "detail.v1.md",
         "obstacle.v1.md",
         "barred.v1.md",
         "task_trap.v1.md",
@@ -237,60 +184,15 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "plan_report.v1.md",
         "focus.v1.md",
         "errand.v1.md",
-        "question.v1.md",
-        "later.v1.md",
-        "weeks.v1.md",
-        "refused.v1.md",
-        "ruled.v1.md",
-        "habit.v1.md",
-        "errand_twists.v1.md",
-        "unread.v1.md",
-        "repay.v1.md",
-        "deed_back.v1.md",
-        "shared_back.v1.md",
-        "voices.v1.md",
-        "undone.v1.md",
-        "undone_report.v1.md",
-        "watch_comes.v1.md",
-        "watch_goes.v1.md",
     }
     assert loaded == TurnPrompts(
         *(load_prompt(name, version) for name, version, _ in SNAPSHOT_CASES)
     )
 
 
-def test_only_the_pirate_prompt_versions_that_are_loaded_are_kept() -> None:
-    kept = {path.name for path in Path(pirate.__file__).parent.glob("*.v*.md")}
-    assert kept == {
-        "captain.v2.md",
-        "captains.v1.md",
-        "developments.v1.md",
-        "crown.v1.md",
-        "crowns.v1.md",
-        "serve.v1.md",
-        "service.v1.md",
-        "work.v1.md",
-        "works.v1.md",
-        "sailed.v4.md",
-        "hold.v2.md",
-        "hold_seen.v1.md",
-        "hold_aboard.v1.md",
-        "hold_report.v2.md",
-        "papers.v1.md",
-        "captured.v1.md",
-        "keepsakes.v1.md",
-        "keepsakes_report.v1.md",
-        "let_go.v1.md",
-    }
-
-
-@pytest.mark.parametrize(
-    ("load", "name", "version", "slots"),
-    [(load_prompt, *case) for case in SNAPSHOT_CASES]
-    + [(pirate.load_prompt, *case) for case in PIRATE_CASES],
-)
-def test_rendered_prompt_snapshot(load, name: str, version: int, slots: dict[str, str]) -> None:
-    system, *users = load(name, version).render(**slots)
+@pytest.mark.parametrize(("name", "version", "slots"), SNAPSHOT_CASES)
+def test_rendered_prompt_snapshot(name: str, version: int, slots: dict[str, str]) -> None:
+    system, *users = load_prompt(name, version).render(**slots)
     assert [m["role"] for m in (system, *users)] == ["system"] + ["user"] * len(users)
     user = "\n\n=== cache ===\n\n".join(m["content"] for m in users)
     rendered = f"{system['content']}\n\n---\n\n{user}\n"

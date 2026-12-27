@@ -9,13 +9,10 @@ import pytest
 
 from aigm.dice import Dice
 from aigm.ruleset import Action, IntentError
-from aigm.rulesets.d20_dr import D20DR, hold, ships, voyage, with_rules_pack, yard
+from aigm.rulesets.d20_dr import D20DR, voyage, with_rules_pack, yard
 from aigm.rulesets.d20_dr.sheet import DAY
 
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "d20_dr-sample"
-
-
-PURSE = 50_000
 
 
 class Script(Dice):
@@ -38,7 +35,6 @@ def rs() -> D20DR:
 
 def _state(rs: D20DR, **ship: object) -> dict:
     ann = {"kind": "character", **rs.new_character({"name": "Ann"}), "own_ship": "gull"}
-    ann["coins"] = {"silver": PURSE}
     return {
         "entities": {
             "ann": ann,
@@ -95,12 +91,6 @@ def test_a_voyage_runs_a_day_at_a_time_and_arrives(rs):
     assert after["ship"]["voyage"] is None and after["inside"] == "rot"
 
 
-def test_who_is_ashore_comes_aboard_when_the_ship_sails(rs):
-    state = _state(rs, crew=9, ashore=3)
-    after = _apply(state, _do(rs, state, "sail", to="Port Rot", hexes=5, heading="south"))
-    assert (after["entities"]["gull"]["ship"]["ashore"], _ship(after)["crew"]) == (0, 9)
-
-
 def test_slow_headings_cost_a_hex_a_day(rs):
     state = _state(rs, food=5, water=5, rum=5)
     day = _do(rs, state, "sail", to="Far Isle", hexes=9, heading="east")
@@ -130,17 +120,10 @@ def test_the_encounter_die_tells_the_gm(rs):
     assert "Something is met at sea today: the GM brings it in (D-119)." in met.details["notes"]
 
 
-@pytest.mark.parametrize("to, dry", [("Port Rot", None), ("The sea", {"water": 2})])
-def test_only_a_harbour_ends_the_thirst(rs, to, dry):
-    state = _state(rs, food=5, water=0, rum=5, dry={"water": 1})
-    after = _apply(state, _do(rs, state, "sail", to=to, hexes=1, heading="south"))
-    assert after["entities"]["gull"]["ship"]["dry"] == dry
-
-
 def test_stores_run_out_and_lower_crew_skill(rs):
     state = _state(rs, food=1, water=5, rum=1)
     day = _do(rs, state, "sail", to="Port Rot", hexes=9, heading="south")
-    assert "The food has run out. The crew starts to die in 8 days." in day.details["notes"]
+    assert "The food has run out." in day.details["notes"]
     block = rs.pack.ships["cog"]
     held = {**_apply(state, day)["entities"]["gull"]["ship"]}
     from aigm.rulesets.d20_dr import ships
@@ -202,17 +185,12 @@ def _ship(state: dict) -> dict:
     return state["entities"]["gull"]["ship"]
 
 
-def _silver(state: dict) -> int:
-    return state["entities"]["ann"]["coins"]["silver"]
-
-
 def test_crew_repairs_reach_half_at_sea_and_whole_in_port(rs):
     state = _state(rs, hp=10)
     state["entities"]["gull"]["inside"] = "sea"
     done = _do(rs, state, "repair_ship", work="hull", by="crew", days=30)
     after = _apply(state, done)
     assert _ship(after)["hp"] == 20 and after["clock"] == 5 * DAY
-    assert _silver(after) == PURSE - 10 * 25  # the work is paid for (D-292)
     assert any("at most 20 at sea" in n for n in done.details["notes"])
     with pytest.raises(IntentError, match="further at sea"):
         _do(rs, after, "repair_ship", work="hull", by="crew")
@@ -221,7 +199,6 @@ def test_crew_repairs_reach_half_at_sea_and_whole_in_port(rs):
     after["entities"]["gull"]["inside"] = "isle"
     yard_day = _apply(after, _do(rs, after, "repair_ship", work="hull", by="shipwright", days=9))
     assert _ship(yard_day)["hp"] == 40 and yard_day["clock"] == 7 * DAY
-    assert _silver(yard_day) == _silver(after) - 20 * 50
 
 
 def test_armor_and_careening_need_port_and_take_days(rs):
@@ -256,7 +233,7 @@ def test_spirits_sink_without_prizes_and_lift_with_them(rs):
     leave = _apply(state, _do(rs, state, "crew_event", event="shore_leave"))
     assert _ship(leave)["spirits"] == 2
     prize = _apply(leave, _do(rs, leave, "crew_event", event="prize"))
-    assert _ship(prize)["prize_at"] == 33 * DAY and _ship(prize)["spirits"] == 3  # capped
+    assert _ship(prize)["prize_at"] == 30 * DAY and _ship(prize)["spirits"] == 3  # capped
     state["entities"]["gull"]["inside"] = "sea"
     with pytest.raises(IntentError, match="in port"):
         _do(rs, state, "crew_event", event="shore_leave")
@@ -268,17 +245,16 @@ def test_dividing_the_plunder_pays_the_party_and_resets_spirits(rs):
     state["clock"] = 40 * DAY
     done = _do(rs, state, "share_plunder", silver=1000, captain_shares=3)
     after = _apply(state, done)
-    assert _silver(after) == PURSE - 1000 + 280  # 3 of 11 shares, and what is left over
+    assert after["entities"]["ann"]["coins"]["silver"] == 270  # 3 of 11 shares
     ship = _ship(after)
     assert ship["shared_at"] == ship["prize_at"] == 40 * DAY and ship["spirits"] == 0
-    assert "90 silver to each of the 8 crew, 280 to the party" in done.details["notes"][-1]
+    assert "11 share(s) of 90 silver" in done.details["notes"][-1]
 
 
 def test_upgrades_change_the_ship_once_each_in_port(rs):
     state = _state(rs)
     big = _apply(state, _do(rs, state, "upgrade_ship", upgrade="big_guns"))
     assert _ship(big)["broadsides"] == "2d6+2" and _ship(big)["upgrades"] == ["big_guns"]
-    assert _silver(big) == PURSE - 40 * 50
     with pytest.raises(IntentError, match="already has"):
         _do(rs, big, "upgrade_ship", upgrade="Heavier Cannon")  # by its name too
     schema = str(rs.action_schema())
@@ -301,24 +277,8 @@ def test_cargo_fills_slots_up_to_the_hold(rs):
     assert _ship(done)["cargo"] == 5
     with pytest.raises(IntentError, match="5 of 8"):
         _do(rs, done, "stow_cargo", slots=4)
-    assert _ship(done)["hold"] == {"sugar": 5}
     out = _apply(done, _do(rs, done, "stow_cargo", slots=-5))
     assert _ship(out)["cargo"] == 0
-    both = _apply(done, _do(rs, done, "stow_cargo", slots=2, what="rum"))
-    with pytest.raises(IntentError, match="sugar 5, rum 2; say which"):
-        _do(rs, both, "stow_cargo", slots=-1)
-    with pytest.raises(IntentError, match="say which"):
-        _do(rs, both, "stow_cargo", slots=-3, what="rum")
-    less = _apply(both, _do(rs, both, "stow_cargo", slots=-2, what="Rum"))
-    assert _ship(less)["hold"] == {"sugar": 5}
-
-
-def test_a_hold_from_before_goods_had_names_still_counts(rs):
-    state = _state(rs, cargo=3)
-    block = ships.block(state["entities"]["gull"], rs.pack.ships)
-    assert hold.facts(block) == (("Hold", "3 of 8 full · cargo 3"),)
-    done = _apply(state, _do(rs, state, "stow_cargo", slots=2, what="rum"))
-    assert _ship(done)["hold"] == {"cargo": 3, "rum": 2}
 
 
 def test_specialists_join_and_leave_and_lift_morale(rs):
@@ -332,18 +292,3 @@ def test_specialists_join_and_leave_and_lift_morale(rs):
     left = _apply(joined, _do(rs, joined, "crew_specialist", remove="purser"))
     assert _ship(left)["specialists"] == []
     assert not _do(rs, left, "crew_morale", Script(1, 1)).success
-
-
-def test_the_maps_route_sets_the_voyage(rs):
-    """A route worked out from the setting's map replaces the model's length (D-217)."""
-    state = _state(rs, food=5, water=5, rum=5)
-    route = {
-        "to": "rot",
-        "unit": "miles",
-        "hex_size": 25.0,
-        "water": {"hexes": 7, "length": 175.0, "heading": "north-west", "passes": []},
-        "land": None,
-    }
-    action = Action("sail", "ann", {"to": "Port Rot", "hexes": 2, "heading": "south"}, route=route)
-    day = rs.resolve(action, state, Script(2))
-    assert any("north-west toward Port Rot; 4 hex(es) to go" in n for n in day.details["notes"])

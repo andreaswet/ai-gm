@@ -31,8 +31,8 @@ reaction = [
   { up_to = 3, text = "hostile" },
   { up_to = 6, text = "wary" },
   { up_to = 8, text = "indifferent" },
-  { up_to = 10, text = "warm", peace = true },
-  { up_to = 12, text = "eager to help", peace = true },
+  { up_to = 10, text = "warm" },
+  { up_to = 12, text = "eager to help" },
 ]
 
 
@@ -141,14 +141,6 @@ damage = "d8"
 [texts]
 tests = "Roll a d20, add the ability, and meet the number."
 
-# Fights on a board, in feet: a square's side, a round's walk, a reach weapon's strike, and
-# how many squares one of hard ground counts as.
-[movement]
-square = 4
-round = 20
-reach = 8
-slow = 2
-
 [weapons.Club]
 damage = "d4"
 price = 5
@@ -169,28 +161,6 @@ close_range = 10
 gun = true
 range = 30
 price = 60
-[weapons.Boathook]
-damage = "d6"
-throw = { ability = "agility", dr = 10, range = 30 }
-[weapons."Rusty saw"]
-damage = "d4"
-on_low = { condition = "festering", rounds = 2 }
-[weapons."Capstan bar"]
-damage = "d8"
-pierce = 1
-crit_damage = "d6"
-[weapons."Weighted net"]
-damage = 0
-ranged = true
-ability = "agility"
-on_hit = { condition = "netted", rounds = "d2" }
-[weapons."Bell gun"]
-damage = "d4"
-close = "d10"
-close_range = 10
-close_dr = 8
-gun = true
-range = 30
 [weapons."Throwing stars"]
 damage = "d4"
 ranged = true
@@ -222,28 +192,16 @@ misfire = [
   { up_to = 6, text = "It kicks back and jams.", backfire = "d2", broken = true },
 ]
 
-[spoils]
-silver = "2d6"
-leader_silver = "3d10"
-keepsake = 5
-leader_keepsake = 25
-
 [foes.thug]
 text = "A hired fist."
 hp = "d6+2"
 morale = 6
-attacks = [{ name = "Cudgel", damage = "d4", item = "Club" }]
+attacks = [{ name = "Cudgel", damage = "d4" }]
 [foes.marksman]
 hp = 5
 morale = 7
 dr_to_defend = 14
 attacks = [{ name = "Hand cannon", damage = "2d4", gun = true }]
-[foes.freebooter]
-hp = 6
-morale = 7
-armor = 1
-wears = "Padded coat"
-attacks = [{ name = "Club", damage = "d4" }, { name = "Spear", damage = "d6" }, { name = "Hand cannon", damage = "2d4", gun = true }, { name = "Kick", damage = "d2" }]
 [foes.sea-beast]
 creature = "monster"
 hp = "4d10"
@@ -261,19 +219,7 @@ skip_turn = true
 [conditions.entangled]
 text = "Caught fast."
 dr = 2
-no_move = true
 escape = { ability = "strength", dr = 12 }
-[conditions.festering]
-text = "The wound goes bad."
-hurts = "d6"
-[conditions.netted]
-text = "Tangled in rope and lead."
-no_move = true
-hurts = "d2"
-[conditions.ablaze]
-text = "On fire."
-hurts = "d4"
-armor = -1
 [conditions.panicked]
 text = "Running scared."
 skip_turn = true
@@ -300,35 +246,10 @@ text = "Swinging wild: two attacks a turn, each 4 harder to land. Ends with the 
 attack_dr = 4
 attacks = 2
 fight_only = true
-[conditions.lucky]
-text = "Luck is with them: easier to strike in melee, harder to defend."
-melee_dr = -2
-hard_to_hit = -2
-fight_only = true
-[conditions."mortally ill"]
-text = "Only a cure in time saves them."
-kills = true
-[conditions.smitten]
-text = "In love."
-
-[conditions."in a glare"]
-text = "A light no one can put out."
-attack_dr = -4
-around = true
-
-[conditions."mortally marked"]
-text = "Dies when the time is up."
-does = "dead when the time is up"
-kills = true
-
 [conditions.steady]
 text = "Fear sharpened into focus: attacks are 2 easier to land. Ends with the fight."
 attack_dr = -2
 fight_only = true
-
-[weapons."Rat bite"]
-damage = "d2"
-on_hit = { one_in = 6, condition = "mortally ill", rounds = "d4" }
 
 [weapons."Sleep darts"]
 damage = "d4"
@@ -341,11 +262,10 @@ on_hit = { ability = "toughness", dr = 12, condition = "stunned", rounds = "d6",
 creature = "monster"
 hp = 10
 morale = 9
-attacks = [{ name = "Lash", damage = "d4", range = 12, on_hit = { ability = "agility", dr = 12, condition = "entangled" } }]
+attacks = [{ name = "Lash", damage = "d4", on_hit = { ability = "agility", dr = 12, condition = "entangled" } }]
 terrify = { ability = "spirit", dr = 12, condition = "panicked", rounds = "d2" }
 [foes.bone-walker]
 creature = "humanoid"
-penniless = true
 hp = 4
 attacks = [{ name = "Claw", damage = "d4" }]
 rise = { chance = 2, sides = 6, hp = 2, text = "The bones knit back together." }
@@ -367,7 +287,6 @@ clothing = "clothing"
 hats = "hats"
 traits = ["habit", "look"]
 names = "names"
-pets = "pets"
 shot = 3
 
 [tables.pack]
@@ -581,25 +500,6 @@ powers = ["Eat flesh", "Eat a brain"]
 text = "Their luck changes with each dawn."
 daily_luck = "d6"
 
-[powers."Breathe on them"]
-effect = "condition"
-condition = "stunned"
-roll = "1"
-per = "hour"
-close = true
-refill = ["Beer"]
-button = "Breathe on them"
-text = "They reel for a moment."
-[powers."Eat smoked fish"]
-effect = "heal"
-roll = "d4"
-again = "d6"
-item = "Smoked fish"
-button = "Eat smoked fish"
-[powers."Smoke the meat"]
-effect = "supply"
-roll = "d4"
-item = "Smoked fish"
 [powers.Wail]
 effect = "harm"
 roll = "d12"
@@ -686,137 +586,6 @@ most = 2
 text = "Every hit lands a little harder."
 damage = 1
 
-# Features that read how the fight has gone (D-360).
-[features."sharp temper"]
-text = "Sees the opening others miss, and enjoys a quarrel between two."
-crit_from = 19
-duel = 1
-
-[features."jackal"]
-text = "Goes for whoever is busy with someone else."
-set_on = -2
-
-[features."patient shot"]
-text = "The second shot at the same mark is never as wide."
-shot_before = -4
-shot_before_damage = "d4"
-most = 2
-
-[features."red mist"]
-text = "Each fallen foe makes the next blow heavier."
-frenzy = 2
-
-[features."iron fists"]
-text = "Hands like anvils."
-unarmed = "2d4"
-
-[features."thick hide"]
-text = "Skin like boiled leather."
-armor = 1
-
-[features."foul look"]
-text = "Nobody stands close to them for long."
-morale = -2
-
-[features."two clubs"]
-text = "A club in each hand."
-weapons = ["Club"]
-attacks = 2
-follow_up = true
-
-[features."knife in the dark"]
-text = "Strikes before anyone looks round."
-most = 4
-surprise = { dr = -2, damage = "d2" }
-cards = { black = -1, red = ["d4", "d6", "d8"] }
-
-[features."light fingers"]
-text = "Good with other people's locks and pockets."
-most = 4
-about = { subjects = ["picking pockets", "traps"], dr = -4, again = -2 }
-
-[features."from the shadows"]
-text = "One clean blow before they see it."
-most = 4
-ambush = { ability = "agility", dr = 12, again = -2 }
-
-[features."flying leap"]
-text = "Comes down on them from above."
-most = 4
-leap = { ability = "agility", dr = 10, damage = 2, again = 1 }
-
-[features."old debt"]
-text = "Someone below likes them."
-most = 4
-[features."old debt".luck_back]
-card = 9
-again = -1
-jokers = [
-    { to = 1, dies = true, text = "The debt is called in." },
-    { to = 9, set = 0, text = "All luck is gone." },
-    { to = 19, add = 2, text = "Two luck come back." },
-    { to = 20, set = 4, text = "Luck runs over." },
-]
-
-[features."swamp brewer"]
-text = "Brews something nobody should drink."
-most = 4
-brew = { item = "Black brew", servings = "d4", ability = "toughness", dr = 14, damage = "d6" }
-cards = { black = 2, red = ["d8", "d10", "d12"] }
-
-[features."bone dice"]
-text = "Throws five dice before every fight."
-fight_start = { dice = "5d6", even = "lucky" }
-
-[features."old campaigner"]
-text = "Reads the ground before anyone else."
-fight_start = { ability = "presence", dr = 10, surprise = true }
-
-[features."loud captain"]
-text = "A few words before the fight."
-inspire = "d4"
-
-[features."foul breath"]
-text = "Best kept at a distance."
-powers = ["Breathe on them"]
-
-[features."pike on the gun"]
-text = "A blade under the barrel."
-most = 2
-bayonet = { damage = "d4", again = "d6" }
-
-[features."camp cook"]
-text = "Makes a meal of anything."
-most = 2
-powers = ["Eat smoked fish", "Smoke the meat"]
-
-# Bodies unlike others (D-367).
-[features."hard living"]
-text = "Weathered by years in the wild: tougher, and never ill or poisoned."
-gain = { toughness = 1, hp = "d4" }
-immune = ["poisoned", "mortally ill"]
-about = { subjects = ["living off the land"], dr = 0, again = -4 }
-most = 2
-
-[features."tortoise back"]
-text = "A shell under the shirt."
-soak = "d2"
-
-[features."night legs"]
-text = "Quick in the dark, and poorly in the sun."
-night_pace = 40
-about = { subjects = ["bearing direct sunlight"], dr = 2 }
-
-[features."angry ghosts"]
-text = "The dead look after their own."
-avenged = "The dead close in on the killer."
-
-[features."gun belt"]
-text = "Draws one cannon after another."
-weapons = ["Hand cannon"]
-attacks = 3
-reload = 1
-
 [classes.brawler]
 name = "Brawler"
 text = "Big, loud and hard to stop."
@@ -856,7 +625,6 @@ oars = 2
 crew_min = 1
 crew_max = 4
 cargo = 1
-price = 20
 
 [ships.cog]
 name = "Cog"
@@ -872,9 +640,6 @@ ram = "d8"
 crew_min = 6
 crew_max = 20
 cargo = 8
-cannons = 10
-price = 400
-loot = "trader"
 
 [ships.warship]
 name = "Warship"
@@ -892,8 +657,6 @@ ram = "d8"
 crew_min = 40
 crew_max = 120
 cargo = 4
-cannons = 24
-loot = "warship"
 
 [ships.ghost_cog]
 name = "Ghost cog"
@@ -909,8 +672,7 @@ ram = "d8"
 crew_min = 6
 crew_max = 20
 cargo = 8
-cannons = 10
-traits = ["winds_of_hell", "undead_fortitude", "terrifying", "never_yields"]
+traits = ["winds_of_hell", "undead_fortitude", "terrifying"]
 
 [ships.sea_beast]
 name = "Sea beast"
@@ -936,106 +698,10 @@ wind = false  # the optional wind rules; tests turn them on
 slow_headings = ["east"]
 slow = 1
 encounter = 6
-hex = 50  # sailing freely on a map with a chart (D-238)
 out_of = { food = -1, water = -3, rum = -5 }
 damaged = [[50, -2], [25, -5]]
 short_handed = -2
 morale = 4
-relic_rise = 0.5
-ransom = 10  # the most silver anyone pays for a prisoner handed over (D-292)
-stores = { food = 1, rum = 1 }  # silver a day for every ten of the crew (D-292)
-
-[sea.meetings.trader]
-text = "A slow trader, low in the water, that would rather not be hailed."
-weight = 2
-ships = { cog = 1 }
-mind = "runs"
-
-[sea.meetings.fishers]
-text = "Fishers hauling their nets, with news of the coast."
-weight = 2
-ships = { skiff = "d3" }
-mind = "holds"
-
-[sea.meetings.pilgrims]
-text = "Pilgrims in an old cog, singing, and sure of their way."
-weight = 2
-ships = { cog = 1 }
-mind = "holds"
-
-[sea.meetings.patrol]
-text = "A patrol that wants a look at every hold."
-weight = 1
-ships = { cog = 1 }
-mind = "hunts"
-flag = true  # it flies a nation's flag where the setting has nations (D-256)
-loot = "warship"  # whatever ship it is, it is no trader (D-268)
-
-# --- what other ships carry (D-268) ---
-
-[sea.goods."Barley"]
-price = 40
-
-[sea.goods."Dried herring"]
-price = 60
-
-[sea.goods."Beeswax"]
-price = 150
-text = "for candles and seals"
-
-[sea.goods."Bog amber"]
-price = 400
-text = "rare; it hums before a storm"
-most = 2
-
-[sea.loot.trader]
-full = [70, 100]
-text = "She trades along the coast."
-goods = ["Barley", "Beeswax", "Bog amber"]
-silver = "2d6"
-silver_times = 5
-relic = 1
-stores = "d6"
-timber = "2d4"
-join = "d4"
-
-[sea.loot.warship]
-full = [0, 30]
-text = "She carries little but her own supplies."
-silver = "3d6"
-silver_times = 5
-relic = 3
-stores = "2d6"
-join = "d3"
-
-[sea.nations]
-beaten = -20
-rivals = 8
-shipwright = 80
-
-[sea.notoriety]
-beaten = 10
-bribe = 20
-
-[sea.hunters.seeker]
-text = "A captain who has asked after the party in every harbour."
-from = 10
-weight = 2
-ships = { cog = 1 }
-
-[sea.hunters.crown]
-text = "Two ships sent to bring the party in."
-from = 40
-ships = { cog = 2 }
-flag = true
-
-[sea.meetings.wreckage]
-text = "Broken planks and a floating chest."
-
-[sea.meetings.beast]
-text = "Something huge turns under the keel."
-ships = { sea_beast = 1 }
-mind = "near"
 
 [sea.repair]
 crew = 2
@@ -1094,7 +760,6 @@ orders = 1
 name = "shrewd purser"
 text = "Cargo fetches more in port."
 morale = 3
-cargo = 50
 
 [sea.specialists.mate]
 name = "hard mate"
@@ -1401,58 +1066,6 @@ save = 12
 effect = "harm"
 target = "many"
 roll = "d6"
-
-# Made-up rituals that reach past one body (D-373, issue #1208).
-[rituals."Soft word"]
-effect = "sway"
-amount = 1
-condition = "smitten"
-roll = "d4"
-spirit = true
-unit = "days"
-
-[rituals."Muddled heads"]
-effect = "sway"
-target = "many"
-count = "d4"
-count_spirit = true
-
-[rituals."Lamp of noon"]
-effect = "condition"
-condition = "in a glare"
-target = "self"
-roll = "2d12"
-unit = "hours"
-
-[rituals."Inked name"]
-effect = "condition"
-condition = "mortally marked"
-roll = "d8"
-unit = "days"
-save = 12
-living = true
-met = true
-
-[rituals."Sky's leash"]
-effect = "weather"
-amount = 1
-roll = "d4"
-unit = "hours"
-
-[rituals."Deep call"]
-effect = "call"
-foe = "sea_beast"
-
-[rituals."Toll"]
-effect = "harm"
-roll = "3d8"
-rebound = true
-
-[rituals."Pale hound"]
-effect = "summon"
-foe = "grave-hand"
-target = "self"
-dusk = true
 
 [[mishaps]]
 effect = "self_harm"

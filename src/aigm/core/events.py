@@ -25,31 +25,6 @@ class LLMCall:
     cost_usd: float = 0.0
 
 
-@dataclass(frozen=True)
-class Leg:
-    """What the ruleset alone resolved between two turns: a stretch travelled (D-238), or
-    with ``gear`` a thing moved on the Inventory page (D-250)."""
-
-    resolution: Resolution
-    rolls: tuple[Roll, ...] = ()
-    gear: bool = False
-
-    def to_json(self) -> JSON:
-        data: JSON = {
-            "resolution": resolution_to_json(self.resolution),
-            "rolls": [roll_to_json(r) for r in self.rolls],
-        }
-        return {**data, "gear": True} if self.gear else data
-
-    @classmethod
-    def from_json(cls, data: JSON) -> Leg:
-        return cls(
-            resolution_from_json(data["resolution"]),
-            tuple(roll_from_json(r) for r in data.get("rolls", [])),
-            data.get("gear") is True,
-        )
-
-
 @dataclass
 class Event:
     turn: int
@@ -61,19 +36,9 @@ class Event:
     rolls: list[Roll] = field(default_factory=list)
     llm_calls: list[LLMCall] = field(default_factory=list)
     extracted: list[StateDelta] = field(default_factory=list)
-    refused: list[str] = field(default_factory=list)
-    """What code refused that the story may have shown, for the next turn (#867)."""
-    legs: list[Leg] = field(default_factory=list)
-    """What the party travelled, and the gear they moved, after this turn and before the
-    next one, in order (D-238, D-250)."""
-
-    @property
-    def sailed(self) -> list[Leg]:
-        """The stretches travelled, without the gear moved."""
-        return [leg for leg in self.legs if not leg.gear]
 
     def to_json(self) -> JSON:
-        data: JSON = {
+        return {
             "turn": self.turn,
             "seed": self.seed,
             "player_input": self.player_input,
@@ -84,11 +49,6 @@ class Event:
             "llm_calls": [llm_call_to_json(c) for c in self.llm_calls],
             "extracted": [delta_to_json(d) for d in self.extracted],
         }
-        if self.refused:
-            data["refused"] = list(self.refused)
-        if self.legs:
-            data["legs"] = [leg.to_json() for leg in self.legs]
-        return data
 
     @classmethod
     def from_json(cls, data: JSON) -> Event:
@@ -104,8 +64,6 @@ class Event:
             rolls=[roll_from_json(r) for r in data.get("rolls", [])],
             llm_calls=[llm_call_from_json(c) for c in data.get("llm_calls", [])],
             extracted=[delta_from_json(d) for d in data.get("extracted", [])],
-            refused=[str(r) for r in data.get("refused", [])],
-            legs=[Leg.from_json(leg) for leg in data.get("legs", [])],
         )
 
 
@@ -113,10 +71,6 @@ def action_to_json(a: Action) -> JSON:
     data: JSON = {"kind": a.kind, "actor": a.actor, "params": a.params}
     if a.foes:
         data["foes"] = [_foe_to_json(f) for f in a.foes]
-    if a.route is not None:
-        data["route"] = a.route  # the map's way there, so a replay sails as far (D-217)
-    if a.waters is not None:
-        data["waters"] = a.waters  # the chart there, so a replay gets the same shore (D-252)
     return data
 
 
@@ -129,8 +83,6 @@ def action_from_json(d: JSON) -> Action:
             Foe(f["id"], f.get("danger"), f.get("creature"), f.get("kind"), f.get("distance", 0))
             for f in d.get("foes", [])
         ),
-        route=dict(d["route"]) if isinstance(d.get("route"), dict) else None,
-        waters=dict(d["waters"]) if isinstance(d.get("waters"), dict) else None,
     )
 
 

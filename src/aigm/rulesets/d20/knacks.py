@@ -124,7 +124,7 @@ def see_through(rules: D20, action: Action, state: JSON, dice: Dice) -> Resoluti
         raise IntentError("this disguise has no roll to see through it")
     watcher, name = chars[onlooker], entity_title(chars[onlooker]) or onlooker
     who = entity_title(chars[target]) or target
-    attribute, chance = rules._target(watcher, skill, name)
+    attribute, chance = rules._target(watcher, skill, name, npc=True)
     banes = rules._condition_banes(watcher, attribute, skill)
     boons = treasure.item_boons(watcher, skill, records(state))  # D-137
     roll = roll_under(chance, boons, banes, dice, f"{name} {skill} to see through")
@@ -140,7 +140,7 @@ def see_through(rules: D20, action: Action, state: JSON, dice: Dice) -> Resoluti
 
 
 def action_specs(rules: D20) -> list[JSON]:
-    from aigm.rulesets.d20.schema import _action_spec
+    from aigm.rulesets.d20 import _action_spec
 
     if not any(a.effect == "disguise" for a in rules.pack.abilities.values()):
         return []

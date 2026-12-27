@@ -13,12 +13,7 @@ import pytest
 from aigm.core import Entity, GameState, Scene
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.pipeline import Providers
-from aigm.pipeline.extraction import (
-    check_extracted,
-    dead_here,
-    extractor_entities,
-    usually_here_brief,
-)
+from aigm.pipeline.extraction import check_extracted, extractor_entities, usually_here_brief
 from aigm.ruleset import StateDelta
 from aigm.session import CampaignSession
 from aigm.session.settings import SettingPackError, load_setting_pack
@@ -29,12 +24,8 @@ USAGE = Usage(0, 0, 0.0)
 
 def test_the_pack_lists_people_with_a_home() -> None:
     pack = load_setting_pack(SAMPLE)
-    osk, brenna, thief = pack.people
+    (osk,) = pack.people
     assert osk.id == "osk_ferryman" and osk.kind == "character"
-    # The evening play-tests' smith and cutpurse are in the world, not made up by the
-    # player's words (D-077, #924).
-    assert (brenna.attrs["name"], brenna.attrs["home"]) == ("Brenna", "alderbank")
-    assert (thief.attrs["label"], thief.attrs["home"]) == ("the cutpurse", "reedcross")
     assert osk.attrs["home"] == "east_landing" and osk.attrs["notes"]
 
 
@@ -79,19 +70,6 @@ def test_the_brief_lists_who_is_usually_here_apart_from_who_is_present() -> None
     assert "People who usually are here" in brief and "Osk (osk)" in brief
     assert "Mara" not in brief and "Gone" not in brief and "Tam" not in brief
     assert usually_here_brief(GameState(), ["pc"]) == ""
-
-
-def test_the_dead_are_named_at_their_home_and_inside_it() -> None:
-    state = _state()
-    assert dead_here(state, ["pc"]) == ["Gone"]
-    state.entities["cellar"] = Entity(
-        "cellar", "place", {"name": "Cellar", "scale": "location", "inside": "dock"}
-    )
-    state.scene.location = "cellar"
-    assert dead_here(state, ["pc"]) == ["Gone"]
-    assert dead_here(state, ["pc", "gone"]) == []  # a hero who fell
-    state.scene.location = "inn"
-    assert dead_here(state, ["pc"]) == dead_here(GameState(), ["pc"]) == []
 
 
 def test_the_extractor_sees_people_usually_here_in_full() -> None:

@@ -20,10 +20,7 @@
   action. ``per`` (``night``, ``hour`` or ``day``) limits it to once in that time; powers
   with the same ``group`` share the limit. ``dr`` is a Spirit test, as for prayers.
   ``feeds``: using it counts as the day's meal for a feature with ``hunger``; ``soaks``:
-  using it counts as the day's seawater for a feature that ``dries_out``. ``close``: only on
-  someone they can touch. ``item``: a carried thing it uses up. ``refill``: things to drink
-  that give a used-up power back at once. ``again``: the dice in place of ``roll`` once its
-  feature was taken twice. ``button``: what its button in a fight says (none without it).
+  using it counts as the day's seawater for a feature that ``dries_out``.
 
 Each relic, ritual and mishap does one thing (``effect``), with its numbers:
 
@@ -41,34 +38,12 @@ Each relic, ritual and mishap does one thing (``effect``), with its numbers:
 - ``forget``: the caster forgets the ritual just cast.
 - ``learn``: the caster learns a random ritual it doesn't know.
 - ``raise``: the caster's ``ability`` rises by ``amount`` for good.
-- ``supply``: ``roll`` of ``item`` made from one dead animal, once for each animal.
 - ``summon``: ``roll`` (or one) creatures of the pack's ``foe`` kind come to the caster's
   side until the next dawn. They take orders as the caster's companions and attack with
   their sheet's first attack.
-- ``sway``: each target's reaction to the party rises ``amount`` levels, or is rolled anew
-  without one. At the top level already they get ``condition`` for ``roll`` ``unit``.
-- ``weather``: the weather obeys the caster for ``roll`` ``unit``. The ships there sail
-  ``amount`` faster or slower, as the caster asks.
-- ``call``: a ship of the kind ``foe`` (such as a sea monster) rises near the party's.
-- ``wind``: in a sea fight the wind turns to blow from the side the caster asks for.
-- ``aid`` (a prayer only, D-370): said after a roll, without an action. ``roll`` is added to
-  any test or attack by a hero there, or a negative ``amount`` lowers the DR of one defence.
 
 ``spirit = true`` adds the caster's Spirit to ``roll``. ``target`` is ``self``, ``one``
-(the default), ``many`` (up to ``most``, or to the dice ``count``, plus Spirit with
-``count_spirit``, rolled when it works), ``foes`` (every foe of the fight going on) or
-``random`` (anyone here but the caster, by a roll). ``met``: the target may be anyone the party has
-met, wherever they are. ``rebound``: a ``harm`` ritual that fails hits its caster, with no
-mishap. ``dusk``: what a ``summon`` brings leaves at sunset, not at dawn.
-
-For a prayer or spell with a ``dr`` (D-368): ``dr_hurt`` is the DR against someone already
-hurt; ``passed`` and ``failed`` are what is true after the test when the effect comes either
-way;
-``tries`` is for how many rounds a failed one may be tried again without a new use. On a
-natural 20 ``crit`` dice hit a foe, or a ``revive`` with ``whole`` gives back every HP. On a
-natural 1 ``backlash`` dice hit the caster, or the dead rise as a foe of the kind
-``rises_as``. ``foe_condition`` is what a foe gets in place of ``condition``; ``living``
-keeps the undead out; ``within`` is how many rounds after a death a ``revive`` still works.
+(the default) or ``many``.
 """
 
 from __future__ import annotations
@@ -94,17 +69,11 @@ KINDS = (
     "learn",
     "raise",
     "summon",
-    "supply",
-    "wind",
-    "aid",
-    "sway",
-    "weather",
-    "call",
 )
-UNITS = {"rounds": 1, "minutes": 10, "ten minutes": 100, "hours": 600, "days": 14_400}
-TARGETS = ("self", "one", "many", "foes", "random")
+UNITS = {"rounds": 1, "minutes": 10, "hours": 600, "days": 14_400}
+TARGETS = ("self", "one", "many")
 PERIODS = ("", "night", "hour", "day")
-SELF_KINDS = ("self_harm", "forget", "learn", "raise", "summon", "wind", "aid", "weather", "call")
+SELF_KINDS = ("self_harm", "forget", "learn", "raise", "summon")
 
 
 @dataclass(frozen=True)
@@ -130,28 +99,6 @@ class Effect:
     group: str = ""
     feeds: bool = False
     soaks: bool = False
-    close: bool = False
-    item: str = ""
-    refill: tuple[str, ...] = ()
-    again: Roll | None = None
-    button: str = ""
-    most: int = 0
-    dr_hurt: int = 0
-    passed: str = ""
-    failed: str = ""
-    tries: int = 0
-    crit: Roll | None = None
-    whole: bool = False
-    backlash: Roll | None = None
-    rises_as: str = ""
-    foe_condition: str = ""
-    living: bool = False
-    within: int = 0
-    count: Roll | None = None
-    count_spirit: bool = False
-    met: bool = False
-    rebound: bool = False
-    dusk: bool = False
 
     @property
     def needs_targets(self) -> bool:
@@ -190,8 +137,7 @@ def _effect(
     if unit not in UNITS or target not in TARGETS:
         raise ValueError(f"{where}: unit is one of {', '.join(UNITS)}; target {TARGETS}")
     condition, ability = str(row.get("condition", "")), str(row.get("ability", ""))
-    needed = row["effect"] in ("condition", "lift") or (row["effect"] == "sway" and condition)
-    if needed and condition not in conditions:
+    if row["effect"] in ("condition", "lift") and condition not in conditions:
         raise ValueError(f"{where}: unknown condition {condition!r}")
     if (row["effect"] == "raise" or row.get("save_ability")) and (
         (ability or row.get("save_ability")) not in ABILITY_IDS
@@ -200,46 +146,24 @@ def _effect(
     abilities = row.get("abilities", [])
     if not isinstance(abilities, list) or any(a not in ABILITY_IDS for a in abilities):
         raise ValueError(f"{where}.abilities: a list of abilities")
-    refill = row.get("refill", [])
-    if not isinstance(refill, list) or (row["effect"] == "supply" and not row.get("item")):
-        raise ValueError(f"{where}: refill is a list of items, and supply needs an item")
-    foe, rises_as = str(row.get("foe", "")), str(row.get("rises_as", ""))
-    foe_condition = str(row.get("foe_condition", ""))
-    if (rises_as and rises_as not in foes) or (foe_condition and foe_condition not in conditions):
-        raise ValueError(f"{where}: rises_as is a foe kind and foe_condition a condition")
+    foe = str(row.get("foe", ""))
     if row["effect"] == "summon" and foe not in foes:
         raise ValueError(f"{where}: summon needs a foe kind from [foes], not {foe!r}")
-    if row["effect"] == "harm" and target == "random":  # it may pick someone with no HP yet
-        raise ValueError(f"{where}: harm needs a target the caster names")
-    if row["effect"] == "aid":
-        shift = row.get("amount", 0)
-        if not where.startswith("prayers.") or ("roll" in row) == (shift != 0):
-            raise ValueError(f"{where}: an aid is a prayer with either a roll or an amount")
-        if type(shift) is int and shift > 0:
-            raise ValueError(f"{where}: an aid's amount lowers a DR, so it is below 0")
     if row["effect"] == "boost" and (not abilities or "roll" not in row):
         raise ValueError(f"{where}: a boost needs abilities and a roll for how long")
     if row.get("per", "") not in PERIODS:
         raise ValueError(f"{where}.per is one of {', '.join(p for p in PERIODS if p)}")
-    counts = ("save", "amount", "dr", "most", "dr_hurt", "tries", "within")
-    numbers = {k: row.get(k, 0) for k in counts}
-    yes = ("spirit", "once", "passive", "feeds", "soaks", "close", "whole", "living")
-    yes += ("count_spirit", "met", "rebound", "dusk")
-    flags = {k: row.get(k, False) for k in yes}
+    numbers = {k: row.get(k, 0) for k in ("save", "amount", "dr")}
+    flags = {k: row.get(k, False) for k in ("spirit", "once", "passive", "feeds", "soaks")}
     if any(type(v) is not int for v in numbers.values()) or any(
         type(v) is not bool for v in flags.values()
     ):
         raise ValueError(
-            f"{where}: {', '.join(counts)} are whole numbers; {', '.join(yes)} are flags"
+            f"{where}: save, amount and dr are whole numbers; "
+            "spirit, once, passive, feeds and soaks are flags"
         )
     if flags["passive"] and row["effect"] != "revive":
         raise ValueError(f"{where}: only a revive relic can be passive")
-    if flags["rebound"] and (row["effect"] != "harm" or not where.startswith("rituals.")):
-        raise ValueError(f"{where}: only a harm ritual can rebound")
-    if "count" in row and target != "many":
-        raise ValueError(f"{where}: count is for an effect with many targets")
-    if row["effect"] == "weather" and "roll" not in row:
-        raise ValueError(f"{where}: weather needs a roll for how long")
     return Effect(
         name,
         row["effect"],
@@ -254,17 +178,6 @@ def _effect(
         foe=foe,
         per=str(row.get("per", "")),
         group=str(row.get("group", "")),
-        item=str(row.get("item", "")),
-        refill=tuple(str(r) for r in refill),
-        again=roll_of(row["again"], f"{where}.again") if "again" in row else None,
-        button=str(row.get("button", "")),
-        passed=str(row.get("passed", "")),
-        failed=str(row.get("failed", "")),
-        crit=roll_of(row["crit"], f"{where}.crit") if "crit" in row else None,
-        backlash=roll_of(row["backlash"], f"{where}.backlash") if "backlash" in row else None,
-        rises_as=rises_as,
-        foe_condition=foe_condition,
-        count=roll_of(row["count"], f"{where}.count") if "count" in row else None,
         **numbers,
         **flags,
     )
@@ -292,11 +205,6 @@ def read(
         not isinstance(v, list) or not all(isinstance(x, str) for x in v) for v in lists.values()
     ):
         raise ValueError("magic.no_rituals and magic.metal are lists of names")
-    for table in ("relics", "rituals", "mishaps", "prayers", "powers"):
-        rows = data.get(table, {})
-        for row in rows.values() if isinstance(rows, dict) else rows:
-            if row.get("effect") == "call" and row.get("foe") not in data.get("ships", {}):
-                raise ValueError(f"{table}: call needs a foe from [ships], not {row.get('foe')!r}")
     return Magic(
         dr=raw.get("dr", 12),
         stun=stun,
@@ -315,7 +223,7 @@ def read(
             for n, r in data.get("rituals", {}).items()
         },
         mishaps=tuple(
-            _effect(f"Mishap {i + 1}", r, f"mishaps[{i}]", conditions, foes)
+            _effect(f"mishap {i + 1}", r, f"mishaps[{i}]", conditions, foes)
             for i, r in enumerate(data.get("mishaps", ()))
         ),
         prayers={

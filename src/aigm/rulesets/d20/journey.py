@@ -6,8 +6,7 @@ code knows only the effects. The GM names a destination and its distance once (w
 reason); code keeps the journey on each traveller (``journey``) and moves it a shift at a
 time. Each traveller's ``travelled`` counts their shifts of travel that day. With
 ``encounter`` (die sides), code rolls that die each shift of travel and each night camped
-in the wild; at ``encounter_on`` (default 1) or lower the brief says the party meets
-something (D-119, D-206).
+in the wild; on a 1 the brief tells the GM to bring in an encounter of their own (D-119).
 """
 
 from __future__ import annotations
@@ -16,17 +15,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from aigm.core.delta import SCENE_TARGET
-from aigm.core.names import entity_title
-from aigm.ruleset import (
-    JSON,
-    STAYS,
-    TRAVELLERS,
-    Action,
-    IntentError,
-    Resolution,
-    StateDelta,
-    StoryOnly,
-)
+from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta, StoryOnly
 from aigm.rulesets.d20 import treasure
 
 if TYPE_CHECKING:
@@ -94,9 +83,7 @@ class Journey:
     map: str | None = None
     spyglass: str | None = None
     encounter: int | None = None
-    """Die sides, rolled each shift of travel and each wild camp."""
-    encounter_on: int = 1
-    """An encounter when the die shows this or lower (D-206)."""
+    """Die sides: an encounter on a 1, rolled each shift of travel and each wild camp."""
 
 
 @dataclass(frozen=True)
@@ -148,9 +135,6 @@ def read(raw: object, skills: dict[str, str], conditions: dict[str, str]) -> Jou
     encounter = raw.get("encounter")
     if encounter is not None and (type(encounter) is not int or encounter < 2):
         raise ValueError("journey.encounter must be die sides of at least 2")
-    encounter_on = raw.get("encounter_on", 1)
-    if type(encounter_on) is not int or not 1 <= encounter_on < (encounter or 2):
-        raise ValueError("journey.encounter_on must be from 1 to one less than the die sides")
     rows = raw.get("mishaps")
     if not isinstance(rows, list) or not rows:
         raise ValueError("journey.mishaps needs a list of rows")
@@ -169,7 +153,6 @@ def read(raw: object, skills: dict[str, str], conditions: dict[str, str]) -> Jou
         map=raw.get("map"),
         spyglass=raw.get("spyglass"),
         encounter=encounter,
-        encounter_on=encounter_on,
     )
 
 
@@ -295,25 +278,10 @@ def action_specs(rules: D20) -> list[JSON]:
                             "description": "The player asks to push on past the day's normal "
                             "travel (a forced march).",
                         },
-                        "pathfinder": {
-                            "type": "string",
-                            "description": "Which traveller leads the way.",
-                        },
+                        "pathfinder": {"type": "string", "description": "Who leads the way."},
                         "long_stop": {
                             "type": "boolean",
                             "description": "A long stop on the road this shift.",
-                        },
-                        "called": {
-                            "type": "array",
-                            "items": {"type": "string"},
-                            "description": "IDs of companions who stay here as they were told "
-                            "(stays) and whom the player now tells to come along.",
-                        },
-                        "staying": {
-                            "type": "array",
-                            "items": {"type": "string"},
-                            "description": "IDs of companions the player now tells to wait "
-                            "here or go home instead of making this journey.",
                         },
                     },
                     "required": ["terrain"],
@@ -335,37 +303,6 @@ def _place(state: JSON, to: str) -> str | None:
     return None
 
 
-def _short_walk(
-    changes: _Changes, state: JSON, place: str | None, party: list[str], name: str
-) -> Resolution | None:
-    """A walk to another place inside the party's own site is no journey (#842): code moves
-    the party there with no shift of travel, game time or encounter roll."""
-    here = (state.get("scene") or {}).get("location")
-    site = _site(state, here)
-    if place is None or place == here or site is None or _site(state, place) != site:
-        return None
-    _arrive(changes, state, place, party)
-    there, town = changes.name(place), changes.name(site)
-    return Resolution(
-        True,
-        f"{name} walks to {there}, inside {town}: no journey",
-        changes.deltas,
-        {"km": 0, "slip": [], TRAVELLERS: party},
-    )
-
-
-def _keep_orders(changes: _Changes, state: JSON, party: list[str], staying: object) -> None:
-    """Whoever sets out is no longer told to stay, and those told so now wait here (D-282)."""
-    for eid in party:
-        if changes[eid].get(STAYS) is not None:
-            changes.set(eid, STAYS, None)
-    here = (state.get("scene") or {}).get("location")
-    for eid in state["scene"].get("present", []) if here else []:
-        told = isinstance(staying, list) and eid in staying and eid not in party
-        if told and changes[eid].get("companion") is True:
-            changes.set(eid, STAYS, here)
-
-
 def _arrive(changes: _Changes, state: JSON, place: str, party: list[str]) -> None:
     """Code moves the travellers to ``place`` and leaves everyone else behind (#560)."""
     changes.deltas.append(StateDelta("set", SCENE_TARGET, "location", place))
@@ -374,20 +311,10 @@ def _arrive(changes: _Changes, state: JSON, place: str, party: list[str]) -> Non
             changes.deltas.append(StateDelta("remove", SCENE_TARGET, "present", eid))
 
 
-def travellers(state: JSON, actor: str, called: object = None, staying: object = None) -> list[str]:
-    """Who makes the journey (D-282): not a companion told to stay, unless ``called`` along,
-    nor one told just now, in ``staying``."""
+def travellers(state: JSON, actor: str) -> list[str]:
     chars, here = state["entities"], state.get("scene", {}).get("present", [])
     party = [*(state.get("party") or [actor])]
-    along = called if isinstance(called, list) else []
-    behind = staying if isinstance(staying, list) else []
-    party += [
-        e
-        for e in here
-        if chars[e].get("companion") is True
-        and e not in behind
-        and (e in along or not chars[e].get(STAYS))
-    ]
+    party += [e for e in here if chars[e].get("companion") is True]
     return [
         e
         for e in dict.fromkeys([actor, *party])
@@ -404,7 +331,7 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     rules._outside_fight(action, state)
     params, actor = action.params, action.actor
     changes = _Changes(state)
-    party = travellers(state, actor, params.get("called"), params.get("staying"))
+    party = travellers(state, actor)
     names = {e: changes.name(e) for e in party}
     for eid in party:
         if changes[eid].get("hp", 1) <= 0:
@@ -414,18 +341,11 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         raise IntentError(f"name the terrain: {', '.join(rule.terrain)}")
     trip = changes[actor].get(JOURNEY)
     if params.get("km") is not None or params.get("to") is not None:
-        km = _mapped_km(action.route) or params.get("km")  # the map's distance first (D-217)
+        km = params.get("km")
         if type(km) is not int or km < 1 or not str(params.get("to") or "").strip():
             raise StoryOnly("a new journey needs where to and its distance in km")
         to = str(params["to"]).strip()
         place = _place(state, to)
-        walk = None if trip else _short_walk(changes, state, place, party, names[actor])
-        if walk is not None:  # under way, the scene's place is where the journey began
-            for eid in party:  # a load too heavy still holds them (Codex on PR 894)
-                if (stuck := rules._laden(eid, state, dice)) is not None:
-                    return stuck
-            _keep_orders(changes, state, party, params.get("staying"))
-            return walk
         trip = {"to": changes.name(place) if place else to, "km": km, "done": 0, "lost": False}
         if place:
             trip["place"] = place  # where code moves the party on arrival (#560)
@@ -457,7 +377,6 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     for eid in party:
         if (stuck := rules._laden(eid, state, dice)) is not None:
             return stuck
-    _keep_orders(changes, state, party, params.get("staying"))
     lines = [start]
     slip: list[list[str]] = []
     for eid in party:  # nobody marches with a weapon drawn
@@ -475,9 +394,9 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     if params.get("long_stop"):
         km //= 2
         lines.append("A long stop halves the distance")
-    guide = params.get("pathfinder")
-    if guide not in party:  # a ferryman or a local who points the way stays behind (#874)
-        guide = actor
+    guide = params.get("pathfinder") or actor
+    if guide not in party:
+        raise IntentError("the pathfinder must be one of the travellers")
     gname, gchar = names[guide], changes[guide]
     mapped = bool(state.get("has_map"))
     mishap, guided, shown = None, None, 0
@@ -505,7 +424,7 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
                 rules, changes, party, guide, mishap, km, trip, dice, lines, slip, mapped
             )
     trip = {**trip, "done": trip["done"] + km}
-    details: JSON = {"slip": slip, "km": km, TRAVELLERS: party}
+    details: JSON = {"slip": slip, "km": km}
     if guided is not None:  # the dice panel's card for the pathfinding roll
         details.update(
             skill=rule.skill,
@@ -537,28 +456,15 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     )
 
 
-KM_PER = {"km": 1.0, "miles": 1.609344}
-"""Map units a journey's length can be read in."""
-
-
-def _mapped_km(route: JSON | None) -> int | None:
-    """The overland length of the way the setting's map gives, in whole km, or ``None``."""
-    land = (route or {}).get("land")
-    factor = KM_PER.get(str((route or {}).get("unit", "")).lower())
-    if not isinstance(land, dict) or factor is None:
-        return None
-    return max(1, round(land["length"] * factor))
-
-
 def encounter(rules: D20, dice: Dice, slip: list[list[str]], when: str) -> str | None:
-    """Roll the pack's encounter die (D-119, D-206); at ``encounter_on`` or lower, the brief
-    line that says the party meets something. The setting's table, if any, says what."""
+    """Roll the pack's encounter die (D-119); on a 1, the brief line that asks the GM to make
+    one up. The book's tables stay out: the GM picks what fits the place."""
     rule = rules.pack.journey
     if rule is None or rule.encounter is None:
         return None
     (n,) = dice.roll(1, rule.encounter, label="random encounter")
     slip.append(["Encounter die", f"{n} on d{rule.encounter}"])
-    if n > rule.encounter_on:
+    if n != 1:
         return None
     return (
         f"A random encounter {when}: the GM brings in someone or something the party meets, "
@@ -726,32 +632,3 @@ def _rolls(
             if roll(eid, freed):
                 break
     return []
-
-
-def _site(state: JSON, place: object) -> str | None:
-    """The location-scale place ``place`` is or lies inside, if it sits on the map."""
-    seen: set[str] = set()
-    ents = state["entities"]
-    while isinstance(place, str) and place not in seen and place in ents:
-        seen.add(place)
-        row = ents[place]
-        if row.get("kind") != "place":
-            return None
-        if row.get("scale") == "location":
-            return place if "position" in row else None
-        place = row.get("inside")
-    return None
-
-
-def far_off(rules: D20, before: JSON, state: JSON, to: str) -> str | None:
-    """Why the party can't simply arrive at ``to`` (#822): it is another site on the map,
-    and no game time passed this turn, so neither a journey nor a cut in the story with
-    passing time brought them. Only with the pack's journey rules."""
-    if rules.pack.journey is None or state.get("clock", 0) != before.get("clock", 0):
-        return None
-    here = _site(state, (state.get("scene") or {}).get("location"))
-    there = _site(state, to)
-    if here is None or there is None or here == there:
-        return None
-    name = entity_title(state["entities"][there]) or there
-    return f"{name} is another site on the map: getting there is a journey (travel)"

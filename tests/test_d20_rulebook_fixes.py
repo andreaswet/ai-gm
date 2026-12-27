@@ -40,9 +40,6 @@ class _Memory:
     def recent_events(self, limit: int, offset: int = 0) -> list:
         return []
 
-    def opening(self) -> None:
-        return None
-
 
 class Scripted(Dice):
     def __init__(self, *results: int) -> None:

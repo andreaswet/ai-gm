@@ -8,31 +8,14 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
-from aigm.dice import Dice, Roll
-
-if TYPE_CHECKING:
-    from aigm.core.board import Square, Ways
-    from aigm.core.terrain import Terrain
+from aigm.dice import Dice
 
 JSON = dict[str, Any]
 
-ITEM_NAMES = "item_names"
-"""The attribute holding what the story calls items kept under a rules name: the item's
-name to the story's, such as rations bought as a bag of apples (#923)."""
-
-ITEM_WEAR = "item_wear"
-"""The attribute holding how worn or ready carried things are, in the ruleset's own terms: by
-name, a list with one number for each thing that isn't as new. Each goes where its thing goes,
-so dropping and picking up repairs nothing (D-250)."""
-
 START_FOE = "start_foe"
 """The attribute holding a start foe's kind from the rules pack (D-129)."""
-
-FIGHTS_AS = "fights_as"
-"""The attribute holding the foe kind from the rules pack that a setting's person fights as,
-whatever kind the GM gives them (D-334)."""
 
 START_DISTANCE = "start_distance"
 """The attribute holding how far, in meters, a start foe stands when the fight begins (#620)."""
@@ -44,44 +27,7 @@ FOE_BREAKS = "foe_breaks"
 """The attribute holding when a setting's foe gives up the fight: one of
 :data:`BREAK_POINTS` (D-198). A ruleset that knows the idea applies it; others ignore it."""
 
-ALLY = "fights_beside"
-"""The attribute code sets on someone who fights on the party's side for this fight only
-(D-279). They are no companion: they take no orders."""
-
-STAYS = "stays"
-"""The attribute holding the ID of the place a companion was told to stay at (D-282). Code
-keeps them there, so they don't travel with the party until told to come along."""
-
-TRAVELLERS = "travellers"
-"""The detail listing who made a journey a ruleset resolved. It worked out the journey for
-them alone, so nobody it left out turns up at its end (D-282)."""
-
-BREAK_POINTS = ("first_blood", "half", "leader", "never")
-"""``leader``: it flees once a leader on its side is down (D-208)."""
-
-FOE_WHEN = "foe_when"
-"""The attribute holding when a place's foe is there: one of :data:`DAY_OR_NIGHT` (D-335)."""
-
-DAY_OR_NIGHT = ("day", "night")
-
-FOE_AIM = "foe_aim"
-"""The attribute holding how a setting's foe moves on a fight board: one of :data:`FOE_AIMS`
-(D-310). A ruleset that knows the idea applies it; others ignore it."""
-
-FOE_AIMS = ("close_in", "keep_distance", "hold", "protect")
-"""``hold``: it stays about its first square. ``protect``: it stays by its side's leader."""
-
-START_JOINS = "start_joins"
-"""The attribute holding the round in which a hidden start foe joins the fight (D-208)."""
-
-ONWARD = "onward"
-"""On the details of a flight that got the party away: the trip played after it on the same
-turn, as rows of its ``success``, ``summary`` and ``details`` (D-227, #922)."""
-
-TYPED = "typed"
-"""Set on a resolution's details when the action came from the player's own words, not a
-button (D-226). Typed play has no End-turn button, so a ruleset may end a fight turn once
-its action is used."""
+BREAK_POINTS = ("first_blood", "half", "never")
 
 FOE_DISTANCE_MAX = 100
 """The farthest a foe may start a fight from the party, in meters (#620)."""
@@ -150,16 +96,6 @@ class Action:
     board: JSON | None = field(default=None, kw_only=True)
     """The square-grid board a fight that begins this turn is fought on (D-120), as
     ``aigm.core.board.Board.to_json`` gives it; set by the pipeline, ``None`` without one."""
-    route: JSON | None = field(default=None, kw_only=True)
-    """The way to the place ``params["to"]`` names, worked out by code from the setting's
-    map (D-217); set by the pipeline, ``None`` when either end is on no map. Keys: ``to``
-    (place ID), ``unit``, ``hex_size``, and ``water`` and ``land``, each ``None`` or
-    ``{"hexes", "length", "heading", "passes"}``. A ruleset takes a journey's length from
-    it instead of the model's."""
-    waters: JSON | None = field(default=None, kw_only=True)
-    """The chart round the party's own ship when ``params["target"]`` names another place and
-    no fight is on, as :meth:`aigm.core.terrain.Terrain.around` gives it (D-252); set by the
-    pipeline, ``None`` without a chart. A sea fight that begins takes its shore from it."""
 
 
 @dataclass(frozen=True)
@@ -185,15 +121,7 @@ class Resolution:
 
     For the roll slip, ``details["slip"]`` may list ``[label, text]`` pairs the
     player sees under the test, in order, such as each boon with its reason
-    (D-037). A ruleset that sends it for a test sends at least one row. With
-    ``details["test_label"]`` as "" nothing was tested, and the rows stand alone (D-290).
-
-    ``details["pays_most"]`` is the most coins anyone in the story may pay the party this turn
-    on top of what the rules paid: 0 when they paid the whole price of a deal (D-292).
-
-    ``details["settled"]`` is ``True`` for plain business that needs no words of the GM's own,
-    such as cargo sold. Pressed as a button outside a fight it makes no model call, and the
-    next turn that is told mentions it (D-294).
+    (D-037). A ruleset that sends it for a test sends at least one row.
 
     ``details["acting"]`` may list the IDs of other characters who took part in the
     action, such as a group making one attempt together; the narrator is not told that
@@ -292,21 +220,8 @@ class Button:
     option_whys: tuple[str, ...] = ()
     """What each option adds to ``why``, in the order of ``options`` (D-165)."""
     group: str = ""
-    """Where the fight panel lists it: ``"attack"``, ``"defend"``, ``"move"``, ``"end"`` for the
-    one that ends the turn (D-259) or ``""`` for anything else (D-200). The ruleset decides; the
-    engine only sorts and styles by it."""
-    icon: str = ""
-    """What it does, in one word, for its picture on the play screens (D-354), such as
-    ``"shoot"`` or ``"ram"``. The web app draws what it knows and a plain mark for the rest."""
-    confirm: str = ""
-    """What to know before pressing, for a choice hard to take back: its options then open
-    below this line instead of one press doing it (D-255)."""
-    option_lists: tuple[tuple[tuple[str, str], ...], ...] = ()
-    """What each option brings, in the order of ``options``, as ``(thing, amount)`` rows. An
-    option with rows opens a pop-up that lists them before anything happens, the last row being
-    what they come to (D-290, D-292)."""
-    go: str = "Take"
-    """The word on the button in that pop-up."""
+    """Where the fight panel lists it: ``"attack"``, ``"defend"`` or ``""`` for anything else
+    (D-200). The ruleset decides; the engine only sorts and styles by it."""
 
 
 @dataclass(frozen=True)
@@ -333,30 +248,6 @@ class RollPreviews(Protocol):
 
 
 @dataclass(frozen=True)
-class HitChance:
-    """The chance that an attack hits, before the press (D-254), worked out by the ruleset."""
-
-    target: str
-    percent: int
-    """Of the attack roll. What the target may still do about a hit, such as parry, is not
-    in it."""
-    reasons: tuple[str, ...] = ()
-    """What makes the chance what it is, one line each: first the roll and its number."""
-
-
-@runtime_checkable
-class HitChances(Protocol):
-    """Optional: the chance to hit of a button press that attacks someone (D-254)."""
-
-    def hit_chance(
-        self, actor: str, button: str, option: str | None, state: JSON
-    ) -> HitChance | None:
-        """The very chance the press then rolls against, or ``None`` when it makes no
-        attack roll."""
-        ...
-
-
-@dataclass(frozen=True)
 class PanelRow:
     """One line of the fight panel: who, how they stand, and their HP."""
 
@@ -366,13 +257,6 @@ class PanelRow:
     hp: tuple[int, int] | None = None
     acted: bool = False
     """True once this fighter has acted this round: the order strip marks it (D-163)."""
-    bar: Bar | None = None
-    """A pool to show as a bar instead of ``hp``, such as a ship's hull (D-295)."""
-    state: str = ""
-    """A word that always shows, such as "surrendered"; ``detail`` may wait for a look."""
-    look: str = ""
-    """What to draw for a ship, as in ``HexBoards``, with "-down" for one whose sails are
-    down; empty for a fighter."""
 
 
 @dataclass(frozen=True)
@@ -384,13 +268,6 @@ class Panel:
     buttons: tuple[Button, ...] = ()
     log: tuple[str, ...] = ()
     """The round so far: each result in the order it happened (D-043)."""
-    docked: bool = False
-    """Whether it lies open beside the story as in a fight, for a decision that is waiting,
-    and not in a drawer (D-255)."""
-    note: str = ""
-    """One line under the heading, such as what the party can pay with (D-292)."""
-    moves: Bar | None = None
-    """How far whoever acts can still move this turn, and in what unit (D-354)."""
 
 
 @dataclass(frozen=True)
@@ -430,14 +307,12 @@ class ClockUnit:
     A ruleset lists its units smallest first; the first has ``size`` 1 and each
     one is a whole number of the one before (D-039). ``names``, when given, name each
     count of the unit within the next larger one, such as the parts of a day, and the
-    clock then shows the name instead of a number (D-204). ``dark`` are those of the names
-    when it is night outdoors (D-335).
+    clock then shows the name instead of a number (D-204).
     """
 
     name: str
     size: int
     names: tuple[str, ...] = ()
-    dark: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -488,8 +363,6 @@ class RollCard:
 
     ``dice`` are the dice to show spinning (D-155). The play page spins the dice of a turn's
     first card that has any, so a ruleset gives them to the player's own rolls only.
-    ``slip`` puts the title and the outcome on the roll slip under the turn as well, for what
-    no attack there tells, such as HP lost to a wound.
     """
 
     title: str
@@ -502,7 +375,6 @@ class RollCard:
     health: tuple[CardHealth, ...] = ()
     notes: tuple[str, ...] = ()
     dice: tuple[CardDie, ...] = ()
-    slip: bool = False
 
 
 @dataclass(frozen=True)
@@ -677,87 +549,6 @@ class GearSlots(Protocol):
     def gear_view(self, actor: str, state: JSON) -> GearView: ...
 
 
-@runtime_checkable
-class WornItems(Protocol):
-    """Optional: what a character wears or holds, when the sheet keeps it apart from the items
-    carried, so that a thing going from hand to pack isn't told as gained."""
-
-    def worn_items(self, character: JSON) -> tuple[str, ...]: ...
-
-
-@dataclass(frozen=True)
-class GearFact:
-    """One number of a thing on the Inventory page. ``better`` compares it with ``than``, the
-    same number of what is worn or held in its place now: 1 better, -1 worse."""
-
-    label: str
-    value: str
-    better: int = 0
-    than: str = ""
-
-
-@dataclass(frozen=True)
-class GearItem:
-    """One thing on the Inventory page (D-250): its ``group`` in the pack, one number or word
-    for its tile (``stat``), a ``state`` such as broken, and what may be done with it now."""
-
-    name: str
-    count: int = 1
-    group: str = ""
-    kind: str = ""
-    stat: str = ""
-    state: str = ""
-    facts: tuple[GearFact, ...] = ()
-    text: str = ""
-    moves: tuple[Button, ...] = ()
-    """The main move first. A button's id goes to :meth:`Ruleset.press`; its options are who
-    a thing can be given to."""
-
-
-@dataclass(frozen=True)
-class GearPlace:
-    """A place on the body, such as the head: what is there, or the words for nothing."""
-
-    id: str
-    item: GearItem | None
-    empty: str
-
-
-@dataclass(frozen=True)
-class GearPage:
-    """Everything a character wears, holds and carries, for the Inventory page (D-250)."""
-
-    body: tuple[GearPlace, ...]
-    pack: tuple[GearItem, ...]
-    load: Bar | None = None
-    """How many things they carry, of the most they can. ``ease`` is how many cost nothing,
-    and ``note`` says so, or what carrying more costs them now."""
-    ease: int = 0
-    note: str = ""
-
-    @property
-    def over(self) -> bool:
-        return self.load is not None and self.load.current > self.ease
-
-
-@runtime_checkable
-class Inventory(Protocol):
-    """Optional: an Inventory page of its own, for a ruleset that knows what sits where on
-    the body (D-250). Its buttons are the ones ``press`` knows as ``gear:...``."""
-
-    def gear_page(self, actor: str, state: JSON) -> GearPage: ...
-
-
-@runtime_checkable
-class PlayScreens(Protocol):
-    """Rulesets whose game has play screens of its own (D-354)."""
-
-    def play_screens(self) -> tuple[str, ...]:
-        """The IDs of the web app's play screens the player may switch to. The first one shows
-        until the player picks."""
-        ...
-
-
 @dataclass(frozen=True)
 class AbilityRow:
     """One line of the Abilities drawer (D-093): what the ability costs and does, and its
@@ -786,39 +577,21 @@ class AbilityLists(Protocol):
 class HexBoards(Protocol):
     """Optional: the hex board of the fight in progress, for the AI and the play page
     (D-123): ``board`` (``aigm.core.hexes.HexBoard.to_json``), ``markers`` (by entity id:
-    ``at``, a hex name, ``facing`` 0-5, ``party``, whether it is the player's side, and
-    ``look``, what to draw: "small", "large", "beast" or "fort"), ``note``, the ruleset's own
-    line about the board (such as the wind), and ``lost``, the ids of those already gone;
-    ``None`` without a hex-board fight."""
+    ``at``, a hex name, ``facing`` 0-5 and ``party``, whether it is the player's side) and
+    ``note``, the ruleset's own line about the board (such as the wind); ``None`` without a
+    hex-board fight."""
 
     def hex_board(self, state: JSON) -> JSON | None: ...
-
-
-WALK_TO = "walk_to"
-"""The press that walks to a square of the board, named by its option (D-259). It is no button
-of the panel: the squares it takes are the board's ``reach``."""
 
 
 @runtime_checkable
 class FightBoards(Protocol):
     """Optional: the square-grid board of the fight in progress, for the AI and the play
-    page (D-120): the board's JSON with ``size`` (a square's side), ``unit`` (``m`` when left
-    out), ``party`` (the ids on the player's side), ``reach`` (by id, the squares the
-    character whose turn it is may still walk to, each with its
-    :class:`aigm.core.board.Walk`), ``left`` (by id, how far that character may still walk, in
-    ``unit``) and ``lying`` (by id, the square and the word for each who lies on the ground,
-    D-254), and the square each fighter stands on; ``None`` without a board fight. ``actor``
-    is who acts next, where the rules leave that to the player. With a board, ``press`` takes
-    :data:`WALK_TO` too."""
+    page (D-120): the board's JSON with ``size`` (meters a square), ``party`` (the ids on
+    the player's side) and ``left`` (meters the character whose turn it is may still move),
+    and where each fighter stands as ``(column, row)``; ``None`` without a board fight."""
 
-    def fight_board(
-        self, state: JSON, actor: str | None = None
-    ) -> tuple[JSON, dict[str, Square]] | None: ...
-
-    def board_ways(self) -> Ways | None:
-        """What the names on a board do to walking and sight, so that code can make and
-        check a fair map before the fight (D-245); ``None`` when fights here use no board."""
-        ...
+    def fight_board(self, state: JSON) -> tuple[JSON, dict[str, tuple[int, int]]] | None: ...
 
 
 @runtime_checkable
@@ -826,15 +599,6 @@ class ItemHints(Protocol):
     """Optional: an example of how a player would use an item, for the inventory (#229)."""
 
     def item_hint(self, name: str) -> str | None: ...
-
-
-@runtime_checkable
-class Terms(Protocol):
-    """Optional: the rules' words with one plain line each, in the ruleset's own wording
-    (D-281). A word the sheet shows as a box's ``name`` or a bar's ``label`` opens its line on
-    a tap; Help lists them all."""
-
-    def terms(self) -> Mapping[str, str]: ...
 
 
 @runtime_checkable
@@ -903,14 +667,6 @@ class Errands(Protocol):
         party frees them), rolled with ``dice``, and a short line saying what was rolled."""
         ...
 
-    def errand_mishap(
-        self, person: str, kind: str, outcome: str, state: JSON, dice: Dice
-    ) -> tuple[str, list[StateDelta]]:
-        """What an errand that ended as ``outcome`` also turned into, and what it cost them
-        (D-275): ``false`` (the news is wrong), ``hurt``, ``followed`` (by a stranger) or
-        ``""`` for nothing more. Its dice are hidden ones."""
-        ...
-
     def hired(self, person: str, state: JSON) -> bool:
         """Whether ``person`` works for the party under these rules, such as a hire."""
         ...
@@ -925,16 +681,6 @@ class Sentences(Protocol):
     def sentence(self, size: str) -> tuple[int, int]: ...
 
 
-@dataclass(frozen=True)
-class TakenOff(StateDelta):
-    """A delta that takes one worn thing off its owner, and what is kept about that thing."""
-
-    wear: int | None = None
-    """Its number in ``ITEM_WEAR``, for whoever takes it, or ``None`` when it is as new."""
-    also: tuple[StateDelta, ...] = ()
-    """What else changes for the owner without it."""
-
-
 @runtime_checkable
 class Loot(Protocol):
     """Optional: whether the party may take what someone carries (issue #569)."""
@@ -946,8 +692,7 @@ class Loot(Protocol):
 
     def worn_gear(self, holder: str, state: JSON) -> dict[str, list[StateDelta]]:
         """What ``holder`` has in hand or on, kept in the ruleset's own fields rather than
-        in ``items``: each item's name with one delta per copy, each taking one off them. A
-        copy that isn't as new is a :class:`TakenOff`."""
+        in ``items``: each item's name with one delta per copy, each taking one off them."""
         ...
 
 
@@ -1042,288 +787,6 @@ class FailureCosts(Protocol):
 
 
 @runtime_checkable
-class Departures(Protocol):
-    """Optional: whether the party may go to a place on the narration alone (#821)."""
-
-    def departure_refusal(self, before: JSON, state: JSON, pcs: list[str], to: str) -> str | None:
-        """Why the party can't move to ``to`` because the narration says so, or ``None``
-        when it can. ``before`` is the state as the turn began, ``state`` after the rules.
-        The pipeline refuses the extractor's move with this reason; such a move then goes
-        through the ruleset's own actions, such as moving away from the foes in reach."""
-        ...
-
-    def flight(self, actor: str, state: JSON) -> Action | None:
-        """The ruleset's action for ``actor`` getting away from the fight, such as moving
-        away from the foes, or ``None`` when it has none (#837). The pipeline plays it when
-        the player's words say the character leaves the fight; when the model picked an
-        action of the same kind, its params are added to that one. A flight that gets the
-        party away ends the fight in the ruleset (D-227)."""
-        ...
-
-
-@runtime_checkable
-class FightLeaving(Protocol):
-    """Optional: the end of a fight the party walked away from (D-304)."""
-
-    def fight_left(self, state: JSON) -> Resolution | None:
-        """What ends the fight once the party has moved to another place and none of the
-        foes still up came along; ``None`` while the fight goes on. ``state`` is after the
-        move."""
-        ...
-
-
-@runtime_checkable
-class FightHelp(Protocol):
-    """Optional: the ruleset plays the blows of those marked :data:`ALLY` in a fight."""
-
-    def allies(self, state: JSON) -> list[str]:
-        """Those who can fight on the party's side now, the party and companions left out."""
-        ...
-
-
-@runtime_checkable
-class FightTelling(Protocol):
-    """Optional: when the GM tells a fight played by buttons (D-253). With it, a press in a
-    fight is settled with no narration; without it, every press is told."""
-
-    def tells_now(self, before: JSON, now: JSON, results: list[Resolution]) -> bool:
-        """Whether the GM tells what happened between ``before`` and ``now``: the round has
-        ended, or something big happened, such as a death, a surrender or a player character
-        falling. ``results`` are the presses since ``before``, in order. A fight that ended
-        is told without asking."""
-        ...
-
-
-@runtime_checkable
-class Company(Protocol):
-    """Optional: nameless helpers who walk with the party (D-340)."""
-
-    def company(self, state: JSON) -> str:
-        """Who they are, such as "4 of The Gull's crew", or "" when there are none."""
-        ...
-
-
-@runtime_checkable
-class Walks(Protocol):
-    """Optional: walks between places on a map to scale take time (D-335). A ruleset with
-    journeys of its own leaves this out."""
-
-    def walk_time(self, miles: float) -> int:
-        """How long the party walks for that many miles, in the clock's smallest unit."""
-        ...
-
-    def meets_on_foot(self, dice: Dice, room: bool = False) -> bool:
-        """Whether the party meets someone or something on a walk, or in a ``room`` it
-        enters for the first time (D-339)."""
-        ...
-
-
-@runtime_checkable
-class CatchesUp(Protocol):
-    """Optional: what the hour changes when time passed after the upkeep (D-341)."""
-
-    def catch_up(self, state: JSON, dice: Dice) -> Resolution | None:
-        """What the hour ends or renews by itself, with ``notes`` for the narrator. Nobody is
-        hurt here: that waits for the next upkeep, which the narrator tells."""
-        ...
-
-
-@runtime_checkable
-class Rises(Protocol):
-    """Optional: the dead of a cursed region get up again (D-336)."""
-
-    def can_rise(self, character: JSON) -> bool:
-        """Whether this dead character is one to rise: what was undead already isn't."""
-        ...
-
-    def stand_up(self, character: JSON) -> JSON:
-        """The attributes to set so that a dead character is back, whole again."""
-        ...
-
-
-@runtime_checkable
-class Travels(Protocol):
-    """Optional: whether the party is part way along a journey (D-217). The scene's place
-    is then where they set out from, not where they are, so the game gives no spot on the
-    world map until they arrive."""
-
-    def under_way(self, state: JSON) -> bool: ...
-
-
-@dataclass(frozen=True)
-class Sight:
-    """Another ship in sight of the party's (D-248)."""
-
-    id: str
-    name: str
-    point: tuple[int, int]
-    off: str
-    """Where it is seen, such as "6 miles north-east"."""
-    does: str
-    """What it is seen to do, in the player's words, such as "steers for you"."""
-
-
-@dataclass(frozen=True)
-class Helm:
-    """The party's ship as it lies now, for a map with a chart (D-238)."""
-
-    ship: str
-    """Its place ID."""
-    point: tuple[int, int] | None
-    """Where it is on the chart out at sea, or ``None`` in port."""
-    port: str | None
-    """The place it lies at, in port."""
-    course: JSON | None
-    """The course it holds, as :meth:`Sails.sail` takes it, or ``None``."""
-    ahead: tuple[tuple[int, int], ...] = ()
-    """What is left of that course: the ship's spot, the turns still to come and the end."""
-    facts: tuple[tuple[str, str], ...] = ()
-    """What the player sees beside the map, as (label, value), such as the food left."""
-    refusal: str = ""
-    """Why it can't sail now, in the player's words, or empty when it can."""
-    remedy: str = ""
-    """What the party can do about that, as a button and as the words of a turn, if one thing
-    would do ("Go aboard The Gull"). Not empty exactly when the party isn't aboard."""
-    sights: tuple[Sight, ...] = ()
-    """The ships in sight that the party can close in on, nearest first."""
-    warnings: tuple[str, ...] = ()
-    """What the player must know before time passes at sea, one sentence each."""
-
-
-@dataclass(frozen=True)
-class Passage:
-    """How a ship sailed a course, up to what stopped it (D-238)."""
-
-    resolution: Resolution
-    rolls: tuple[Roll, ...]
-    clock: int
-    """When it stopped."""
-    stop: str
-    """Why: ``arrived``, ``met`` (someone or something is met), ``event`` (anything else the
-    player should know at once), ``warned`` (the player may want to change course, and nothing
-    has happened yet; the resolution's ``advice`` says what can be done) or ``ordered`` (the
-    time asked for)."""
-    track: tuple[tuple[int, int, int], ...]
-    """Where it was: (clock, x, y) at the start, at each turn of the way and change of pace,
-    and at the end. Between two of them it goes at an even pace."""
-    facts: tuple[tuple[int, tuple[tuple[str, str], ...]], ...] = ()
-    """(clock, :attr:`Helm.facts`) each time they changed on the way."""
-    others: tuple[tuple[str, tuple[tuple[int, int, int], ...]], ...] = ()
-    """The place ID of each other ship in sight on the way, and its own ``track``, which ends
-    early when the ship is lost from sight."""
-    arrivals: tuple[tuple[int, int], ...] = ()
-    """(clock, when the ship would get there) each time the weather changed that."""
-
-
-@runtime_checkable
-class NationRules(Protocol):
-    """Optional: a nation's standing with the party counts in the rules (D-256)."""
-
-    def nation_means(self, nation: JSON, names: Mapping[str, str]) -> tuple[str, ...]:
-        """What its standing means for the party now, and what it has settled about the party
-        and other nations (D-376), for the player, a line each. ``names`` are the nations'."""
-        ...
-
-
-@runtime_checkable
-class Pets(Protocol):
-    """Optional: characters may start with a living pet (D-243)."""
-
-    def pets(self, state: JSON) -> list[StateDelta]:
-        """Pets among the finished characters' things leave the bag as companions."""
-        ...
-
-
-UNDER = "under"
-"""On a ship's place that the party sails but doesn't command: ``{"captain", "to"}``, who does
-and the place IDs they let it sail to (D-382)."""
-
-
-@dataclass(frozen=True)
-class ShipHold:
-    """What another ship carries, as far as the GM needs it (D-264, D-268)."""
-
-    ship: str
-    """Its place ID."""
-    name: str
-    kind: str
-    """What type of ship it is, in the player's words."""
-    captured: bool
-    """The party is aboard and may look in her hold; else she is only in sight."""
-    rides: str
-    """How deep she lies, which anyone who sees her can tell; empty when nobody has said."""
-    goods: str = ""
-    """What she carries, in words, once the GM has picked it."""
-    waits: int = 0
-    """The slots whose goods the GM has still to pick."""
-    exact: bool = False
-    """Whether exactly so many are full, or at most."""
-    tends: str = ""
-    """What a ship like her tends to carry, for the GM."""
-
-
-@runtime_checkable
-class CargoHolds(Protocol):
-    """Optional: ships whose cargo the GM picks and code counts (D-264, D-268)."""
-
-    def ship_holds(self, state: JSON) -> tuple[ShipHold, ...]:
-        """The holds of the ships in sight and at the party's side."""
-        ...
-
-    def trade_goods(self) -> Mapping[str, str]:
-        """The goods a ship may carry and a few words on each; empty for any goods at all."""
-        ...
-
-    def fill_holds(self, state: JSON, rows: Sequence[object]) -> tuple[list[StateDelta], list[str]]:
-        """Put the goods the GM picked, each a ``{"ship", "goods", "slots"}``, in the holds
-        that wait for them. Returns the changes and why any of them were refused."""
-        ...
-
-
-@runtime_checkable
-class Sails(Protocol):
-    """Optional: ships that sail freely on a map with a chart (D-238). Code outside plans
-    the way round land; the ruleset knows how fast the ship goes and what happens on the way.
-
-    A voyage cut into many passages must end exactly as one sailed through, so nothing may
-    depend on where a passage starts: dice come from ``seed`` and the day, not from the turn.
-
-    A course is ``map`` (its ID), ``way`` (points on its chart), ``to`` (the place ID at the
-    end, or ``None`` for open water), ``unit`` (the map's unit: its name, and its length in
-    the chart's decimetres) and ``done``, the ruleset's own count of how far along it is.
-    With ``chase``, the ID of a ship in sight, the ruleset steers to come up with that ship
-    and keeps ``way`` itself. Other ships in sight move as the ruleset has them."""
-
-    def helm(self, state: JSON) -> Helm | None:
-        """The party's own ship, or ``None`` when it has none."""
-        ...
-
-    def sail(
-        self, state: JSON, course: JSON, chart: Terrain, seed: int, until: int | None = None
-    ) -> Passage:
-        """Sail ``course`` from now to the first event, or to the clock time ``until`` when
-        that comes first. Raises :class:`IntentError` when the ship can't sail."""
-        ...
-
-    def forecast(
-        self, state: JSON, course: JSON, chart: Terrain, seed: int
-    ) -> tuple[tuple[int, int, int], ...]:
-        """The :attr:`Passage.track` of ``course`` to its end, if nothing stops the ship and
-        with no more of the weather than anyone aboard can know. Raises :class:`IntentError`
-        when it would never come up with the ship it chases."""
-        ...
-
-    def weather(self, state: JSON, seed: int) -> str:
-        """Today's weather at sea for the player, or "" when the rules have none."""
-        ...
-
-    def give_ship(self, state: JSON, ship: str) -> list[StateDelta]:
-        """What makes the place ``ship`` the party's own ship as a campaign begins. Raises
-        :class:`IntentError` when it is no ship the rules know."""
-        ...
-
-
-@runtime_checkable
 class Sessions(Protocol):
     """Optional: the play session a player character is in, counted from 1, or ``None``
     when the rules keep no sessions (D-099). Bond scenes come at most once a session."""
@@ -1399,12 +862,6 @@ class CharacterCreation(Protocol):
     def join_late(self, sheet: JSON, state: JSON, dice: Dice) -> tuple[JSON, list[str]]:
         """A finished sheet for a character who joins a running campaign after the party fell
         (D-055, issue #406), caught up with the others, and lines saying what changed."""
-        ...
-
-    def play_on(self, sheet: JSON) -> JSON | None:
-        """A companion's record as the player's own character once the party fell, with what
-        it leaves out filled in (D-349), or ``None`` for one who can't be played, such as a
-        pet."""
         ...
 
 

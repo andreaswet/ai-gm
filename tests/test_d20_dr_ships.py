@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import shutil
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -48,13 +47,6 @@ def test_the_pack_reads_ship_types(rs):
     assert str(cog.broadsides) == "2d6" and rs.pack.ships["skiff"].broadsides is None
 
 
-def test_the_play_page_draws_a_ship_by_its_kind(rs):
-    skiff = rs.pack.ships["skiff"]
-    assert ships.look(skiff) == "small" and ships.look(rs.pack.ships["cog"]) == "large"
-    assert ships.look(replace(skiff, traits=frozenset({"monster"}))) == "beast"
-    assert ships.look(replace(skiff, speed=0)) == "fort"
-
-
 def test_a_bad_ship_type_is_refused(tmp_path):
     folder = tmp_path / "pack"
     shutil.copytree(SAMPLE, folder)
@@ -97,11 +89,6 @@ def test_set_changes_are_checked_against_the_whole_ship(rs):
     assert ok(StateDelta("set", "gull", "ship", ships.new_block(rs.pack.ships["cog"])), state)
     bad = {**ships.new_block(rs.pack.ships["cog"]), "cargo": 9}
     assert not ok(StateDelta("set", "gull", "ship", bad), state)
-    roomy = {**bad, "cargo_max": 9}  # the type sets the size of the hold (D-264)
-    assert not ok(StateDelta("set", "gull", "ship", roomy), state)
-    held = {"type": "cog", "cargo": 2, "hold": {"sugar": 2}}
-    assert ok(StateDelta("set", "gull", "ship", held), state)
-    assert not ok(StateDelta("set", "gull", "ship", {**held, "cargo": 1}), state)
 
 
 def test_taking_command_makes_it_the_party_ship(rs):

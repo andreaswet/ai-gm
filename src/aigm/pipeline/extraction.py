@@ -14,20 +14,8 @@ from aigm.core import SCENE_TARGET, DeltaError, Entity, GameState, Scene
 from aigm.core.delta import ENTITY_ID, PlaceLinkError
 from aigm.core.events import delta_to_json
 from aigm.core.names import entity_title
-from aigm.core.standing import STANDING
-from aigm.core.state import HUNTING, IN_SIGHT_OF, LAST_PLACE, LOOK_ID, SIGHTED
 from aigm.pipeline.apply import _apply_checked, _is_place_create
-from aigm.ruleset import (
-    ALLY,
-    FIGHTS_AS,
-    FOE_AIM,
-    FOE_BREAKS,
-    FOE_PURPOSE,
-    FOE_WHEN,
-    JSON,
-    Ruleset,
-    StateDelta,
-)
+from aigm.ruleset import FOE_BREAKS, FOE_PURPOSE, JSON, Ruleset, StateDelta
 
 log = logging.getLogger("aigm.pipeline.turn")  # one logger for the whole turn, as before
 
@@ -46,50 +34,25 @@ SHEET = "sheet"
 STEP = "step"
 HOME = "home"
 """The place a character usually is (issue #231): the extractor may set it to a known place."""
+LAST_PLACE = "last_place"
+"""A character's last known place, kept by code only (D-032, golden rule 7)."""
 CODE_ONLY = (
     LAST_PLACE,
-    "alert",  # a place's alert after noise (D-220)
-    "fight_maps",  # the maps a place was fought on (D-249)
-    "at",  # a made place's spot on a world map, picked by code (D-217)
-    IN_SIGHT_OF,  # what is met at sea (D-246, D-248)
-    SIGHTED,
-    HUNTING,
-    "lead",  # a made place's lead and what was told of it (D-217)
-    "lead_area",
-    "lead_near",
-    "lead_map",
-    "lead_found",
-    "lead_told",
-    "unheard",
-    ALLY,
-    FIGHTS_AS,
-    FOE_WHEN,
-    "risen_from",  # a foe that got up under a curse (D-336)
-    LOOK_ID,  # a hero's look in the library (D-358)
-    "was_hero",  # a fallen hero another took over from (D-336)
-    "withdrawn",  # a place's foe that is gone until its hours return (D-335)
     FOE_PURPOSE,
     FOE_BREAKS,
-    FOE_AIM,
     "founder",
-    "captain",  # a captain with a life of their own (D-364)
-    "works",  # what is being built together at a place (D-364)
     "sheet",
     "sheet_tries",
     "more_tries",
     "knows_player",
     "relationship",
-    "remembers",
-    "shared",  # what they went through with the heroes (D-375)
     "companion",
     "companionship",
-    "stays",
     "promises",
     "standing",
     "past_goals",
     "crimes",
     "borrowed",
-    "item_pasts",  # where things came from (D-380)
     "believes",
     "past_wants",
     "talk",
@@ -99,20 +62,12 @@ CODE_ONLY = (
     "specials",
     "traps",
     "law",
-    "market",
-    "traded",
     "tasks",
     "in_the_way",
     "order_round",
     "last_day",
     "errand",
-    "misled",
     "player_facts",
-    "nation_flag",
-    "nation_knows",
-    "prices_on_heads",  # what nations settle about heads, letters and war (D-376)
-    "letters_of_marque",
-    "at_war",
 )
 """Fields only code writes: the last known place, a place's treasure cards (D-134),
 a faction's founder, a person's sheet, an errand they are away on (D-149),
@@ -126,8 +81,7 @@ what a character borrowed (D-087)
 what they believe after the player lied (D-088),
 a person's past wants (D-089)
 and what a place says about the player (D-090), and the bonds between player
-characters (D-102), and the nation whose flag a ship flies and whether it knows that the
-party beat the ship (D-256)."""
+characters (D-102)."""
 EXTRACTOR_SCHEMA: JSON = {
     "type": "object",
     "required": ["deltas", "scene", "happened"],
@@ -214,18 +168,7 @@ def _parse_delta(proposal: Any) -> tuple[StateDelta | None, str | None]:
         return None, f"op {op!r} not allowed for the extractor"
     if not isinstance(target, str) or not target or not isinstance(path, str):
         return None, "target and path must be strings"
-    value = proposal.get("value")
-    if path == "name" and _placeholder(value):
-        return None, "a name is words the story gave, not a placeholder"
-    if not path and isinstance(value, dict) and _placeholder(value.get("name")):
-        value = {k: v for k, v in value.items() if k != "name"}  # keep the rest of them
-    return StateDelta(op, target, path, value), None
-
-
-def _placeholder(name: object) -> bool:
-    """A model's stand-in where a name goes, such as ``__skip__``: an underscore or no
-    letter at all. People with no name yet go by their label (D-025)."""
-    return isinstance(name, str) and ("_" in name or not any(c.isalpha() for c in name))
+    return StateDelta(op, target, path, proposal.get("value")), None
 
 
 def check_extracted(
@@ -274,9 +217,8 @@ def check_extracted(
         if delta.path.split(".")[0] in CODE_ONLY:
             return f"{delta.path!r} is kept by code"
         entity = state.entities.get(delta.target)
-        if entity is not None and delta.path.split(".")[0] == "items":
-            # Carried items too: the items list checks who has what (golden rule 7).
-            return f"items {entity.kind}s hold are kept by code; report them in the items list"
+        if entity is not None and entity.kind == "place" and delta.path.split(".")[0] == "items":
+            return "items left at a place are kept by code; report them in the items list"
         is_character = entity is not None and entity.kind == "character"
         texts = {delta.path: value} if is_character and delta.path in TEXT_LIMITS else {}
         home = value if is_character and delta.path == HOME else None
@@ -394,6 +336,9 @@ FACTION_LIMIT = 100
 """Word limit of a faction's description (D-059). Tuned here after play-tests."""
 FOUNDER = "founder"
 """The player character who founded a faction, set by code (D-059)."""
+STANDING = "standing"
+"""A group in the world's standing with the player, kept by code (D-080): the same
+``score`` as a person's relationship (D-067)."""
 GOAL_LIMIT = 20
 """Word limit of a group's goal (D-080): what it wants now, for the narrator to use."""
 FACTION_KEYS = frozenset({"kind", "name", "description", "goal", "members", "founded"})
@@ -586,13 +531,6 @@ def last_place_deltas(state: GameState, pcs: Collection[str]) -> list[StateDelta
     ]
 
 
-def retired(attrs: JSON) -> bool:
-    """Whether someone is a captain who left the sea for good (D-364): nobody meets them any
-    more."""
-    captain = attrs.get("captain")
-    return isinstance(captain, dict) and bool(captain.get("gone"))
-
-
 def usual_here(state: GameState, pcs: Collection[str]) -> list[str]:
     """Characters whose home is where the player is but who aren't in the scene (#231)."""
     here = state.scene.location
@@ -606,7 +544,6 @@ def usual_here(state: GameState, pcs: Collection[str]) -> list[str]:
         and eid not in state.scene.present
         and eid not in pcs
         and entity.attrs.get("dead") is not True
-        and not retired(entity.attrs)
     ]
 
 
@@ -625,32 +562,17 @@ def usually_here_brief(state: GameState, pcs: Collection[str]) -> str:
     )
 
 
-def dead_here(state: GameState, pcs: Collection[str]) -> list[str]:
-    """The dead whose home is where the player is or what it lies in: its description may
-    still have them at work there (D-343)."""
-    chain = {p.id for p in state.place_chain(state.scene.location)}
-    return [
-        entity_title(entity.attrs) or eid
-        for eid, entity in sorted(state.entities.items())
-        if entity.kind == "character"
-        and entity.attrs.get("dead") is True
-        and entity.attrs.get(HOME) in chain
-        and eid not in pcs
-    ]
-
-
 def extractor_entities(
     state: GameState, found: Collection[str], leads: Collection[str] = ()
 ) -> JSON:
     """What the extractor sees of the world (D-032): full records for the characters
-        present, the current place chain and the records memory search ``found``; every other
-        entity is one short line, its name or label, so the input doesn't grow with every
-        character ever met. Only what the extractor can use is sent (D-151): no map positions,
-        only the sheet fields it reads, and no lines for places outside the player's region,
-        which memory search still finds by name, nor for people last seen at such a place
-    (D-207). ``leads`` are the saved places the party's
-        leads go to (D-177): full records, with short lines for the rest of their region, so a
-        move there reuses the pack's place instead of making up a new one."""
+    present, the current place chain and the records memory search ``found``; every other
+    entity is one short line, its name or label, so the input doesn't grow with every
+    character ever met. Only what the extractor can use is sent (D-151): no map positions,
+    only the sheet fields it reads, and no lines for places outside the player's region,
+    which memory search still finds by name. ``leads`` are the saved places the party's
+    leads go to (D-177): full records, with short lines for the rest of their region, so a
+    move there reuses the pack's place instead of making up a new one."""
     full = set(state.scene.present) | {p.id for p in state.place_chain(state.scene.location)}
     full |= (
         set(found)
@@ -665,26 +587,13 @@ def extractor_entities(
         | {eid for eid, e in state.entities.items() if e.kind == "place" and "crimes" in e.attrs}
     )
     far = _far_places(state, leads)
-    far |= _far_people(state, far)
     known = state.to_json()["entities"]
     return {
         eid: _for_extractor(record) if eid in full else _short_line(record)
         for eid, record in sorted(known.items())
-        if record.get("kind") != "captains"  # no model is shown those nobody has met (D-371)
-        and (record.get("kind") != JOB or record.get("status") in ("offered", "accepted"))
+        if (record.get("kind") != JOB or record.get("status") in ("offered", "accepted"))
         and (record.get("kind") != APPOINTMENT or record.get("status") == "open")
         and (eid in full or eid not in far)
-    }
-
-
-def _far_people(state: GameState, far: set[str]) -> set[str]:
-    """Characters last seen at one of the ``far`` places, or, never seen anywhere, whose
-    home is one (D-207). Memory search still finds them by name; someone with no known
-    place keeps their line."""
-    return {
-        eid
-        for eid, e in state.entities.items()
-        if e.kind == "character" and e.attrs.get(LAST_PLACE, e.attrs.get(HOME)) in far
     }
 
 
@@ -695,9 +604,7 @@ EXTRACTOR_SHEET = ("wants", "secret", "step")
 
 
 def _for_extractor(record: JSON) -> JSON:
-    # Memories grow with the campaign, and the extractor has no use for them (D-375).
-    left_out = ("position", LOOK_ID, "works", "captain", "remembers", "shared", "item_pasts")
-    shown = {k: v for k, v in record.items() if k not in left_out}
+    shown = {k: v for k, v in record.items() if k != "position"}
     sheet = shown.get("sheet")
     if isinstance(sheet, dict):
         shown["sheet"] = {k: sheet[k] for k in EXTRACTOR_SHEET if k in sheet}

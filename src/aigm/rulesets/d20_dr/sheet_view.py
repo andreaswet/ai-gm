@@ -1,35 +1,10 @@
 """The character sheet's layout for a d20_dr character (D-157): ability boxes, then class
-features, traits and the figures :meth:`D20DR.sheet_facts` works out."""
+features, weapons and armor, traits and the figures :meth:`D20DR.sheet_facts` works out."""
 
 from __future__ import annotations
 
-from collections import Counter
-
 from aigm.ruleset import JSON, SheetBox, SheetRow, SheetSection, SheetView
-from aigm.rulesets.d20_dr import features as known_features
 from aigm.rulesets.d20_dr.pack import ABILITIES, RulesPack
-
-TERMS = {
-    "strength": "Swinging a weapon, lifting, forcing a door. It also sets how much you can carry.",
-    "agility": "Dodging a blow, sneaking, climbing, keeping your balance.",
-    "presence": "Aiming a shot, winning people over, noticing things.",
-    "toughness": "Holding out against poison, sickness, cold and pain.",
-    "spirit": "Working magic, and standing up to it.",
-}
-
-
-def terms(pack: RulesPack) -> dict[str, str]:
-    """The sheet's words in plain ones, the abilities under the pack's names (D-281)."""
-    named = {
-        pack.abilities[a].name if a in pack.abilities else a.capitalize(): line
-        for a, line in TERMS.items()
-    }
-    return {
-        **named,
-        "HP": "How much harm you can take. At 0 you are down.",
-        "Luck": "Points you can spend after a roll, for example to roll again.",
-        "DR": "The number a roll has to reach. Higher is harder.",
-    }
 
 
 def view(pack: RulesPack, character: JSON, facts: tuple[tuple[str, str], ...]) -> SheetView:
@@ -42,14 +17,17 @@ def view(pack: RulesPack, character: JSON, facts: tuple[tuple[str, str], ...]) -
     klass = pack.creation.classes.get(str(character.get("class", "")))
     texts = character.get("feature_text")
     texts = texts if isinstance(texts, dict) else {}
-    held = Counter(_strings(character.get("features")))
     features = tuple(
-        SheetRow(
-            f"{f} ×{times}" if times > 1 else f,
-            note=f"{texts.get(f, '')}{f' Now: {more}.' if more else ''}".strip(),
+        SheetRow(f, note=str(texts.get(f, ""))) for f in _strings(character.get("features"))
+    )
+    gear = tuple(
+        SheetRow(label, value)
+        for label, value in (
+            ("Weapon", character.get("weapon")),
+            ("Armor", character.get("armor_item")),
+            ("Hat", character.get("hat")),
         )
-        for f, times in held.items()
-        for more in [known_features.now(pack.features, character, f)]
+        if isinstance(value, str) and value
     )
     traits = tuple(
         SheetRow(t["text"])
@@ -62,6 +40,7 @@ def view(pack: RulesPack, character: JSON, facts: tuple[tuple[str, str], ...]) -
     )
     sections = (
         SheetSection("Features", (("", features), *magic)),
+        SheetSection("Gear", (("", gear),)),
         SheetSection("Traits", (("", traits),)),
         SheetSection("Notes", (("", tuple(SheetRow(k, v) for k, v in facts)),)),
     )

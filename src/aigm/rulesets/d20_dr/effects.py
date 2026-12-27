@@ -8,19 +8,11 @@
   them easier to hit), ``damage`` (added to what their attacks deal), ``soak`` (dice
   taken off each hit on them, on top of armor), ``fixed_dr`` (they attack and defend
   at this DR), ``fragile`` (it ends when they attack or are hurt), ``attacks`` (how
-  many attacks they make in a turn), ``no_move`` (they can't walk on a fight board),
-  ``hurts`` (dice of HP lost at the start of each of their turns in a fight, armor or not),
-  ``armor`` (added to their armor tier), ``melee_dr`` (added to the DR of their attacks in
-  melee), ``fight_only`` (it ends with the fight), ``kills`` (whoever still has it when
-  its rounds are over dies) and ``fumble_ends`` (a natural 1 in an attack or defence by or
-  against them ends it, and gives them that condition for a round). ``around`` (such as a
-  light they carry): its ``attack_dr`` counts for every attack where they are. ``does`` is what it
-  changes in a few words, for when a prayer or spell gives it. A negative ``dr``
-  makes every test easier.
+  many attacks they make in a turn) and ``fight_only`` (it ends with the fight). A
+  negative ``dr`` makes every test easier.
 - An ``on_hit`` row on a weapon or a foe's attack: the one hit tests ``ability`` against
   ``dr`` (a creature rolls a plain d20) or suffers ``condition`` (for ``rounds``, or until
-  cured) and/or extra ``damage``. ``one_in`` makes it happen only that often. ``text`` is
-  the book's wording.
+  cured) and/or extra ``damage``. ``text`` is the book's wording.
 - A foe may ``rise`` again when brought down (``chance`` in ``sides``, back with ``hp``),
   and may ``terrify`` (each player character tests ``ability`` against ``dr`` when the
   fight starts, or suffers ``condition``).
@@ -54,14 +46,6 @@ class Condition:
     fragile: bool = False
     attacks: int = 0
     fight_only: bool = False
-    no_move: bool = False
-    hurts: Roll | None = None
-    armor: int = 0
-    melee_dr: int = 0
-    kills: bool = False
-    fumble_ends: str = ""
-    does: str = ""
-    around: bool = False
 
 
 @dataclass(frozen=True)
@@ -74,7 +58,6 @@ class OnHit:
     rounds: Roll | None = None
     damage: Roll | None = None
     text: str = ""
-    one_in: int = 1
 
 
 @dataclass(frozen=True)
@@ -93,8 +76,7 @@ def read_conditions(data: dict[str, Any]) -> dict[str, Condition]:
             if escape.get("ability") not in ABILITY_IDS or type(escape.get("dr")) is not int:
                 raise ValueError(f"conditions.{name}.escape needs an ability and a dr")
             escape = (escape["ability"], escape["dr"])
-        keys = ("dr", "attack_dr", "hard_to_hit", "damage", "fixed_dr", "attacks", "armor")
-        keys += ("melee_dr",)
+        keys = ("dr", "attack_dr", "hard_to_hit", "damage", "fixed_dr", "attacks")
         numbers = {k: row.get(k, 0) for k in keys}
         if (
             any(type(v) is not int for v in numbers.values())
@@ -111,16 +93,8 @@ def read_conditions(data: dict[str, Any]) -> dict[str, Condition]:
             soak=soak,
             fragile=row.get("fragile") is True,
             fight_only=row.get("fight_only") is True,
-            no_move=row.get("no_move") is True,
-            kills=row.get("kills") is True,
-            does=str(row.get("does", "")),
-            around=row.get("around") is True,
-            fumble_ends=str(row.get("fumble_ends", "")),
-            hurts=roll_of(row["hurts"], f"conditions.{name}.hurts") if "hurts" in row else None,
             **numbers,
         )
-    if wrong := [n for n, c in out.items() if c.fumble_ends and c.fumble_ends not in out]:
-        raise ValueError(f"conditions.{wrong[0]}.fumble_ends: unknown condition")
     return out
 
 
@@ -138,9 +112,6 @@ def read_on_hit(row: object, where: str, conditions: dict[str, Condition]) -> On
     dr = row.get("dr", 0)
     if ability and (type(dr) is not int or dr < 1):
         raise ValueError(f"{where}.on_hit needs a dr with its ability")
-    one_in = row.get("one_in", 1)
-    if type(one_in) is not int or one_in < 1:
-        raise ValueError(f"{where}.on_hit: one_in must be a whole number >= 1")
     return OnHit(
         ability=ability,
         dr=dr if type(dr) is int else 0,
@@ -148,7 +119,6 @@ def read_on_hit(row: object, where: str, conditions: dict[str, Condition]) -> On
         rounds=roll_of(row["rounds"], f"{where}.on_hit.rounds") if "rounds" in row else None,
         damage=roll_of(row["damage"], f"{where}.on_hit.damage") if "damage" in row else None,
         text=str(row.get("text", "")),
-        one_in=one_in,
     )
 
 
@@ -176,8 +146,6 @@ def on_hit_json(hit: OnHit | None) -> JSON | None:
     for key in ("ability", "dr", "condition", "text"):
         if getattr(hit, key):
             out[key] = getattr(hit, key)
-    if hit.one_in > 1:
-        out["one_in"] = hit.one_in
     if hit.rounds is not None:
         out["rounds"] = str(hit.rounds)
     if hit.damage is not None:

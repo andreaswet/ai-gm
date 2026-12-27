@@ -27,7 +27,7 @@ from collections.abc import Collection
 from aigm.core import GameState
 from aigm.dice import BACKGROUND, Dice
 from aigm.pipeline.extraction import _names
-from aigm.pipeline.people import SHEET, words
+from aigm.pipeline.people import SHEET
 from aigm.ruleset import JSON, StateDelta
 
 PROMISES = "promises"
@@ -59,8 +59,8 @@ PROMISE_SCHEMAS: JSON = {
             "properties": {
                 "person": _TEXT,
                 "by": {"enum": list(BY)},
-                "what": words(LIMITS["what"]),
-                "quote": words(QUOTE_LIMIT),
+                "what": _TEXT,
+                "quote": _TEXT,
             },
         },
     },
@@ -75,7 +75,7 @@ PROMISE_SCHEMAS: JSON = {
                     "person": _TEXT,
                     "promise": {"type": "integer", "minimum": 1},
                     "job": _TEXT,
-                    "reason": words(LIMITS["reason"]),
+                    "reason": _TEXT,
                 },
             },
         }
@@ -248,10 +248,7 @@ def promise_deltas(
                 found.update(status=status, reason=reason)
                 changed.add((eid, n))
                 if status == "broken" and found.get("by") == "player":
-                    said = found["what"].split()
-                    word = " ".join(said[:10]) + ("…" if len(said) > 10 else "")
-                    what = f"You broke your promise: {word}"
-                    acts.append({"id": eid, "kind": BROKEN_ACT, "witness": "seen", "what": what})
+                    acts.append({"id": eid, "kind": BROKEN_ACT, "witness": "seen"})
 
     deltas = [
         StateDelta("set", eid, PROMISES, mine)

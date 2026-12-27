@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Collection, Sequence
+from collections.abc import Sequence
 from dataclasses import replace
 
 from aigm.core import (
@@ -20,14 +20,11 @@ from aigm.core import (
     entity_title,
     estimate_tokens,
 )
-from aigm.core.state import IN_SIGHT_OF, KIND_KEY, LOOK_ID, SIGHTED
+from aigm.core.state import KIND_KEY
 from aigm.llm import Message
 from aigm.memory import EntityRecord, EventRecord, RetrievedMemory
-from aigm.pipeline.deeds import REMEMBERS, SHOWN
-from aigm.pipeline.extraction import retired
 from aigm.pipeline.story import capped
-from aigm.pipeline.tasks import TASKS
-from aigm.ruleset import JSON, StateDelta
+from aigm.ruleset import JSON
 
 
 def _overlay(memory: RetrievedMemory, before: GameState, after: GameState) -> RetrievedMemory:
@@ -65,17 +62,10 @@ def _overlay(memory: RetrievedMemory, before: GameState, after: GameState) -> Re
 def _scene_places(state: GameState) -> tuple[tuple[Entity, ...], tuple[Entity, ...]]:
     chain = state.place_chain(state.scene.location)
     location = next((place for place in chain if place.scale == "location"), None)
-    inside = state.places_inside(location.id) if location else ()
-    return chain, (*inside, *state.places_in_sight(chain))
+    return chain, state.places_inside(location.id) if location else ()
 
 
-def _render_scene(
-    state: GameState,
-    board: str | None = None,
-    *,
-    opening: bool = False,
-    hunting: Collection[str] = (),
-) -> str:
+def _render_scene(state: GameState, board: str | None = None, *, opening: bool = False) -> str:
     """The scene as JSON for a prompt; ``board`` is the fight board as text (D-120).
 
     The scene's summary is the adventure's opening text, so it goes out only when
@@ -94,24 +84,11 @@ def _render_scene(
             ref["description"] = description
         return ref
 
-    def seen(place: Entity) -> JSON:
-        """What it does, in words: a ship at sea, on its way or alongside."""
-        if at := place.attrs.get(SIGHTED):
-            return {"seen": at["seen"]}
-        holds = "alongside, and won't let the party's ship sail on"
-        return {"seen": holds} if place.id in hunting else {}
-
-    in_sight = [
-        {**place_ref(place), **seen(place)} for place in nearby if IN_SIGHT_OF in place.attrs
-    ]
     return json.dumps(
         {
             "location": scene.location,
             "place_chain": [place_ref(place, describe=True) for place in chain],
-            "places_inside_location": [
-                place_ref(place) for place in nearby if IN_SIGHT_OF not in place.attrs
-            ],
-            **({"places_in_sight": in_sight} if in_sight else {}),
+            "places_inside_location": [place_ref(place) for place in nearby],
             "present": scene.present,
             **({"summary": scene.summary} if opening and scene.summary else {}),
             "turn": state.turn,
@@ -142,7 +119,6 @@ def _render_intent_entities(state: GameState, memory: RetrievedMemory) -> str:
         and e.kind == "character"
         and e.attrs.get("home") == scene.location
         and e.attrs.get("dead") is not True
-        and not retired(e.attrs)
     ]
     ids += [r.entity.id for r in memory.scene_entities]
     ids += [h.entity.id for h in memory.hits if isinstance(h, EntityRecord)]
@@ -155,7 +131,7 @@ def _render_intent_entities(state: GameState, memory: RetrievedMemory) -> str:
         for key, value in sorted(entity.attrs.items()):
             if entity.kind == "place" and key in ("description", "scale"):
                 continue
-            if isinstance(value, str) and key not in line and key != LOOK_ID:
+            if isinstance(value, str) and key not in line:
                 line[key] = value
         if entity.scale is not None:
             line["scale"] = entity.scale
@@ -248,15 +224,10 @@ def fact_of(event: Event) -> str | None:
         data = json.loads(text) if text is not None else None
     except (json.JSONDecodeError, RecursionError):
         return None
-    return fact_in(data, event.extracted)
-
-
-def fact_in(data: object, extracted: Sequence[StateDelta]) -> str | None:
-    """The same line from what the extractor answered, before the turn is an event."""
     line = data.get("happened") if isinstance(data, dict) else None
     if not isinstance(line, str):
         return None
-    for old, new in _renamed(data, extracted).items():
+    for old, new in _renamed(data, event).items():
         line = re.sub(rf"\b{re.escape(old)}\b", new, line)
     return capped(line, FACT_WORDS) or None
 
@@ -266,10 +237,10 @@ def _name(path: object, value: object) -> str | None:
     return name if isinstance(name, str) else None
 
 
-def _renamed(data: JSON, extracted: Sequence[StateDelta]) -> dict[str, str]:
+def _renamed(data: JSON, event: Event) -> dict[str, str]:
     """The names code swapped after the extractor wrote them (rarer names, #232): each word
     of a name the extractor proposed that the saved record holds differently."""
-    saved = {d.target: n for d in extracted if (n := _name(d.path, d.value))}
+    saved = {d.target: n for d in event.extracted if (n := _name(d.path, d.value))}
     swaps: dict[str, str] = {}
     rows = data.get("deltas")
     for row in rows if isinstance(rows, list) else []:
@@ -293,7 +264,7 @@ def _fact_line(event: Event, *, spoken: bool = False) -> str:
 def _hit_line(hit: EventRecord | EntityRecord) -> str:
     if isinstance(hit, EventRecord):
         return _fact_line(hit.event)
-    return f"- {_entity_line(hit, describe=True)}"
+    return f"- {_entity_line(hit)}"
 
 
 # Display names for the narrator input breakdown, in display order.
@@ -367,11 +338,8 @@ def _narrator_input(
     )
 
 
-def _entity_line(record: EntityRecord, *, describe: bool = False) -> str:
+def _entity_line(record: EntityRecord) -> str:
     """One entity for the narrator, with its proper name and label marked (D-025).
-
-    ``describe`` keeps a place's description. A place found by search may be outside the
-    scene's place chain, and a bare name let the narrator make up where it lies (#921).
 
     ``name: none yet`` tells the narrator that the label is only a description,
     so a character asked for their name can give one. Entities without a label,
@@ -382,15 +350,10 @@ def _entity_line(record: EntityRecord, *, describe: bool = False) -> str:
     marked = (NAME_KEY, LABEL_KEY) if name or label else ()
     # A person's sheet is listed under them in the people brief, never here (D-070), and a
     # place's crimes only as far as who knows them (D-083).
-    hidden = (*marked, "sheet", "crimes", "fight_maps", LOOK_ID, "works", "shared", "item_pasts")
+    hidden = (*marked, "sheet", "crimes")
     attrs = {k: v for k, v in entity.attrs.items() if k not in hidden}
-    if isinstance(rows := attrs.get(REMEMBERS), list):
-        attrs[REMEMBERS] = rows[-SHOWN:]  # all are kept, so the list grows (D-375)
     if entity.kind == "place":
-        if tasks := attrs.get(TASKS):  # what lies behind a lock is told once it is open (D-338)
-            attrs[TASKS] = [{k: v for k, v in task.items() if k != "opens"} for task in tasks]
-        if not describe:  # the scene chain already describes the party's own place
-            attrs.pop("description", None)
+        attrs.pop("description", None)  # Place descriptions are supplied in the scene chain.
         if entity.scale is not None:
             attrs["scale"] = entity.scale
     marks = []

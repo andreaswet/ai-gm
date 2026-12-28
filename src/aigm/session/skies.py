@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from aigm.core import GameState
 from aigm.core.clock import clock_days
-from aigm.core.weather import Weather, weather_at
+from aigm.core.weather import Squall, Weather, sky_at, weather_at
 from aigm.pipeline.own import own_systems
 from aigm.ruleset import Ruleset
 from aigm.session.settings import SettingPack
@@ -12,13 +12,13 @@ from aigm.session.settings import SettingPack
 
 def weather_in(
     setting: SettingPack | None, ruleset: Ruleset, seed: int, state: GameState
-) -> dict[str, Weather]:
-    """The weather now of every place with a climate of its own, by place ID."""
+) -> dict[str, tuple[Weather, tuple[Squall, ...]]]:
+    """The weather now of every place with a climate of its own, and its squalls, by place ID."""
     day = clock_days(state.clock, ruleset.clock_units())
     if setting is None or day is None:
         return {}
     return {
-        place: weather_at(setting.climates[climate], place, seed, day, setting.first_day)
+        place: sky_at(setting.climates[climate], place, seed, day, setting.first_day)
         for place, climate in setting.place_climates.items()
     }
 

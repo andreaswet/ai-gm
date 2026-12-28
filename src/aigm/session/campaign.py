@@ -47,7 +47,7 @@ from aigm.core.board import Board
 from aigm.core.board import reach as board_reach
 from aigm.core.clock import clock_days, clock_label, clock_part
 from aigm.core.delta import apply_recorded_delta, apply_recorded_in_place
-from aigm.core.weather import Weather
+from aigm.core.weather import Squall, Weather
 from aigm.dice import BACKGROUND, Dice, ThrowNeeded, TurnChanged
 from aigm.llm import load_prompt
 from aigm.memory import MemoryStore
@@ -1494,9 +1494,10 @@ class CampaignSession:
         here = self._weather_here(state)
         return here.text if here else None
 
-    def weather(self) -> tuple[Weather | None, dict[str, Weather]]:
-        """The weather where the party is, and that of every place with a climate on the
-        setting's own map, which leaves out those plotted on a site map (D-130, D-413)."""
+    def weather(self) -> tuple[Weather | None, dict[str, tuple[Weather, tuple[Squall, ...]]]]:
+        """The weather where the party is, and the weather and squalls of every place with a
+        climate on the setting's own map, which leaves out those plotted on a site map (D-130,
+        D-413, D-416)."""
         with self._open():
             state = self._state
         sites = self.setting.place_maps if self.setting else {}

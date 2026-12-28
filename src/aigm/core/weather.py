@@ -99,6 +99,30 @@ class _Spell:
     weather: Weather
 
 
+@dataclass(frozen=True)
+class Squall:
+    """A shower with a place of its own, which moves with the wind (D-416)."""
+
+    id: str
+    east: float
+    """Kilometres east of the middle of its region; ``north`` likewise."""
+    north: float
+    size: float
+    """Kilometres from its middle to its edge."""
+    strength: float
+    """From 0 to 1: it grows before its spell of rain and fades after it."""
+    storm: float
+    """How dark it is, from 0 to 1; thunder comes from the darkest."""
+
+
+_SQUALLS = {"rain": (3, 5, 6, 14), "downpour": (2, 3, 10, 18), "storm": (1, 2, 14, 26)}
+"""For each kind of rain: how few and how many squalls, and how small and how large (km)."""
+GROWS = 1.0
+"""Hours in which a squall grows before its spell, and fades after it."""
+SPREAD = 150
+"""Kilometres from the middle of the region within which squalls pass."""
+
+
 def made(kind: str, wind: float, wind_from: float) -> Weather:
     """Weather of ``kind``, with the usual ``wind`` (0 to 1) as that kind changes it."""
     words, cover, storm, rain, mist, dust, times = _KINDS[kind]
@@ -113,12 +137,19 @@ def made(kind: str, wind: float, wind_from: float) -> Weather:
 def weather_at(climate: Climate, place: str, seed: int, day: float, first_day: int = 0) -> Weather:
     """The weather at ``place`` when ``day`` days have passed since midnight on Day 1, in a
     campaign that began on the year's day ``first_day``, counted from 0."""
+    return sky_at(climate, place, seed, day, first_day)[0]
+
+
+def sky_at(
+    climate: Climate, place: str, seed: int, day: float, first_day: int = 0
+) -> tuple[Weather, tuple[Squall, ...]]:
+    """The weather of :func:`weather_at` and the squalls round the place."""
     now, block = day * 24, int(day // BLOCK)
     into = now - block * BLOCK * 24
     blocks = [block]
     if into < 5 * DRYING:  # the ground may still be wet from the block before
         blocks.insert(0, block - 1)
-    if into > BLOCK * 24 - GLIDE:
+    if into > BLOCK * 24 - max(GLIDE, GROWS):
         blocks.append(block + 1)
     spells = [s for b in blocks for s in _spells(climate, place, seed, b, first_day)]
     index = next(i for i, spell in enumerate(spells) if now < spell.end)
@@ -135,7 +166,35 @@ def weather_at(climate: Climate, place: str, seed: int, day: float, first_day: i
         near, share = spells[index - 1], 0.5 - (now - held.start) / GLIDE
     elif index + 1 < len(spells) and held.end - now < GLIDE / 2:
         near, share = spells[index + 1], 0.5 - (held.end - now) / GLIDE
-    return replace(_between(held.weather, near.weather, share), wet=round(wet, 3))
+    weather = replace(_between(held.weather, near.weather, share), wet=round(wet, 3))
+    squalls = tuple(q for spell in spells for q in _squalls(spell, place, seed, now))
+    return weather, squalls
+
+
+def _squalls(spell: _Spell, place: str, seed: int, now: float) -> list[Squall]:
+    strength = min(1.0, (now - spell.start) / GROWS + 1, (spell.end - now) / GROWS + 1)
+    if spell.weather.kind not in _SQUALLS or strength <= 0:
+        return []
+    few, many, small, large = _SQUALLS[spell.weather.kind]
+    name = f"{place}-{spell.start:.2f}"
+    dice = _dice(f"squalls:{seed}:{name}")
+    blows = math.radians(spell.weather.wind_from + 180)
+    gone = (10 + 40 * spell.weather.wind) * (now - (spell.start + spell.end) / 2)  # km
+    found = []
+    for i in range(few + int(_part(dice) * (many - few + 1))):
+        # The first passes over the middle of the region halfway through the spell.
+        off, side = SPREAD * math.sqrt(_part(dice)) * (i > 0), math.tau * _part(dice)
+        found.append(
+            Squall(
+                f"{name}-{i}",
+                round(off * math.sin(side) + gone * math.sin(blows), 2),
+                round(off * math.cos(side) + gone * math.cos(blows), 2),
+                round(small + (large - small) * _part(dice), 1),
+                round(strength, 3),
+                spell.weather.storm,
+            )
+        )
+    return found
 
 
 def _between(held: Weather, other: Weather, share: float) -> Weather:
@@ -150,8 +209,7 @@ def _between(held: Weather, other: Weather, share: float) -> Weather:
 
 
 def _spells(climate: Climate, place: str, seed: int, block: int, first_day: int) -> list[_Spell]:
-    digest = hashlib.sha256(f"weather:{seed}:{place}:{block}".encode()).digest()
-    dice = Dice(int.from_bytes(digest[:8], "big"))
+    dice = _dice(f"weather:{seed}:{place}:{block}")
     spells: list[_Spell] = []
     at, last = block * BLOCK * 24.0, (block + 1) * BLOCK * 24.0
     while at < last:
@@ -175,6 +233,10 @@ def _spells(climate: Climate, place: str, seed: int, block: int, first_day: int)
         spells.append(_Spell(at, end, made(kind, wind, side)))
         at = end
     return spells
+
+
+def _dice(name: str) -> Dice:
+    return Dice(int.from_bytes(hashlib.sha256(name.encode()).digest()[:8], "big"))
 
 
 def _pick(odds: Mapping[str, float], part: float) -> str:

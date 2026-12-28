@@ -321,7 +321,9 @@ def test_a_failed_action_brings_no_new_place() -> None:
 
 
 SEARCH = {
-    "search": Table((Row("A hidden cache", treasure=2), Row("A loose stone, nothing more"))),
+    "search": Table(
+        (Row("A hidden cache", gives=(("loot", 2),)), Row("A loose stone, nothing more"))
+    ),
 }
 ASKS = {"mereward": (Asked("search", "when the party searches with success", True),)}
 
@@ -334,10 +336,11 @@ def test_an_asked_table_is_offered_only_in_its_region() -> None:
     assert asked_schema([]) is None
 
 
-def test_an_asked_table_rolls_its_treasure_and_waits_for_success() -> None:
+def test_an_asked_table_rolls_what_it_gives_and_waits_for_success() -> None:
     offered = ASKS["mereward"]
-    rolls = {roll_asked("search", offered, SEARCH, True, Dice(seed)) for seed in range(20)}
-    assert rolls == {("A hidden cache", 2), ("A loose stone, nothing more", 0)}
+    rolls = [roll_asked("search", offered, SEARCH, True, Dice(seed)) for seed in range(20)]
+    assert ("A hidden cache", [("loot", 2)]) in rolls
+    assert ("A loose stone, nothing more", []) in rolls
     assert roll_asked("search", offered, SEARCH, False, Dice(1)) is None
     assert roll_asked("search", offered, SEARCH, None, Dice(1)) is None
     assert roll_asked("vault", offered, SEARCH, True, Dice(1)) is None
@@ -361,7 +364,7 @@ ASKED = (
     + """
 [[tables]]
 id = "cache"
-rows = [{ text = "A hidden cache", treasure = 2 }]
+rows = [{ text = "A hidden cache" }]
 
 [[asks]]
 region = "mereward"
@@ -374,22 +377,14 @@ on_success = true
 
 def test_the_pack_reads_asked_tables(tmp_path: Path) -> None:
     pack = load_setting_pack(_pack(tmp_path, ASKED))
-    assert pack.tables["cache"].rows == (Row("A hidden cache", treasure=2),)
+    assert pack.tables["cache"].rows == (Row("A hidden cache"),)
     (asked,) = pack.asks["mereward"]
     assert asked == Asked("cache", "when the party searches a room and the roll succeeds", True)
     for old, new in (
         ('table = "cache"', 'table = "gone"'),
         ('region = "mereward"\ntable = "cache"', 'region = "alderbank"\ntable = "cache"'),
-        ("treasure = 2", "treasure = 9"),
+        ('cache" }', 'cache", loot = 9 }'),
         ("on_success = true", "on_success = 1"),
     ):
         with pytest.raises(SettingPackError):
             load_setting_pack(_pack(tmp_path / new[:4].strip('"= '), ASKED.replace(old, new)))
-
-
-def test_treasure_rows_only_where_the_gm_asks(tmp_path: Path) -> None:
-    stray = NAMED.replace(
-        'rows = [{ text = "Eel fishers" }]', 'rows = [{ text = "Eel fishers", treasure = 1 }]'
-    )
-    with pytest.raises(SettingPackError, match="treasure rows may only be"):
-        load_setting_pack(_pack(tmp_path, stray))

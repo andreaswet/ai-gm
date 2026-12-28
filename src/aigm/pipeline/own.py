@@ -7,7 +7,7 @@ that isn't written does nothing. The platform never learns what the systems are.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
@@ -59,8 +59,11 @@ class OwnSystems:
         """What the place the party is at lays out the first time they are there."""
         return []
 
-    def lays(self, state: GameState, cards: int, dice: Dice) -> list[StateDelta]:
-        """What so many cards from a table the GM asked for lay out here (D-186)."""
+    def lays(
+        self, state: GameState, given: Sequence[tuple[str, object]], dice: Dice
+    ) -> list[StateDelta]:
+        """What the rows of a table the GM asked for lay out here: the fields this game adds
+        to them, with their values (D-186)."""
         return []
 
     def strikes(self, state: GameState, dice: Dice, pcs: Collection[str], intent: object) -> Struck:

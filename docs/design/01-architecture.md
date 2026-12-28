@@ -71,7 +71,9 @@ A ruleset provides:
 
 A game may have systems of its own, such as a treasure deck. They act through
 `OwnSystems` (`src/aigm/pipeline/own.py`): a few moments of the turn at which the platform
-asks the game, without knowing what the systems are (D-399).
+asks the game, without knowing what the systems are (D-399). The fields such a system adds to
+a setting pack are the game's too: it lists them in `PACK_FIELDS`, each with its check, and
+the platform only calls the check (`registry.pack_fields`).
 
 `tests/test_ruleset_contract.py` runs against every registered ruleset.
 

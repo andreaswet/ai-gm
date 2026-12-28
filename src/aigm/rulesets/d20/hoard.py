@@ -10,7 +10,7 @@ card, checked by the ruleset; the name and history are flavour only and never ch
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from importlib.resources import files
 from string import Template
 from typing import TYPE_CHECKING
@@ -22,6 +22,7 @@ from aigm.pipeline.items import BORROWED, ITEMS, borrowed, carried, coin
 from aigm.pipeline.own import ItemCard, OwnSystems, Struck
 from aigm.ruleset import JSON, StateDelta
 from aigm.rulesets.d20.finds import FINDS, GRIMOIRES, HIDDEN, IN_USE, in_use
+from aigm.rulesets.d20.placed import CARD
 
 if TYPE_CHECKING:
     from aigm.rulesets.d20 import D20
@@ -32,8 +33,6 @@ SPECIALS = "specials"
 """A setting place's named treasures placed by hand, laid there on first entry (D-138)."""
 TRAPS = "traps"
 """A place's traps still to spring on the first character to search it (issue #593)."""
-CARD = "card"
-"""A hand-placed treasure's rules-pack card ID, laid with all its powers (issue #623)."""
 POINTS_TO = "points_to"
 """A clue's place ID: where it leads (D-138)."""
 FIELDS = ("category", "item", "effect", "spell", "skill", "name", "history")
@@ -469,7 +468,12 @@ class Hoard(OwnSystems):
     def arrives(self, state: GameState, dice: Dice) -> list[StateDelta]:
         return draw_deltas(state, self.deck, dice)
 
-    def lays(self, state: GameState, cards: int, dice: Dice) -> list[StateDelta]:
+    def lays(
+        self, state: GameState, given: Sequence[tuple[str, object]], dice: Dice
+    ) -> list[StateDelta]:
+        cards = sum(n for key, n in given if key == TREASURE and isinstance(n, int))
+        if not cards:
+            return []
         laid = StateDelta("set", state.scene.location or "", TREASURE, cards)
         return [laid, *draw_deltas(apply_delta(state, laid), self.deck, dice)]
 

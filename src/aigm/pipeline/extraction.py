@@ -58,9 +58,6 @@ CODE_ONLY = (
     "talk",
     "bonds",
     "bond_scene",
-    "treasure",
-    "specials",
-    "traps",
     "law",
     "tasks",
     "in_the_way",
@@ -69,7 +66,7 @@ CODE_ONLY = (
     "errand",
     "player_facts",
 )
-"""Fields only code writes: the last known place, a place's treasure cards (D-134),
+"""Fields only code writes: the last known place,
 a faction's founder, a person's sheet, an errand they are away on (D-149),
 what they know about the player, how they feel about them, whether and how they travel
 with the party, and the promises between them and the player (D-032, D-059, D-067, D-068,

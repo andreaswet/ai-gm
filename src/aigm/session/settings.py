@@ -4,11 +4,12 @@ import logging
 import os
 import re
 import tomllib
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from threading import Lock
 
+from aigm import registry
 from aigm.core.board import Board, BoardError, parse_board
 from aigm.core.delta import DeltaError, validate_place
 from aigm.core.state import PLACE_SCALES, Entity, GameState
@@ -525,7 +526,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
     encounters = _by_region(data.get("encounters", []), "encounters", tables, state, errors)
     new_places = _by_region(data.get("new_places", []), "new_places", tables, state, errors)
     asks = _asks(data.get("asks", []), tables, state, errors)
-    _no_stray_treasure([*encounters.values(), *new_places.values()], tables, errors)
+    _no_stray_fields([*encounters.values(), *new_places.values()], tables, errors)
     omens = _rows(data.get("omens", []), "omens", errors)
     plan = _plan(data["plan"], state, errors) if "plan" in data else None
     adventure_kinds = _adventure_kinds(data.get("adventure_kinds", {}), errors)
@@ -655,28 +656,25 @@ def _adventure_kinds(table: object, errors: list[str]) -> dict[str, tuple[str, .
 
 def _rows(rows: object, label: str, errors: list[str]) -> tuple[Row, ...]:
     """Table rows: each a ``text``, an optional whole-number ``weight``, optional
-    ``then``, the IDs of tables rolled after it (D-128, D-167), and optional ``treasure``,
-    the cards code draws when it comes up (D-186)."""
+    ``then``, the IDs of tables rolled after it (D-128, D-167), and what a game adds."""
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         errors.append(f"{label} must be a list of row tables")
         return ()
     out: list[Row] = []
     for index, row in enumerate(rows, 1):
         where = f"{label} row {index}"
-        if unknown := row.keys() - {"text", "weight", "then", "treasure"}:
+        if unknown := row.keys() - {"text", "weight", "then", *registry.pack_fields("row")}:
             errors.append(f"{where}: unknown fields {', '.join(sorted(unknown))}")
         if "text" not in row:
             errors.append(f"{where} text must be non-empty text")
         text = _limited(row, "text", f"{where} text", ROW_LIMIT, errors)
         weight = row.get("weight", 1)
         then = _ids(row.get("then", []), f"{where} then", errors)
-        treasure = row.get("treasure", 0)
+        own = _own_fields(row, "row", where, errors)
         if type(weight) is not int or weight < 1:
             errors.append(f"{where}: weight must be a whole number of at least 1")
-        elif not (type(treasure) is int and 0 <= treasure <= 6):
-            errors.append(f"{where}: treasure must be 0 to 6 cards")
         elif text is not None:
-            out.append(Row(" ".join(text.split()), weight, then, treasure))
+            out.append(Row(" ".join(text.split()), weight, then, tuple(own.items())))
     return tuple(out)
 
 
@@ -753,16 +751,14 @@ def _no_loops(tables: dict[str, Table], errors: list[str]) -> None:
                 todo += leads(tid)
 
 
-def _no_stray_treasure(
-    starts: Sequence[Table], tables: dict[str, Table], errors: list[str]
-) -> None:
-    """Only an asked table draws treasure cards (D-186): a ``treasure`` row an encounter
-    or a new place could reach would give nothing, so the pack is refused."""
+def _no_stray_fields(starts: Sequence[Table], tables: dict[str, Table], errors: list[str]) -> None:
+    """Only an asked table's rows may give what a game adds (D-186): one an encounter or a
+    new place could reach would give nothing, so the pack is refused."""
     todo, seen = list(starts), set()
     while todo:
         table = todo.pop()
-        if any(row.treasure for row in table.rows):
-            errors.append("treasure rows may only be in tables the GM asks for (asks)")
+        if given := next((row.gives for row in table.rows if row.gives), None):
+            errors.append(f"{given[0][0]} rows may only be in tables the GM asks for (asks)")
             return
         for tid in {*table.then, *(t for row in table.rows for t in row.then)}:
             if tid not in seen and tid in tables:
@@ -1305,52 +1301,20 @@ def _place(index: int, row: dict[str, object], errors: list[str]) -> Entity | No
         tasks = _tasks(row["tasks"], label, errors)
         if tasks:
             attrs["tasks"] = tasks
-    if "treasure" in row:  # cards drawn from the rules pack's deck on first entry (D-134)
-        if type(row["treasure"]) is not int or not 1 <= row["treasure"] <= 10:
-            errors.append(f"{label}: treasure needs a whole number of cards from 1 to 10")
-        else:
-            attrs["treasure"] = row["treasure"]
-    if "specials" in row:  # named treasures placed by hand, checked by the rules (D-138)
-        specials = _specials(row["specials"], label, errors)
-        if specials:
-            attrs["specials"] = specials
+    attrs |= _own_fields(row, "place", label, errors)
     return Entity(place_id, "place", attrs) if place_id is not None else None
 
 
-SPECIAL_KEYS = ("name", "history", "category", "item", "effect", "spell", "skill", "points_to")
-CARD = "card"
-"""A hand-placed treasure given only as a rules-pack card's ID (issue #623)."""
-
-
-def _specials(value: object, label: str, errors: list[str]) -> list[dict[str, str]]:
-    """A place's hand-placed treasures: each a name, a one-line history and a category,
-    with the item, effect and what they need. The rules check them when they are laid."""
-    if not isinstance(value, list) or not 1 <= len(value) <= 10:
-        errors.append(f"{label}: specials needs a list of 1 to 10 treasures")
-        return []
-    rows = []
-    for i, row in enumerate(value):
-        where = f"{label} specials[{i}]"
-        if isinstance(row, dict) and CARD in row:  # a card from the rules pack, by its ID
-            card = _text(row[CARD], f"{where} card", errors)
-            if set(row) != {CARD}:
-                errors.append(f"{where}: a card treasure names only its card")
-            elif card is not None:
-                rows.append({CARD: card.strip()})
-            continue
-        if not isinstance(row, dict) or set(row) - set(SPECIAL_KEYS):
-            errors.append(f"{where}: a treasure has only {', '.join(SPECIAL_KEYS)}")
-            continue
-        texts = {k: _text(v, f"{where} {k}", errors) for k, v in row.items()}
-        if any(v is None for v in texts.values()):
-            continue
-        if not all(texts.get(k) for k in ("name", "history", "category", "item", "effect")):
-            errors.append(f"{where}: needs name, history, category, item and effect")
-        elif len(texts["name"].split()) > 6 or len(texts["history"].split()) > 30:
-            errors.append(f"{where}: a name of up to 6 words and a history of up to 30")
-        else:
-            rows.append({k: " ".join(v.split()) for k, v in texts.items() if v})
-    return rows
+def _own_fields(row: Mapping[str, object], kind: str, label: str, errors: list[str]) -> JSON:
+    """The fields of a pack's ``kind`` that only a game reads, checked by that game."""
+    found: JSON = {}
+    for key, check in registry.pack_fields(kind).items():
+        if key in row:
+            value, why = check(row[key])
+            errors += [f"{label}: {reason}" for reason in why]
+            if value is not None:
+                found[key] = value
+    return found
 
 
 def _tasks(value: object, label: str, errors: list[str]) -> list[JSON]:

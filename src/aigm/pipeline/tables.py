@@ -11,7 +11,7 @@ like. A row or a table may lead on to other tables, and a table may be rolled mo
 
 A region may also offer named tables the GM asks for when the story calls for one, such as
 what a search turns up or what a scavenger finds (D-186); a table may be rolled only when
-the action succeeded, and its rows may give treasure cards, which code draws.
+the action succeeded, and its rows may give things only the game knows, such as treasure.
 
 The GM may ask for an omen in its intent answer, at most once a game day, until the
 campaign goal is reached (D-127); code rolls which one. Tables live only in the private
@@ -61,8 +61,9 @@ class Row:
     text: str
     weight: int = 1
     then: tuple[str, ...] = ()
-    treasure: int = 0
-    """Treasure cards code draws at the party's place when this row comes up (D-186)."""
+    gives: tuple[tuple[str, object], ...] = ()
+    """The fields a game added to this row and their values, for the game to lay out at the
+    party's place when the row comes up (D-186, D-399)."""
 
 
 @dataclass(frozen=True)
@@ -199,12 +200,12 @@ def roll_asked(
     tables: Mapping[str, Table],
     success: bool | None,
     dice: Dice,
-) -> tuple[str, int] | None:
-    """The asked table's roll and the treasure cards it gives, or ``None`` when no table
+) -> tuple[str, list[tuple[str, object]]] | None:
+    """The asked table's roll and what its rows give, or ``None`` when no table
     was asked for, it isn't offered here, or it needs a success the action didn't have."""
     asked = next((a for a in offered if a.table == choice), None)
     if asked is None or (asked.on_success and success is not True):
         return None
     rows: list[Row] = []
     text = roll_table(tables[asked.table], tables, dice, asked.table, rows)
-    return text, sum(r.treasure for r in rows)
+    return text, [g for r in rows for g in r.gives]

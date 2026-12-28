@@ -16,7 +16,7 @@
 **How we get there,** in small pull requests:
 1. This decision and its check.
 2. The platform's tests need no real game, and each game's tests pass without the other game.
-3. Parts that serve one game move out of the platform, one at a time. On this date 16 of the 26 interfaces in `ruleset.py` serve only `d20` and one serves only `d20_dr`.
+3. Parts that serve one game move out of the platform, one at a time. On this date 16 of the 26 interfaces in `ruleset.py` serve only `d20` and one serves only `d20_dr`. Treasure, traps, setting-pack fields, the hex board and kin moved out. The interfaces that stay are only questions the platform asks, with the game's answer in the game. The square board also stays: any game on a tabletop platform may use it.
 4. A game gets its own screens and prompts where it differs.
 5. Each game becomes a package that the platform loads.
 

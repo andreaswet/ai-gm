@@ -25,7 +25,6 @@ from aigm.pipeline.people import (
     SHEET,
     check_more,
     check_sheet,
-    local_kin,
     more_deltas,
     need_more,
     pick_personality,
@@ -233,14 +232,6 @@ def test_a_name_already_taken_is_rejected() -> None:
     assert check_extracted(fresh, state, ["pc"], "") is None
 
 
-def test_a_setting_place_weights_kin() -> None:
-    state = _state()
-    state.entities["forge"].attrs["kin"] = {"river-folk": 9}
-    assert local_kin(state, "brannoc") == {"river-folk": 9}
-    state.entities["forge"].attrs["kin"] = {"river-folk": "lots", "hill-folk": -1}
-    assert local_kin(state, "brannoc") == {}  # junk from anywhere else is ignored
-
-
 def test_meeting_them_again_adds_step_two_once(tmp_path: Path) -> None:
     script = Script([SHEET_ONE, SHEET_ONE])
     session = game(tmp_path, script)
@@ -305,7 +296,6 @@ id = "vale"
 name = "The Vale"
 scale = "region"
 description = "Green and wet."
-kin = { river-folk = 9, marsh-folk = 0 }
 
 [[personalities]]
 name = "Shepherd"
@@ -316,7 +306,6 @@ rarity = "common"
         encoding="utf-8",
     )
     pack = load_setting_pack(folder)
-    assert pack.places[0].attrs["kin"] == {"river-folk": 9, "marsh-folk": 0}
     assert pack.personalities is not None
     (only,) = pack.personalities["common"]
     assert only.name == "Shepherd"

@@ -443,10 +443,11 @@ def _fragment(name: str) -> str:
 
 
 class Hoard(OwnSystems):
-    """Treasure at its moments in the turn and on the play page (D-399)."""
+    """Treasure at its moments in the turn and on the play page, and who a hero is (D-399)."""
 
     fields = {"named_finds": NAMED_SCHEMA}
     hidden = (IN_USE,)
+    about = ("kin", "profession", "age", "gender", "looks", "weakness", "memento", "description")
 
     def __init__(self, deck: D20) -> None:
         self.deck = deck

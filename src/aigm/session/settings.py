@@ -1273,16 +1273,6 @@ def _place(index: int, row: dict[str, object], errors: list[str]) -> Entity | No
             errors.append(f"{label}: position needs x and y percentages from 0 to 100")
         else:
             attrs["position"] = position
-    if "kin" in row:  # who lives here, weighting the ruleset's kin for new people (D-068)
-        kin = row["kin"]
-        if (
-            not isinstance(kin, dict)
-            or not kin
-            or not all(isinstance(k, str) and type(w) is int and w >= 0 for k, w in kin.items())
-        ):
-            errors.append(f"{label}: kin needs whole-number weights of 0 or more by kin name")
-        else:
-            attrs["kin"] = dict(kin)
     if "items" in row:  # what lies here from the start, kept by code (D-087, issue #569)
         items = row["items"]
         if not isinstance(items, dict) or not all(

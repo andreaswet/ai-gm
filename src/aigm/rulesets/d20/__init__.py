@@ -200,6 +200,7 @@ from aigm.rulesets.d20.pack import (
     shields,
 )
 from aigm.rulesets.d20.placed import PACK_FIELDS as PACK_FIELDS
+from aigm.rulesets.d20.placed import local_kin
 
 logger = logging.getLogger(__name__)
 
@@ -8935,12 +8936,13 @@ class D20:
     def clock_units(self) -> tuple[ClockUnit, ...]:
         return CLOCK_UNITS
 
-    def person_seed(self, dice: Dice, local: Mapping[str, int]) -> dict[str, str]:
+    def person_seed(self, dice: Dice, places: Sequence[JSON]) -> dict[str, str]:
         """A new person's kin (weighted, the place's own weights first) and age, rolled from
         the pack's ``[people]`` tables (D-068)."""
         people = self.pack.people
         if people is None:
             return {}
+        local = local_kin(places)
         weights = {k: local.get(k, w) for k, w in people.kin.items()}
         weights = {k: w for k, w in weights.items() if w > 0} or dict(people.kin)
         (roll,) = dice.roll(1, sum(weights.values()), f"{BACKGROUND}person kin")

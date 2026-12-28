@@ -55,7 +55,7 @@ leaves the scene at its starting state, so some smoke checks will fail.
 
 ## The browser check
 
-Every pull request also runs `tests/test_browser.py` in a real Chromium, at a desktop
+Every pull request also runs `tests/d20/test_browser.py` in a real Chromium, at a desktop
 (1440×900) and a phone (390×844) size, with the fake models and a fixed campaign seed. It
 makes a hero, fights the made-up setting's cutpurse, undoes a turn, opens the dice, sheet,
 People and Map, and takes a journey. A server error, a missing file or a script error in
@@ -65,7 +65,7 @@ run. To run it locally:
 ```sh
 pip install -e ".[dev,browser]"
 playwright install chromium
-AIGM_SCREENSHOTS=shots pytest tests/test_browser.py
+AIGM_SCREENSHOTS=shots pytest tests/d20/test_browser.py
 ```
 
 A plain `pytest` skips it when Playwright or Chromium is missing.

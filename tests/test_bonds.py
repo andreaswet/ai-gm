@@ -26,13 +26,10 @@ from aigm.pipeline.bonds import (
 from aigm.pipeline.extraction import check_extracted
 from aigm.pipeline.relations import price, step
 from aigm.pipeline.turn import EXTRACTOR_TOOL
-from aigm.ruleset import Action, StateDelta
-from aigm.rulesets.d20 import D20
-from aigm.rulesets.d20.pack import load_rules_pack
+from aigm.ruleset import StateDelta
 from aigm.session import CampaignSession
 
 USAGE = Usage(0, 0, 0.0)
-SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
 
 
 class Scripted(Dice):
@@ -215,36 +212,3 @@ def test_the_ai_suggests_a_line_of_at_most_25_words(tmp_path: Path) -> None:
         tmp_path / "c.sqlite3", "simple_d6", "Ash", 3, providers_factory=suggest, more_names=["B"]
     )
     assert session.suggest_bond("player", "pc2") == " ".join(["word"] * 25)
-
-
-# The sixth session-end question (house rule, D-102).
-
-RULES = D20(load_rules_pack(SAMPLE))
-
-
-def test_a_changed_bond_gives_both_pcs_a_mark_at_session_end() -> None:
-    def pc(name: str, **more: object) -> dict:
-        sheet = RULES.new_character({"name": name})
-        return {"kind": "character", **sheet, "session": {"n": 1, "since": 0}, **more}
-
-    changed = {**new_bond("", 30), "changed": 4}
-    state = GameState.from_json(
-        {
-            "turn": 9,
-            "party": ["kara", "bren", "ola"],
-            "scene": {"present": ["kara", "bren", "ola"]},
-            "entities": {
-                "kara": pc("Kara", bonds={"bren": changed}),
-                "bren": pc("Bren"),
-                "ola": pc("Ola", bonds={"kara": {**new_bond(), "changed": None}}),
-            },
-        }
-    ).to_json()
-    params = {"obstacle": [], "gave_in": [], "overcame": [], "reason": "a long road"}
-    result = RULES.resolve(Action("end_session", "kara", params), state, Dice(1))
-    rows = {row["id"]: row for row in result.details["session_end"]["rows"]}
-    bond_yes = "a bond with another player character changed"
-    assert bond_yes in rows["kara"]["yes"] and bond_yes in rows["bren"]["yes"]
-    assert bond_yes not in rows["ola"]["yes"]
-    assert rows["kara"]["marks"] == rows["ola"]["marks"] + 1
-    assert RULES.session_of("kara", state) == 1

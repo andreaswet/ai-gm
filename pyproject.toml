@@ -43,3 +43,4 @@ select = ["E", "F", "I", "B", "UP"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tests"]  # a game's tests may use the platform tests' helpers (D-399)

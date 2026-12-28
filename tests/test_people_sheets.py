@@ -9,7 +9,6 @@ from pathlib import Path
 
 import pytest
 
-from aigm import registry
 from aigm.core import Entity, GameState, Scene
 from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage
@@ -32,14 +31,14 @@ from aigm.pipeline.people import (
     pick_personality,
     sheet_deltas,
 )
-from aigm.ruleset import PeopleSeeds, StateDelta
+from aigm.ruleset import StateDelta
 from aigm.session import CampaignSession
 from aigm.session.campaign import _for_player
 from aigm.session.settings import load_setting_pack
 
 FREE = '{"kind":"freeform"}'
 USAGE = Usage(0, 0, 0.0)
-SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
+RULES = Path(__file__).resolve().parents[1] / "playtests" / "rules"
 QUIET = ("Rain drums on the road.", {"deltas": [], "scene": {"came_along": []}})
 
 SHEET_ONE = {
@@ -124,20 +123,17 @@ class Script:
         return [call.json_schema["required"][0] for call in self.writers[-1].calls]
 
 
-def game(tmp_path: Path, script: Script, ruleset: str = "simple_d6", seed: int = 3):
-    if ruleset == "d20":
-        shutil.copytree(SAMPLE, tmp_path / "rules" / "sample", dirs_exist_ok=True)
-        return CampaignSession.create(
-            tmp_path / "c.sqlite3",
-            "d20",
-            "Ash",
-            seed,
-            providers_factory=script,
-            rules_pack="sample",
-            data_dir=tmp_path,
-        )
+def game(tmp_path: Path, script: Script, ruleset: str = "simple_d6", rules_pack: str | None = None):
+    if rules_pack is not None:
+        shutil.copytree(RULES / rules_pack, tmp_path / "rules" / rules_pack, dirs_exist_ok=True)
     return CampaignSession.create(
-        tmp_path / "c.sqlite3", ruleset, "Ash", seed, providers_factory=script
+        tmp_path / "c.sqlite3",
+        ruleset,
+        "Ash",
+        3,
+        providers_factory=script,
+        rules_pack=rules_pack,
+        data_dir=tmp_path,
     )
 
 
@@ -166,30 +162,6 @@ def test_unnamed_people_get_no_sheet(tmp_path: Path) -> None:
     session.play_turn("A stranger waves")
     assert script.used() == []
     assert SHEET not in session._state.entities["stranger"].attrs
-
-
-def test_the_same_seed_gives_the_same_type_kin_and_profession(tmp_path: Path) -> None:
-    picks = []
-    for run in ("a", "b"):
-        script = Script([SHEET_ONE, SHEET_ONE])
-        session = game(tmp_path / run, script, "d20")
-        session.play_turn("I walk into the forge")
-        sheet = session._state.entities["brannoc"].attrs[SHEET]
-        picks.append({k: sheet[k] for k in ("personality", "kin", "age")})
-    assert picks[0] == picks[1]
-    assert picks[0]["kin"] in ("marsh-folk", "hill-folk", "river-folk")
-    assert picks[0]["age"] in ("young", "adult", "old")
-
-
-def test_the_d20_ruleset_seeds_people_from_its_pack() -> None:
-    rs = registry.load("d20", SAMPLE)
-    assert isinstance(rs, PeopleSeeds)
-    assert rs.person_seed(Dice(5), {}) == rs.person_seed(Dice(5), {})
-    assert not isinstance(registry.load("simple_d6"), PeopleSeeds)
-    # A mostly-river town: the place's own weights come first; 0 rules a kin out.
-    local = {"river-folk": 9, "marsh-folk": 0}
-    kin = {rs.person_seed(Dice(n), local)["kin"] for n in range(60)}
-    assert kin == {"river-folk", "hill-folk"}
 
 
 def test_personality_rarity_follows_the_tiers() -> None:

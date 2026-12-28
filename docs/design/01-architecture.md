@@ -17,7 +17,8 @@ prompts/            # versioned prompt templates
 ```
 
 The platform is everything outside `rulesets/`; each folder in `rulesets/` is a game loaded on top of it (D-399).
-Dependency direction: `rulesets → ruleset.py ← core/memory/llm/pipeline`. Nothing outside `rulesets/` imports or names a specific ruleset; it goes through `registry`. Games never import each other. `tests/test_games_apart.py` checks both.
+Dependency direction: `rulesets → ruleset.py ← core/memory/llm/pipeline`. Nothing outside `rulesets/` imports or names a specific ruleset; it goes through `registry`. Games never import each other. `tests/test_layering.py` checks both.
+Tests that need one game are in `tests/<id>/`; the rest must pass without `d20` and `d20_dr`. CI runs the platform with both deleted, and each game with the other deleted.
 Front ends (`cli/`, later the web app) depend on `session/` and hold no game logic; `session/` never imports a front end.
 
 ## The turn pipeline

@@ -104,6 +104,7 @@ from .devnotes import (
     store_from_env,
     watch_errors,
 )
+from .live import Live
 from .markup import narration_blocks
 from .players import Players, PlayersFileError
 from .storage import StorageLimits, StorageMonitor, storage_entries
@@ -168,6 +169,7 @@ def create_app(
     data_dir = data_directory()
     data_dir.mkdir(parents=True, exist_ok=True)
     players = Players(data_dir)
+    live = Live()
     config = config_path()
     storage_monitor = StorageMonitor(data_dir, StorageLimits.load(config))
     upload_lock = Lock()  # One upload checks free space and writes at a time.
@@ -206,11 +208,17 @@ def create_app(
     async def require_login(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
+        async def answer(request: Request) -> Response:
+            try:
+                return await call_next(request)
+            finally:  # an answer can fail after its turn was saved
+                live.after(request.method, request.scope["path"])
+
         path = request.scope["path"]
         reader = await run_in_threadpool(reader_of, request, players)
         request.state.reader = reader
         if path.startswith(API_PREFIX + "/"):
-            response = refuse(request, reader) or await call_next(request)
+            response = refuse(request, reader) or await answer(request)
             response.headers["Cache-Control"] = "no-store"
             return response
         owner = request.session.get("authenticated")
@@ -220,7 +228,7 @@ def create_app(
                 status_code=303,
                 headers={"Cache-Control": "no-store"},
             )
-        response = await call_next(request)
+        response = await answer(request)
         if path.startswith("/static/") and response.status_code in (200, 206, 304):
             # SessionMiddleware can attach a session cookie even to an asset response.
             response.headers["Cache-Control"] = "private, max-age=86400"
@@ -1360,6 +1368,7 @@ def create_app(
         api_router(
             auth=auth,
             players=players,
+            live=live,
             data_dir=data_dir,
             saved_campaigns=saved_campaigns,
             campaign_path=existing_campaign_path,
@@ -1377,4 +1386,6 @@ def main() -> None:
     except Exception as exc:
         raise SystemExit(str(exc)) from exc
     # The session's campaign locks coordinate threads within this process.
-    uvicorn.run(app, host="0.0.0.0", port=port, workers=1)
+    # Screens hold a connection open for live changes, so a stop must not wait for them. Fly
+    # ends the process 5 seconds after asking it to stop.
+    uvicorn.run(app, host="0.0.0.0", port=port, workers=1, timeout_graceful_shutdown=4)

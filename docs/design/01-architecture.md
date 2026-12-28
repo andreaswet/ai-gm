@@ -22,7 +22,7 @@ The platform is `src/aigm`; each folder in `games/` is a package loaded on top o
 Dependency direction: `games → ruleset.py ← core/memory/llm/pipeline`. Nothing in the platform imports or names a specific ruleset; it goes through `registry`. Games never import each other. `tests/test_layering.py` checks both.
 Tests that need one game are in `games/<id>/tests/`; the rest must pass without `d20` and `d20_dr`. CI runs the platform with both deleted, and each game with the other deleted.
 Front ends (`cli/`, `web/`) depend on `session/` and hold no game logic; `session/` never imports a front end.
-The browser and desktop screens (D-402) get everything as JSON from `web/api.py`, under `/api/v1`: signing in, campaigns, a campaign's state, its story, and playing a turn. `web/screen_data.py` builds the state, and `web/turns.py` plays turns for both the pages and the interface (D-408). `web/players.py` keeps who is invited and which heroes they control; `web/api.py` checks every action against it (D-410).
+The browser and desktop screens (D-402) get everything as JSON from `web/api.py`, under `/api/v1`: signing in, campaigns, a campaign's state, its story, and playing a turn. `web/screen_data.py` builds the state, and `web/turns.py` plays turns for both the pages and the interface (D-408). `web/players.py` keeps who is invited and which heroes they control; `web/api.py` checks every action against it (D-410). `web/live.py` tells every open screen when to ask for the state again (D-411).
 
 ## The turn pipeline
 ```

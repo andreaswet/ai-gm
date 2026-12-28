@@ -17,11 +17,12 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, StreamingResponse
 
 from aigm.session import CampaignSession, portrait_ids
 
 from .auth import Auth
+from .live import Live
 from .players import Player, Players
 from .screen_data import JSON, campaign_state, turn_data, turn_notice
 from .turns import lead_orders, press_button, settle_roll, undo_turn, write_turn
@@ -156,6 +157,7 @@ def api_router(
     *,
     auth: Auth,
     players: Players,
+    live: Live,
     data_dir: Path,
     saved_campaigns: Callable[[], list[tuple[str, str]]],
     campaign_path: Callable[[str], Path],
@@ -291,6 +293,7 @@ def api_router(
         if not set(body.heroes or ()) <= party:
             raise HTTPException(400, "Pick heroes from this campaign.")
         players.seat(pid, body.campaign, body.heroes)
+        live.changed(body.campaign)
         return {"players": [_player(player) for player in players.all()]}
 
     @router.get("/v1/campaigns")
@@ -303,6 +306,19 @@ def api_router(
     def campaign(request: Request, name: str, hero: str = "") -> JSON:
         with open_campaign(path_of(request, name)) as session:
             return state(request, name, session, hero)
+
+    @router.get("/v1/campaigns/{name}/live")
+    def watch(request: Request, name: str) -> Response:
+        """Stays open and says when to ask for the state again (D-411)."""
+        path = path_of(request, name)
+        if not path.is_file():
+            raise HTTPException(404, "Campaign not found.")
+
+        def may_watch() -> bool:
+            reader = reader_of(request, players)
+            return reader is not None and reader.sees(name) and path.is_file()
+
+        return StreamingResponse(live.events(name, may_watch), media_type="text/event-stream")
 
     @router.get("/v1/campaigns/{name}/story")
     def story(request: Request, name: str, page: int = 1) -> JSON:

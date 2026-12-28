@@ -18,7 +18,7 @@ A virtual tabletop run by an AI game master, for one player or a group. It runs 
 - Save, quit, resume later with full continuity.
 
 ## Two versions (D-402)
-A browser version, phones included, and a desktop app. They share the server, the campaigns and the 3D table, and each has its own screens. Both offer a 3D table and a plain layout. Players throw their own dice; the AI never rolls for them.
+Planned: a browser version, phones included, and a desktop app. They will share the server, the campaigns and the 3D table, and each will have its own screens. Both will offer a 3D table and a plain layout. Players will throw their own dice; the AI never rolls for them.
 
 Today's pages (D-012) stay until the new screens replace them.
 

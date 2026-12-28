@@ -10,6 +10,7 @@
 - **With the wind rules on, a sea fight begins with the weather of its region at that hour,** and follows it as each round ends, so that a turn's orders meet the weather the player saw. Nothing is rolled for it. The table still gives each effect its numbers.
 - **What the weather amounts to:** a thunderstorm is the book's storm, and mist its fog. Otherwise the wind decides: becalmed below 1.2 metres a second, calm below 2.2, heavy from 6, as an airport ashore measures it. The wind over open sea is stronger than that. These limits are a judgement, not from the book or the records.
 - **The wind's hex side is the one nearest the climate's wind,** and stays until the wind has turned more than 40 degrees from it, so that it doesn't flicker between two sides.
+- **No ship starts a fight facing into the wind.** One that would starts turned one side away, for the party and foes alike. The book doesn't say which way ships face as a fight begins. The Caribbean's wind is mostly easterly, and ships always started with the same facing, so the party would have lost its first turn in up to half the fights (#1351).
 - **In a storm the wind still turns every round,** as the book has it.
 - **A song or a specialist that changes the weather beats the climate** until the fight ends, with the book's table where the song calls for it. A sung wind holds for its hours.
 - **The game master can't call for changing winds** in a fight that began with a climate's weather.

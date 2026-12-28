@@ -946,3 +946,27 @@ def test_orders_meet_the_weather_the_player_saw(windy):
         result = _turn(windy, state, Dice(seed), moves=[])  # fine for a becalmed ship
         assert not any("can't carry out" in n for n in result.details["notes"])
         assert _fight(result)["weather"]["effect"] == "fair"
+
+
+@pytest.mark.parametrize("wind_from", range(0, 360, 20))
+def test_no_ship_starts_a_fight_in_irons(windy, wind_from):
+    sky = made("fair", 0.2, wind_from)
+    state = _under(windy, sky)
+    fight_now = seafight.start(windy.pack.sea, "gull", ["raven"], [], None, Dice(1), asdict(sky))
+    sail = _sail(windy, state, fight_now, Dice(1))
+    assert all(sail.point(sid) != "in irons" for sid in ("gull", "raven"))
+    assert sail.spot("gull")["facing"] in (1, 2) and sail.spot("raven")["facing"] in (4, 5)
+
+
+def test_a_rolled_wind_starts_no_ship_in_irons(windy):
+    for side in range(1, 7):
+        state = _state(windy)
+        fight_now = seafight.start(windy.pack.sea, "gull", ["raven"], [], None, Script(side))
+        sail = _sail(windy, state, fight_now, Dice(1))
+        assert fight_now["wind"] == side - 1
+        assert all(sail.point(sid) != "in irons" for sid in ("gull", "raven"))
+
+
+def test_ships_start_as_before_without_the_wind_rules(rs):
+    ships = seafight.start(rs.pack.sea, "gull", ["raven"], [], None, Dice(1))["ships"]
+    assert (ships["gull"]["facing"], ships["raven"]["facing"]) == (2, 4)

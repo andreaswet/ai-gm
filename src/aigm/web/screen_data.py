@@ -58,7 +58,8 @@ def campaign_state(
     lost = session.dropped()
     heroes = [card.id for card in summary.sheets]
     yours = [pc for pc in heroes if controls is None or pc in controls]
-    acting = turn_of or (actor if actor in heroes else (yours or heroes)[0])
+    living = [card.id for card in summary.sheets if card.id in yours and not card.dead]
+    acting = turn_of or (actor if actor in living else (living or yours or heroes)[0])
     # Nothing to rest from before turn 1; a start in a fight keeps its buttons (#452).
     paused = waiting is not None or session.ended
     panel = (
@@ -70,7 +71,7 @@ def campaign_state(
         "making": None,
         "game": {"id": summary.ruleset_id, "name": summary.ruleset_name},
         "turn": summary.turn,
-        "opening": summary.scene if not history or history[0].turn == 1 else None,
+        "opening": summary.scene,
         "ended": session.ended,
         "successors": [_named(*row) for row in session.successors()],
         "in_fight": session.in_fight(),
@@ -158,6 +159,7 @@ def turn_data(turn: TurnView) -> JSON:
         "turn": turn.turn,
         "actor": turn.actor_name,
         "words": turn.player_input,
+        "pressed": turn.pressed,
         "narration": narration_data(turn.narration),
         "test": turn.combat_test
         and {

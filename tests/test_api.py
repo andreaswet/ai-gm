@@ -25,7 +25,7 @@ CARD = "title outcome good subtitle tags parts versus health notes dice"
 BUTTON = "id label enabled reason group roll why options"
 FIND = "title kind history effect compare take"
 TURN = {
-    "": "turn actor words narration test attacks rolls cards items entered",
+    "": "turn actor words pressed narration test attacks rolls cards items entered",
     "narration": "speaker manner runs",
     "narration.runs": "text bold italic",
     "test": "text odds success notes",
@@ -540,3 +540,16 @@ def test_the_pages_finish_drop_and_explain_a_waiting_turn(
     assert lost["words"] == text
     late = client.post(f"{first}/throw", json={"id": waiting["throw"]["id"]})
     assert late.status_code == 409 and late.json()["detail"] == lost["line"]
+
+
+def test_a_living_hero_acts_when_the_first_is_dead(table: Table, tmp_path: Path) -> None:
+    ann, bo, cy = (hero["id"] for hero in state_of(table.owner, "party")["heroes"])
+    path = tmp_path / "campaigns" / "party.sqlite3"
+    with closing(sqlite3.connect(path)) as db, db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        state["entities"][ann]["dead"] = True
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    assert state_of(table.owner, "party")["acting"] == bo
+    device, _ = table.invite("Mia", [ann, cy])
+    assert state_of(device, "party")["acting"] == cy

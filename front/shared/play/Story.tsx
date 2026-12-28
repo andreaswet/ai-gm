@@ -1,0 +1,297 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { type Playing, type RollCard, story, type Turn } from "../api";
+import type { Game } from "./game";
+
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** What the rules made of a turn, one line each: in the game's own words when it gives cards. */
+function results({ test, attacks, cards, items }: Turn): string[] {
+  const blow = (a: Turn["attacks"][number], otherwise: string) =>
+    `${a.attacker} → ${a.target}: ${a.hit ? `Hit, ${a.damage || "no"} damage` : otherwise}`;
+  const left = [...attacks]; // two foes can share a name, so each blow is told once
+  const lines = cards.map(({ title, outcome, health, parts }) => {
+    const at = left.findIndex((a) => title.startsWith(`${a.attacker} → ${a.target}`));
+    const [attack] = at < 0 ? [] : left.splice(at, 1);
+    if (attack && health.length === 0) return blow(attack, outcome);
+    const cost = health.map((h) => `${h.name} ${h.before} → ${h.after}`);
+    const damage = parts.find((part) => part.label === "Damage")?.total;
+    if (damage && cost.length === 0) cost.push(`${damage === "0" ? "no" : damage} damage`);
+    return [`${title}: ${outcome}`, ...cost].join(", ");
+  });
+  if (lines.length === 0) {
+    if (test && test.success !== null)
+      lines.push(`${capital(test.text)}: ${test.success ? "Success" : "Failure"}`);
+    lines.push(...attacks.map((a) => blow(a, "Miss")));
+  }
+  return [
+    ...lines,
+    ...items.map((i) => `${i.who}: ${i.count > 0 ? "+" : "−"}${Math.abs(i.count)} ${i.item}`),
+  ];
+}
+
+function Card({ card }: { card: RollCard }) {
+  return (
+    <li>
+      <strong>
+        {card.title}: {card.outcome}
+      </strong>
+      {card.subtitle && <span class="muted"> {card.subtitle}</span>}
+      <ul class="plain">
+        {card.parts.map((part) => (
+          <li>
+            {part.label} {part.total}
+            {part.lines.length > 0 && (
+              <span class="muted">
+                {" "}
+                ({part.lines.map((row) => `${row.label} ${row.value}`).join(", ")})
+              </span>
+            )}
+          </li>
+        ))}
+        {card.versus && (
+          <li>
+            {card.versus.roll} against {card.versus.target}, {card.versus.margin}
+          </li>
+        )}
+        {card.health.map((h) => (
+          <li>
+            {h.name}: {h.before} → {h.after}
+          </li>
+        ))}
+        {card.notes.map((note) => (
+          <li>{note}</li>
+        ))}
+      </ul>
+    </li>
+  );
+}
+
+function Rolls({ turn, open }: { turn: Turn; open: boolean }) {
+  if (turn.rolls.length === 0) return null;
+  const dice = (
+    <ul class="plain">
+      {turn.rolls.map((roll) => (
+        <li>
+          {roll.label}: {roll.results.join(", ")} <span class="muted">d{roll.sides}</span>
+        </li>
+      ))}
+    </ul>
+  );
+  if (turn.cards.length === 0 || open) {
+    return (
+      <details class="fold" open={open}>
+        <summary>The rolls ({turn.rolls.length})</summary>
+        {dice}
+      </details>
+    );
+  }
+  return (
+    <details class="fold">
+      <summary>The rolls</summary>
+      <ul class="plain">
+        {turn.cards.map((card) => (
+          <Card card={card} />
+        ))}
+      </ul>
+      <details class="fold">
+        <summary>All dice this turn ({turn.rolls.length})</summary>
+        {dice}
+      </details>
+    </details>
+  );
+}
+
+function label({ actor, turn, pressed, words }: Turn): string {
+  return [actor, `Turn ${turn}`, pressed && words].filter(Boolean).join(" · ");
+}
+
+
+/** One turn. A `waiting` one keeps its rolls open, since they are all there is to read. */
+function Entry({ turn, waiting = false }: { turn: Turn; waiting?: boolean }) {
+  const happened = results(turn);
+  return (
+    <article id={`turn-${turn.turn}`} tabIndex={-1} aria-label={`Turn ${turn.turn}`}>
+      <p class="muted">{label(turn)}</p>
+      {!turn.pressed && <blockquote>{turn.words}</blockquote>}
+      {happened.length > 0 && (
+        <ul class="plain result">
+          {happened.map((line) => (
+            <li>{line}</li>
+          ))}
+        </ul>
+      )}
+      <Rolls turn={turn} open={waiting} />
+      {turn.entered?.description && (
+        <div class="arrival">
+          <h2>{turn.entered.name}</h2>
+          <p>{turn.entered.description}</p>
+        </div>
+      )}
+      {turn.narration.map(({ speaker, manner, runs }) => (
+        <p class={speaker ? "speech" : undefined}>
+          {speaker && (
+            <span class="speaker">
+              {speaker}
+              {manner && <em> – {manner}</em>}
+            </span>
+          )}
+          {runs.map(({ text, bold, italic }) => {
+            const said = italic ? <em>{text}</em> : text;
+            return bold ? <strong>{said}</strong> : said;
+          })}
+        </p>
+      ))}
+    </article>
+  );
+}
+
+/** The latest result alone, for a folded story. */
+export function Latest({ state }: { state: Playing }) {
+  const turn = state.waiting?.turn ?? state.turns.at(-1);
+  if (!turn) return null;
+  return (
+    <div class="latest" id={`turn-${turn.turn}`} tabIndex={-1}>
+      <p class="muted">{label(turn)}</p>
+      <ul class="plain result">
+        {(state.waiting
+          ? turn.rolls.map((roll) => `${roll.label}: ${roll.results.join(", ")}`)
+          : results(turn)
+        ).map((line) => (
+          <li>{line}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** The turns this device has read, with no gap between them. */
+function useTurns(state: Playing) {
+  const kept = useRef(new Map<number, Turn>());
+  for (const turn of kept.current.keys()) if (turn > state.turn) kept.current.delete(turn);
+  // Turns that were taken back and played anew while this device was away: read them all again.
+  const replayed = ({ turn, words }: Turn) => (kept.current.get(turn)?.words ?? words) !== words;
+  if (state.turns.some(replayed)) kept.current.clear();
+  for (const turn of state.turns) kept.current.set(turn.turn, turn);
+  const turns: Turn[] = [];
+  for (let n = state.turn; kept.current.has(n); n--) turns.unshift(kept.current.get(n)!);
+  return { turns, keep: (more: Turn[]) => more.forEach((t) => kept.current.set(t.turn, t)) };
+}
+
+/** The story, newest turn last. It scrolls on its own. */
+export function Story({ game, state }: { game: Game; state: Playing }) {
+  const log = useRef<HTMLDivElement>(null);
+  const { turns, keep } = useTurns(state);
+  const [asking, setAsking] = useState(false);
+  const [failed, setFailed] = useState("");
+  const [behind, setBehind] = useState(false);
+  const atEnd = useRef(true);
+  const fromEnd = useRef<number | null>(null);
+  /** Where the page itself scrolled to last. */
+  const placed = useRef(-1);
+  const { waiting } = state;
+  const { sending } = game;
+  const newest = waiting ? waiting.turn.turn : state.turn;
+  const first = turns[0]?.turn ?? 1;
+
+  const goTo = (turn: number) => {
+    log.current?.querySelector(`#turn-${turn}`)?.scrollIntoView({ block: "start" });
+    placed.current = log.current?.scrollTop ?? 0;
+    setBehind(false);
+  };
+  // What the player can do grows and shrinks below, which must not hide the newest turn.
+  const place = useRef(() => {});
+  place.current = () => {
+    if (Math.abs((log.current?.scrollTop ?? 0) - placed.current) < 2) goTo(newest);
+  };
+  useEffect(() => {
+    const watch = new ResizeObserver(() => place.current());
+    watch.observe(log.current!);
+    return () => watch.disconnect();
+  }, []);
+
+  // A new turn is read from its first line. Someone who reads further up is left alone.
+  useLayoutEffect(() => {
+    if (atEnd.current) goTo(newest);
+    else setBehind(true);
+  }, [newest]);
+  useEffect(() => {
+    if (game.played > 0) goTo(newest);
+  }, [game.played]);
+  useEffect(() => {
+    if (sending?.words) log.current?.scrollTo(0, log.current.scrollHeight);
+  }, [sending]);
+  // Earlier turns go in above without moving what is being read.
+  useLayoutEffect(() => {
+    if (fromEnd.current === null || !log.current) return;
+    log.current.scrollTop = log.current.scrollHeight - fromEnd.current;
+    fromEnd.current = null;
+  }, [first]);
+
+  async function earlier() {
+    if (asking) return;
+    setAsking(true);
+    setFailed("");
+    try {
+      // Pages are 50 turns, counted from the newest.
+      const page = await story(state.campaign, Math.floor((state.turn - first + 1) / 50) + 1);
+      const view = log.current!;
+      fromEnd.current = view.scrollHeight - view.scrollTop;
+      keep(page.turns);
+    } catch (error) {
+      setFailed((error as Error).message);
+    }
+    setAsking(false);
+  }
+
+  function scrolled() {
+    const view = log.current!;
+    const last = view.querySelector(`#turn-${newest}`);
+    // At the end: the newest turn has come into view.
+    atEnd.current =
+      !last || last.getBoundingClientRect().top < view.getBoundingClientRect().bottom - 40;
+    if (atEnd.current) setBehind(false);
+  }
+
+  return (
+    <div class="story">
+      <div
+        class="log"
+        ref={log}
+        role="region"
+        aria-label="The story"
+        aria-busy={game.writing}
+        tabIndex={0}
+        onScroll={scrolled}
+      >
+        {first > 1 && (
+          <p>
+            <button type="button" onClick={earlier} aria-disabled={asking}>
+              {asking ? "Getting earlier turns…" : "Show earlier turns"}
+            </button>
+          </p>
+        )}
+        <p class="error" role="alert">
+          {failed}
+        </p>
+        {first === 1 && state.opening && <p class="opening">{state.opening}</p>}
+        {turns.length === 0 && !waiting && !sending && (
+          <p class="muted">The story starts with your first turn.</p>
+        )}
+        {turns.map((turn) => (
+          <Entry key={turn.turn} turn={turn} />
+        ))}
+        {waiting && <Entry key={waiting.turn.turn} turn={waiting.turn} waiting />}
+        {sending?.words && (
+          <article aria-label="Your turn">
+            {sending.typed ? <blockquote>{sending.words}</blockquote> : <p class="muted">{sending.words}</p>}
+          </article>
+        )}
+      </div>
+      {behind && (
+        <button type="button" class="behind" onClick={() => goTo(newest)}>
+          New turn below
+        </button>
+      )}
+    </div>
+  );
+}

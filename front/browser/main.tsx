@@ -1,6 +1,7 @@
 import { render } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import "../shared/base.css";
+import "../shared/play/play.css";
 import "./browser.css";
 import * as api from "../shared/api";
 import { CampaignList } from "../shared/CampaignList";
@@ -63,6 +64,7 @@ function App() {
       // The key stays in the address for another try, unless the server has refused the key itself.
       if (![401, 422].includes(status)) return setScreen({ at: "unreachable", line: message });
       history.replaceState(null, "", location.pathname);
+      setOpen(null);
       return setScreen({ at: "sign-in", reason: message });
     }
     history.replaceState(null, "", location.pathname);
@@ -101,7 +103,8 @@ function App() {
     try {
       await api.signOut();
     } catch (error) {
-      return setNote((error as Error).message);
+      const { status, message } = error as api.ApiError;
+      if (status !== 401) return setNote(message); // 401: already signed out
     }
     location.hash = "#/";
     setScreen({ at: "sign-in", reason: "" });

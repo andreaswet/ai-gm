@@ -14,6 +14,7 @@ from test_api import Table, state_of
 from test_web import csrf
 
 from aigm.web import live
+from aigm.web.screen_data import campaign_state
 
 pytest_plugins = ("test_api",)
 LIVE = "/api/v1/campaigns/party/live"
@@ -56,10 +57,17 @@ def screen(server: uvicorn.Server, device: TestClient) -> Iterator[Iterator[str]
 
 def changed(lines: Iterator[str]) -> str:
     """Wait for the next change, past the quiet lines."""
-    until = time.monotonic() + WAIT
+    return heard(lines, "changed")
+
+
+def heard(lines: Iterator[str], kind: str) -> str:
+    """Wait for the next event of a kind, and give its data."""
+    until, event = time.monotonic() + WAIT, ""
     for line in lines:
-        if line.startswith("data:"):
-            return line
+        if line.startswith("event:"):
+            event = line.removeprefix("event: ")
+        elif line.startswith("data:") and event == kind:
+            return line.removeprefix("data: ")
         assert time.monotonic() < until, "no change was announced"
     raise AssertionError("the connection ended")
 
@@ -91,6 +99,28 @@ def test_every_screen_hears_a_turn_and_one_that_was_away_catches_up(
     with screen(server, first) as mias:
         assert changed(mias)
         assert state_of(first, "party")["turn"] == 2
+
+
+def test_the_others_hear_that_a_turn_is_being_told(
+    table: Table, server: uvicorn.Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ann = state_of(table.owner, "party")["heroes"][0]["id"]
+    told, shown = threading.Event(), campaign_state
+
+    def slow(*args: object) -> object:
+        assert told.wait(WAIT)
+        return shown(*args)
+
+    monkeypatch.setattr("aigm.web.api.campaign_state", slow)
+    turn = threading.Thread(target=write, args=(table.owner, "Look around", ann))
+    with screen(server, table.owner) as lines:
+        assert changed(lines)
+        turn.start()
+        assert heard(lines, "telling") == "1"
+        told.set()
+        assert heard(lines, "telling") == "0"
+        assert changed(lines)
+    turn.join(WAIT)
 
 
 def test_a_saved_turn_is_heard_even_when_its_answer_fails(
@@ -130,7 +160,7 @@ def test_a_quiet_connection_is_kept_open_and_an_open_one_never_blocks_a_stop(
     table: Table, server: uvicorn.Server
 ) -> None:
     lines = screen(server, table.owner)
-    heard = lines.__enter__()
-    assert changed(heard)
-    assert next(line for line in heard if line.startswith(":")) == ": quiet"
+    quiet = lines.__enter__()
+    assert changed(quiet)
+    assert next(line for line in quiet if line.startswith(":")) == ": quiet"
     # Left open on purpose: the fixture checks that the server stops all the same.

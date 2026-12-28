@@ -144,6 +144,8 @@ def _between(held: Weather, other: Weather, share: float) -> Weather:
         for name in ("cover", "storm", "rain", "mist", "dust", "wind")
     }
     turn = (other.wind_from - held.wind_from + 180) % 360 - 180
+    if turn == -180 and other.wind_from > held.wind_from:
+        turn = 180  # opposite winds turn through the same side from either end of the glide
     return replace(held, **mixed, wind_from=round(held.wind_from + turn * share) % 360)
 
 

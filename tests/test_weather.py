@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from test_api import sign_in, state_of
 
 from aigm.core.clock import clock_days
-from aigm.core.weather import BLOCK, Climate, load_climates, made, weather_at
+from aigm.core.weather import BLOCK, Climate, _between, load_climates, made, weather_at
 from aigm.pipeline import Providers
 from aigm.ruleset import ClockUnit
 from aigm.rulesets.simple_d6 import SimpleD6
@@ -88,6 +88,11 @@ def test_weather_changes_gradually_even_where_drawing_starts_anew(tmp_path):
             values = [getattr(w, name) for w in edge]
             assert max(abs(a - b) for a, b in zip(values, values[1:], strict=False)) < 0.07, name
     assert changed
+
+
+def test_opposite_winds_turn_through_the_same_side():
+    one, other = made("fair", 0.2, 126), made("fair", 0.2, 306)
+    assert _between(one, other, 0.5).wind_from == _between(other, one, 0.5).wind_from == 216
 
 
 def test_a_norther_blows_from_the_north(tmp_path):

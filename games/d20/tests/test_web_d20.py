@@ -762,7 +762,7 @@ ROAD = "/api/v1/campaigns/road"
 def _two_players(
     client: TestClient, tmp_path: Path, change: Callable[[dict], None] = lambda state: None
 ) -> dict[str, TestClient]:
-    """Wren and Bo in the road fight, each with a player of their own, signed in (D-409)."""
+    """Wren and Bo in the road fight, each with a player of their own, signed in (D-410)."""
     path = _board_campaign(tmp_path)
     with closing(sqlite3.connect(path)) as db, db:
         (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
@@ -917,13 +917,19 @@ def test_a_guardian_answers_for_themselves(client: TestClient, tmp_path: Path) -
     assert devices["bo"].post(f"{ROAD}/choose", json=guard).status_code == 200
 
 
+@pytest.mark.parametrize("pick", [{}, {"choice": "let"}])
+@pytest.mark.parametrize("fighting", [True, False])
 def test_only_those_who_could_counter_a_spell_let_it_come(
-    client: TestClient, tmp_path: Path
+    client: TestClient, tmp_path: Path, fighting: bool, pick: dict
 ) -> None:
-    """The witch's spell at Wren can only be countered by Bo, so its waiting is Bo's too."""
+    """The witch's spell at Wren can only be countered by Bo, so that pick is Bo's. In a
+    fight Wren's player is then still asked how Wren meets it."""
 
     def casters(state: dict) -> None:
-        state["fight"] = None
+        fight = state["fight"]
+        fight["fighters"][1], fight["cards"]["witch"] = "witch", fight["cards"].pop("orc")
+        fight["board"]["at"] = {"player": [2, 2], "witch": [3, 2], "bo": [2, 3]}
+        state["fight"] = fight if fighting else None
         for hero, name in (("player", "Wren"), ("bo", "Bo")):
             state["entities"][hero].update(_mage(name=name))
         state["entities"]["player"].update(spells=[], prepared=[])
@@ -938,7 +944,15 @@ def test_only_those_who_could_counter_a_spell_let_it_come(
     assert {hero for c in held["waiting"]["choices"] for hero in c["heroes"]} == {"bo"}
     for body in ({}, {"choice": "let"}):
         assert devices["player"].post(f"{ROAD}/choose", json=body).status_code == 403
-    assert devices["bo"].post(f"{ROAD}/choose", json={"choice": "let"}).status_code == 200
+    let = devices["bo"].post(f"{ROAD}/choose", json=pick)
+    assert let.status_code == 200
+    if not fighting:
+        assert let.json()["waiting"] is None
+        return
+    offered = {c["id"]: c["heroes"] for c in let.json()["waiting"]["choices"]}
+    assert offered == dict.fromkeys(("dodge", "parry", "take"), ["player"])
+    assert devices["bo"].post(f"{ROAD}/choose", json={}).status_code == 403
+    assert devices["player"].post(f"{ROAD}/choose", json={"choice": "take"}).status_code == 200
 
 
 def test_a_board_with_artwork_draws_it_under_the_markers(

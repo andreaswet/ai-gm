@@ -385,7 +385,7 @@ def test_harmful_magic_gives_an_untouched_npc_hp_first(rs):
 
 
 def test_only_a_named_helper_is_asked_for_a_ritual(rs):
-    """Rest, dawn and rations touch everyone's sheet, but ask nothing of them (D-409)."""
+    """Rest, dawn and rations touch everyone's sheet, but ask nothing of them (D-410)."""
     state = _state(rs, rituals=["Drowning curse"])
     ritual = {"ritual": "Drowning curse", "targets": ["rat"]}
     helped = Action("cast_ritual", "ann", {**ritual, "helper": "bo"})

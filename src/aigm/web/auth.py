@@ -25,7 +25,7 @@ class Auth:
         )
 
     def check_key(self, known: bool) -> bool:
-        """Count a player's key (D-409) against the same budget. A good key forgives no wrong
+        """Count a player's key (D-410) against the same budget. A good key forgives no wrong
         passwords, or a player could guess the owner's password without end."""
         return self._check(known, forgive=False)
 

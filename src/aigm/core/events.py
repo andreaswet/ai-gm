@@ -37,7 +37,7 @@ class Event:
     llm_calls: list[LLMCall] = field(default_factory=list)
     extracted: list[StateDelta] = field(default_factory=list)
     heroes: tuple[str, ...] | None = None
-    """The player characters the sender could act for; ``None`` for all (D-409)."""
+    """The player characters the sender could act for; ``None`` for all (D-410)."""
 
     def to_json(self) -> JSON:
         return {

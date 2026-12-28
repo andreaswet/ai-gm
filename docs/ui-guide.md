@@ -95,7 +95,7 @@ characters.
   `new_place`), folder names, file sizes or raw field dumps.
 - The "Packs and storage" page (`/admin`, D-166) is for the server's owner and
   is the one place that may show folder names, file sizes and storage figures.
-  One error line, for that owner only, names the damaged file of players (D-409).
+  One error line, for that owner only, names the damaged file of players (D-410).
 - Rules words come from the ruleset or the pack, never from core or a template
   (golden rule 2). A template shows what the ruleset gives it.
 - Verb first, then the target: "Attack [Marsh orc]". When every button in a fight group aims at the same one target, the group heading names it once ("Attacks on Marsh orc") and the group is labelled by that heading for screen readers (D-200).

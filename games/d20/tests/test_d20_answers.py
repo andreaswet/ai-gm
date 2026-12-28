@@ -107,8 +107,11 @@ def test_a_failed_dodge_or_take_lets_the_spell_land() -> None:
     after = RS.choose(NPC_CAST, result, Pick("let"), state, Scripted())
     taken = RS.choose(NPC_CAST, after, Pick("take"), state, Scripted(4, 4))
     assert _sets(taken)[("pc", "hp")] < state["entities"]["pc"]["hp"]
-    # going on without a pick lets it land as well
-    skipped = RS.decline_choice(NPC_CAST, result, state, Scripted(4, 4))
+    # going on without a pick settles one step, so whoever is aimed at is still asked
+    first = RS.decline_choice(NPC_CAST, result, state, Scripted())
+    assert first is not None
+    assert [c.id for c in RS.choices(NPC_CAST, first, state)] == ["dodge", "parry", "take"]
+    skipped = RS.decline_choice(NPC_CAST, first, state, Scripted(4, 4))
     assert skipped is not None and _sets(skipped)[("pc", "hp")] == _sets(taken)[("pc", "hp")]
 
 

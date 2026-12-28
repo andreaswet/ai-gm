@@ -1979,7 +1979,7 @@ class D20DR:
         return panel.panel(self, actor, state)
 
     def asks(self, action: Action, state: JSON) -> tuple[str, ...]:
-        """Who gives up one of the day's rituals to help with one (D-409)."""
+        """Who gives up one of the day's rituals to help with one (D-410)."""
         helper = action.params.get("helper")
         return (helper,) if isinstance(helper, str) else ()
 

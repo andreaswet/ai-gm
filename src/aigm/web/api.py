@@ -36,7 +36,7 @@ _PICTURE = re.compile(r"/campaigns/([^/]+)/(?:portrait/[^/]+|board/[^/]+/picture
 
 
 class Login(BaseModel):
-    """The owner's ``password``, or the ``key`` the owner gave a player (D-409)."""
+    """The owner's ``password``, or the ``key`` the owner gave a player (D-410)."""
 
     password: str = ""
     key: str = ""

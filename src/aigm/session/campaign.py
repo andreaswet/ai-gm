@@ -1198,7 +1198,7 @@ class CampaignSession:
         self, text: str, actor: str | None = None, heroes: Collection[str] | None = None
     ) -> TurnView | WaitingView:
         """Like :meth:`play_turn`, but stop when the player's roll offers choices (D-038).
-        ``heroes`` are the ones the sender may act for; ``None`` for all of them (D-409)."""
+        ``heroes`` are the ones the sender may act for; ``None`` for all of them (D-410)."""
         return self._play(text, wait=True, actor=actor, heroes=heroes)
 
     def _play(

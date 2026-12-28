@@ -1,7 +1,7 @@
 """The SQLite schema for campaign memory.
 
 There is one current schema. A file made under another schema version is
-refused (D-034), except versions 8 and 9, which are upgraded in place (issue #12, D-409).
+refused (D-034), except versions 8 and 9, which are upgraded in place (issue #12, D-410).
 Bump :data:`SCHEMA_VERSION` whenever the schema changes.
 """
 
@@ -144,7 +144,7 @@ _SCHEMA = (
 
 _UPGRADABLE_VERSIONS = (8, 9)
 """Version 8 found search rows by a full index scan; its index is rebuilt (issue #12).
-Version 9 didn't store which heroes a turn's sender could act for (D-409)."""
+Version 9 didn't store which heroes a turn's sender could act for (D-410)."""
 
 
 def _upgrade_search(connection: sqlite3.Connection) -> None:

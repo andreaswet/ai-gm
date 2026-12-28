@@ -185,7 +185,7 @@ class Choice:
     """Picking it does what Continue does (D-163): the page shows it in Continue's place."""
     heroes: tuple[str, ...] = ()
     """The IDs of the player characters whose pick it is, when that isn't the one acting. An
-    option that is one of these IDs is that character's own (D-409)."""
+    option that is one of these IDs is that character's own (D-410)."""
 
 
 @dataclass(frozen=True)
@@ -425,7 +425,7 @@ class DeclinedChoices(Protocol):
 @runtime_checkable
 class SharedCosts(Protocol):
     """Optional: who else pays for an action, so that a player can't spend what belongs to
-    another player's character (D-409)."""
+    another player's character (D-410)."""
 
     def asks(self, action: Action, state: JSON) -> Collection[str]:
         """The other characters whose turn, place in the order or points ``action`` uses,

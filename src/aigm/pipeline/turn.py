@@ -640,7 +640,7 @@ class Waiting:
     """While another character in a grouped message settles their own roll (issue #167): the
     lead's action, settled result and the state it saw. ``action`` is then that character's."""
     heroes: Collection[str] | None = None
-    """The player characters the sender may act for; ``None`` for all (D-409)."""
+    """The player characters the sender may act for; ``None`` for all (D-410)."""
     done: tuple[tuple[Action, Resolution], ...] = ()
     """The other characters whose rolls are settled already, in written order (issue #167)."""
 
@@ -682,7 +682,7 @@ class TurnPipeline:
     place_foes: Mapping[str, Sequence[Entity]] = field(default_factory=dict)
     """The setting's foes waiting at each place, made for this party (D-180)."""
     heroes: Collection[str] | None = None
-    """The player characters the sender may act for; ``None`` for all of them (D-409)."""
+    """The player characters the sender may act for; ``None`` for all of them (D-410)."""
     background: str | None = None
     """The setting's hidden campaign background (D-127)."""
     lore: Sequence[LoreEntry] = ()
@@ -1206,7 +1206,7 @@ class TurnPipeline:
         return done
 
     def _check_asked(self, action: Action, state: JSON) -> None:
-        """Refuse an action that spends what is another player's hero's (D-409)."""
+        """Refuse an action that spends what is another player's hero's (D-410)."""
         if self.heroes is None or not isinstance(self.ruleset, SharedCosts):
             return
         for pc in self.ruleset.asks(action, state):

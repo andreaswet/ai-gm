@@ -422,6 +422,28 @@ def choose(
     return _advance(rules, action, state, deltas, details, dice)
 
 
+def decline(
+    rules: D20, action: Action, resolution: Resolution, state: JSON, dice: Dice
+) -> Resolution:
+    """Go on without what is offered now. The others still get theirs (D-410)."""
+    offered = choices(rules, resolution, state)
+    if not offered:
+        return resolution
+    details, (eid,) = dict(resolution.details), offered[0].heroes
+    if offered[0].id == "ability":
+        details["abilities_due"] = [e for e in details["abilities_due"] if e != eid]
+        return replace(resolution, details=details)
+    end = details["session_end"]
+    if offered[0].id == "weakness":
+        details["session_end"] = {**end, "weakness": end["weakness"][1:]}
+        return replace(resolution, details=details)
+    picks = [[e, 0 if e == eid else n] for e, n in end["picks"]]
+    details["session_end"] = {**end, "picks": picks}
+    if _pending(details) is not None:
+        return replace(resolution, details=details)
+    return _advance(rules, action, state, list(resolution.deltas), details, dice)
+
+
 def _advance(
     rules: D20,
     action: Action,

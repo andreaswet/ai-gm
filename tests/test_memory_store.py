@@ -110,7 +110,7 @@ def test_a_save_from_another_version_is_refused_clearly(
 
 
 def test_a_version_9_file_opens_and_then_stores_whose_heroes_acted(tmp_path: Path) -> None:
-    """Saves from before D-409 keep their turns, read-only too, and gain the new column."""
+    """Saves from before D-410 keep their turns, read-only too, and gain the new column."""
     path = tmp_path / "campaign.sqlite"
     old = Event(turn=1, seed=1, narration="Before.")
     with MemoryStore(path) as store:

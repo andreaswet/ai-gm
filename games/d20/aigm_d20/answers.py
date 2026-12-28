@@ -148,7 +148,7 @@ def choose(
     rules: D20, action: Action, resolution: Resolution, pick: Pick | None, state: JSON, dice: Dice
 ) -> Resolution:
     """Apply the players' answer to the current step, then land the spell once no step is
-    left. ``pick`` ``None`` lets the spell land with no more answers."""
+    left. ``pick`` ``None`` gives no answer to this step; the next may be another hero's."""
     from aigm_d20 import _applied, _Changes
 
     details = dict(resolution.details)
@@ -159,7 +159,7 @@ def choose(
     deltas = list(resolution.deltas)
     summary = resolution.summary
     if pick is None:
-        pending["asks"] = []
+        pending["asks"].pop(0)
     else:
         offered = {c.id for c in choices(rules, resolution, state)}
         if pick.choice not in offered:

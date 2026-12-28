@@ -209,6 +209,35 @@ def test_overcoming_the_weakness_gives_two_marks_and_a_new_one_after_a_full_sess
     assert _apply(after, result)["entities"]["pc"]["weakness"] == "Talks too much"
 
 
+def test_skipping_a_pick_at_the_sessions_end_leaves_the_others_theirs() -> None:
+    """One hero's player goes on without choosing; nobody else loses a mark, a new weakness
+    or an ability, and the session still ends (D-410)."""
+    state = _state()
+    chars = state["entities"]
+    chars["bo"] = {"kind": "character", **RULES.new_character({"name": "Bo"})}
+    state["party"] = ["pc", "bo"]
+    state["scene"]["present"].append("bo")
+    for hero in ("pc", "bo"):
+        chars[hero].update(weakness_gone=1, session={"n": 3, "since": 0})
+        chars[hero]["skills"] = dict.fromkeys(chars[hero]["skills"], 14)
+    action, dice = Action("end_session", "pc"), Dice(1)
+    result = _end(state, dice, grand_deed=["pc", "bo"])
+    asked = []
+    while offered := RULES.choices(action, result, state):
+        asked.append((offered[0].id, offered[0].heroes))
+        if offered[0].id == "mark" and offered[0].heroes == ("bo",):
+            result = RULES.choose(action, result, Pick("mark", "Swimming"), state, dice)
+        else:
+            settled = RULES.decline_choice(action, result, state, dice)
+            assert settled is not None
+            result = settled
+    order = list(dict.fromkeys(asked))
+    assert order == [(c, (h,)) for c in ("mark", "weakness", "ability") for h in ("pc", "bo")]
+    assert {r["name"] for r in result.details["session_end"]["rolls"]} >= {"Bo"}
+    after = _apply(state, result)["entities"]
+    assert [after[hero]["session"]["n"] for hero in ("pc", "bo")] == [4, 4]
+
+
 def test_a_memento_heals_one_more_condition_once_a_session() -> None:
     rest = {"unit": "stretch", "interrupted": False, "reason": "quiet", "memento": True}
     state = _state(memento="A letter", conditions=["worn", "glum"])

@@ -1,4 +1,4 @@
-"""The players the owner has invited, and the heroes each controls (D-409).
+"""The players the owner has invited, and the heroes each controls (D-410).
 
 They are in ``players.json`` in the data directory. A player signs in with a key, which is
 long and random, so the file keeps only its hash. While the file can't be read nobody but

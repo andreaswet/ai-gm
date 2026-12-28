@@ -24,6 +24,10 @@ Then fix this guide in the same PR.
   that reopens after each turn starts folded to one summary line on a phone,
   for example "Fight · Round 2 · your move".
 
+- Another exception (D-421): on the new screens with a 3D map, panels lie on top of
+  the map, never on each other. While a throw waits on a phone, the map takes some of
+  the story's room so that the dice can roll.
+
 ## 2. Order of information
 
 Each panel, card and sheet uses the same order, top to bottom:

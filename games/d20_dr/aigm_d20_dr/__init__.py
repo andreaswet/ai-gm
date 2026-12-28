@@ -454,9 +454,9 @@ class D20DR:
                     },
                 },
                 {
-                    "description": "Mend the party's ship (work: hull, armor or careen; by: "
+                    "description": "Mend the party's ship (work: hull, sails, armor or careen; by: "
                     "crew or shipwright; days of hull work). The crew mends the hull to half "
-                    "at sea; a shipwright and armor or careening need port.",
+                    "at sea; a shipwright, sails, armor or careening need port.",
                     "properties": {
                         "kind": {"const": "repair_ship"},
                         "params": {

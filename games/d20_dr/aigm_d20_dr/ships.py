@@ -78,8 +78,17 @@ KEYS = frozenset(
 )
 MODIFIER_RANGE = (-6, 6)
 WIND_KINDS = ("normal", "close", "none")
-HARMS = {"sails": "torn sails", "leak": "taking on water", "fire": "on fire"}
-"""What a critical hit can do to a ship besides its hull (D-425), as the player reads it."""
+HARMS = {
+    "sails": "torn sails",
+    "destroyed": "destroyed sails",
+    "torn_until_port": "torn sails",
+    "leak": "taking on water",
+    "fire": "on fire",
+}
+"""What a critical hit can do to a ship besides its hull (D-425), as the player reads it.
+Destroyed sails that were mended at sea are ``torn_until_port``."""
+CANVAS = ("sails", "destroyed", "torn_until_port")
+"""The states of the sails: a ship has one of them at most."""
 TRAITS = ("winds_of_hell", "undead_fortitude", "terrifying", "monster")
 
 
@@ -109,7 +118,7 @@ class ShipType:
         and only what has sails can have them torn."""
         if "monster" in self.traits or self.speed == 0:
             return False
-        return harm != "sails" or self.wind != "none"
+        return harm not in CANVAS or self.wind != "none"
 
     def attacks_now(self, weapon: str, hp: int, max_hp: int) -> int:
         """How many attacks ``weapon`` makes with the hull at ``hp`` of ``max_hp``."""
@@ -267,7 +276,11 @@ def _value_ok(key: str, value: object, types: Mapping[str, ShipType]) -> bool:
             for b in value
         )
     if key == "harm":
-        return isinstance(value, list) and all(value.count(h) == 1 and h in HARMS for h in value)
+        return (
+            isinstance(value, list)
+            and all(value.count(h) == 1 and h in HARMS for h in value)
+            and sum(h in CANVAS for h in value) <= 1
+        )
     if key in ("misfired", "upgrades", "specialists", "shanties"):
         return isinstance(value, list) and all(isinstance(v, str) for v in value)
     return False

@@ -25,6 +25,7 @@ import tomllib
 from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 
 from aigm import registry
@@ -124,7 +125,7 @@ from aigm.session.settings import (
     start_foes,
     without_pace,
 )
-from aigm.session.skies import weather_here, weather_in
+from aigm.session.skies import climate_here, weather_here, weather_in
 
 HERO = "Your hero"
 """What the creator calls a character before the Name step (issue #535)."""
@@ -1459,7 +1460,7 @@ class CampaignSession:
     ) -> TurnPipeline:
         providers = providers or self._providers_factory(text)
         pipeline = TurnPipeline(self.ruleset, providers, store, self._prompts, self._player_id)
-        pipeline.weather = self._weather_text
+        pipeline.climate = partial(climate_here, self.setting, self.ruleset, self._campaign_seed)
         if self.setting is not None and self.setting.personalities:
             pipeline.personalities = self.setting.personalities
         if self.setting is not None:
@@ -1489,10 +1490,6 @@ class CampaignSession:
 
     def _weather_here(self, state: GameState) -> Weather | None:
         return weather_here(self.setting, self.ruleset, self._campaign_seed, state)
-
-    def _weather_text(self, state: GameState) -> str | None:
-        here = self._weather_here(state)
-        return here.text if here else None
 
     def weather(self) -> tuple[Weather | None, dict[str, tuple[Weather, tuple[Squall, ...]]]]:
         """The weather where the party is, and the weather and squalls of every place with a

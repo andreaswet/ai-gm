@@ -26,10 +26,15 @@ def weather_in(
 def weather_here(
     setting: SettingPack | None, ruleset: Ruleset, seed: int, state: GameState
 ) -> Weather | None:
-    """The weather where the party is: what the game's rules have set, else that of the
-    nearest place around the party with a climate; ``None`` without one."""
-    if (ruled := own_systems(ruleset).weather(state)) is not None:
-        return ruled
+    """The weather where the party is: what the game's rules have set, else the climate's."""
+    ruled = own_systems(ruleset).weather(state)
+    return ruled if ruled is not None else climate_here(setting, ruleset, seed, state)
+
+
+def climate_here(
+    setting: SettingPack | None, ruleset: Ruleset, seed: int, state: GameState
+) -> Weather | None:
+    """The weather of the nearest place around the party with a climate; ``None`` without."""
     day = clock_days(state.clock, ruleset.clock_units())
     if setting is None or day is None:
         return None

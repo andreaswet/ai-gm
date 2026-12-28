@@ -623,7 +623,8 @@ class D20DR:
                                 "winds": {
                                     "type": "boolean",
                                     "description": "Roll for changing winds this round, "
-                                    "when the story calls for it.",
+                                    "when the story calls for it. Where the setting has "
+                                    "a climate, its weather decides instead.",
                                 },
                                 "moves": {"type": "array", "items": {"enum": list(seafight.MOVES)}},
                                 "orders": {
@@ -1400,7 +1401,13 @@ class D20DR:
                 raise IntentError(f"{changes.name(enemy)} is lashed to another ship")
             env = params.get("environment")
             fight_now = seafight.start(
-                sea, here, [enemy], pcs, env if isinstance(env, str) else None, dice
+                sea,
+                here,
+                [enemy],
+                pcs,
+                env if isinstance(env, str) else None,
+                dice,
+                state.get("weather"),
             )
             changes.notes.append(f"A sea fight with {changes.name(enemy)} begins.")
         sail = seafight.Sail(
@@ -1412,7 +1419,8 @@ class D20DR:
         weathered = False  # the weather's harm stands whatever the party then orders
         if sea.wind and "wind" in sail.fight:
             weathered = True
-            if params.get("winds") is True:
+            ruled = seafight.follow(sail, state.get("weather"))
+            if params.get("winds") is True and not ruled:
                 seafight.change_winds(sail)
             elif (sail.fight.get("weather") or {}).get("effect") == "storm":
                 seafight.storm(sail)

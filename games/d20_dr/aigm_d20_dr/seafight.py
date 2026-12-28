@@ -7,8 +7,9 @@ ships together (``boarded`` in each ship block): the crews fight on as people, a
 takes no turn until a ``cast_off`` turn, outside any fight, frees it.
 
 With the pack's wind rules on, the fight keeps the wind's hex side (``wind``, the side it
-blows from) and the weather from the changing-winds table; each ship's point of sail, taken
-at the start of its turn, sets its speed. The first turn that
+blows from) and the weather: the climate's, kept as ``sky`` with the changing-winds row it
+amounts to (D-418), or rolled on that table where the setting has no climate. Each ship's
+point of sail, taken at the start of its turn, sets its speed. The first turn that
 names an enemy ship starts the fight; the enemy ships move and fire by code in the same
 resolution. The fight keeps the board and each ship's hex and facing; the ships' numbers
 stay in their ``ship`` blocks.
@@ -28,7 +29,7 @@ from aigm.ruleset import JSON, IntentError
 from aigm_d20_dr import fight, hexes, sheet, ships, voyage, yard
 from aigm_d20_dr.hexes import Hex, HexBoard
 from aigm_d20_dr.rolls import Roll, roll_of
-from aigm_d20_dr.sea import Sea
+from aigm_d20_dr.sea import Sea, Winds
 from aigm_d20_dr.sheet import Changes
 
 if TYPE_CHECKING:
@@ -60,6 +61,11 @@ ORDER_ABILITY = {
 BEAM = (45.0, 135.0)
 """Broadsides fire within 45 degrees of straight off either side."""
 LEAST_ORDERS = 2
+BECALMED, CALM, HEAVY = 0.06, 0.11, 0.3
+"""The climate's wind, from 0 to 1, below which ships are becalmed or slowed, and from which
+they sail faster: 1.2, 2.2 and 6 metres a second as an airport ashore measures it."""
+VEERS = 40
+"""Degrees the climate's wind may stray from the fight's hex side before the side changes."""
 
 
 # --- the board -------------------------------------------------------------------------
@@ -522,8 +528,15 @@ def _walk(
 
 
 def start(
-    sea: Sea, party: str, foes: list[str], aboard: list[str], env: str | None, dice: Dice
+    sea: Sea,
+    party: str,
+    foes: list[str],
+    aboard: list[str],
+    env: str | None,
+    dice: Dice,
+    sky: JSON | None = None,
 ) -> JSON:
+    """A new fight; ``sky`` is the climate's weather, if the setting has one here."""
     fight_now = {
         "sea": True,
         "round": 1,
@@ -533,10 +546,70 @@ def start(
         "foes": list(foes),
         "aboard": {party: list(aboard)},
     }
-    if sea.wind:
+    if sea.wind and sky:
+        fight_now["wind"], fight_now["weather"] = _nearest(sky), _amounts_to(sea, sky)
+    elif sea.wind:
         (side,) = dice.roll(1, 6, label="wind")
         fight_now["wind"], fight_now["weather"] = side - 1, {"effect": "fair"}
     return fight_now
+
+
+def _nearest(sky: JSON) -> int:
+    return round(sky["wind_from"] / 60) % 6
+
+
+def _amounts_to(sea: Sea, sky: JSON) -> JSON:
+    """The climate's weather as a row of the changing-winds table; fair if none fits."""
+    wind = float(sky["wind"])
+    if sky["kind"] in ("storm", "mist"):
+        fits = ("storm" if sky["kind"] == "storm" else "fog", 0)
+    elif wind < BECALMED:
+        fits = ("becalmed", 0)
+    else:
+        speed = -1 if wind < CALM else 1 if wind >= HEAVY else 0
+        fits = ("speed" if speed else "fair", speed)
+    for row in sea.winds:
+        if (row.effect, (row.speed > 0) - (row.speed < 0)) == fits:
+            return _held(row) | {"sky": sky}
+    return {"effect": "fair", "sky": sky}
+
+
+def _held(row: Winds) -> JSON:
+    damage = str(row.damage) if row.damage is not None else None
+    return {"effect": row.effect, "range": row.range, "speed": row.speed, "damage": damage}
+
+
+def follow(sail: Sail, sky: JSON | None) -> bool:
+    """Bring the fight's weather up to the climate's, unless a song or a specialist has
+    changed it. True when the climate rules it, so the table isn't rolled."""
+    held = sail.fight.get("weather") or {}
+    if not sky or "sky" not in held:
+        return False
+    before = wind_note(sail.fight)
+    weather = sail.fight["weather"] = _amounts_to(sail.sea, sky)
+    side = int(sail.fight["wind"])
+    off = abs((sky["wind_from"] - side * 60 + 180) % 360 - 180)
+    sung = int(sail.fight.get("wind_held_until", 0)) > sail.changes.clock
+    if weather["effect"] != "storm" and off > VEERS and not sung:
+        sail.fight["wind"] = _nearest(sky)
+    if (now := wind_note(sail.fight)) != before:
+        sail.changes.notes.append(f"The weather changes. {now}.")
+    return True
+
+
+def wind_note(fight_now: JSON) -> str:
+    """The fight's wind and weather in words, the same for the player and the narrator."""
+    weather = fight_now.get("weather") or {}
+    effect, speed = weather.get("effect", "fair"), int(weather.get("speed") or 0)
+    if sky := weather.get("sky"):
+        looks = "broken cloud" if sky["kind"] == "norther" else sky["text"].split(",")[0]
+    else:
+        looks = effect if effect in ("fog", "storm") else "fair"
+    side = hexes.FACINGS[int(fight_now["wind"]) % 6]
+    if effect == "becalmed":
+        return f"Hardly any wind ({looks})"
+    how = "Strong wind" if speed > 0 else "Light wind" if speed < 0 else "Wind"
+    return f"{how} from the {side} ({looks})"
 
 
 def _new_wind(sail: Sail) -> None:
@@ -566,13 +639,7 @@ def change_winds(sail: Sail) -> None:
     if row.effect == "shift":
         _new_wind(sail)
         return
-    damage = str(row.damage) if row.damage is not None else None
-    sail.fight["weather"] = {
-        "effect": row.effect,
-        "range": row.range,
-        "speed": row.speed,
-        "damage": damage,
-    }
+    sail.fight["weather"] = _held(row)
     if row.effect == "storm":
         _new_wind(sail)
 
@@ -855,10 +922,8 @@ def snapshot(sail: Sail) -> str:
     facing = int(sail.spot(party).get("facing", 0))
     lines = []
     head = "Ships: "
-    if sail.point(party) is not None or "wind" in sail.fight:
-        weather = (sail.fight.get("weather") or {}).get("effect", "fair")
-        head = f"Wind from the {hexes.FACINGS[int(sail.fight['wind'])]}"
-        head += f" ({weather}). Ships: " if weather != "fair" else ". Ships: "
+    if "wind" in sail.fight:
+        head = f"{wind_note(sail.fight)}. Ships: "
     for sid, spot in sail.fight["ships"].items():
         if not sail.afloat(sid):
             continue

@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from test_api import sign_in, state_of
+from test_web import ACTION
 
 from aigm.core.clock import clock_days
 from aigm.core.weather import BLOCK, Climate, _between, load_climates, made, sky_at, weather_at
@@ -302,7 +303,16 @@ def test_screens_and_the_narrator_get_the_weather_where_the_party_is(
         return asked[-1]
 
     path = data / "first.sqlite3"
-    CampaignSession.open(path, data_dir=data, providers_factory=listening).start_turn("I look.")
+    rules, given = SimpleD6.resolve, []
+
+    def resolve(self, action, state, dice):
+        given.append(state)
+        return rules(self, action, state, dice)
+
+    monkeypatch.setattr(SimpleD6, "resolve", resolve)
+    session = CampaignSession.open(path, data_dir=data, providers_factory=listening)
+    session.start_turn(ACTION)
+    assert given[0]["weather"] == here
     assert f'"weather": "{here["text"]}"' in asked[0].narrator.calls[0].messages[-1]["content"]
 
 

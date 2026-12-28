@@ -723,6 +723,15 @@ def test_upload_setting_installs_and_lists_pack(client: TestClient, tmp_path: Pa
     assert {file.name for file in (root / "brackenreach").iterdir()} == {"setting.toml", "map.png"}
 
 
+def test_upload_setting_checks_and_keeps_its_climates(client: TestClient, tmp_path: Path) -> None:
+    token = login(client)
+    for climates, status in ((b"[wet]\nname = 1\n", 400), (b"", 303)):
+        payload = _setting_zip(extra=(("brackenreach/climates.toml", climates),))
+        assert _upload_setting(client, token, payload).status_code == status
+        kept = tmp_path / "campaigns" / "settings" / "brackenreach" / "climates.toml"
+        assert kept.is_file() == (status == 303)
+
+
 def test_upload_reports_all_manifest_problems(client: TestClient, tmp_path: Path) -> None:
     token = login(client)
     manifest = """

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from html import escape
 
 from aigm.core import GameState, entity_title
+from aigm.core.weather import Weather, made
 from aigm.pipeline.own import BoardCell, BoardData, BoardPiece, OwnBoard, OwnSystems
 from aigm_d20_dr.hexes import FACINGS, Hex, HexBoard, describe, hex_name, parse_hex
 
@@ -18,6 +19,10 @@ EDGE = 24
 """Room for the column letters above and the row numbers to the left."""
 HEX = 22
 """A hex's centre-to-corner size on the play page."""
+
+
+WINDS = {-1: 0.1, 0: 0.25, 1: 0.45}
+"""How hard the wind blows, from 0 to 1, by what it does to the ships' speed."""
 
 
 @dataclass(frozen=True)
@@ -64,6 +69,17 @@ def sea_of(state: GameState) -> Sea | None:
 
 
 class SeaChart(OwnSystems):
+    def weather(self, state: GameState) -> Weather | None:
+        """A sea fight's own weather, when the pack plays with the wind rules (D-123)."""
+        fight = state.fight
+        if not isinstance(fight, dict) or not fight.get("sea") or "wind" not in fight:
+            return None
+        rolled = fight.get("weather") or {}
+        effect, speed = rolled.get("effect", "fair"), int(rolled.get("speed") or 0)
+        kind = {"fog": "mist", "storm": "storm"}.get(effect, "fair")
+        wind = 0.0 if effect == "becalmed" else WINDS[max(-1, min(1, speed))]
+        return made(kind, wind, int(fight["wind"]) % 6 * 60)
+
     def board_text(self, state: GameState) -> str | None:
         sea = sea_of(state)
         if sea is None:

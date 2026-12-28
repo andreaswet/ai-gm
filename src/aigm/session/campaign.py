@@ -45,8 +45,9 @@ from aigm.core import (
 )
 from aigm.core.board import Board
 from aigm.core.board import reach as board_reach
-from aigm.core.clock import clock_label, clock_part
+from aigm.core.clock import clock_days, clock_label, clock_part
 from aigm.core.delta import apply_recorded_delta, apply_recorded_in_place
+from aigm.core.weather import Weather
 from aigm.dice import BACKGROUND, Dice, ThrowNeeded, TurnChanged
 from aigm.llm import load_prompt
 from aigm.memory import MemoryStore
@@ -123,6 +124,7 @@ from aigm.session.settings import (
     start_foes,
     without_pace,
 )
+from aigm.session.skies import weather_here, weather_in
 
 HERO = "Your hero"
 """What the creator calls a character before the Name step (issue #535)."""
@@ -358,6 +360,8 @@ class SceneSnapshot:
     clock_part: tuple[int, int] | None = None
     """The part of the day from 1 and the parts in a day, such as (3, 4), when the ruleset
     names them; the page draws one mark per part (D-204)."""
+    hour: float | None = None
+    """The hour of the day from 0 up to 24, for the light (D-413)."""
     threat: str | None = None
     """The danger level where the party is, such as "Danger here: 3 of 6" (D-160)."""
 
@@ -1455,6 +1459,7 @@ class CampaignSession:
     ) -> TurnPipeline:
         providers = providers or self._providers_factory(text)
         pipeline = TurnPipeline(self.ruleset, providers, store, self._prompts, self._player_id)
+        pipeline.weather = self._weather_text
         if self.setting is not None and self.setting.personalities:
             pipeline.personalities = self.setting.personalities
         if self.setting is not None:
@@ -1481,6 +1486,28 @@ class CampaignSession:
             pipeline.waypoints = self.setting.waypoints
             pipeline.pack_places = frozenset(p.id for p in self.setting.places)
         return pipeline
+
+    def _weather_here(self, state: GameState) -> Weather | None:
+        return weather_here(self.setting, self.ruleset, self._campaign_seed, state)
+
+    def _weather_text(self, state: GameState) -> str | None:
+        here = self._weather_here(state)
+        return here.text if here else None
+
+    def weather(self) -> tuple[Weather | None, dict[str, Weather]]:
+        """The weather where the party is, and that of every place with a climate on the
+        setting's own map, which leaves out those plotted on a site map (D-130, D-413)."""
+        with self._open():
+            state = self._state
+        sites = self.setting.place_maps if self.setting else {}
+        everywhere = {
+            place: weather
+            for place, weather in weather_in(
+                self.setting, self.ruleset, self._campaign_seed, state
+            ).items()
+            if not any(above.id in sites for above in state.place_chain(place)[1:])
+        }
+        return self._weather_here(state), everywhere
 
     def refusal(self, turn: int) -> str | None:
         """The rules' reason the action of ``turn`` was refused, if this server saw it."""
@@ -1648,6 +1675,7 @@ class CampaignSession:
         extra = self.ruleset if isinstance(self.ruleset, ExtraBars) else None
 
         fighters = _fighters(state)
+        days = clock_days(state.clock, self.ruleset.clock_units())
 
         def view(eid: str) -> EntityView:
             entity = state.entities.get(eid)
@@ -1681,6 +1709,7 @@ class CampaignSession:
             player=view(state.pcs(self._player_id)[0]),
             clock=clock_label(state.clock, self.ruleset.clock_units()),
             clock_part=clock_part(state.clock, self.ruleset.clock_units()),
+            hour=None if days is None else round(days % 1 * 24, 2) % 24,
             threat=threat_line(state, self.setting.threats) if self.setting else None,
         )
 

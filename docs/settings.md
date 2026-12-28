@@ -68,6 +68,14 @@ position = { x = 30, y = 45 }
   place or inside it, the Map tab shows the site map, with a link to the
   pack's picture (D-130). Use a map without secrets: the player sees all of it.
 
+- **Climate** is optional on a place: the ID of a climate in the pack's
+  `climates.toml`. The place and everything inside it get that climate's weather,
+  which the narrator is told and the screens draw (D-413). Put it on regions, or
+  on a town whose weather differs from its region's. See
+  [Climates](#climates) below.
+- **First day** is optional: `first_day = "06-01"`, near the top, is the month and
+  day on which play begins, so that the weather fits the season. Without it, play
+  begins on 1 January.
 - **Notes** are optional on a place: hidden text of at most 200 words that only
   the AI reads, such as what is there, foes, traps, treasure and secrets. The
   narrator gets the notes of the place the party is at and of the places it is
@@ -454,11 +462,50 @@ known regions with `regions = 1`.
    If the app lists problems, fix the files in the original folder and zip it again.
 
 The ZIP and its unpacked files must each fit within 20 MB. Include
-`setting.toml` and any PNG, JPEG, GIF, or WebP pictures. Leave lore files out
-of an upload for now.
+`setting.toml`, `climates.toml` if the pack has one, and any PNG, JPEG, GIF, or
+WebP pictures. Leave lore files out of an upload for now.
 
 Uploading a folder with the same name replaces that pack. Existing campaigns
 keep the places they copied when they began, and gain the pack's new places the
 next time they open. New campaigns will use the
 replacement pack. The app briefly pauses pack reads during replacement and
 restores the previous pack if installing the new one fails.
+
+## Climates
+
+A pack may have a file `climates.toml` beside `setting.toml`, with one table for
+each climate. The weather is worked out from it by code, by the game clock, so the
+same campaign at the same hour always has the same weather (D-413). A game without
+a clock has no weather.
+
+```toml
+[green_coast]
+name = "The green coast"
+wind = [6, 6, 5, 5, 4, 4, 4, 4, 5, 5, 6, 6]
+wind_from = [270, 270, 260, 250, 240, 230, 230, 240, 250, 260, 270, 270]
+sways = 40
+
+[green_coast.share]
+cloudy = [30, 30, 25, 25, 20, 20, 15, 15, 20, 25, 30, 30]
+rain = [12, 11, 10, 8, 7, 6, 6, 7, 8, 10, 12, 12]
+
+[green_coast.hours]
+fair = 7
+cloudy = 3
+rain = 2
+
+[green_coast.day]
+rain = [1, 0.8, 1.4, 0.9]
+```
+
+- **Share** is the percent of the hours that each kind of weather lasts, for each
+  month from January. Fair weather has the rest. The kinds are `cloudy`, `overcast`,
+  `mist`, `haze` (dust), `norther` (a cool, hard north wind), `rain` (light),
+  `downpour` and `storm` (with thunder).
+- **Hours** is how long a spell lasts on average, for each kind used and for `fair`.
+  It is 1 or more: no spell is shorter than an hour, so the weather changes gradually.
+- **Day** is optional: how much likelier a kind begins at night (from 0:00), in the
+  morning, in the afternoon and in the evening.
+- **Wind** is the usual wind in metres a second, and **wind_from** where it comes
+  from in degrees (0 is north, 90 is east), for each month. **Sways** is how many
+  degrees it strays.

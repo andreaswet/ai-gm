@@ -717,6 +717,8 @@ class TurnPipeline:
     """The setting's hidden plan, moving on the game clock (D-144)."""
     secrets: Sequence[Secret] = ()
     """The setting's free secrets, not tied to a place (D-195)."""
+    weather: Callable[[GameState], str | None] = lambda state: None
+    """The weather where the party is, in words, worked out by code (D-413)."""
     adventure_kinds: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     """The setting's own words for an adventure's kind, added to the general lists (D-195)."""
 
@@ -770,7 +772,9 @@ class TurnPipeline:
         turn = state.turn + 1
         dice = Dice(seed, throws=self.throws)
         calls: list[LLMCall] = []
-        scene_text = _render_scene(state, self._board_text(state), opening=turn == 1)
+        scene_text = _render_scene(
+            state, self._board_text(state), self.weather(state), opening=turn == 1
+        )
         recent = self.memory.recent_events(RECENT_TURNS)[::-1]
 
         data: Any = None
@@ -2123,7 +2127,10 @@ class TurnPipeline:
         narrator_slots = {
             "player_input": player_input,
             "scene": _render_scene(
-                new_state, self._board_text(new_state), opening=new_state.turn == 1
+                new_state,
+                self._board_text(new_state),
+                self.weather(new_state),
+                opening=new_state.turn == 1,
             ),
             "brief": brief,
             "people": people_brief(new_state, pcs_now, minds, sheets=not apart) or "(none)",

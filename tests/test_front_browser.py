@@ -297,6 +297,38 @@ def test_a_turn_whose_answer_was_lost_is_not_played_twice(
     sync_api.expect(page.get_by_role("button", name="Send again")).to_have_count(0)
 
 
+@pytest.mark.parametrize("found", [True, False])
+def test_a_lost_answer_is_looked_for_in_the_story(
+    page: sync_api.Page, server: Server, found: bool
+) -> None:
+    """Others have played on, so the newest turns no longer hold this one."""
+    words = _in_the_campaign(page, server)
+
+    def lose(route: sync_api.Route) -> None:
+        route.fetch()
+        route.fulfill(status=502, body="Bad gateway")
+
+    def later(route: sync_api.Route) -> None:
+        answer = route.fetch()
+        state = answer.json()
+        last = state["turns"][-1]
+        state["turns"] = [last | {"turn": n, "words": "I wait."} for n in (3, 4, 5)]
+        state["turn"] = 5
+        route.fulfill(response=answer, json=state)
+
+    page.route("**/turn", lose)
+    page.route(re.compile(r"/campaigns/red-reef(\?.*)?$"), later)
+    if not found:
+        page.route("**/story?*", lambda route: route.abort())
+    words.fill("I look around.")
+    page.keyboard.press("Enter")
+    if found:
+        sync_api.expect(words).to_have_value("")
+    else:
+        shown(page.get_by_text("Look in the story to see if your turn got through."))
+    sync_api.expect(page.get_by_role("button", name="Send again")).to_have_count(0)
+
+
 def test_what_is_written_during_a_turn_stays(page: sync_api.Page, server: Server) -> None:
     words = _in_the_campaign(page, server)
     held: list[sync_api.Route] = []

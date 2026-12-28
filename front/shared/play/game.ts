@@ -55,24 +55,37 @@ export function useGame(name: string, onGone: (status: number) => void, onConnec
   const sent = ({ typed, words }: Request) =>
     typed && setDraft((now) => (now.trim() === words ? "" : now));
 
-  /** After no answer, the state tells whether the request got there. */
-  const settle = useCallback((next: api.State) => {
+  /** After no answer, the state tells whether the request got there. It holds only the
+   * newest turns, so when others have played on, the story does. */
+  const settle = useCallback(async (next: api.State) => {
     const asked = unsure.current;
     if (asked === null || next.making !== null) return;
     const { request, from, turn } = asked;
-    const since = [...next.turns, ...(next.waiting ? [next.waiting.turn] : [])];
-    const arrived =
-      request.what === "throw" || request.what === "choose"
-        ? mark(next) !== from
-        : since.some((t) => t.turn > turn && t.words.startsWith(request.words));
-    if (busy.current || arrived) setSending(null);
-    busy.current = false;
-    if (arrived) {
+    const end = (arrived: boolean, line: string, again: Request | null) => {
+      if (busy.current || arrived) setSending(null);
+      busy.current = false;
+      if (!arrived) return setProblem({ line, again });
       unsure.current = null; // until then, a later state may still show it
       setProblem(null);
       sent(request);
       setPlayed((n) => n + 1);
-    } else setProblem({ line: "Your turn didn't get through.", again: request });
+    };
+    const failed = "Your turn didn't get through.";
+    if (request.what === "throw" || request.what === "choose") {
+      return end(mark(next) !== from, failed, request);
+    }
+    const mine = (turns: api.Turn[]) =>
+      turns.some((t) => t.turn > turn && t.words.startsWith(request.words));
+    const whole = (turns: api.Turn[]) =>
+      next.turn <= turn || turns.some((t) => t.turn <= turn + 1);
+    let turns = [...next.turns, ...(next.waiting ? [next.waiting.turn] : [])];
+    if (!mine(turns) && !whole(next.turns)) {
+      const older = await api.story(name, 1).catch(() => null);
+      if (unsure.current !== asked) return;
+      turns = older?.turns ?? [];
+    }
+    if (mine(turns) || whole(turns)) end(mine(turns), failed, request);
+    else end(false, "Look in the story to see if your turn got through.", null);
   }, []);
 
   useEffect(() => {

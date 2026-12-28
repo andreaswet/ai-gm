@@ -48,6 +48,9 @@ select { min-inline-size: 0; max-inline-size: 100%; min-block-size: 2.75rem; pad
 .map .board { min-inline-size: calc(var(--cells) * 2.25rem); }
 .board { display: block; inline-size: 100%; block-size: auto; }
 .cell { fill: transparent; stroke: var(--line); stroke-opacity: .5; }
+.cell.ground { fill: var(--inset); }
+.cell.wall { fill: var(--line); }
+.cell.door, .cell.ascent { fill: var(--accent); }
 .cell.reach { stroke: var(--mark); stroke-opacity: 1; stroke-width: 2; }
 .piece { fill: var(--panel); stroke: var(--ink); stroke-width: 1.5; }
 .piece.current { stroke: var(--mark); stroke-width: 3; }

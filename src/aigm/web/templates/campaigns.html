@@ -4,6 +4,7 @@
   <header class="listing-header">
     <h1>Campaigns</h1>
   </header>
+  {% if restored %}<p class="campaign-section" role="status">The copy was restored as a new campaign, “{{ restored|replace("-", " ") }}”. The campaign it came from is unchanged.</p>{% endif %}
   {% if campaigns %}
     {% for name, note in campaigns %}
       {% set campaign_title = name|replace("-", " ") %}

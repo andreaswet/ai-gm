@@ -49,6 +49,30 @@
       <button class="button" type="submit">Upload rules pack</button>
     </form>
   </section>
+  <section class="campaign-section flow backups" id="backups" aria-labelledby="backups-heading">
+    <h2 id="backups-heading">Backups</h2>
+    <p>The server copies every campaign that has changed, once a day and each time the game is updated. It keeps the five newest copies, and the last copy from each of the 14 latest days with changes. It keeps fewer when storage is nearly full. Deleting a campaign deletes its copies too.</p>
+    <p class="section-note" id="backups-help">Restoring never changes the campaign you have now. The copy is added to your campaign list as a new campaign. Times are UTC, the server's clock.</p>
+    {% if not_backed_up %}<p class="notice">The latest copy failed for: {{ not_backed_up|join(", ")|replace("-", " ") }}. If server storage is nearly full, free some space.</p>{% endif %}
+    {% if restore_error %}<p role="alert" class="notice">{{ restore_error }}</p>{% endif %}
+    {% for name, copies in backups %}
+      {% set title = name|replace("-", " ") %}
+      <details{% if restore_error_for == name %} open{% endif %}>
+        <summary>{{ title }} ({{ copies|length }} {{ "copy" if copies|length == 1 else "copies" }})</summary>
+        <form method="post" action="{{ url_for('restore_backup').path }}#backups">
+          <input type="hidden" name="csrf" value="{{ session.csrf }}">
+          <input type="hidden" name="name" value="{{ name }}">
+          <label class="field-label" for="copy-{{ loop.index }}">Copy to restore</label>
+          <select id="copy-{{ loop.index }}" name="copy_id" aria-describedby="backups-help">
+            {% for copy, when in copies %}<option value="{{ copy }}">{{ when }}</option>{% endfor %}
+          </select>
+          <button class="button" type="submit" aria-label="Restore as a new campaign: {{ title }}">Restore as a new campaign</button>
+        </form>
+      </details>
+    {% else %}
+      <p class="section-note">No copies yet. The first is made within a day of playing.</p>
+    {% endfor %}
+  </section>
   <section class="campaign-section flow" aria-labelledby="storage-heading">
     <h2 id="storage-heading">Server storage</h2>
     {% if storage %}

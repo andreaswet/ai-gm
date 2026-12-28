@@ -12,6 +12,7 @@ from datetime import datetime
 from hashlib import sha256
 from math import ceil
 from pathlib import Path
+from threading import Event as ThreadEvent
 from threading import Lock
 from typing import Annotated, BinaryIO
 from urllib.parse import quote
@@ -59,6 +60,7 @@ from aigm.session import (
     campaign_progress,
     campaign_rules_pack,
     config_path,
+    copy_portraits,
     data_directory,
     delete_campaign,
     delete_portraits,
@@ -81,6 +83,15 @@ from aigm.session import (
 from aigm.web.board import board_svg, board_tags, plain_svg
 
 from .auth import COOKIE_NAME, SESSION_SECONDS, Auth
+from .backups import (
+    NoRoomError,
+    copy_time,
+    delete_copies,
+    list_copies,
+    restore,
+    restored_name,
+    start_backups,
+)
 from .devnotes import (
     NOTE_LIMIT,
     PICTURE_LIMIT,
@@ -178,6 +189,12 @@ def create_app(
         watch_errors()
         # Again once uvicorn has set up its loggers, which drops their earlier handlers.
         app.router.on_startup.append(watch_errors)
+    stop_backups = ThreadEvent()
+    not_backed_up: set[str] = set()
+    app.router.on_startup.append(
+        lambda: start_backups(data_dir, backup_room, stop_backups, not_backed_up)
+    )
+    app.router.on_shutdown.append(stop_backups.set)
     app.mount("/static", StaticFiles(directory=ASSETS / "static"), name="static")
 
     @app.middleware("http")
@@ -271,6 +288,7 @@ def create_app(
         return campaign_list(request)
 
     def campaign_list(request: Request, *, error: str = "", status_code: int = 200) -> Response:
+        restored = request.query_params.get("restored", "")
         files, _ = storage_entries(data_dir)
         saved = []
         for path in files:
@@ -293,6 +311,7 @@ def create_app(
             rules=rules_choices(data_dir),
             settings=settings,
             max_party=MAX_PARTY,
+            restored=restored if any(name == restored for _, name, _ in saved) else "",
             error=error,
             status_code=status_code,
         )
@@ -306,9 +325,11 @@ def create_app(
         *,
         upload_errors: tuple[str, ...] = (),
         upload_kind: str = "setting",
+        restore_error: str = "",
+        restore_error_for: str = "",
         status_code: int = 200,
     ) -> Response:
-        """Setting and rules pack uploads and server storage, away from the players' list."""
+        """Pack uploads, backups and server storage, away from the players' list."""
         _, folders = storage_entries(data_dir)
         settings, setting_errors = list_settings(data_dir)
         return render(
@@ -320,7 +341,48 @@ def create_app(
             setting_errors=setting_errors,
             upload_errors=upload_errors,
             upload_kind=upload_kind,
+            backups=[
+                (name, [(copy, f"{copy_time(copy):%-d %b %Y, %H:%M} UTC") for copy in copies])
+                for name, copies in list_copies(data_dir).items()
+            ],
+            not_backed_up=sorted(not_backed_up),
+            restore_error=restore_error,
+            restore_error_for=restore_error_for,
             status_code=status_code,
+        )
+
+    @app.post("/backups/restore")
+    def restore_backup(
+        request: Request, name: Field = "", copy_id: Field = "", csrf: Field = ""
+    ) -> Response:
+        verify_form(request, csrf)
+        campaign_path(name)  # Refuses a name that could leave the backups folder.
+
+        def refuse(problem: str, status_code: int) -> Response:
+            return admin_page(
+                request, restore_error=problem, restore_error_for=name, status_code=status_code
+            )
+
+        try:
+            new_name = restore(data_dir, name, copy_id, upload_room)
+        except FileExistsError:
+            title = restored_name(name, copy_id).replace("-", " ")
+            return refuse(f"“{title}” is already in your campaign list.", 409)
+        except NoRoomError:
+            return refuse(
+                "There is not enough free storage to restore a copy. Nothing was changed.", 507
+            )
+        except OSError:
+            LOG.exception("Could not restore a copy of campaign %s", name)
+            return refuse(
+                "That copy could not be restored. Nothing was changed. Try another copy.", 409
+            )
+        try:
+            copy_portraits(data_dir, name, new_name)
+        except OSError:
+            LOG.exception("Could not copy portraits to campaign %s", new_name)
+        return RedirectResponse(
+            f"{request.url_for('campaigns').path}?restored={new_name}", status_code=303
         )
 
     async def upload_form(request: Request, limit: int, max_fields: int) -> FormData | bool:
@@ -342,17 +404,23 @@ def create_app(
         except (StarletteHTTPException, MultiPartException, MultipartParseError):
             return received > limit
 
-    def upload_room() -> int | None:
-        """Bytes an upload may use and keep the D-016 reserve free, or ``None`` if unknown."""
+    def room(reserve_percent: float) -> int | None:
         storage = storage_monitor.read()
         if storage is None:
             return None
-        reserve = ceil(
-            (storage.used_bytes + storage.free_bytes)
-            * storage_monitor.limits.min_free_percent
-            / 100
-        )
+        reserve = ceil((storage.used_bytes + storage.free_bytes) * reserve_percent / 100)
         return storage.free_bytes - reserve
+
+    def upload_room() -> int | None:
+        """Bytes an upload or a restore may use and keep the D-016 reserve free, or ``None``
+        if unknown."""
+        return room(storage_monitor.limits.min_free_percent)
+
+    def backup_room() -> int | None:
+        """The same for automatic copies, which stop at the storage warning, well before
+        they could pause play."""
+        limits = storage_monitor.limits
+        return room(max(100 - limits.warn_percent, limits.min_free_percent))
 
     @app.post("/settings/upload")
     async def upload_setting(request: Request) -> Response:
@@ -529,6 +597,10 @@ def create_app(
             delete_portraits(data_dir, name)
         except OSError:
             LOG.exception("Could not delete portraits for campaign %s", name)
+        try:
+            delete_copies(data_dir, name)
+        except OSError:
+            LOG.exception("Could not delete the copies of campaign %s", name)
         return RedirectResponse(request.url_for("campaigns").path, status_code=303)
 
     @contextmanager

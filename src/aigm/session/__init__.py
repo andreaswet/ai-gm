@@ -48,6 +48,7 @@ from aigm.session.campaign import (
 from aigm.session.portraits import (
     PORTRAIT_LIMIT,
     PortraitError,
+    copy_portraits,
     delete_portraits,
     portrait_ids,
     read_portrait,
@@ -128,6 +129,7 @@ __all__ = [
     "create_campaign",
     "data_directory",
     "delete_campaign",
+    "copy_portraits",
     "delete_portraits",
     "fake_providers",
     "install_rules_archive",

@@ -238,7 +238,6 @@ function Choices({ game, state }: { game: Game; state: Playing }) {
   const [asked, setAsked] = useState<Choice | null>(null);
   const { choices } = state.waiting!;
   const mine = (ids: string[]) => ids.some((id) => state.yours.includes(id));
-  const isHero = (id: string) => state.heroes.some((hero) => hero.id === id);
   const yours = choices.filter((choice) => mine(choice.heroes));
   const others = [...new Set(choices.flatMap((choice) => choice.heroes))].filter(
     (id) => !state.yours.includes(id),
@@ -246,9 +245,9 @@ function Choices({ game, state }: { game: Game; state: Playing }) {
   const names = others.map((id) => named(state, id)).join(" and ");
   if (yours.length === 0) return <p>Waiting for {names} to choose.</p>;
 
-  /** A pick for one hero is that hero's own. */
-  const open = ({ options }: Choice) =>
-    options.filter(({ value }) => !isHero(value) || state.yours.includes(value));
+  /** An option that is one of the heroes who choose is that hero's own. Others are targets. */
+  const open = ({ options, heroes }: Choice) =>
+    options.filter(({ value }) => !heroes.includes(value) || state.yours.includes(value));
   const usual = yours.find((choice) => choice.same_as_going_on && choice.enabled);
   const rest = yours.filter((choice) => choice !== usual && choice.enabled);
   function pick(choice: Choice) {

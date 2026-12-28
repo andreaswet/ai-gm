@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 
 pytest.importorskip("playwright.sync_api")
-from front_fight import play_a_fight  # noqa: E402
-from play_both import new_campaign  # noqa: E402
+from front_fight import _state, _step, play_a_fight  # noqa: E402
+from play_both import START, new_campaign  # noqa: E402
 from test_front_browser import Server, chromium, data, shown, sign_in  # noqa: E402, F401
 
 from aigm.web.players import Players  # noqa: E402
@@ -55,6 +55,36 @@ def test_the_living_hero_acts_when_the_first_is_dead(
         shown(page.locator("#turn-1"))
         page.locator(".dock .buttons button").first.click()
         shown(page.locator("#turn-2"))
+        page.context.close()
+    finally:
+        server.stop()
+
+
+def test_a_hero_picked_before_a_fight_does_not_act_for_the_others(
+    chromium: object,  # noqa: F811
+    data: Path,  # noqa: F811
+) -> None:
+    session = new_campaign(data, "d20", "sample", 101)
+    server, sent = Server(), []
+    try:
+        page = chromium.new_context().new_page()
+        page.set_default_timeout(3_000)
+        sign_in(page, server)
+        page.goto(f"{server.url}/play#/c/{session.path.stem}")
+        page.get_by_label("Acts").select_option("Bram")
+        page.get_by_label("What do you do?").fill(START)
+        page.keyboard.press("Enter")
+        shown(page.locator("#turn-1"))
+        page.on("response", lambda answer: sent.append((answer.url, answer.status)))
+        turns = set()
+        for _ in range(60):
+            turns.add(_state(page)["turn_of"])
+            _step(page)
+            page.wait_for_timeout(50)
+            if len(turns - {None}) == 2 and _state(page)["turn"] > 4:
+                break
+        assert len(turns - {None}) == 2
+        assert [url for url, status in sent if status >= 400] == []
         page.context.close()
     finally:
         server.stop()

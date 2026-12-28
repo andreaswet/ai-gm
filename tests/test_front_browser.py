@@ -8,6 +8,7 @@ the pictures.
 from __future__ import annotations
 
 import os
+import re
 import socket
 import threading
 import time
@@ -349,3 +350,32 @@ def test_a_free_attack_tells_its_damage(page: sync_api.Page, server: Server) -> 
     words.fill("I strike.")
     page.keyboard.press("Enter")
     shown(page.locator("#turn-2 .result").get_by_text("Wren → Imp: Hit, 7 damage"))
+
+
+def test_a_choice_can_point_at_another_players_hero(page: sync_api.Page, server: Server) -> None:
+    """A blow passed on goes to a friend: only the heroes who choose are their players' own."""
+    sent: list[dict] = []
+
+    def ask(route: sync_api.Route) -> None:
+        answer = route.fetch()
+        state = answer.json()
+        mine = state["heroes"][0]
+        friend = mine | {"id": "friend", "name": "Bo"}
+        choice = {"id": "pass", "label": "Pass it on", "hint": "", "ask": "", "enabled": True}
+        choice |= {"options": [{"value": "friend", "label": "Bo"}], "heroes": [mine["id"]]}
+        choice |= {"reason": "", "same_as_going_on": False}
+        state |= {"heroes": [mine, friend], "yours": [mine["id"]], "panel": None}
+        state["waiting"] = {"throw": None, "choices": [choice], "turn": state["turns"][-1]}
+        route.fulfill(response=answer, json=state)
+
+    def settle(route: sync_api.Route) -> None:
+        sent.append(route.request.post_data_json)
+        route.abort()
+
+    _in_the_campaign(page, server)
+    page.route(re.compile(r"/campaigns/red-reef(\?.*)?$"), ask)
+    page.route("**/choose", settle)
+    page.reload()
+    page.get_by_role("button", name="Pass it on").click()
+    page.wait_for_timeout(300)
+    assert sent[0]["option"] == "friend"

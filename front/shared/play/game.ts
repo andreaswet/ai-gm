@@ -18,13 +18,6 @@ interface Problem {
 const mark = ({ turn, waiting }: api.Playing) =>
   JSON.stringify([turn, waiting && [waiting.throw?.id, waiting.choices, waiting.turn.rolls]]);
 
-/** The hero a request is for: the one picked, or the one the screen shows as acting. In a
- * fight the game itself knows whose turn it is. */
-function actor(state: api.Playing, picked: string): string {
-  const alive = state.heroes.some((hero) => hero.id === picked && !hero.dead);
-  return alive || state.turn_of ? picked : state.acting;
-}
-
 /** A game's own memory of the words this device sent last, for a turn that was dropped. */
 const SENT = "aigm-sent";
 
@@ -108,7 +101,7 @@ export function useGame(name: string, onGone: (status: number) => void, onConnec
     try {
       const next = await api.play(name, request.what, {
         ...request.body,
-        hero: actor(from, hero.current),
+        hero: from.acting, // the one the screen shows, in a fight and out of it
       });
       show(next, true);
       if (next.notice) setProblem({ line: next.notice, again: null });
@@ -153,6 +146,10 @@ export function useGame(name: string, onGone: (status: number) => void, onConnec
       again: (request: Request) => act(request),
       actAs(id: string) {
         hero.current = id;
+        if (latest.current) {
+          latest.current = { ...latest.current, acting: id, panel: null }; // until the new state comes
+          setState(latest.current);
+        }
         line.current?.refresh();
       },
       retry: () => line.current?.retry(),

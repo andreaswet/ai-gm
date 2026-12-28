@@ -66,7 +66,16 @@ from aigm.pipeline.extraction import LAST_PLACE, matters, shortened
 from aigm.pipeline.intent import START_FOE, place_foe_deltas
 from aigm.pipeline.items import ITEMS, carried
 from aigm.pipeline.jobs import OPEN, STATUSES, jobs, next_step
-from aigm.pipeline.own import NO_SYSTEMS, ItemCard, OwnBoard, OwnSystems, own_systems
+from aigm.pipeline.own import (
+    NO_SYSTEMS,
+    BoardCell,
+    BoardData,
+    BoardPiece,
+    ItemCard,
+    OwnBoard,
+    OwnSystems,
+    own_systems,
+)
 from aigm.pipeline.prepared import heard_rumors, start_goal, start_rumors
 from aigm.pipeline.relations import relationship, step
 from aigm.pipeline.threats import threat_line
@@ -1564,6 +1573,39 @@ class CampaignSession:
             and any(b.id == board.id and b.picture for b in self.setting.boards)
         )
         return BoardView(board, tuple(markers), reach_squares, int(data.get("size", 2)), picture)
+
+    def board_data(self) -> BoardData | None:
+        """The board of the fight in progress as plain data, whichever kind it is (D-407)."""
+        if (own := self.own_board()) is not None:
+            return own.data
+        view = self.board_view()
+        if view is None:
+            return None
+        board, cells = view.board, []
+        for y in range(board.height):
+            for x in range(board.width):
+                tag = board.tag((x, y))
+                if not board.is_open((x, y)):
+                    cells.append(BoardCell((x, y), "wall"))
+                elif tag is not None:
+                    fixed = tag in ("door", "ascent")
+                    cells.append(
+                        BoardCell((x, y), tag if fixed else "ground", "" if fixed else tag)
+                    )
+        return BoardData(
+            board.name,
+            "square",
+            board.width,
+            board.height,
+            tuple(cells),
+            tuple(
+                BoardPiece(m.id, m.name, m.mark, m.party, m.square, current=m.current)
+                for m in view.markers
+            ),
+            view.size,
+            tuple(sorted(view.reach)),
+            picture=board.id if view.picture else None,
+        )
 
     def board_picture(self, board_id: str) -> tuple[bytes, str] | None:
         return self.setting.read_board_picture(board_id) if self.setting is not None else None

@@ -7,6 +7,8 @@ a word (``2*3*4``) or without a partner stays as it is.
 """
 
 import re
+from collections.abc import Iterator
+from html import unescape
 
 from markupsafe import Markup, escape
 
@@ -36,18 +38,47 @@ def _is_speaker_label(speaker: str) -> bool:
     return speaker[0].isupper() and len(words) <= 4 and _SUBJECT_PRONOUNS.isdisjoint(words[1:])
 
 
-def narration_blocks(text: str) -> Markup:
-    """Render D-026 dialogue and prose, allowing emphasis in spoken words."""
-    paragraphs = _PARAGRAPH_BREAK.split(text.replace("\r\n", "\n"))
-    blocks: list[Markup] = []
-    for paragraph in map(str.strip, paragraphs):
+def _paragraphs(text: str) -> Iterator[tuple[str | None, str | None, str]]:
+    """``(speaker, manner, words)`` of each paragraph; prose has no speaker."""
+    for paragraph in map(str.strip, _PARAGRAPH_BREAK.split(text.replace("\r\n", "\n"))):
         if not paragraph:
             continue
         dialogue = _DIALOGUE.fullmatch(paragraph)
         if dialogue is None or not _is_speaker_label(dialogue["speaker"]):
-            blocks.append(Markup('<p class="prose">{}</p>').format(emphasis(paragraph)))
+            yield None, None, paragraph
+        else:
+            yield dialogue["speaker"], dialogue["manner"], dialogue["speech"]
+
+
+def narration_data(text: str) -> list[dict[str, object]]:
+    """The narration as data (D-407): paragraphs with who speaks, and runs of plain text
+    with whether they are bold or italic."""
+    return [
+        {"speaker": speaker, "manner": manner, "runs": _runs(words)}
+        for speaker, manner, words in _paragraphs(text)
+    ]
+
+
+def _runs(words: str) -> list[dict[str, object]]:
+    runs: list[dict[str, object]] = []
+    depth = {"em": 0, "strong": 0}
+    # ``emphasis`` escapes the text, so the only tags here are the ones it added.
+    for part in re.split(r"(</?(?:em|strong)>)", str(emphasis(words))):
+        if part.startswith("<"):
+            depth[part.strip("</>")] += -1 if part.startswith("</") else 1
+        elif part:
+            bold, italic = depth["strong"] > 0, depth["em"] > 0
+            runs.append({"text": unescape(part), "bold": bold, "italic": italic})
+    return runs
+
+
+def narration_blocks(text: str) -> Markup:
+    """Render D-026 dialogue and prose, allowing emphasis in spoken words."""
+    blocks: list[Markup] = []
+    for speaker, manner, speech in _paragraphs(text):
+        if speaker is None:
+            blocks.append(Markup('<p class="prose">{}</p>').format(emphasis(speech)))
             continue
-        speaker, manner, speech = dialogue.group("speaker", "manner", "speech")
         delivery = Markup(" – <em>{}</em>").format(manner) if manner else ""
         blocks.append(
             Markup(

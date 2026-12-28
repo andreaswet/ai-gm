@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from html import escape
 
 from aigm.core import GameState, entity_title
-from aigm.pipeline.own import OwnBoard, OwnSystems
+from aigm.pipeline.own import BoardCell, BoardData, BoardPiece, OwnBoard, OwnSystems
 from aigm_d20_dr.hexes import FACINGS, Hex, HexBoard, describe, hex_name, parse_hex
 
 EDGE = 24
@@ -78,7 +78,24 @@ class SeaChart(OwnSystems):
             return None
         legend = [("party", "party"), ("foe", "foes"), ("wall", "rocks")]
         legend += [("", "the line points to the bow"), *([("", sea.note)] if sea.note else [])]
-        return OwnBoard("Sea fight", _svg(sea), tuple(legend))
+        return OwnBoard("Sea fight", _svg(sea), tuple(legend), _data(sea))
+
+
+def _data(sea: Sea) -> BoardData:
+    board = sea.board
+    cells = []
+    for y in range(board.height):
+        for x in range(board.width):
+            if not board.is_open((x, y)):
+                cells.append(BoardCell((x, y), "wall"))
+            elif name := board.tag((x, y)):
+                cells.append(BoardCell((x, y), "ground", name))
+    pieces = tuple(
+        BoardPiece(s.id, s.name, s.mark, s.party, s.hex, s.facing % 6) for s in sea.markers
+    )
+    return BoardData(
+        "Sea fight", "hex", board.width, board.height, tuple(cells), pieces, note=sea.note
+    )
 
 
 def _hex_centre(col: int, row: int) -> tuple[float, float]:

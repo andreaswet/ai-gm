@@ -6,6 +6,7 @@ import sqlite3
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from test_api import state_of
 from test_web import login, rules_offered
 
 from aigm.session import (
@@ -67,3 +68,15 @@ def test_the_play_page_draws_a_sea_fight_on_hexes(client: TestClient, tmp_path: 
     assert "The Gull at B4, facing north-east" in page.text
     assert "The Raven at F4, facing south-west" in page.text
     assert "Wind from the south (fog)." in page.text
+    board = state_of(client, "sea")["board"]
+    assert (board["title"], board["grid"], board["width"], board["height"]) == (
+        "Sea fight",
+        "hex",
+        8,
+        6,
+    )
+    assert board["cells"] == [{"at": [2, 2], "kind": "wall", "name": ""}]
+    assert board["note"] == "Wind from the south (fog)."
+    gull, raven = board["pieces"]
+    assert (gull["id"], gull["at"], gull["facing"], gull["party"]) == ("gull", [1, 3], 1, True)
+    assert (raven["at"], raven["facing"], raven["party"]) == ([5, 3], 4, False)

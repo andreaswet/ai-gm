@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
+from test_api import state_of
 from test_web import (
     PNG,
     RULES_SAMPLE,
@@ -216,6 +217,11 @@ def test_waiting_roll_shows_push_and_continue(client: TestClient, tmp_path: Path
     # No Use button while the roll waits: the drawer says why instead (#584).
     assert 'value="ability:Reed-sense"' not in page
     assert "Not now: settle the waiting roll first." in page
+    data = state_of(client, "push")
+    assert data["loot"] is None and data["turns"] == []
+    waits = data["waiting"]
+    assert {"label": "Roll", "value": "17 against 16"} in waits["turn"]["test"]["notes"]
+    assert waits["choices"][0]["id"] == "push" and len(waits["choices"][0]["options"]) == 6
     assert 'id="open-abilities"' in page  # the drawer still opens to read them (D-175)
     set_testing_mode(client, token, True, "push")  # Data still opens while a roll waits
     waiting_page = client.get("/campaigns/push").text
@@ -277,6 +283,8 @@ def test_an_ended_campaign_shows_the_story_and_refuses_turns(
     page = client.get("/campaigns/over")
     assert page.status_code == 200 and "Your characters have fallen" in page.text
     assert 'id="action"' not in page.text
+    state = state_of(client, "over")
+    assert state["ended"] and state["heroes"][0]["dead"] and state["loot"] is None
     refused = client.post("/campaigns/over/turn", data={"action": "I wake", "csrf": token})
     assert refused.status_code == 409 and "The campaign has ended" in refused.text
     # Play on with a new character made on the creator page (D-055, issue #406).
@@ -287,6 +295,10 @@ def test_an_ended_campaign_shows_the_story_and_refuses_turns(
     )
     assert started.headers["location"] == "/campaigns/over/create/pc2"
     assert client.get("/campaigns/over", follow_redirects=False).status_code == 303
+    making = client.get("/api/v1/campaigns/over").json()
+    assert making == {"campaign": "over", "notice": None, "making": "pc2"}
+    early = client.post("/api/v1/campaigns/over/turn", json={"text": "I wake"})
+    assert early.status_code == 409 and "making the heroes" in early.json()["detail"]
     client.post("/campaigns/over/create/pc2", data={"action": "roll_rest", "csrf": token})
     done = client.post("/campaigns/over/create/pc2", data={"action": "finish", "csrf": token})
     assert done.status_code == 200 and 'id="action"' in done.text and "Moss" in done.text
@@ -589,6 +601,8 @@ def test_the_items_drawer_shows_gear_by_slot_and_moves_a_weapon(
     # A pack weapon row keeps its button behind a tap, inside the row's details.
     assert "<details><summary>Greataxe</summary><form" in pack
     assert 'value="gear:take:Greataxe"' in pack
+    slots = {s["title"]: s["rows"] for s in state_of(client, "slots")["heroes"][0]["gear"]["slots"]}
+    assert "gear:take:Greataxe" in [row["move"]["id"] for row in slots["Pack"] if row["move"]]
     page = client.get("/campaigns/slots").text
     assert "Put away: Sword" in page and "I put my weapon away" not in page
     client.post(
@@ -620,6 +634,8 @@ def test_item_changes_show_under_the_turn(client: TestClient, tmp_path: Path) ->
     page = client.get("/campaigns/sip").text
     assert '<li class="loss">− 1 Healing draught <span class="muted">· Wren</span></li>' in page
     assert "item-notes" in client.get("/campaigns/sip/story").text
+    (turn,) = state_of(client, "sip")["turns"]
+    assert turn["items"] == [{"who": "Wren", "item": "Healing draught", "count": -1}]
 
 
 def test_the_abilities_drawer_uses_an_ability(client: TestClient, tmp_path: Path) -> None:
@@ -644,6 +660,9 @@ def test_the_abilities_drawer_uses_an_ability(client: TestClient, tmp_path: Path
     assert '<details class="fight-locked">\n            <summary>Used another way' in page
     assert "<strong>Scent of prey</strong> · 1 WP: " in page and "Nobody here to mark." in page
     assert 'value="ability:Scent of prey"' not in page
+    rows = {row["name"]: row for row in state_of(client, "gift")["heroes"][0]["abilities"]}
+    assert rows["Reed-sense"]["use"]["enabled"] and rows["Stout"]["use"] is None
+    assert rows["Scent of prey"]["use"]["reason"] == "Nobody here to mark."
     set_testing_mode(client, token, True, "gift")
     client.post(
         "/campaigns/gift/press",
@@ -712,6 +731,25 @@ def test_the_play_page_shows_the_fight_board(client: TestClient, tmp_path: Path)
     assert client.get("/settings/board-road/boards/nowhere.svg").status_code == 404
 
 
+def test_the_narrators_fight_rules_stay_out_of_the_screen_data(
+    client: TestClient, tmp_path: Path
+) -> None:
+    path = _board_campaign(tmp_path)
+    with closing(sqlite3.connect(path)) as db, db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        db.execute("UPDATE campaign SET initial_state = ?", (raw.replace("[12, 2]", "[3, 2]"),))
+    login(client)
+    api = "/api/v1/campaigns/road"
+    played = client.post(f"{api}/press", json={"button": "attack", "option": "orc"}).json()
+    while played["waiting"]:
+        played = client.post(f"{api}/choose", json={}).json()
+    session = CampaignSession.open(
+        path, providers_factory=fake_providers, data_dir=tmp_path / "campaigns"
+    )
+    assert "Narrate this fight" in session.history()[-1].outcome
+    assert "Narrate this fight" not in json.dumps([state_of(client, "road"), played])
+
+
 def test_a_board_with_artwork_draws_it_under_the_markers(
     client: TestClient, tmp_path: Path
 ) -> None:
@@ -722,6 +760,20 @@ def test_a_board_with_artwork_draws_it_under_the_markers(
     # The picture alone shows the walls: no wall fill and no wall legend key.
     assert 'class="b-art-wall"' in page.text and 'class="b-wall"' not in page.text
     assert "key wall" not in page.text
+    state = state_of(client, "road")
+    board = state["board"]
+    assert (board["grid"], board["width"], board["height"], board["cell_meters"]) == (
+        "square",
+        14,
+        6,
+        2,
+    )
+    wren, orc = board["pieces"]
+    assert (wren["at"], wren["current"], wren["party"]) == ([2, 2], True, True)
+    assert (orc["name"], orc["at"], orc["party"]) == ("Orc", [12, 2], False)
+    assert board["reach"] and "cramped" in {cell["name"] for cell in board["cells"]}
+    assert board["picture"] == "/campaigns/road/board/rutted_road/picture"
+    assert state["in_fight"] and state["turn_of"] == "player" and state["panel"]["buttons"]
     art = client.get("/campaigns/road/board/rutted_road/picture")
     assert art.status_code == 200 and art.content == PNG
 
@@ -956,4 +1008,10 @@ def test_things_to_take_show_under_the_story_and_in_the_inventory(
     # The carried find: its name, the Special mark, its kind, and a spell not yet known.
     assert 'Varga&#39;s Thorn <span class="roll-badge">Special</span>' in page
     assert "Holds a spell, not yet known" in page and "Still water" not in page
+    state = state_of(client, "loot")
+    assert {"name": "Rope × 2", "take": "I pick up 2 Rope."} in state["loot"]["things"]
+    assert state["loot"]["specials"][0]["title"] == "Unusual sword"
+    (thorn,) = state["heroes"][0]["items"]
+    assert thorn["special"]["history"] == "It broke the siege of the mill."
+    assert "Still water" not in json.dumps(state)
     assert "It broke the siege of the mill." in page

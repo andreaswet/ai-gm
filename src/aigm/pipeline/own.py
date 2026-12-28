@@ -31,6 +31,53 @@ class ItemCard:
 
 
 @dataclass(frozen=True)
+class BoardCell:
+    """A cell that isn't plain open ground. Cells count from 0, column then row."""
+
+    at: tuple[int, int]
+    kind: str
+    """``wall`` (nobody can enter), ``door``, ``ascent``, or ``ground`` named by ``name``."""
+    name: str = ""
+
+
+@dataclass(frozen=True)
+class BoardPiece:
+    """Somebody or something on the board that belongs to a side."""
+
+    id: str
+    name: str
+    mark: str
+    """One or two characters that tell look-alikes apart."""
+    party: bool
+    at: tuple[int, int]
+    facing: int | None = None
+    """On hexes: sixths of a turn clockwise from north. ``None`` when it has no front."""
+    current: bool = False
+    """It is this piece's turn."""
+
+
+@dataclass(frozen=True)
+class BoardData:
+    """A board as plain data, for a screen that draws it itself (D-408)."""
+
+    title: str
+    grid: str
+    """``square``, or ``hex``: flat-topped, with every other column, from the second, half
+    a hex further down."""
+    width: int
+    height: int
+    cells: tuple[BoardCell, ...]
+    pieces: tuple[BoardPiece, ...]
+    cell_meters: int | None = None
+    reach: tuple[tuple[int, int], ...] = ()
+    """Where the piece whose turn it is can still go this turn."""
+    note: str = ""
+    """One line about the whole board, such as the wind."""
+    picture: str | None = None
+    """The ID of the board's artwork, if it has any."""
+
+
+@dataclass(frozen=True)
 class OwnBoard:
     """A board of the game's own kind, as the play page shows it."""
 
@@ -39,6 +86,8 @@ class OwnBoard:
     """Its picture, ready to put in the page: the game escapes every name in it."""
     legend: tuple[tuple[str, str], ...]
     """Each a colour key (``party``, ``foe``, ``wall``, or none) and its words."""
+    data: BoardData
+    """The same board without a picture, for screens that draw it themselves."""
 
 
 @dataclass(frozen=True)

@@ -12,6 +12,7 @@ src/aigm/
   pipeline/         # the turn loop
   session/          # game API for front ends: open/create, play turns, history (D-012)
   cli/              # terminal front end over session/
+  web/              # today's pages, and the data interface for the new screens (D-408)
   rulesets/simple_d6/  # the practice game, part of the platform
 prompts/            # versioned prompt templates
 games/<id>/         # one game: its package file, code (aigm_<id>/), prompts and tests
@@ -20,7 +21,8 @@ games/<id>/         # one game: its package file, code (aigm_<id>/), prompts and
 The platform is `src/aigm`; each folder in `games/` is a package loaded on top of it (D-399). A game names its ruleset in the `aigm.games` entry point group of its `pyproject.toml`, and `registry` finds the games that are installed. After a new game or a changed `pyproject.toml`, install it again.
 Dependency direction: `games → ruleset.py ← core/memory/llm/pipeline`. Nothing in the platform imports or names a specific ruleset; it goes through `registry`. Games never import each other. `tests/test_layering.py` checks both.
 Tests that need one game are in `games/<id>/tests/`; the rest must pass without `d20` and `d20_dr`. CI runs the platform with both deleted, and each game with the other deleted.
-Front ends (`cli/`, later the web app) depend on `session/` and hold no game logic; `session/` never imports a front end.
+Front ends (`cli/`, `web/`) depend on `session/` and hold no game logic; `session/` never imports a front end.
+The browser and desktop screens (D-402) get everything as JSON from `web/api.py`, under `/api/v1`: signing in, campaigns, a campaign's state, its story, and playing a turn. `web/screen_data.py` builds the state, and `web/turns.py` plays turns for both the pages and the interface (D-408).
 
 ## The turn pipeline
 ```

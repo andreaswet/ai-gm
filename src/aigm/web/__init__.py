@@ -19,6 +19,7 @@ from urllib.parse import quote
 
 import uvicorn
 from fastapi import FastAPI, Form, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -41,11 +42,9 @@ from aigm.session import (
     SETTING_UPLOAD_LIMIT,
     WAITING_MESSAGE,
     CampaignBusyError,
-    CampaignEndedError,
     CampaignSession,
     CreationError,
     CreationView,
-    IntentError,
     OldCampaignError,
     PortraitError,
     ProvidersFactory,
@@ -82,6 +81,8 @@ from aigm.session import (
 )
 from aigm.web.board import board_svg, board_tags, plain_svg
 
+from .api import PREFIX as API_PREFIX
+from .api import api_router, refuse, unreadable
 from .auth import COOKIE_NAME, SESSION_SECONDS, Auth
 from .backups import (
     NoRoomError,
@@ -105,6 +106,7 @@ from .devnotes import (
 )
 from .markup import narration_blocks
 from .storage import StorageLimits, StorageMonitor, storage_entries
+from .turns import lead_orders, press_button, settle_roll, undo_turn, write_turn
 
 ASSETS = Path(__file__).parent
 PUBLIC_PATHS = frozenset(
@@ -136,7 +138,6 @@ DEVNOTE_FORM_LIMIT = PICTURE_LIMIT + 64 * 1024
 NOTE_WAIT = 2.0
 """Seconds a developer note waits for a busy campaign before it goes without its state."""
 CAMPAIGN_PAGE = re.compile(r"/campaigns/([^/]+)")
-BAD_PICK_MESSAGE = "Pick one of the options, or write the short answer asked for, then try again."
 
 
 def _after_pick(view: CreationView, step: str, choice: str, detail: bool) -> str:
@@ -176,6 +177,7 @@ def create_app(
         factory = lambda _text: providers  # noqa: E731
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_exception_handler(RequestValidationError, unreadable)
     templates = Jinja2Templates(directory=ASSETS / "templates")
     templates.env.filters["narration_blocks"] = narration_blocks
     templates.env.filters["initial"] = initial
@@ -202,6 +204,10 @@ def create_app(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
         path = request.scope["path"]
+        if path.startswith(API_PREFIX + "/"):
+            response = refuse(request) or await call_next(request)
+            response.headers["Cache-Control"] = "no-store"
+            return response
         if path not in PUBLIC_PATHS and not request.session.get("authenticated"):
             return RedirectResponse(
                 request.url_for("login").path,
@@ -287,8 +293,8 @@ def create_app(
     def campaigns(request: Request) -> Response:
         return campaign_list(request)
 
-    def campaign_list(request: Request, *, error: str = "", status_code: int = 200) -> Response:
-        restored = request.query_params.get("restored", "")
+    def saved_campaigns() -> list[tuple[str, str]]:
+        """``(name, note)`` of each campaign, the last played first."""
         files, _ = storage_entries(data_dir)
         saved = []
         for path in files:
@@ -303,15 +309,20 @@ def create_app(
             when = datetime.fromtimestamp(played).strftime("%-d %b %Y")
             note = f"Last played {when}" if turns else "Not started yet"
             saved.append((played, path.stem, " · ".join(filter(None, (note, place)))))
+        return [(name, note) for _, name, note in sorted(saved, reverse=True)]
+
+    def campaign_list(request: Request, *, error: str = "", status_code: int = 200) -> Response:
+        restored = request.query_params.get("restored", "")
+        saved = saved_campaigns()
         settings, _ = list_settings(data_dir)  # pack errors show on /admin only (D-166)
         return render(
             request,
             "campaigns.html",
-            campaigns=[(name, note) for _, name, note in sorted(saved, reverse=True)],
+            campaigns=saved,
             rules=rules_choices(data_dir),
             settings=settings,
             max_party=MAX_PARTY,
-            restored=restored if any(name == restored for _, name, _ in saved) else "",
+            restored=restored if any(name == restored for name, _ in saved) else "",
             error=error,
             status_code=status_code,
         )
@@ -1145,23 +1156,30 @@ def create_app(
 
     def storage_refusal(request: Request, name: str, action: str = "") -> Response | None:
         """The page to show when there is too little storage to save a turn, else ``None``."""
-        storage = storage_monitor.read()
-        if storage is not None and storage.free_percent >= storage_monitor.limits.min_free_percent:
+        problem = no_room_for_a_turn()
+        if problem is None:
             return None
-        error = (
-            "The server could not check its free storage. Try again later."
-            if storage is None
-            else "Server storage is too full to save a new turn. Free up space or "
-            "increase the server's storage, then try again."
-        )
         return render(
             request,
             "play.html",
             name=name,
             action=action,
-            error=error,
-            storage=storage,
-            status_code=503 if storage is None else 507,
+            error=problem.detail,
+            status_code=problem.status_code,
+        )
+
+    def no_room_for_a_turn() -> HTTPException | None:
+        storage = storage_monitor.read()
+        if storage is None:
+            return HTTPException(
+                503, "The server could not check its free storage. Try again later."
+            )
+        if storage.free_percent >= storage_monitor.limits.min_free_percent:
+            return None
+        return HTTPException(
+            507,
+            "Server storage is too full to save a new turn. Free up space or "
+            "increase the server's storage, then try again.",
         )
 
     def after_turn(request: Request, name: str, result: object) -> Response:
@@ -1191,59 +1209,18 @@ def create_app(
                 return RedirectResponse(
                     request.url_for("creator", name=name, pc=pc).path, status_code=303
                 )
-            if who:  # the Orders drawer: one order per hero, sent as one turn (#181)
-                names = {pc: pc_name for pc, pc_name, _ in session.summary().party}
-                given = [
-                    (pc, " ".join(text.split()))
-                    for pc, text in zip(who, order, strict=False)
-                    if pc in names and text.strip()
-                ]
-                if session.in_fight():  # in a fight each hero acts at their card
-                    return play_page(
-                        request,
-                        name,
-                        session,
-                        status_code=409,
-                        error="Orders are for turns outside a fight.",
-                    )
-                if not given:
-                    return play_page(
-                        request,
-                        name,
-                        session,
-                        status_code=400,
-                        error="Write an order for at least one hero.",
-                    )
-                # The first hero with an order leads; the story labels the turn with them.
-                action = "\n".join(f"{names[pc]}: {text}" for pc, text in given)
-                actor = given[0][0]
-            text = action.strip()
-            if not 1 <= len(text) <= 8000:
-                return play_page(
-                    request,
-                    name,
-                    session,
-                    action=action,
-                    status_code=400,
-                    error="Enter an action of up to 8,000 characters.",
-                )
             try:
-                party = {pc for pc, _, _ in session.summary().party}
-                result = session.start_turn(text, actor if actor in party else None)
-            except TurnWaitingError:
-                return play_page(request, name, session, status_code=409, error=WAITING_MESSAGE)
-            except CampaignEndedError as exc:
-                return play_page(request, name, session, status_code=409, error=str(exc))
-            except Exception as exc:
-                # Provider SDK failures can also cross this request boundary.
-                LOG.warning("Turn failed for campaign %s: %s", name, exc)
+                if who:
+                    action, actor = lead_orders(session, list(zip(who, order, strict=False)))
+                result = write_turn(session, action, actor)
+            except HTTPException as exc:
                 return play_page(
                     request,
                     name,
                     session,
-                    action=action,
-                    status_code=503,
-                    error="The turn could not be completed. Try again.",
+                    action=action if exc.status_code != 409 else "",
+                    status_code=exc.status_code,
+                    error=exc.detail,
                 )
         return after_turn(request, name, result)
 
@@ -1255,12 +1232,10 @@ def create_app(
         path = existing_campaign_path(name)
         with open_campaign(path) as session:
             try:
-                session.undo_turn(int(turn) if turn.isdigit() else -1)
-            except TurnWaitingError:
-                return play_page(request, name, session, status_code=409, error=WAITING_MESSAGE)
-            except LookupError:
+                undo_turn(session, int(turn) if turn.isdigit() else -1)
+            except HTTPException as exc:
                 return play_page(
-                    request, name, session, status_code=409, error="That turn is already undone."
+                    request, name, session, status_code=exc.status_code, error=exc.detail
                 )
         return RedirectResponse(request.url_for("play", name=name).path, status_code=303)
 
@@ -1340,25 +1315,11 @@ def create_app(
         if (refusal := storage_refusal(request, name)) is not None:
             return refusal
         with open_campaign(path) as session:
-            party = {pc for pc, _, _ in session.summary().party}
             try:
-                result = session.press_turn(
-                    button, option or None, actor if actor in party else None
-                )
-            except TurnWaitingError:
-                return play_page(request, name, session, status_code=409, error=WAITING_MESSAGE)
-            except CampaignEndedError as exc:
-                return play_page(request, name, session, status_code=409, error=str(exc))
-            except IntentError as exc:
-                return play_page(request, name, session, status_code=400, error=str(exc))
-            except Exception as exc:
-                LOG.warning("Button turn failed for campaign %s: %s", name, exc)
+                result = press_button(session, button, option, actor)
+            except HTTPException as exc:
                 return play_page(
-                    request,
-                    name,
-                    session,
-                    status_code=503,
-                    error="The turn could not be completed. Try again.",
+                    request, name, session, status_code=exc.status_code, error=exc.detail
                 )
         return after_turn(request, name, result)
 
@@ -1378,22 +1339,23 @@ def create_app(
             return refusal
         with open_campaign(path) as session:
             try:
-                result = session.choose(choice or None, option or None, text)
-            except LookupError:
-                return after_turn(request, name, None)  # nothing waits: show the page
-            except IntentError:
-                return play_page(request, name, session, status_code=400, error=BAD_PICK_MESSAGE)
-            except Exception as exc:
-                LOG.warning("Waiting roll failed for campaign %s: %s", name, exc)
+                result = settle_roll(session, choice, option, text)
+            except HTTPException as exc:
                 return play_page(
-                    request,
-                    name,
-                    session,
-                    status_code=503,
-                    error="The turn could not be completed. Try again.",
+                    request, name, session, status_code=exc.status_code, error=exc.detail
                 )
         return after_turn(request, name, result)
 
+    app.include_router(
+        api_router(
+            auth=auth,
+            data_dir=data_dir,
+            saved_campaigns=saved_campaigns,
+            campaign_path=existing_campaign_path,
+            open_campaign=open_campaign,
+            no_room=no_room_for_a_turn,
+        )
+    )
     return app
 
 

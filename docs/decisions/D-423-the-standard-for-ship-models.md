@@ -2,6 +2,8 @@
 
 **Date:** 2026-12-28
 
+**Amends:** D-407, which planned two levels of detail. The rest of it stands.
+
 **Andreas decided (2026-12-28)** what every ship model must live up to, and named the first sloop "the standard for material quality and historical detail while allowing considerable variation in paint schemes and condition between individual vessels".
 
 **Every one of the 15 types in D-407 has:**
@@ -9,7 +11,7 @@
 - a properly curved hull with separate planks, and a detailed deck, guns and fittings;
 - standing and running rigging that leads somewhere;
 - sails that answer the wind, with seams, folds and some light through the cloth;
-- copies at several levels of detail, from standing on deck to the strategic map.
+- copies at five levels of detail, from standing on deck to the strategic map.
 
 **Wear:** the normal state is regular use, kept restrained. Faint salt and small chips on the hull, a sun-bleached deck that is darker round the fittings, worn rails, a few repairs in the sails, discoloured gun muzzles. Never dilapidated, unless that vessel is meant to be.
 

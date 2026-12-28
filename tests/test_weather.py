@@ -1,6 +1,7 @@
 """The weather by climate, month and hour (D-413)."""
 
 import json
+import math
 import sqlite3
 from dataclasses import asdict
 from pathlib import Path
@@ -10,7 +11,7 @@ from fastapi.testclient import TestClient
 from test_api import sign_in, state_of
 
 from aigm.core.clock import clock_days
-from aigm.core.weather import BLOCK, Climate, _between, load_climates, made, weather_at
+from aigm.core.weather import BLOCK, Climate, _between, load_climates, made, sky_at, weather_at
 from aigm.pipeline import Providers
 from aigm.ruleset import ClockUnit
 from aigm.rulesets.simple_d6 import SimpleD6
@@ -115,6 +116,62 @@ def test_ground_stays_wet_after_rain_and_then_dries(tmp_path):
     after = [b for a, b in zip(seen, seen[1:], strict=False) if a.rain > 0.8 and not b.rain]
     assert after and all(w.wet > 0.2 for w in after)
     assert any(w.wet < 0.05 for w in seen)
+
+
+def test_squalls_come_with_rain_and_move_without_jumps(tmp_path):
+    wet = climate(tmp_path)
+    step = 1 / 24 / 60  # a minute
+    # Past day 10, where drawing starts anew.
+    seen = [sky_at(wet, "cove", 3, 6 + i * step, JULY) for i in range(6 * 24 * 60)]
+    assert seen[500] == sky_at(wet, "cove", 3, 6 + 500 * step, JULY)
+    assert all(squalls for weather, squalls in seen if weather.kind == "storm")
+    assert any(not squalls for _, squalls in seen)
+    for (_, before), (_, after) in zip(seen, seen[1:], strict=False):
+        old, new = ({q.id: q for q in squalls} for squalls in (before, after))
+        for sid in old.keys() | new.keys():
+            a, b = old.get(sid), new.get(sid)
+            assert abs((a.strength if a else 0) - (b.strength if b else 0)) < 0.02
+            if a and b:  # no faster than 50 km an hour
+                assert math.hypot(a.east - b.east, a.north - b.north) < 0.9
+                assert (a.size, a.storm) == (b.size, b.storm)
+
+
+def test_a_squall_passes_over_the_region_downwind(tmp_path):
+    wet = climate(tmp_path)
+    paths: dict[str, list] = {}
+    for i in range(20 * 24 * 12):
+        weather, squalls = sky_at(wet, "cove", 5, i / 24 / 12, JULY)
+        for squall in squalls:
+            if squall.id.endswith("-0"):
+                paths.setdefault(squall.id, []).append((squall, weather.kind))
+    paths = {  # only those seen from beginning to end
+        sid: path for sid, path in paths.items() if path[0][0].strength < 0.1 > path[-1][0].strength
+    }
+    nearest = [
+        min(path, key=lambda q: math.hypot(q[0].east, q[0].north)) for path in paths.values()
+    ]
+    assert len(nearest) > 5
+    assert all(math.hypot(q.east, q.north) < 3 and kind == "storm" for q, kind in nearest)
+    # The wind is northerly in this climate, so squalls end south of where they began.
+    assert all(path[-1][0].north < path[0][0].north for path in paths.values() if len(path) > 12)
+
+
+def test_a_squall_is_seen_three_hours_ahead_and_keeps_its_course(tmp_path):
+    wet, warnings = climate(tmp_path), []
+    paths: dict[str, list] = {}
+    for i in range(25 * 24 * 12):
+        for squall in sky_at(wet, "cove", 5, i / 24 / 12, JULY)[1]:
+            paths.setdefault(squall.id, []).append((i / 12, squall))
+    for path in paths.values():
+        (first, a), (last, b) = path[0], path[-1]
+        gone, course = (last - first) * a.speed, math.radians(a.heading)
+        assert abs(b.east - a.east - gone * math.sin(course)) < 0.02 * gone + 0.2
+        assert abs(b.north - a.north - gone * math.cos(course)) < 0.02 * gone + 0.2
+        full = [hour for hour, squall in path if squall.strength == 1]
+        if first and full:
+            warnings.append(full[0] - first)
+    assert len(warnings) > 20
+    assert all(2.8 < hours < 3.01 for hours in warnings), warnings
 
 
 def test_the_words_match_the_numbers():
@@ -237,7 +294,7 @@ def test_screens_and_the_narrator_get_the_weather_where_the_party_is(
         state["scene"]["location"] = "inn"
         db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
     here = state_of(client, "first")["weather"]["here"]
-    assert here == {k: v for k, v in region.items() if k not in ("id", "at")}
+    assert here == {k: v for k, v in region.items() if k not in ("id", "at", "squalls")}
     asked: list[Providers] = []
 
     def listening(text: str) -> Providers:

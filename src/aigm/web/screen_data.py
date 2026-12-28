@@ -125,13 +125,19 @@ def campaign_state(
 
 def _weather(session: CampaignSession) -> JSON:
     """The weather where the party is, and in every region that has its own and a place on
-    the setting's map, in percent of the map from its top left corner (D-413)."""
+    the setting's map, in percent of the map from its top left corner (D-413). Its squalls
+    are placed in kilometres from there (D-416)."""
     here, everywhere = session.weather()
     places = session.setting.places if session.setting else ()
     return {
         "here": here and asdict(here),
         "regions": [
-            {"id": place.id, "at": [at["x"], at["y"]], **asdict(everywhere[place.id])}
+            {
+                "id": place.id,
+                "at": [at["x"], at["y"]],
+                **asdict(everywhere[place.id][0]),
+                "squalls": [asdict(squall) for squall in everywhere[place.id][1]],
+            }
             for place in places
             if place.id in everywhere and (at := place.attrs.get("position"))
         ],

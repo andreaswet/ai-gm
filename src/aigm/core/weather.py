@@ -109,16 +109,19 @@ class Squall:
     north: float
     size: float
     """Kilometres from its middle to its edge."""
+    heading: int
+    """Where it goes, in degrees clockwise from north; ``speed`` is in kilometres an hour."""
+    speed: float
     strength: float
-    """From 0 to 1: it grows before its spell of rain and fades after it."""
+    """From 0 to 1. Up to 0.5 it is a darkening cloud; above that it rains under it."""
     storm: float
     """How dark it is, from 0 to 1; thunder comes from the darkest."""
 
 
 _SQUALLS = {"rain": (3, 5, 6, 14), "downpour": (2, 3, 10, 18), "storm": (1, 2, 14, 26)}
 """For each kind of rain: how few and how many squalls, and how small and how large (km)."""
-GROWS = 1.0
-"""Hours in which a squall grows before its spell, and fades after it."""
+GROWS, FADES = 3.0, 1.0
+"""Hours in which a squall's cloud grows before its spell of rain, and fades after it."""
 SPREAD = 150
 """Kilometres from the middle of the region within which squalls pass."""
 
@@ -172,14 +175,14 @@ def sky_at(
 
 
 def _squalls(spell: _Spell, place: str, seed: int, now: float) -> list[Squall]:
-    strength = min(1.0, (now - spell.start) / GROWS + 1, (spell.end - now) / GROWS + 1)
+    strength = min(1.0, (now - spell.start) / GROWS + 1, (spell.end - now) / FADES + 1)
     if spell.weather.kind not in _SQUALLS or strength <= 0:
         return []
     few, many, small, large = _SQUALLS[spell.weather.kind]
     name = f"{place}-{spell.start:.2f}"
     dice = _dice(f"squalls:{seed}:{name}")
-    blows = math.radians(spell.weather.wind_from + 180)
-    gone = (10 + 40 * spell.weather.wind) * (now - (spell.start + spell.end) / 2)  # km
+    heading, speed = (spell.weather.wind_from + 180) % 360, 10 + 40 * spell.weather.wind
+    blows, gone = math.radians(heading), speed * (now - (spell.start + spell.end) / 2)
     found = []
     for i in range(few + int(_part(dice) * (many - few + 1))):
         # The first passes over the middle of the region halfway through the spell.
@@ -190,6 +193,8 @@ def _squalls(spell: _Spell, place: str, seed: int, now: float) -> list[Squall]:
                 round(off * math.sin(side) + gone * math.sin(blows), 2),
                 round(off * math.cos(side) + gone * math.cos(blows), 2),
                 round(small + (large - small) * _part(dice), 1),
+                heading,
+                round(speed, 1),
                 round(strength, 3),
                 spell.weather.storm,
             )

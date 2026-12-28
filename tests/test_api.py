@@ -61,7 +61,7 @@ KEYS = {
     "weather": "here regions",
     "weather.here": WEATHER,
     "weather.regions": f"id at {WEATHER} squalls",
-    "weather.regions.squalls": "id east north size strength storm",
+    "weather.regions.squalls": "id east north size heading speed strength storm",
     "place": "id name description danger",
     "inside": "id name description",
     "present": "id name role description standing health foe companion dead portrait",

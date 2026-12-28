@@ -1194,9 +1194,12 @@ class CampaignSession:
         assert isinstance(view, TurnView)
         return view
 
-    def start_turn(self, text: str, actor: str | None = None) -> TurnView | WaitingView:
-        """Like :meth:`play_turn`, but stop when the player's roll offers choices (D-038)."""
-        return self._play(text, wait=True, actor=actor)
+    def start_turn(
+        self, text: str, actor: str | None = None, heroes: Collection[str] | None = None
+    ) -> TurnView | WaitingView:
+        """Like :meth:`play_turn`, but stop when the player's roll offers choices (D-038).
+        ``heroes`` are the ones the sender may act for; ``None`` for all of them (D-410)."""
+        return self._play(text, wait=True, actor=actor, heroes=heroes)
 
     def _play(
         self,
@@ -1205,6 +1208,7 @@ class CampaignSession:
         wait: bool,
         actor: str | None,
         pressed: tuple[str, str | None] | None = None,
+        heroes: Collection[str] | None = None,
     ) -> TurnView | WaitingView:
         with self._open() as store:
             if self._ended():
@@ -1225,9 +1229,10 @@ class CampaignSession:
                     text = f"{button.label} ({option})" if option else button.label
                     action = None  # the GM judges the scene via the ordinary intent step
             pipeline = self._pipeline(store, text)
+            pipeline.heroes = heroes
             seed = turn_seed(self._campaign_seed, self._state.turn + 1)
             run = pipeline.start if wait else pipeline.run
-            return self._after(run(text, self._state, seed, actor, action))
+            return self._after(run(text, self._state, seed, actor, action), heroes)
 
     def panel(self, actor: str | None = None) -> Panel | None:
         """The fight panel for ``actor``, if any. By default it is for the character whose turn
@@ -1273,7 +1278,11 @@ class CampaignSession:
         return self.ruleset.turn_of(state.to_json()) or state.pcs(self._player_id)[0]
 
     def press_turn(
-        self, button: str, option: str | None = None, actor: str | None = None
+        self,
+        button: str,
+        option: str | None = None,
+        actor: str | None = None,
+        heroes: Collection[str] | None = None,
     ) -> TurnView | WaitingView:
         """Play a turn from a fight panel button. Raises ``IntentError`` for a button the
         panel doesn't offer or has greyed out (D-035)."""
@@ -1287,7 +1296,7 @@ class CampaignSession:
             label = f"I cast {button.removeprefix('cast:')}"
         elif button.startswith("gear:"):  # Take in hand or Put away in the Items drawer (#582)
             label = self._gear_label(button, actor)
-        return self._play(label, wait=True, actor=actor, pressed=(button, option))
+        return self._play(label, wait=True, actor=actor, pressed=(button, option), heroes=heroes)
 
     @property
     def ended(self) -> bool:
@@ -1321,7 +1330,8 @@ class CampaignSession:
                 raise LookupError("no turn is waiting")
             pick = None if choice is None else Pick(choice, option, text)
             pipeline = self._pipeline(store, text or waiting.player_input)
-            return self._after(pipeline.resume(waiting, pick))
+            pipeline.heroes = waiting.heroes
+            return self._after(pipeline.resume(waiting, pick), waiting.heroes)
 
     def _pipeline(self, store: MemoryStore, text: str) -> TurnPipeline:
         providers = self._providers_factory(text)
@@ -1367,11 +1377,13 @@ class CampaignSession:
             waiting = None
         return waiting
 
-    def _after(self, result: TurnResult | Waiting) -> TurnView | WaitingView:
+    def _after(
+        self, result: TurnResult | Waiting, heroes: Collection[str] | None
+    ) -> TurnView | WaitingView:
         """Keep a waiting turn, or commit a finished one and show it. Call under the lock."""
         key = self.path.resolve()
         if isinstance(result, Waiting):
-            _waiting[key] = result
+            _waiting[key] = result = replace(result, heroes=heroes)
             return self._waiting_view(result)
         _waiting.pop(key, None)
         party = self._state.party or [self._player_id]
@@ -1411,7 +1423,10 @@ class CampaignSession:
             rolls=list(waiting.dice.log),
             llm_calls=waiting.calls,
         )
-        return WaitingView(self._view(so_far), waiting.choices, defence=waiting.defence)
+        choices = tuple(
+            replace(c, heroes=c.heroes or (waiting.action.actor,)) for c in waiting.choices
+        )
+        return WaitingView(self._view(so_far), choices, defence=waiting.defence)
 
     def latest(self) -> TurnView | None:
         """The most recent turn, or None before the first turn."""

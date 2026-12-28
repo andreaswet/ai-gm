@@ -274,6 +274,9 @@ def end_session(rules: D20, action: Action, state: JSON, dice: Dice) -> Resoluti
     if rules.pack.experience is None:
         raise IntentError("this rules pack has no experience rules")
     rules._outside_fight(action, state)
+    if action.actor not in (state.get("party") or [action.actor]):
+        # Nobody is asked to pick on a companion's action, so the heroes' marks would be lost.
+        raise IntentError("only one of the heroes can end the session")
     if (why := button(rules, action.actor, state)) is None or not why.enabled:
         raise IntentError(why.reason if why else "the session can't end now")
     params, chars = action.params, state["entities"]
@@ -377,14 +380,18 @@ def choices(rules: D20, resolution: Resolution, state: JSON) -> list[Choice]:
             return _ability_choice(rules, resolution, state)
         name = entity_title(state["entities"][due[0]]) or due[0]
         ask = "A new weakness, in a few words, ideally from what happened in play."
-        return [Choice("weakness", f"Pick a new weakness for {name}", ask=ask)]
+        return [Choice("weakness", f"Pick a new weakness for {name}", ask=ask, heroes=(due[0],))]
     eid, count = pending
     char = state["entities"][eid]
     marks = _marked(char, resolution.deltas, eid)
     options = tuple((s, s) for s in rules.pack.skills if s not in marks)
     name = entity_title(char) or eid
     word = "mark" if count == 1 else "marks"
-    return [Choice("mark", f"Mark a skill for {name}", f"{count} {word} to place", options)]
+    return [
+        Choice(
+            "mark", f"Mark a skill for {name}", f"{count} {word} to place", options, heroes=(eid,)
+        )
+    ]
 
 
 def choose(
@@ -416,6 +423,29 @@ def choose(
     if _pending(details) is not None:
         return Resolution(True, resolution.summary, deltas, details)
     return _advance(rules, action, state, deltas, details, dice)
+
+
+def decline(
+    rules: D20, action: Action, resolution: Resolution, state: JSON, dice: Dice
+) -> Resolution | None:
+    """Go on without what is offered now; ``None`` when nothing is. The others still get
+    theirs (D-410)."""
+    offered = choices(rules, resolution, state)
+    if not offered:
+        return None
+    details, (eid,) = dict(resolution.details), offered[0].heroes
+    if offered[0].id == "ability":
+        details["abilities_due"] = [e for e in details["abilities_due"] if e != eid]
+        return replace(resolution, details=details)
+    end = details["session_end"]
+    if offered[0].id == "weakness":
+        details["session_end"] = {**end, "weakness": end["weakness"][1:]}
+        return replace(resolution, details=details)
+    picks = [[e, 0 if e == eid else n] for e, n in end["picks"]]
+    details["session_end"] = {**end, "picks": picks}
+    if _pending(details) is not None:
+        return replace(resolution, details=details)
+    return _advance(rules, action, state, list(resolution.deltas), details, dice)
 
 
 def _advance(
@@ -514,7 +544,14 @@ def _ability_choice(rules: D20, resolution: Resolution, state: JSON) -> list[Cho
         options = tuple((n, n) for n in eligible(rules, char))
         if options:
             name = entity_title(char) or eid
-            return [Choice("ability", f"Pick a new heroic ability for {name}", options=options)]
+            return [
+                Choice(
+                    "ability",
+                    f"Pick a new heroic ability for {name}",
+                    options=options,
+                    heroes=(eid,),
+                )
+            ]
     return []
 
 

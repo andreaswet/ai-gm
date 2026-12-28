@@ -8,11 +8,12 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from test_web import ACTION, PNG, csrf
 
 from aigm import registry
-from aigm.session import CampaignSession, fake_providers
+from aigm.session import CampaignSession, fake_providers, save_portrait
 from aigm.web.markup import narration_data
 from conftest import PASSWORD
 
@@ -44,8 +45,8 @@ def _under(path: str, rows: dict[str, str]) -> dict[str, str]:
 
 
 KEYS = {
-    "": "campaign notice making game turn opening ended successors in_fight turn_of acting time "
-    "place inside present heroes turns waiting panel board loot jobs rumors bonds bond_levels "
+    "": "campaign notice making game turn opening ended successors in_fight turn_of acting yours "
+    "time place inside present heroes turns waiting panel board loot jobs rumors bonds bond_levels "
     "details asks_for_detail has_map",
     "game": "id name",
     "successors": "id name",
@@ -79,7 +80,7 @@ KEYS = {
     **_under("turns", TURN),
     "waiting": "turn defence choices",
     **_under("waiting.turn", TURN),
-    "waiting.choices": "id label hint options ask enabled reason same_as_going_on",
+    "waiting.choices": "id heroes label hint options ask enabled reason same_as_going_on",
     "waiting.choices.options": "value label",
     "panel": "heading order buttons log",
     "panel.order": "id name detail health acted",
@@ -271,6 +272,179 @@ def test_a_person_met_comes_with_what_the_player_knows(
     (smith,) = data["present"]
     assert (smith["name"], smith["description"]) == ("Ada", "A tall smith.")
     assert "thief" not in json.dumps(data)
+
+
+PARTY = "/api/v1/campaigns/party"
+
+
+class Table:
+    """A campaign with Ann, Bo and Cy, the signed-in owner, and other people's devices."""
+
+    def __init__(self, app: FastAPI, owner: TestClient) -> None:
+        self.app, self.owner = app, owner
+
+    def device(self, key: str) -> TestClient:
+        device = TestClient(self.app, base_url="https://testserver")
+        assert device.post("/api/v1/login", json={"key": key}).status_code == 200
+        return device
+
+    def invite(self, name: str, heroes: list[str] | None = None) -> tuple[TestClient, str]:
+        made = self.owner.post("/api/v1/players", json={"name": name}).json()
+        pid = made["player"]["id"]
+        if heroes is not None:
+            seated = self.owner.post(
+                f"/api/v1/players/{pid}/seat", json={"campaign": "party", "heroes": heroes}
+            )
+            assert seated.status_code == 200, seated.text
+        return self.device(made["key"]), pid
+
+
+@pytest.fixture
+def table(client: TestClient, tmp_path: Path) -> Table:
+    data = tmp_path / "campaigns"
+    for name, (first, *more) in (("party", ("Ann", "Bo", "Cy")), ("secret", ("Di",))):
+        CampaignSession.create(
+            data / f"{name}.sqlite3",
+            "simple_d6",
+            first,
+            3,
+            providers_factory=fake_providers,
+            more_names=more,
+        )
+    sign_in(client)
+    return Table(client.app, client)
+
+
+def test_a_player_sees_only_their_campaigns_and_acts_only_for_their_hero(table: Table) -> None:
+    ids = [hero["id"] for hero in state_of(table.owner, "party")["heroes"]]
+    ann, bo, cy = ids
+    device, pid = table.invite("Mia", [bo])
+    assert device.get("/api/v1/me").json() == {"owner": False, "id": pid, "name": "Mia"}
+    assert table.owner.get("/api/v1/me").json()["owner"] is True
+    rows = device.get("/api/v1/campaigns").json()["campaigns"]
+    assert [row["id"] for row in rows] == ["party"]
+    assert device.get("/api/v1/campaigns/secret").status_code == 404
+    assert device.get("/api/v1/campaigns/secret/story").status_code == 404
+    assert device.post("/api/v1/campaigns/secret/turn", json={"text": "Hi"}).status_code == 404
+
+    state = state_of(device, "party")
+    assert state["yours"] == [bo] and state["acting"] == bo
+    assert state_of(table.owner, "party")["yours"] == ids
+    for step, body in (
+        ("turn", {"text": "I jump", "hero": ann}),
+        ("turn", {"orders": [{"hero": bo, "text": "Wait"}, {"hero": cy, "text": "Jump"}]}),
+        ("press", {"button": "anything", "hero": ann}),
+    ):
+        refused = device.post(f"{PARTY}/{step}", json=body)
+        assert refused.status_code == 403 and "isn't yours" in refused.json()["detail"]
+    assert state_of(device, "party")["turn"] == 0
+    played = device.post(f"{PARTY}/turn", json={"text": ACTION})
+    assert played.status_code == 200 and played.json()["turns"][0]["actor"] == "Bo"
+    assert device.post(f"{PARTY}/undo", json={"turn": 1}).status_code == 403
+    assert table.owner.post(f"{PARTY}/undo", json={"turn": 1}).status_code == 200
+
+
+def test_words_about_another_players_hero_roll_nothing_for_them(table: Table) -> None:
+    """One message may hold several heroes' actions (issue 164), but only the sender's."""
+    ann, bo, _ = (hero["id"] for hero in state_of(table.owner, "party")["heroes"])
+    device, _ = table.invite("Mia", [ann])
+    also = [{"actor": bo, "kind": "test", "params": {"attribute": "body"}}]
+    text = json.dumps({"kind": "test", "params": {"attribute": "body"}, "also": also})
+    alone = device.post(f"{PARTY}/turn", json={"text": text}).json()
+    assert len(alone["turns"][0]["rolls"]) == 1
+    both = table.owner.post(f"{PARTY}/turn", json={"text": text, "hero": ann}).json()
+    assert len(both["turns"][-1]["rolls"]) == 2
+
+
+def test_a_hero_has_one_player_and_a_watcher_has_none(table: Table) -> None:
+    ann, bo, _ = (hero["id"] for hero in state_of(table.owner, "party")["heroes"])
+    mia, _ = table.invite("Mia", [ann, bo])
+    tom, _ = table.invite("Tom", [bo])
+    assert state_of(mia, "party")["yours"] == [ann]
+    assert state_of(tom, "party")["yours"] == [bo]
+    watcher, pid = table.invite("Kim", [])
+    state = state_of(watcher, "party")
+    assert state["yours"] == [] and state["panel"] is None
+    assert watcher.post(f"{PARTY}/turn", json={"text": "Boo"}).status_code == 403
+    table.owner.post(f"/api/v1/players/{pid}/seat", json={"campaign": "party", "heroes": None})
+    assert watcher.get(PARTY).status_code == 404
+    wrong = {"campaign": "party", "heroes": ["nobody"]}
+    assert table.owner.post(f"/api/v1/players/{pid}/seat", json=wrong).status_code == 400
+
+
+def test_a_new_key_or_removal_signs_out_every_device(table: Table) -> None:
+    device, pid = table.invite("Mia", [])
+    key = table.owner.post(f"/api/v1/players/{pid}/key", json={}).json()["key"]
+    assert device.get("/api/v1/me").status_code == 401
+    device = table.device(key)
+    table.owner.post(f"/api/v1/players/{pid}/remove", json={})
+    assert device.get("/api/v1/me").status_code == 401
+    gone = device.post("/api/v1/login", json={"key": key})
+    assert gone.status_code == 401 and "invitation" in gone.json()["detail"]
+
+
+def test_players_reach_no_page_and_manage_nobody(table: Table, tmp_path: Path) -> None:
+    ann = state_of(table.owner, "party")["heroes"][0]["id"]
+    device, pid = table.invite("Mia", [ann])
+    for page in ("/", "/admin", "/campaigns/party", "/campaigns/party/people"):
+        assert device.get(page, follow_redirects=False).status_code == 303
+    assert device.get("/api/v1/players").status_code == 403
+    assert device.post("/api/v1/players", json={"name": "Eve"}).status_code == 403
+    for step in ("key", "remove"):
+        assert device.post(f"/api/v1/players/{pid}/{step}", json={}).status_code == 403
+    seat = {"campaign": "secret", "heroes": []}
+    assert device.post(f"/api/v1/players/{pid}/seat", json=seat).status_code == 403
+    for name in ("party", "secret"):
+        save_portrait(tmp_path / "campaigns", name, ann, PNG)
+    assert device.get(state_of(device, "party")["heroes"][0]["portrait"]).content == PNG
+    other = device.get(f"/campaigns/secret/portrait/{ann}", follow_redirects=False)
+    assert other.status_code == 303
+    rows = table.owner.get("/api/v1/players").json()["players"]
+    assert rows == [{"id": pid, "name": "Mia", "seats": [{"campaign": "party", "heroes": [ann]}]}]
+    assert "key" not in rows[0]
+
+
+def test_a_players_key_does_not_help_guess_the_password(table: Table) -> None:
+    device, _ = table.invite("Mia", [])
+    key = table.owner.post("/api/v1/players", json={"name": "Tom"}).json()["key"]
+    codes = []
+    for _ in range(4):
+        codes.append(device.post("/api/v1/login", json={"password": "guess"}).status_code)
+        codes.append(device.post("/api/v1/login", json={"key": key}).status_code)
+    device.post("/api/v1/login", json={"key": "guess"})
+    assert codes == [401, 200] * 4
+    assert device.post("/api/v1/login", json={"password": PASSWORD}).status_code == 429
+
+
+def test_a_damaged_list_of_players_signs_them_out_and_is_never_overwritten(
+    table: Table, tmp_path: Path
+) -> None:
+    device, _ = table.invite("Mia", [])
+    path = tmp_path / "campaigns" / "players.json"
+    path.write_text("{")
+    assert device.get("/healthz").status_code == 200
+    assert device.get("/api/v1/me").status_code == 401
+    assert device.post("/api/v1/login", json={"key": "guess"}).status_code == 401
+    assert state_of(table.owner, "party")["turn"] == 0
+    for refused in (
+        table.owner.get("/api/v1/players"),
+        table.owner.post("/api/v1/players", json={"name": "Tom"}),
+    ):
+        assert refused.status_code == 500 and "players.json" in refused.json()["detail"]
+    token = csrf(table.owner.get("/campaigns/party/delete").text)
+    form = {"name": "party", "confirmation": "party", "csrf": token}
+    assert table.owner.post("/campaigns/delete", data=form).status_code == 200
+    assert path.read_text() == "{"
+
+
+def test_a_deleted_campaigns_seats_are_not_inherited(table: Table, tmp_path: Path) -> None:
+    device, _ = table.invite("Mia", [])
+    token = csrf(table.owner.get("/campaigns/party/delete").text)
+    form = {"name": "party", "confirmation": "party", "csrf": token}
+    assert table.owner.post("/campaigns/delete", data=form).status_code == 200
+    path = tmp_path / "campaigns" / "party.sqlite3"
+    CampaignSession.create(path, "simple_d6", "Fay", 3, providers_factory=fake_providers)
+    assert device.get(PARTY).status_code == 404
 
 
 def test_missing_and_badly_named_campaigns(client: TestClient, first: str) -> None:

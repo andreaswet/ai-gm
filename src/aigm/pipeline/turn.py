@@ -21,7 +21,7 @@ import hashlib
 import json
 import logging
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from functools import cached_property
 from string import Template
@@ -361,6 +361,7 @@ from aigm.ruleset import (
     Resolution,
     Ruleset,
     Sessions,
+    SharedCosts,
     StateDelta,
     StoryOnly,
     UnknownTargetError,
@@ -638,6 +639,8 @@ class Waiting:
     lead: tuple[Action, Resolution, GameState | None] | None = None
     """While another character in a grouped message settles their own roll (issue #167): the
     lead's action, settled result and the state it saw. ``action`` is then that character's."""
+    heroes: Collection[str] | None = None
+    """The player characters the sender may act for; ``None`` for all (D-410)."""
     done: tuple[tuple[Action, Resolution], ...] = ()
     """The other characters whose rolls are settled already, in written order (issue #167)."""
 
@@ -678,6 +681,8 @@ class TurnPipeline:
     """The setting's hidden GM notes by place ID (D-127)."""
     place_foes: Mapping[str, Sequence[Entity]] = field(default_factory=dict)
     """The setting's foes waiting at each place, made for this party (D-180)."""
+    heroes: Collection[str] | None = None
+    """The player characters the sender may act for; ``None`` for all of them (D-410)."""
     background: str | None = None
     """The setting's hidden campaign background (D-127)."""
     lore: Sequence[LoreEntry] = ()
@@ -948,6 +953,7 @@ class TurnPipeline:
                     resolution = self.ruleset.resolve_compelled(order, state_json, dice)
                 if resolution is None and action is not None:
                     prepared = self._prepare_action(action, acting_state, calls)
+                    self._check_asked(prepared, state_json)
                     resolution = self.ruleset.resolve(prepared, state_json, dice)
                     if (
                         isinstance(data, dict)
@@ -1039,7 +1045,8 @@ class TurnPipeline:
         )
         if pressed is None and (not (foes or state.fight) or orders):
             taken = {first_actor} if first_actor else set()
-            more = [] if foes or state.fight else _parse_also(data, pcs, taken, turn)
+            theirs = [pc for pc in pcs if self.heroes is None or pc in self.heroes]
+            more = [] if foes or state.fight else _parse_also(data, theirs, taken, turn)
             more += orders
             if action is not None and resolution is not None and more:
                 # The lead's roll may offer choices (a push): settle it first, then the others.
@@ -1198,6 +1205,15 @@ class TurnPipeline:
             done.append((act, res))
         return done
 
+    def _check_asked(self, action: Action, state: JSON) -> None:
+        """Refuse an action that spends what is another player's hero's (D-410)."""
+        if self.heroes is None or not isinstance(self.ruleset, SharedCosts):
+            return
+        for pc in self.ruleset.asks(action, state):
+            if pc != action.actor and pc in state["party"] and pc not in self.heroes:
+                name = entity_title(state["entities"][pc]) or pc
+                raise IntentError(f"{name} would pay for that, and is someone else's hero")
+
     def _resolve_also(
         self,
         actions: list[Action],
@@ -1236,6 +1252,7 @@ class TurnPipeline:
                 if action.actor not in scratch.entities:
                     raise IntentError(f"unknown actor {action.actor!r}")
                 before = scratch.to_json()
+                self._check_asked(action, before)
                 if isinstance(ruleset, RelatedActions):
                     result = ruleset.resolve_followup(action, before, dice, earlier)
                 else:
@@ -2543,6 +2560,7 @@ class TurnPipeline:
             rolls=list(dice.log),
             llm_calls=calls,
             extracted=extracted,
+            heroes=None if self.heroes is None else tuple(self.heroes),
         )
         usage = _total_usage(calls)
         self.memory.save_turn(
@@ -2866,6 +2884,7 @@ def replay(
         providers = replace(providers, prep=FakeProvider(scripted[PREP]))
     pipeline = TurnPipeline(ruleset, providers, memory, prompts, player_id, retrieve_k)
     pipeline.names = names or {}
+    pipeline.heroes = event.heroes
     actor = event.action.actor if event.action else None
     if event.resolution is not None:
         details = event.resolution.details

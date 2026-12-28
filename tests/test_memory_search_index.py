@@ -85,6 +85,7 @@ def test_a_version_8_file_gets_its_search_index_rebuilt(tmp_path: Path) -> None:
             "INSERT INTO memory_search (rowid, kind, source_id, body) VALUES "
             "(7, 'event', 1, 'The goblin flees.'), (8, 'entity', 'scout', 'Scout  Chases goblins.')"
         )
+        connection.execute("ALTER TABLE events DROP COLUMN heroes")
         connection.execute("PRAGMA user_version = 8")
 
     with MemoryStore(path) as store:

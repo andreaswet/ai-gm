@@ -263,7 +263,10 @@ def _push_choices(rules: D20, state: JSON, progress: JSON, roll: JSON) -> list[C
                 f"{fearless.wp} WP: resist the fear without the roll.",
             )
         )
-    return [replace(choice, hint=f"{roll['name']}: {choice.hint}") for choice in choices]
+    return [
+        replace(choice, hint=f"{roll['name']}: {choice.hint}", heroes=(roll["id"],))
+        for choice in choices
+    ]
 
 
 def _fearless(rules: D20, char: JSON) -> abilities.Ability | None:

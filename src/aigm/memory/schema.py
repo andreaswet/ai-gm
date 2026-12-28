@@ -1,15 +1,15 @@
 """The SQLite schema for campaign memory.
 
 There is one current schema. A file made under another schema version is
-refused (D-034), except version 8, whose search index is rebuilt (issue #12).
+refused (D-034), except versions 8 and 9, which are upgraded in place (issue #12, D-410).
 Bump :data:`SCHEMA_VERSION` whenever the schema changes.
 """
 
 import sqlite3
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 """Versions 1–6 were the upgrade steps used before D-034. 8 adds ``rules_pack``.
-9 keys search rows by rowid."""
+9 keys search rows by rowid. 10 adds ``events.heroes``."""
 
 
 class OldCampaignError(ValueError):
@@ -101,7 +101,7 @@ _SCHEMA = (
     """,
     # Replay data is JSON: the action, resolution, rolls, every model call's output
     # and the applied extractor deltas. narrator_input (JSON NarratorInput) is for
-    # display only and may be NULL.
+    # display only and may be NULL. heroes is NULL when the sender could act for everyone.
     """
     CREATE TABLE events (
         turn INTEGER PRIMARY KEY,
@@ -115,7 +115,8 @@ _SCHEMA = (
         rolls TEXT NOT NULL,
         llm_calls TEXT NOT NULL,
         extracted TEXT NOT NULL,
-        narrator_input TEXT
+        narrator_input TEXT,
+        heroes TEXT
     )
     """,
     """
@@ -141,8 +142,9 @@ _SCHEMA = (
 )
 
 
-_UPGRADABLE_VERSION = 8
-"""Version 8 found search rows by a full index scan; its index is rebuilt (issue #12)."""
+_UPGRADABLE_VERSIONS = (8, 9)
+"""Version 8 found search rows by a full index scan; its index is rebuilt (issue #12).
+Version 9 didn't store which heroes a turn's sender could act for (D-410)."""
 
 
 def _upgrade_search(connection: sqlite3.Connection) -> None:
@@ -159,20 +161,22 @@ def check_version(connection: sqlite3.Connection) -> None:
     version = connection.execute("PRAGMA user_version").fetchone()[0]
     if version > SCHEMA_VERSION:
         raise NewerCampaignError
-    if version not in (0, _UPGRADABLE_VERSION, SCHEMA_VERSION):
+    if version not in (0, *_UPGRADABLE_VERSIONS, SCHEMA_VERSION):
         raise OldCampaignError
 
 
 def create_schema(connection: sqlite3.Connection) -> None:
-    """Create the schema in a new file or upgrade a version 8 file; a current file is left alone."""
+    """Create the schema in a new file or upgrade an older one; a current file is left alone."""
     with connection:
         connection.execute("BEGIN IMMEDIATE")
         check_version(connection)
         version = connection.execute("PRAGMA user_version").fetchone()[0]
         if version == SCHEMA_VERSION:
             return
-        if version == _UPGRADABLE_VERSION:
-            _upgrade_search(connection)
+        if version in _UPGRADABLE_VERSIONS:
+            if version == 8:
+                _upgrade_search(connection)
+            connection.execute("ALTER TABLE events ADD COLUMN heroes TEXT")
         else:
             for statement in _SCHEMA:
                 connection.execute(statement)

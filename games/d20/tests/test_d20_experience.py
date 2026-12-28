@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,9 @@ from aigm_d20.pack import load_rules_pack
 from aigm.core import GameState
 from aigm.core.delta import apply_delta
 from aigm.dice import Dice, Roll
+from aigm.llm import Completion, FakeProvider, Usage
+from aigm.memory import MemoryStore
+from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, TurnResult
 from aigm.ruleset import JSON, Action, IntentError, Pick, Resolution
 
 SAMPLE = Path(__file__).resolve().parents[3] / "playtests" / "rules" / "sample"
@@ -207,6 +211,59 @@ def test_overcoming_the_weakness_gives_two_marks_and_a_new_one_after_a_full_sess
     assert offered[0].id == "weakness"
     result = RULES.choose(action, result, Pick("weakness", text="Talks too much"), after, Dice(4))
     assert _apply(after, result)["entities"]["pc"]["weakness"] == "Talks too much"
+
+
+def test_skipping_a_pick_at_the_sessions_end_leaves_the_others_theirs() -> None:
+    """One hero's player goes on without choosing; nobody else loses a mark, a new weakness
+    or an ability, and the session still ends (D-410)."""
+    state = _state()
+    chars = state["entities"]
+    chars["bo"] = {"kind": "character", **RULES.new_character({"name": "Bo"})}
+    state["party"] = ["pc", "bo"]
+    state["scene"]["present"].append("bo")
+    for hero in ("pc", "bo"):
+        chars[hero].update(weakness_gone=1, session={"n": 3, "since": 0})
+        chars[hero]["skills"] = dict.fromkeys(chars[hero]["skills"], 14)
+    action, dice = Action("end_session", "pc"), Dice(1)
+    result = _end(state, dice, grand_deed=["pc", "bo"])
+    asked = []
+    while offered := RULES.choices(action, result, state):
+        asked.append((offered[0].id, offered[0].heroes))
+        if offered[0].id == "mark" and offered[0].heroes == ("bo",):
+            result = RULES.choose(action, result, Pick("mark", "Swimming"), state, dice)
+        else:
+            settled = RULES.decline_choice(action, result, state, dice)
+            assert settled is not None
+            result = settled
+    order = list(dict.fromkeys(asked))
+    assert order == [(c, (h,)) for c in ("mark", "weakness", "ability") for h in ("pc", "bo")]
+    assert {r["name"] for r in result.details["session_end"]["rolls"]} >= {"Bo"}
+    after = _apply(state, result)["entities"]
+    assert [after[hero]["session"]["n"] for hero in ("pc", "bo")] == [4, 4]
+
+
+@pytest.mark.parametrize(
+    ("kind", "params"),
+    [
+        ("train", {"teacher": "pc", "skill": "Swimming", "free": True}),
+        ("end_session", {"obstacle": [], "gave_in": [], "overcame": [], "reason": "x"}),
+    ],
+)
+def test_a_companions_turn_ends_and_costs_the_heroes_no_picks(kind: str, params: JSON) -> None:
+    """Nobody is asked to choose on a companion's action, so it must not wait or loop, and it
+    can't close the session over the heroes' marks (D-410)."""
+    state = GameState.from_json({**_state(), "party": ["pc"]})
+    state.entities["pc"].attrs["skills"]["Swimming"] = 16
+    before = state.entities["pc"].attrs["session"] = {"n": 3, "since": 0}
+    usage = Usage(0, 0, 0.0)
+    intent = json.dumps({"kind": kind, "actor": "ash", "params": params})
+    providers = Providers(*(FakeProvider([Completion(t, usage)]) for t in (intent, "Story.", "{}")))
+    with MemoryStore(":memory:") as memory:
+        pipeline = TurnPipeline(RULES, providers, memory, TurnPrompts.load(), "pc")
+        result = pipeline.start("Ash does it.", state, 3)
+    assert isinstance(result, TurnResult)
+    assert (result.event.action is None) == (kind == "end_session")
+    assert result.state.entities["pc"].attrs["session"]["n"] == before["n"]
 
 
 def test_a_memento_heals_one_more_condition_once_a_session() -> None:

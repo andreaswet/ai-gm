@@ -2790,6 +2790,8 @@ class D20:
             return _setback(fear.continue_fear(self, resolution, state, dice), state)
         if action.kind == "npc_cast" and answers.ANSWER in resolution.details:
             return _setback(answers.choose(self, action, resolution, None, state, dice), state)
+        if action.kind in ("end_session", "train"):
+            return experience.decline(self, action, resolution, state, dice)
         return None
 
     def resolve_compelled(self, action: Action, state: JSON, dice: Dice) -> Resolution | None:
@@ -2997,7 +2999,13 @@ class D20:
         """
         action = self._potion_cast(action, state)  # a spell potion is a cast
         pending = self._attacks(action, resolution, state, dice, ask=True, phase=phase)[1]
-        if pending is not None and pending["kind"] == "card":  # a surprise attack (D-047)
+        if pending is None:
+            return []
+        offered = self._defence_offer(pending, action, state)
+        return [replace(c, heroes=c.heroes or (pending["target"],)) for c in offered]
+
+    def _defence_offer(self, pending: JSON, action: Action, state: JSON) -> list[Choice]:
+        if pending["kind"] == "card":  # a surprise attack (D-047)
             return [
                 Choice(
                     "card",
@@ -3007,9 +3015,9 @@ class D20:
                     options=tuple((str(n), str(n)) for n in pending["free"]),
                 )
             ]
-        if pending is not None and pending["kind"] == "step":
+        if pending["kind"] == "step":
             return [self._step_choice(pending)]
-        if pending is None or pending["kind"] != "defence":
+        if pending["kind"] != "defence":
             return []
         char, attacker = pending["defender"], pending["attacker"]
         parries = equipment.parries(self, char)
@@ -3197,6 +3205,7 @@ class D20:
                     name,
                     f"{table[name].wp} WP: a guardian draws {attacker}'s blow onto themselves.",
                     options=tuple((p, entity_title(chars[p]) or p) for p in who),
+                    heroes=tuple(who),
                 )
             )
         return out
@@ -3346,7 +3355,11 @@ class D20:
                     action, party_surprise, card_picks, groups, ask, sum(e in pcs for e in ids)
                 )
                 if pending is not None:
-                    return Resolution(True, ""), {**pending, "name": changes.name(pending["pc"])}
+                    return Resolution(True, ""), {
+                        **pending,
+                        "name": changes.name(pending["pc"]),
+                        "target": pending["pc"],
+                    }
                 if not tried and before and taken:  # foes spring an ambush (D-118)
                     ambush = self._ambush(changes, [e for e in ids if e in party], taken, dice)
                 surprise = [changes.name(e) for e in (party_surprise if tried else action.surprise)]
@@ -4066,6 +4079,7 @@ class D20:
                     elif ask:
                         return Resolution(True, ""), {
                             "kind": "step",
+                            "target": target,
                             "move": "parry" if defence == "sacrifice" else defence,
                             "attacker": name,
                             "apart": fights.distance(fight, foe.id, target),
@@ -8702,6 +8716,26 @@ class D20:
         )
         buttons = tuple(replace(b, group=PANEL_GROUPS.get(b.id, "")) for b in buttons)
         return Panel(f"Round {fight['round']}", rows, buttons, tuple(fight.get("log", [])))
+
+    def asks(self, action: Action, state: JSON) -> tuple[str, ...]:
+        """Who gives up a turn to help, an initiative card in a swap, or WP to a spell or
+        to send in an animal companion (D-410)."""
+        params, asked = action.params, []
+        if action.kind == "attack" and (
+            sent := knacks.command_cost(self, state["entities"][action.actor], state)
+        ):
+            asked.append(sent[0])
+        if state.get("fight"):  # out of a fight, helping costs nothing
+            if action.kind not in ("break_free", "put_on", "take_off"):  # that help is free
+                asked.append(params.get("helper"))
+            if action.kind == "wait":
+                asked.append(params.get("with"))
+            if params.get("aim"):
+                asked.append(params.get("target"))
+        if params.get("direction") == "take":
+            targets = params.get("targets")
+            asked += [params.get("target"), *(targets if isinstance(targets, list) else ())]
+        return tuple(pc for pc in asked if isinstance(pc, str))
 
     def turn_of(self, state: JSON) -> str | None:
         """The player character whose card is next this round, in a fight (D-044)."""

@@ -82,7 +82,7 @@ from aigm.session import (
 from aigm.web.board import board_svg, board_tags, plain_svg
 
 from .api import PREFIX as API_PREFIX
-from .api import api_router, refuse, unreadable
+from .api import api_router, may_load_picture, no_players, reader_of, refuse, unreadable
 from .auth import COOKIE_NAME, SESSION_SECONDS, Auth
 from .backups import (
     NoRoomError,
@@ -105,6 +105,7 @@ from .devnotes import (
     watch_errors,
 )
 from .markup import narration_blocks
+from .players import Players, PlayersFileError
 from .storage import StorageLimits, StorageMonitor, storage_entries
 from .turns import lead_orders, press_button, settle_roll, undo_turn, write_turn
 
@@ -166,6 +167,7 @@ def create_app(
     auth = Auth(password)
     data_dir = data_directory()
     data_dir.mkdir(parents=True, exist_ok=True)
+    players = Players(data_dir)
     config = config_path()
     storage_monitor = StorageMonitor(data_dir, StorageLimits.load(config))
     upload_lock = Lock()  # One upload checks free space and writes at a time.
@@ -178,6 +180,7 @@ def create_app(
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_exception_handler(RequestValidationError, unreadable)
+    app.add_exception_handler(PlayersFileError, no_players)
     templates = Jinja2Templates(directory=ASSETS / "templates")
     templates.env.filters["narration_blocks"] = narration_blocks
     templates.env.filters["initial"] = initial
@@ -204,11 +207,14 @@ def create_app(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
         path = request.scope["path"]
+        reader = await run_in_threadpool(reader_of, request, players)
+        request.state.reader = reader
         if path.startswith(API_PREFIX + "/"):
-            response = refuse(request) or await call_next(request)
+            response = refuse(request, reader) or await call_next(request)
             response.headers["Cache-Control"] = "no-store"
             return response
-        if path not in PUBLIC_PATHS and not request.session.get("authenticated"):
+        owner = request.session.get("authenticated")
+        if not (path in PUBLIC_PATHS or owner or may_load_picture(request, reader)):
             return RedirectResponse(
                 request.url_for("login").path,
                 status_code=303,
@@ -612,6 +618,10 @@ def create_app(
             delete_copies(data_dir, name)
         except OSError:
             LOG.exception("Could not delete the copies of campaign %s", name)
+        try:
+            players.forget_campaign(name)
+        except (OSError, PlayersFileError):
+            LOG.exception("Could not free the seats of campaign %s", name)
         return RedirectResponse(request.url_for("campaigns").path, status_code=303)
 
     @contextmanager
@@ -1349,6 +1359,7 @@ def create_app(
     app.include_router(
         api_router(
             auth=auth,
+            players=players,
             data_dir=data_dir,
             saved_campaigns=saved_campaigns,
             campaign_path=existing_campaign_path,

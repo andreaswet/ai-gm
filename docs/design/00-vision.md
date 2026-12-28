@@ -3,7 +3,7 @@
 > Owned by the human and the planning project. Agents: read, don't edit, except to fix typos. Propose changes in an issue labelled `design`.
 
 ## Pitch
-A text-first AI game master that runs a campaign for one player over hundreds or thousands of turns without losing track of who's who, what happened, or what the rules say.
+A virtual tabletop run by an AI game master, for one player or a group. It runs a campaign over hundreds or thousands of turns without losing track of who's who, what happened, or what the rules say.
 
 ## Pillars
 1. **Faithful rules.** Mechanics are resolved exactly as the chosen ruleset defines them. The AI never fudges a roll.
@@ -17,12 +17,15 @@ A text-first AI game master that runs a campaign for one player over hundreds or
 - Rolls and their results are always visible on request (`/rolls`).
 - Save, quit, resume later with full continuity.
 
-## Web play (milestone 2)
-Play from a phone browser against a password-protected, cloud-hosted server. See D-012.
+## Two versions (D-402)
+Planned: a browser version, phones included, and a desktop app. They will share the server, the campaigns and the 3D table, and each will have its own screens. Both will offer a 3D table and a plain layout. Players will throw their own dice; the AI never rolls for them.
+
+Today's pages (D-012) stay until the new screens replace them.
 
 ## Out of scope for MVP
-- Image generation, voice, multiplayer.
-- Combat maps / grid tactics.
+- Image generation and voice.
+
+Playing in a group and battles on a map were out of scope for the MVP and are now planned (D-402, D-400).
 
 ## Open questions (for the planning project)
 - First "real" ruleset after the reference `simple_d6`?

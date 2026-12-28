@@ -226,6 +226,8 @@ class TurnView:
     """Who acted this turn, for the story's turn heading (#565)."""
     entered: EntityView | None = None
     """The place this turn moved the party to, with its description then (D-177)."""
+    pressed: bool = False
+    """The turn came from a button, so ``player_input`` is its label, not the player's words."""
 
 
 @dataclass(frozen=True)
@@ -1577,7 +1579,8 @@ class CampaignSession:
             so_far = Event(held.turn, held.seed, held.text, rolls=waiting.rolls)
             label = throw.label or "Roll"
             asked = ThrowView(held.throw_id, throw.hero, label, throw.count, throw.sides)
-            return WaitingView(self._view(so_far), (), throw=asked)
+            so_far_view = replace(self._view(so_far), pressed=held.pressed is not None)
+            return WaitingView(so_far_view, (), throw=asked)
         resolution = waiting.resolution
         if waiting.phase == "before":  # only the foes who go first have rolled (#565)
             details = {**resolution.details, "pre_rolls": len(waiting.dice.log)}
@@ -2176,6 +2179,8 @@ class CampaignSession:
             slip=slip,
             cards=tuple(self.ruleset.roll_cards(resolution)) if resolution and event.rolls else (),
             item_changes=self._item_changes.get(event.turn, ()),
+            pressed=event.action is not None
+            and not any(call.role == "intent" for call in event.llm_calls),
         )
 
 

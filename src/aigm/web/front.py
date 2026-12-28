@@ -45,4 +45,6 @@ def mount_front(app: FastAPI) -> None:
     for game in available():
         if (folder := look_folder(game)) is not None:
             app.mount(f"{HOME}/look/{game}", StaticFiles(directory=folder))
+        else:  # it wears the platform's own look
+            app.get(f"{HOME}/look/{game}/look.css")(lambda: Response(media_type="text/css"))
     app.mount(f"{HOME}/assets", StaticFiles(directory=BUILT / "assets", check_dir=False))

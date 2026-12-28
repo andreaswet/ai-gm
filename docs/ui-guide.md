@@ -184,3 +184,20 @@ The `ui-ux` agent checks this list and gives a verdict:
 - [ ] Each choice explains itself in one line.
 - [ ] Phone and desktop, light and dark, all checked with screenshots.
 - [ ] Contrast, tap size, text size and keyboard checked.
+
+## 10. The new screens (D-402, D-419)
+
+The browser version and the desktop app at `/play` share their parts, in `front/`. Sections 1 to 8
+hold for them too. This is how the plain layout shows a campaign:
+
+- **One column tells, one column shows.** The story, what the player can do now and the text box
+  stand together. The party and the place stand beside them on a wide screen, and behind the row
+  of portraits on a narrow one.
+- **The text box never moves.** It is last, also when the story is folded, and it stays
+  while the player waits: when it can't send, it says why.
+- **One thing to do is marked.** A throw or a choice that a turn waits for takes the place of the
+  other buttons. A player whose turn it isn't sees who the game waits for.
+- **The other players' screens follow.** Their turns arrive without moving what you are reading.
+  A line says that there is something new below.
+- **Everything can be lost for a moment.** While the connection is gone the screen keeps what it
+  has and says so. A turn that didn't reach the server stays in the text box.

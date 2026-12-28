@@ -53,7 +53,8 @@ def test_a_games_look_holds_only_files_anyone_may_have(visitor: TestClient) -> N
     for game in available():
         folder = look_folder(game)
         if folder is None:
-            assert visitor.get(f"/play/look/{game}/look.css").status_code == 404
+            empty = visitor.get(f"/play/look/{game}/look.css")
+            assert (empty.status_code, empty.content) == (200, b"")
             continue
         names = {path.name for path in folder.iterdir()}
         assert "look.css" in names

@@ -211,10 +211,12 @@ def create_app(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
         async def answer(request: Request) -> Response:
+            method, path = request.method, request.scope["path"]
             try:
-                return await call_next(request)
+                with live.telling(method, path):
+                    return await call_next(request)
             finally:  # an answer can fail after its turn was saved
-                live.after(request.method, request.scope["path"])
+                live.after(method, path)
 
         path = request.scope["path"]
         reader = await run_in_threadpool(reader_of, request, players)

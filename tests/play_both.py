@@ -22,8 +22,12 @@ START = json.dumps(
 )
 
 
-def new_campaign(folder: Path, ruleset: str, pack: str, seed: int) -> CampaignSession:
+def new_campaign(
+    folder: Path, ruleset: str, pack: str, seed: int, setting: str | None = None
+) -> CampaignSession:
     shutil.copytree(RULES / pack, folder / "rules" / pack)
+    if setting is not None:
+        shutil.copytree(RULES.parent / "settings" / setting, folder / "settings" / setting)
     path = folder / "c.sqlite3"
     CampaignSession.create(
         path,
@@ -32,6 +36,7 @@ def new_campaign(folder: Path, ruleset: str, pack: str, seed: int) -> CampaignSe
         seed,
         providers_factory=fake_providers,
         rules_pack=pack,
+        setting_id=setting,
         data_dir=folder,
         more_names=("Bram",),
     )

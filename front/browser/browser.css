@@ -3,3 +3,37 @@
 .bar .who { margin-inline-start: auto; min-inline-size: 0; line-height: 1.25; text-align: end; overflow-wrap: anywhere; }
 .bar button { flex: none; }
 .plain { margin: var(--s2) 0 0; padding: 0; list-style: none; }
+
+#app { display: flex; flex-direction: column; block-size: 100dvh; overflow-y: auto; }
+#app > :not(.play) { flex: none; }
+.play { flex: 1 1 0; min-block-size: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+.telling { min-block-size: 0; display: flex; flex-direction: column; gap: var(--s2); padding: var(--s3) var(--s4); }
+.telling > header { display: flex; justify-content: space-between; align-items: start; gap: var(--s3); }
+.telling > header button { flex: none; }
+.telling > .story { flex: 1 1 0; min-block-size: 8rem; }
+.telling > .latest { margin-block-start: auto; }
+@media (min-width: 60rem) {
+  .play { grid-template-columns: minmax(0, 1fr) 22rem; }
+  .telling { inline-size: 100%; max-inline-size: 48rem; margin-inline: auto; }
+  .play > aside { overflow-y: auto; padding: var(--s4); border-inline-start: 1px solid color-mix(in srgb, var(--edge) 45%, transparent); }
+  .play > aside > * + * { margin-block-start: var(--s4); }
+}
+@media (max-width: 59.99rem) {
+  /* The story keeps half a phone: the place on one line, the party and the fold button on the next. */
+  .bar { min-block-size: 0; padding-block: 0; }
+  .bar button { border-color: transparent; background: transparent; }
+  .telling { gap: var(--s1); padding-block: var(--s1) var(--s2); }
+  .telling > header { flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); }
+  .telling > header > div { flex: 1 0 100%; display: flex; align-items: baseline; gap: var(--s2); min-inline-size: 0; }
+  .telling > header :is(h1, p) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .telling > header h1 { flex: 0 1 auto; font-size: 1.25rem; }
+  .telling > header p { flex: 1 1 0; }
+  .telling > header .strip-party { margin-inline-end: auto; }
+  .telling > .dock { flex: 0 1 auto; max-block-size: 38dvh; overflow-y: auto; }
+  .dock { gap: var(--s1); }
+  .dock > h2, .acting h2 { font-size: 1rem; line-height: 1.3; }
+  .dock .buttons { gap: var(--s1); }
+  .dock .buttons button { padding-block: .25rem; line-height: 1.3; }
+  .strip > button { flex: none; white-space: nowrap; }
+  .strip { flex-wrap: nowrap; padding-block: var(--s1); }
+}

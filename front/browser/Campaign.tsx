@@ -1,9 +1,14 @@
-import { useEffect, useRef, useState } from "preact/hooks";
-import type { State } from "../shared/api";
+import { useEffect, useState } from "preact/hooks";
+import type { Playing } from "../shared/api";
 import { Connection } from "../shared/Connection";
 import { Heading } from "../shared/Heading";
-import { follow } from "../shared/live";
 import { wear } from "../shared/look";
+import { Dock } from "../shared/play/Dock";
+import { type Game, useGame } from "../shared/play/game";
+import { Sheet } from "../shared/play/Sheet";
+import { Side, Strip } from "../shared/play/Side";
+import { Latest, Story } from "../shared/play/Story";
+import { TextBox } from "../shared/play/TextBox";
 
 interface Props {
   name: string;
@@ -13,70 +18,123 @@ interface Props {
   onConnected(): void;
 }
 
-/** An open campaign. The story, the party and the table come with #1336 and #1337. */
+const WIDE = matchMedia("(min-width: 60rem)");
+const FOLDED = "aigm-story-folded";
+
+function useWide(): boolean {
+  const [wide, setWide] = useState(WIDE.matches);
+  useEffect(() => {
+    const changed = () => setWide(WIDE.matches);
+    WIDE.addEventListener("change", changed);
+    return () => WIDE.removeEventListener("change", changed);
+  }, []);
+  return wide;
+}
+
+/** An open campaign. */
 export function Campaign({ name, owner, onGone, onConnected }: Props) {
-  const [state, setState] = useState<State | null>(null);
-  const [lost, setLost] = useState(false);
-  const line = useRef<ReturnType<typeof follow>>(undefined);
+  const game = useGame(name, onGone, onConnected);
+  const { state } = game;
+  const title = name.replaceAll("-", " ");
 
   useEffect(() => {
-    line.current = follow(name, {
-      state: setState,
-      connected: onConnected,
-      gone: onGone,
-      lost: setLost,
-    });
-    document.title = `${name.replaceAll("-", " ")} · AI Game Master`;
-    return () => {
-      line.current?.stop();
-      wear(null);
-    };
+    document.title = `${title} · AI Game Master`;
+    return () => wear(null);
   }, [name]);
-
-  const game = state && state.making === null ? state.game.id : null;
-  useEffect(() => wear(game), [game]);
+  const id = state && state.making === null ? state.game.id : null;
+  useEffect(() => wear(id), [id]);
 
   return (
     <>
-      <Connection lost={lost} onRetry={() => line.current?.retry()} />
-      <main class="page">
-        {state === null ? (
-          <p>Opening the campaign…</p>
-        ) : (
-          <>
-            <Heading>
-              {(state.making === null && state.place?.name) || name.replaceAll("-", " ")}
-            </Heading>
-            {state.making !== null ? (
+      <Connection lost={game.lost} onRetry={game.retry} />
+      {state === null || state.making !== null ? (
+        <main class="page">
+          {state === null ? (
+            <p>Opening the campaign…</p>
+          ) : (
+            <>
+              <Heading>{title}</Heading>
               <p>
                 {owner
                   ? "A hero is still being made."
                   : "The heroes are still being made. You can play when the owner has finished."}
               </p>
-            ) : (
-              <>
-                {state.time.text && <p class="muted">{state.time.text}</p>}
-                <section>
-                  <h2>The party</h2>
-                  <ul class="plain">
-                    {state.heroes.map((hero) => (
-                      <li key={hero.id}>{hero.name}</li>
-                    ))}
-                  </ul>
-                </section>
-                <p class="muted">The new play screen is still being built.</p>
-              </>
-            )}
-            {owner && (
-              <p>
-                <a class="action" href={`/campaigns/${encodeURIComponent(name)}`}>
-                  Open it in the current version
-                </a>
-              </p>
-            )}
-          </>
-        )}
-      </main>
+              {owner && <Current name={name}>Finish it in the current version</Current>}
+            </>
+          )}
+        </main>
+      ) : (
+        <Plain game={game} state={state} owner={owner} title={title} />
+      )}
     </>
+  );
+}
+
+function Current({ name, children }: { name: string; children: string }) {
+  return (
+    <a class="action" href={`/campaigns/${encodeURIComponent(name)}`}>
+      {children}
+    </a>
+  );
+}
+
+interface PlainProps {
+  game: Game;
+  state: Playing;
+  owner: boolean;
+  title: string;
+}
+
+/** The campaign without a 3D table: the story, what to do now, and who is here. */
+function Plain({ game, state, owner, title }: PlainProps) {
+  const wide = useWide();
+  const [folded, setFolded] = useState(localStorage.getItem(FOLDED) === "yes");
+  const [side, setSide] = useState(false);
+
+  // After the player's own step its button is gone. The result is read first, then what comes next.
+  useEffect(() => {
+    if (game.played === 0 || document.activeElement !== document.body) return;
+    const newest = state.waiting?.turn.turn ?? state.turn;
+    document.getElementById(`turn-${newest}`)?.focus({ preventScroll: true });
+  }, [game.played]);
+
+  function fold() {
+    localStorage.setItem(FOLDED, folded ? "no" : "yes");
+    setFolded(!folded);
+  }
+  const place = [state.place?.name && title, state.time.text].filter(Boolean).join(" · ");
+  return (
+    <main class="play">
+      <div class="telling">
+        <header>
+          <div>
+            <Heading>{state.place?.name || title}</Heading>
+            {place && <p class="muted">{place}</p>}
+          </div>
+          {!wide && <Strip heroes={state.heroes} onOpen={() => setSide(true)} />}
+          <button type="button" aria-expanded={!folded} onClick={fold}>
+            {folded ? "Show the story" : "Fold the story"}
+          </button>
+        </header>
+        {folded ? <Latest state={state} /> : <Story game={game} state={state} />}
+        <p class="hidden" role="status">
+          {game.news}
+        </p>
+        <Dock game={game} state={state} most={wide ? 6 : 4} owner={owner} />
+        <TextBox game={game} state={state} />
+        {owner && <Current name={state.campaign}>Open it in the current version</Current>}
+      </div>
+      {wide ? (
+        <aside aria-label="The party and the place">
+          <Side state={state} wide />
+        </aside>
+      ) : (
+        side && (
+          <Sheet title="The party and the place" onClose={() => setSide(false)}>
+            <Side state={state} wide={false} />
+          </Sheet>
+        )
+      )}
+    </main>
   );
 }

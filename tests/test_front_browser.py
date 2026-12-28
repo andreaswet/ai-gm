@@ -8,6 +8,7 @@ the pictures.
 from __future__ import annotations
 
 import os
+import re
 import socket
 import threading
 import time
@@ -27,6 +28,8 @@ if not (front.BUILT / "index.html").is_file():
     pytest.skip("the front end isn't built", allow_module_level=True)
 
 PASSWORD = "front-check-password"
+# What the stand-in model reads as a test of the hero's body.
+CLIMB = '{"kind":"test","params":{"attribute":"body"}}'
 SIZES = {"desktop": (1440, 900), "phone": (390, 844)}
 
 
@@ -139,10 +142,10 @@ def test_the_owner_signs_in_opens_a_campaign_and_signs_out(
     page.keyboard.press("Enter")
     sync_api.expect(heading(page, "Your campaigns")).to_be_focused()
     page.get_by_role("link", name="red reef").click()
-    shown(page.get_by_text("Wren"))
+    shown(page.get_by_role("region", name="The story"))
     shown(page.get_by_role("link", name="Open it in the current version"))
     page.reload()  # the address keeps the campaign, and the cookie the player
-    shown(page.get_by_text("Wren"))
+    shown(page.get_by_role("region", name="The story"))
     page.go_back()
     shown(heading(page, "Your campaigns"))
     page.get_by_role("button", name="Sign out").click()
@@ -165,7 +168,7 @@ def test_an_invitation_signs_in_by_itself_and_leaves_the_address(
     # Pasting the whole link works too, and one campaign opens at once.
     page.get_by_label("Your invitation").fill(f" {server.url}/play#key={key} ")
     page.get_by_role("button", name="Sign in").click()
-    shown(page.get_by_text("Wren"))
+    shown(page.get_by_role("region", name="The story"))
     assert page.get_by_role("link", name="current version").count() == 0
     players.remove(tamsin.id)  # noticed by the open connection
     page.evaluate("dispatchEvent(new Event('online'))")
@@ -179,7 +182,7 @@ def test_the_page_survives_a_restart_and_says_when_it_is_old(
 ) -> None:
     sign_in(page, server)
     page.get_by_role("link", name="red reef").click()
-    shown(page.get_by_text("Wren"))
+    shown(page.get_by_role("region", name="The story"))
     server.stop()
     shown(page.get_by_text("Connection lost."))
     monkeypatch.setenv("FLY_IMAGE_REF", "a-newer-server")
@@ -187,7 +190,7 @@ def test_the_page_survives_a_restart_and_says_when_it_is_old(
     shown(page.get_by_text("The game was updated."))
     sync_api.expect(page.get_by_text("Connection lost.")).to_have_count(0)
     page.get_by_role("button", name="Reload").click()
-    shown(page.get_by_text("Wren"))
+    shown(page.get_by_role("region", name="The story"))
     assert page.get_by_text("The game was updated.").count() == 0
 
 
@@ -232,9 +235,259 @@ def test_a_campaign_that_is_gone_leads_back_to_the_list(
 ) -> None:
     sign_in(page, server)
     page.get_by_role("link", name="red reef").click()
-    shown(page.get_by_text("Wren"))
+    shown(page.get_by_role("region", name="The story"))
     (data / "red-reef.sqlite3").unlink()
     page.evaluate("dispatchEvent(new Event('online'))")
     shown(page.get_by_text("That campaign is no longer open to you."))
     shown(heading(page, "Your campaigns"))
     assert page.get_by_role("link", name="red reef").count() == 0
+
+
+def test_a_turn_stops_for_a_throw_and_the_other_screen_follows(
+    page: sync_api.Page, server: Server
+) -> None:
+    sign_in(page, server)
+    page.get_by_role("link", name="red reef").click()
+    other = page.context.new_page()
+    other.goto(f"{server.url}/play#/c/red-reef")
+    shown(other.get_by_role("article", name="Turn 1"))
+
+    page.get_by_label("What do you do?").fill(CLIMB)
+    page.keyboard.press("Enter")
+    throw = page.get_by_role("button", name="Throw the dice")
+    shown(throw)
+    shown(other.get_by_role("button", name="Throw the dice"))
+    assert page.get_by_label("What do you do?").input_value() == ""
+    throw.click()
+    for screen in (page, other):
+        shown(screen.get_by_role("article", name="Turn 2"))
+        sync_api.expect(screen.get_by_role("button", name="Throw the dice")).to_have_count(0)
+    shown(page.get_by_role("article", name="Turn 2").get_by_text(CLIMB))
+
+    page.get_by_role("button", name="Fold the story").click()
+    sync_api.expect(page.get_by_role("region", name="The story")).to_have_count(0)
+    page.reload()  # the device remembers it
+    page.get_by_role("button", name="Show the story").click()
+    shown(page.get_by_role("article", name="Turn 1"))
+    wide = page.evaluate("document.documentElement.scrollWidth - innerWidth")
+    assert wide <= 0
+
+
+def test_the_result_is_read_before_the_next_step(page: sync_api.Page, server: Server) -> None:
+    words = _in_the_campaign(page, server)
+    waiting: list[dict[str, object]] = []
+
+    def keep(route: sync_api.Route) -> None:
+        answer = route.fetch()
+        waiting.append(answer.json())
+        route.fulfill(response=answer)
+
+    page.route("**/turn", keep)
+    page.route("**/throw", lambda route: route.fulfill(json=waiting[0]))  # one more to throw
+    words.fill(CLIMB)
+    page.keyboard.press("Enter")
+    page.get_by_role("button", name="Throw the dice").click()
+    sync_api.expect(page.locator("#turn-2")).to_be_focused()
+    shown(page.get_by_role("button", name="Throw the dice"))
+
+
+def _in_the_campaign(page: sync_api.Page, server: Server) -> sync_api.Locator:
+    sign_in(page, server)
+    page.get_by_role("link", name="red reef").click()
+    shown(page.get_by_role("article", name="Turn 1"))
+    return page.get_by_label("What do you do?")
+
+
+def test_a_turn_whose_answer_was_lost_is_not_played_twice(
+    page: sync_api.Page, server: Server
+) -> None:
+    words = _in_the_campaign(page, server)
+
+    def lose(route: sync_api.Route) -> None:
+        route.fetch()  # the server plays it
+        route.fulfill(status=502, body="Bad gateway")
+
+    page.route("**/turn", lose)
+    words.fill("I look around.")
+    page.keyboard.press("Enter")
+    shown(page.get_by_role("article", name="Turn 2"))
+    sync_api.expect(words).to_have_value("")
+    sync_api.expect(page.get_by_role("button", name="Send again")).to_have_count(0)
+
+
+@pytest.mark.parametrize("found", [True, False])
+def test_a_lost_answer_is_looked_for_in_the_story(
+    page: sync_api.Page, server: Server, found: bool
+) -> None:
+    """Others have played on, so the newest turns no longer hold this one."""
+    words = _in_the_campaign(page, server)
+
+    def lose(route: sync_api.Route) -> None:
+        route.fetch()
+        route.fulfill(status=502, body="Bad gateway")
+
+    def later(route: sync_api.Route) -> None:
+        answer = route.fetch()
+        state = answer.json()
+        last = state["turns"][-1]
+        state["turns"] = [last | {"turn": n, "words": "I wait."} for n in (3, 4, 5)]
+        state["turn"] = 5
+        route.fulfill(response=answer, json=state)
+
+    page.route("**/turn", lose)
+    page.route(re.compile(r"/campaigns/red-reef(\?.*)?$"), later)
+    if not found:
+        page.route("**/story?*", lambda route: route.abort())
+    words.fill("I look around.")
+    page.keyboard.press("Enter")
+    if found:
+        sync_api.expect(words).to_have_value("")
+    else:
+        shown(page.get_by_text("Look in the story to see if your turn got through."))
+    sync_api.expect(page.get_by_role("button", name="Send again")).to_have_count(0)
+    page.unroute_all(behavior="wait")  # a state on its way must not outlive the server
+
+
+@pytest.mark.parametrize(("actor", "owner"), [("Bo", False), (None, False), ("Bo", True)])
+def test_another_heros_same_words_are_not_this_turn(
+    page: sync_api.Page, server: Server, actor: str | None, owner: bool
+) -> None:
+    words = _in_the_campaign(page, server)
+
+    def theirs(route: sync_api.Route) -> None:
+        answer = route.fetch()
+        state = answer.json()
+        state["heroes"].append(state["heroes"][0] | {"id": "friend", "name": "Bo"})
+        state["yours"] = [hero["id"] for hero in state["heroes"]][: 2 if owner else 1]
+        state["turns"].append(state["turns"][-1] | {"turn": 2, "actor": actor, "words": "I look."})
+        state["turn"] = 2
+        route.fulfill(response=answer, json=state)
+
+    page.route("**/turn", lambda route: route.abort())
+    page.route(re.compile(r"/campaigns/red-reef(\?.*)?$"), theirs)
+    words.fill("I look.")
+    page.keyboard.press("Enter")
+    if actor and not owner:
+        shown(page.get_by_role("button", name="Send again"))
+    else:  # it can't tell whose turn it was
+        shown(page.get_by_text("Look in the story to see if your turn got through."))
+    sync_api.expect(words).to_have_value("I look.")
+    page.unroute_all(behavior="wait")
+
+
+@pytest.mark.parametrize("read", [0, 150])
+def test_another_players_turn_does_not_move_a_long_text(
+    page: sync_api.Page, server: Server, read: int
+) -> None:
+    long = {"runs": [{"text": "The sea is wide. " * 40, "bold": False, "italic": False}]}
+    more = False
+
+    def tell(route: sync_api.Route) -> None:
+        answer = route.fetch()
+        state = answer.json()
+        last = state["turns"][-1]
+        last["narration"] = [{"speaker": None, "manner": None} | long] * 6
+        if more:
+            state["turns"].append(last | {"turn": 2, "actor": "Bo"})
+            state["turn"] = 2
+        route.fulfill(response=answer, json=state)
+
+    page.route(re.compile(r"/campaigns/red-reef(\?.*)?$"), tell)
+    _in_the_campaign(page, server)
+    log = page.get_by_role("region", name="The story")
+    page.wait_for_timeout(100)
+    log.evaluate("(e, by) => { e.scrollTop += by }", read)
+    page.wait_for_timeout(100)
+    at = log.evaluate("(e) => e.scrollTop")
+    more = True
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    shown(page.get_by_role("button", name="New turn below"))
+    page.wait_for_timeout(100)
+    assert abs(log.evaluate("(e) => e.scrollTop") - at) < 3
+    shown(page.get_by_role("button", name="New turn below"))
+    page.unroute_all(behavior="wait")
+
+
+def test_what_is_written_during_a_turn_stays(page: sync_api.Page, server: Server) -> None:
+    words = _in_the_campaign(page, server)
+    held: list[sync_api.Route] = []
+    page.route("**/turn", held.append)
+    words.fill("I look around.")
+    page.keyboard.press("Enter")
+    shown(page.get_by_text("The game master is writing…"))
+    words.fill("Then I go north.")
+    held[0].continue_()
+    shown(page.get_by_role("article", name="Turn 2"))
+    sync_api.expect(words).to_have_value("Then I go north.")
+
+
+def test_a_connection_lost_during_a_turn_is_tried_again_calmly(
+    page: sync_api.Page, server: Server
+) -> None:
+    sign_in(page, server)
+    tries: list[sync_api.Route] = []
+
+    def refuse(route: sync_api.Route) -> None:
+        tries.append(route)
+        route.abort()
+
+    told = {"content_type": "text/event-stream", "body": "event: telling\ndata: 1\n\n"}
+    page.route("**/live", lambda route: route.fulfill(**told))
+    page.route("**/api/v1/campaigns/red-reef", refuse)
+    page.get_by_role("link", name="red reef").click()
+    shown(page.get_by_text("Connection lost"))
+    page.wait_for_timeout(2_000)
+    assert len(tries) < 6
+
+
+def test_a_free_attack_tells_its_damage(page: sync_api.Page, server: Server) -> None:
+    """A second blow is only in the cards, and its card has no health."""
+    words = _in_the_campaign(page, server)
+    rest = {"good": True, "subtitle": "", "versus": None, "notes": []}
+    second = rest | {
+        "title": "Wren → Imp",
+        "outcome": "Hit",
+        "parts": [{"label": "Damage", "total": "7", "lines": []}],
+        "health": [],
+    }
+
+    def strike(route: sync_api.Route) -> None:
+        answer = route.fetch()
+        state = answer.json()
+        state["turns"][-1]["cards"] = [second]
+        route.fulfill(response=answer, json=state)
+
+    page.route("**/turn", strike)
+    words.fill("I strike.")
+    page.keyboard.press("Enter")
+    shown(page.locator("#turn-2 .result").get_by_text("Wren → Imp: Hit, 7 damage"))
+
+
+def test_a_choice_can_point_at_another_players_hero(page: sync_api.Page, server: Server) -> None:
+    """A blow passed on goes to a friend: only the heroes who choose are their players' own."""
+    sent: list[dict] = []
+
+    def ask(route: sync_api.Route) -> None:
+        answer = route.fetch()
+        state = answer.json()
+        mine = state["heroes"][0]
+        friend = mine | {"id": "friend", "name": "Bo"}
+        choice = {"id": "pass", "label": "Pass it on", "hint": "", "ask": "", "enabled": True}
+        choice |= {"options": [{"value": "friend", "label": "Bo"}], "heroes": [mine["id"]]}
+        choice |= {"reason": "", "same_as_going_on": False}
+        state |= {"heroes": [mine, friend], "yours": [mine["id"]], "panel": None}
+        state["waiting"] = {"throw": None, "choices": [choice], "turn": state["turns"][-1]}
+        route.fulfill(response=answer, json=state)
+
+    def settle(route: sync_api.Route) -> None:
+        sent.append(route.request.post_data_json)
+        route.abort()
+
+    _in_the_campaign(page, server)
+    page.route(re.compile(r"/campaigns/red-reef(\?.*)?$"), ask)
+    page.route("**/choose", settle)
+    page.reload()
+    page.get_by_role("button", name="Pass it on").click()
+    page.wait_for_timeout(300)
+    assert sent[0]["option"] == "friend"
+    page.unroute_all(behavior="wait")

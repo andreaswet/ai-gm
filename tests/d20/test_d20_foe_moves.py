@@ -3,9 +3,14 @@ to rally or save (issue #409)."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
+from aigm.core import GameState
 from aigm.dice import Dice, Roll
+from aigm.llm import Completion, FakeProvider, Usage
+from aigm.memory import MemoryStore
+from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.ruleset import Action, Resolution
 from aigm.rulesets.d20 import _Changes, maneuvers, with_rules_pack
 from aigm.rulesets.d20 import fight as fights
@@ -79,6 +84,24 @@ def test_a_foe_with_two_targets_is_offered_special_moves() -> None:
     assert {"topple:p", "disarm:p", "grapple:p", "help:jay"} <= set(offered)
     assert "`disarm:ID` (take their weapon)" in turn.guide
     assert maneuvers.guide(turn.targets[:2]) == ""  # only plain attacks to choose from
+
+
+def test_the_ai_reads_what_the_offered_moves_mean() -> None:
+    state = _state()
+    turn = RS.foe_target(RS.press("p", "hold", None, state), Resolution(True, ""), state, Dice(1))
+    assert turn is not None and turn.guide
+    plain = replace(turn, targets=turn.targets[:2], guide="")
+    picks = [Completion('{"target": "p"}', Usage(0, 0, 0.0))] * 2
+    gm = FakeProvider(picks)
+    with MemoryStore(":memory:") as memory:
+        providers = Providers(gm, FakeProvider(), FakeProvider())
+        pipeline = TurnPipeline(RS, providers, memory, TurnPrompts.load(), "p")
+        for each in (turn, plain):
+            pipeline._pick_target(each, GameState.from_json(state), [])  # noqa: SLF001
+    with_moves, without = (call.messages[-1]["content"] for call in gm.calls)
+    last = turn.targets[-1]
+    assert f"{last[0]}: {last[1]}\n\n{turn.guide}" in with_moves
+    assert "topple" not in without
 
 
 def test_a_foe_topples_a_player_character_with_an_opposed_roll() -> None:

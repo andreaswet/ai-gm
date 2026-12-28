@@ -7,6 +7,7 @@ from pathlib import Path
 from test_people_sheets import RULES, SHEET_ONE, Script, game
 
 from aigm import registry
+from aigm.core.state import Entity
 from aigm.dice import Dice
 from aigm.pipeline.own import own_systems
 from aigm.pipeline.people import (
@@ -15,6 +16,7 @@ from aigm.pipeline.people import (
 from aigm.ruleset import PeopleSeeds
 from aigm.rulesets.d20.placed import PACK_FIELDS, local_kin
 from aigm.session.campaign import _bond_side
+from aigm.session.settings import load_setting_pack
 
 
 def test_the_same_seed_gives_the_same_type_kin_and_profession(tmp_path: Path) -> None:
@@ -42,6 +44,18 @@ def test_the_d20_ruleset_seeds_people_from_its_pack() -> None:
     assert kin == {"river-folk", "hill-folk"}
 
 
+def test_the_kin_weights_around_a_place_reach_the_roll_in_a_turn(tmp_path: Path) -> None:
+    for kin in ("marsh-folk", "hill-folk", "river-folk"):
+        session = game(tmp_path / kin, Script([SHEET_ONE, SHEET_ONE]), "d20", "sample")
+        weights = {k: 0 for k in ("marsh-folk", "hill-folk", "river-folk")} | {kin: 1}
+        vale = {"name": "The Vale", "scale": "region", "kin": weights}
+        session._state.add(Entity("vale", "place", vale))
+        forge = {"name": "The Forge", "scale": "location", "inside": "vale"}
+        session._state.add(Entity("forge", "place", forge))
+        session.play_turn("I walk into the forge")
+        assert session._state.entities["brannoc"].attrs[SHEET]["kin"] == kin
+
+
 def test_the_nearest_place_with_kin_weights_counts() -> None:
     near, far = {"kin": {"river-folk": 9}}, {"kin": {"hill-folk": 1}}
     assert local_kin([{}, near, far]) == {"river-folk": 9}
@@ -50,7 +64,15 @@ def test_the_nearest_place_with_kin_weights_counts() -> None:
     assert local_kin([{"kin": "many"}]) == {}
 
 
-def test_a_setting_pack_may_weight_the_kin_of_a_place() -> None:
+def test_a_setting_pack_may_weight_the_kin_of_a_place(tmp_path: Path) -> None:
+    folder = tmp_path / "vale"
+    folder.mkdir()
+    (folder / "setting.toml").write_text(
+        'name = "Vale"\n[[places]]\nid = "vale"\nname = "The Vale"\nscale = "region"\n'
+        'description = "Green and wet."\nkin = { river-folk = 9, marsh-folk = 0 }\n'
+    )
+    (place,) = load_setting_pack(folder).places
+    assert place.attrs["kin"] == {"river-folk": 9, "marsh-folk": 0}
     check = PACK_FIELDS["place"]["kin"]
     weights = {"river-folk": 9, "marsh-folk": 0}
     assert check(weights) == (weights, [])

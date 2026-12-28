@@ -121,8 +121,9 @@ def test_ground_stays_wet_after_rain_and_then_dries(tmp_path):
 def test_squalls_come_with_rain_and_move_without_jumps(tmp_path):
     wet = climate(tmp_path)
     step = 1 / 24 / 60  # a minute
-    seen = [sky_at(wet, "cove", 3, i * step, JULY) for i in range(6 * 24 * 60)]
-    assert seen[500] == sky_at(wet, "cove", 3, 500 * step, JULY)
+    # Past day 10, where drawing starts anew.
+    seen = [sky_at(wet, "cove", 3, 6 + i * step, JULY) for i in range(6 * 24 * 60)]
+    assert seen[500] == sky_at(wet, "cove", 3, 6 + 500 * step, JULY)
     assert all(squalls for weather, squalls in seen if weather.kind == "storm")
     assert any(not squalls for _, squalls in seen)
     for (_, before), (_, after) in zip(seen, seen[1:], strict=False):
@@ -153,6 +154,24 @@ def test_a_squall_passes_over_the_region_downwind(tmp_path):
     assert all(math.hypot(q.east, q.north) < 3 and kind == "storm" for q, kind in nearest)
     # The wind is northerly in this climate, so squalls end south of where they began.
     assert all(path[-1][0].north < path[0][0].north for path in paths.values() if len(path) > 12)
+
+
+def test_a_squall_is_seen_three_hours_ahead_and_keeps_its_course(tmp_path):
+    wet, warnings = climate(tmp_path), []
+    paths: dict[str, list] = {}
+    for i in range(25 * 24 * 12):
+        for squall in sky_at(wet, "cove", 5, i / 24 / 12, JULY)[1]:
+            paths.setdefault(squall.id, []).append((i / 12, squall))
+    for path in paths.values():
+        (first, a), (last, b) = path[0], path[-1]
+        gone, course = (last - first) * a.speed, math.radians(a.heading)
+        assert abs(b.east - a.east - gone * math.sin(course)) < 0.02 * gone + 0.2
+        assert abs(b.north - a.north - gone * math.cos(course)) < 0.02 * gone + 0.2
+        full = [hour for hour, squall in path if squall.strength == 1]
+        if first and full:
+            warnings.append(full[0] - first)
+    assert len(warnings) > 20
+    assert all(2.8 < hours < 3.01 for hours in warnings), warnings
 
 
 def test_the_words_match_the_numbers():

@@ -15,6 +15,6 @@
 
 **Why:** a region is hundreds of kilometres wide, so "a storm in the region" can't be seen, sailed round or used to hide from a pursuer. Simulating the air over the whole map would be far more work and no better at the table. This rules out rain curtains placed by the 3D code.
 
-**Not here:** squalls that leave their region, and what a squall does to a ship in the rules. That comes with the ships on the map (D-414).
+**Not here:** squalls that leave their region, and what a squall does to a ship in the rules. That comes with the ships on the map (D-414, D-417).
 
 **Status:** accepted

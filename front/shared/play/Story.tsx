@@ -187,22 +187,26 @@ export function Story({ game, state }: { game: Game; state: Playing }) {
   const atEnd = useRef(true);
   const fromEnd = useRef<number | null>(null);
   /** Where the page itself scrolled to last. */
-  const placed = useRef(-1);
+  const placed = useRef({ top: -1, turn: 0 });
   const { waiting } = state;
   const { sending } = game;
   const newest = waiting ? waiting.turn.turn : state.turn;
   const first = turns[0]?.turn ?? 1;
 
-  const goTo = (turn: number) => {
+  const put = (turn: number) => {
     log.current?.querySelector(`#turn-${turn}`)?.scrollIntoView({ block: "start" });
-    placed.current = log.current?.scrollTop ?? 0;
+    placed.current = { top: log.current?.scrollTop ?? 0, turn };
     scrolled();
+  };
+  const goTo = (turn: number) => {
+    put(turn);
     setBehind(false);
   };
-  // What the player can do grows and shrinks below, which must not hide the newest turn.
+  // What the player can do grows and shrinks below, which must not hide the turn being read.
   const place = useRef(() => {});
   place.current = () => {
-    if (Math.abs((log.current?.scrollTop ?? 0) - placed.current) < 2) goTo(newest);
+    const { top, turn } = placed.current;
+    if (Math.abs((log.current?.scrollTop ?? 0) - top) < 2) put(turn);
   };
   useEffect(() => {
     const watch = new ResizeObserver(() => place.current());
@@ -221,6 +225,8 @@ export function Story({ game, state }: { game: Game; state: Playing }) {
   useEffect(() => {
     if (sending?.words) log.current?.scrollTo(0, log.current.scrollHeight);
   }, [sending]);
+  // The same turn can get more text.
+  useEffect(scrolled, [state]);
   // Earlier turns go in above without moving what is being read.
   useLayoutEffect(() => {
     if (fromEnd.current === null || !log.current) return;

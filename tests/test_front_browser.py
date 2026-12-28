@@ -330,9 +330,9 @@ def test_a_lost_answer_is_looked_for_in_the_story(
     page.unroute_all(behavior="wait")  # a state on its way must not outlive the server
 
 
-@pytest.mark.parametrize("actor", ["Bo", None])
+@pytest.mark.parametrize(("actor", "owner"), [("Bo", False), (None, False), ("Bo", True)])
 def test_another_heros_same_words_are_not_this_turn(
-    page: sync_api.Page, server: Server, actor: str | None
+    page: sync_api.Page, server: Server, actor: str | None, owner: bool
 ) -> None:
     words = _in_the_campaign(page, server)
 
@@ -340,7 +340,7 @@ def test_another_heros_same_words_are_not_this_turn(
         answer = route.fetch()
         state = answer.json()
         state["heroes"].append(state["heroes"][0] | {"id": "friend", "name": "Bo"})
-        state["yours"] = [state["heroes"][0]["id"]]
+        state["yours"] = [hero["id"] for hero in state["heroes"]][: 2 if owner else 1]
         state["turns"].append(state["turns"][-1] | {"turn": 2, "actor": actor, "words": "I look."})
         state["turn"] = 2
         route.fulfill(response=answer, json=state)
@@ -349,7 +349,7 @@ def test_another_heros_same_words_are_not_this_turn(
     page.route(re.compile(r"/campaigns/red-reef(\?.*)?$"), theirs)
     words.fill("I look.")
     page.keyboard.press("Enter")
-    if actor:
+    if actor and not owner:
         shown(page.get_by_role("button", name="Send again"))
     else:  # it can't tell whose turn it was
         shown(page.get_by_text("Look in the story to see if your turn got through."))
@@ -357,8 +357,9 @@ def test_another_heros_same_words_are_not_this_turn(
     page.unroute_all(behavior="wait")
 
 
+@pytest.mark.parametrize("read", [0, 150])
 def test_another_players_turn_does_not_move_a_long_text(
-    page: sync_api.Page, server: Server
+    page: sync_api.Page, server: Server, read: int
 ) -> None:
     long = {"runs": [{"text": "The sea is wide. " * 40, "bold": False, "italic": False}]}
     more = False
@@ -376,12 +377,16 @@ def test_another_players_turn_does_not_move_a_long_text(
     page.route(re.compile(r"/campaigns/red-reef(\?.*)?$"), tell)
     _in_the_campaign(page, server)
     log = page.get_by_role("region", name="The story")
-    log.evaluate("(e) => { e.scrollTop = 150 }")
     page.wait_for_timeout(100)
+    log.evaluate("(e, by) => { e.scrollTop += by }", read)
+    page.wait_for_timeout(100)
+    at = log.evaluate("(e) => e.scrollTop")
     more = True
     page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
     shown(page.get_by_role("button", name="New turn below"))
-    assert abs(log.evaluate("(e) => e.scrollTop") - 150) < 3
+    page.wait_for_timeout(100)
+    assert abs(log.evaluate("(e) => e.scrollTop") - at) < 3
+    shown(page.get_by_role("button", name="New turn below"))
     page.unroute_all(behavior="wait")
 
 

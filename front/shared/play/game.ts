@@ -37,7 +37,9 @@ export function useGame(name: string, onGone: (status: number) => void, onConnec
   const latest = useRef<api.Playing | null>(null);
   const busy = useRef(false);
   /** A request that got no answer, and the moment it was sent from. */
-  const unsure = useRef<{ request: Request; from: string; turn: number } | null>(null);
+  const unsure = useRef<{ request: Request; from: string; turn: number; hero: string } | null>(
+    null,
+  );
 
   const show = useCallback((next: api.State, mine: boolean) => {
     setState(next);
@@ -60,7 +62,7 @@ export function useGame(name: string, onGone: (status: number) => void, onConnec
   const settle = useCallback(async (next: api.State) => {
     const asked = unsure.current;
     if (asked === null || next.making !== null) return;
-    const { request, from, turn } = asked;
+    const { request, from, turn, hero } = asked;
     const end = (arrived: boolean, line: string, again: Request | null) => {
       if (busy.current || arrived) setSending(null);
       busy.current = false;
@@ -74,15 +76,16 @@ export function useGame(name: string, onGone: (status: number) => void, onConnec
     if (request.what === "throw" || request.what === "choose") {
       return end(mark(next) !== from, failed, request);
     }
-    // Another player can have written the same words, and a turn doesn't always name its hero.
+    // Another hero can have done the same, and a turn doesn't always name its hero.
+    const alone = next.heroes.length < 2;
+    const who = next.heroes.find((h) => h.id === hero)?.name;
     const others = next.heroes.filter((h) => !next.yours.includes(h.id)).map((h) => h.name);
-    const ours = next.heroes.filter((h) => next.yours.includes(h.id)).map((h) => h.name);
     // A button's label may have more after it.
     const same = (t: api.Turn) =>
       t.turn > turn &&
       (request.typed ? t.words.trim() === request.words : t.words.startsWith(request.words));
     const mine = (turns: api.Turn[]) =>
-      turns.some((t) => same(t) && (!others.length || ours.includes(t.actor ?? "")));
+      turns.some((t) => same(t) && (alone || t.actor === who));
     const whole = (turns: api.Turn[]) =>
       next.turn <= turn || turns.some((t) => t.turn <= turn + 1);
     let turns = [...next.turns, ...(next.waiting ? [next.waiting.turn] : [])];
@@ -136,7 +139,7 @@ export function useGame(name: string, onGone: (status: number) => void, onConnec
         return onGone(status);
       }
       if (status === 0) {
-        unsure.current = { request, from: mark(from), turn: from.turn };
+        unsure.current = { request, from: mark(from), turn: from.turn, hero: from.acting ?? "" };
         return line.current?.refresh();
       }
       setProblem({ line: message, again: status >= 500 ? request : null });

@@ -372,7 +372,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .campaign-entry .section-note { font-size: .86rem; }
 
 .campaign-entry .section-note { margin-block-start: var(--space-1); }
-.campaign-entry h2, .delete-heading h1, .confirm-name { overflow-wrap: anywhere; }
+.campaign-entry h2, .delete-heading h1, .confirm-name, .backups summary { overflow-wrap: anywhere; }
 .campaign-actions {
   display: flex;
   flex-wrap: wrap;
@@ -819,7 +819,11 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .roll-show .dice-link { margin-inline: auto; }
 
 .raw-dice { margin-block-start: var(--space-2); font-size: .8125rem; color: var(--muted); }
-.raw-dice summary { min-block-size: 2.75rem; display: flex; align-items: center; cursor: pointer; }
+.raw-dice summary, .backups summary { min-block-size: 2.75rem; display: flex; align-items: center; cursor: pointer; }
+.backups summary::-webkit-details-marker { display: none; }
+.backups summary::before { content: "▸"; margin-inline-end: var(--space-2); }
+.backups details[open] > summary::before { content: "▾"; }
+.backups details > form { margin-block-start: var(--space-2); }
 .raw-dice ul { margin: 0; padding-inline-start: var(--space-5); }
 
 .story { grid-area: story; min-inline-size: 0; }

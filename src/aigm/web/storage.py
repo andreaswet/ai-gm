@@ -99,7 +99,7 @@ def storage_entries(path: Path) -> tuple[dict[Path, int], dict[str, int | None]]
         elif (
             S_ISDIR(info.st_mode) and entry.name != "lost+found" and not entry.name.startswith(".")
         ):
-            folders[entry.name] = _folder_size(entry)
+            folders[entry.name] = folder_size(entry)
     return files, folders
 
 
@@ -108,7 +108,7 @@ def _walk_error(error: OSError) -> None:
         raise error
 
 
-def _folder_size(folder: Path) -> int | None:
+def folder_size(folder: Path) -> int | None:
     total = 0
     try:
         for root, _, names in folder.walk(on_error=_walk_error):

@@ -111,6 +111,14 @@ def portrait_ids(data_dir: Path, campaign: str) -> frozenset[str]:
         return frozenset()
 
 
+def copy_portraits(data_dir: Path, campaign: str, new_campaign: str) -> None:
+    """Give a restored campaign the portraits of the one it is a copy of."""
+    source, target = _folder(data_dir, campaign), _folder(data_dir, new_campaign)
+    with _LOCK:
+        if source.is_dir() and not source.is_symlink() and not source.parent.is_symlink():
+            shutil.copytree(source, target, symlinks=True, dirs_exist_ok=True)
+
+
 def delete_portraits(data_dir: Path, campaign: str) -> None:
     """Remove all of a campaign's portraits, as when the campaign is deleted."""
     folder = _folder(data_dir, campaign)

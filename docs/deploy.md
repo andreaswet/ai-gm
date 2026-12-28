@@ -64,6 +64,20 @@ Developer notes let you press **F1** (or choose **Write a note** in the settings
 
 `fly.toml` already names the notes repository in `AIGM_DEVNOTES_REPO`. To turn notes off, delete the `AIGM_DEVNOTES_TOKEN` secret. Keep the notes repository private: pictures of play show published setting content.
 
+## Backups
+
+There are two kinds, and neither needs any setup ([D-406](decisions/D-406-backups-of-the-campaigns.md)).
+
+- **The game's own copies.** To bring a campaign back, open **Packs and storage** in the settings menu, find **Backups**, choose a copy and press **Restore as a new campaign**. The campaign you have now is never changed.
+- **Fly's daily copy of the whole disk**, kept 5 days. Use it if the disk itself is lost, or for packs and portraits. After `fly auth login`, with `YOUR_APP` and the IDs replaced:
+  1. `fly volumes list -a YOUR_APP` shows the volume, and `fly volumes snapshots list VOL_ID` shows its copies.
+  2. `fly volumes create aigm_data --snapshot-id SNAPSHOT_ID --size 1 --region arn -a YOUR_APP` makes a new volume from one. Use at least the old volume's size.
+  3. Ask an agent to help attach it. A machine keeps its old volume until it is replaced, and there must still be only one machine.
+
+To keep Fly's copies longer, run `fly volumes update VOL_ID --snapshot-retention 30 -a YOUR_APP` (1 to 60 days). It applies to new copies only.
+
+[Fly.io snapshot guide](https://docs.fly.io/volumes/snapshots)
+
 ## Increase storage when the app warns
 
 After you sign in, **Packs and storage** in the settings menu shows used and available space on the volume. By default, the app warns above 80% used and pauses new turns below 5% free. To change either threshold, add the optional `[storage]` settings from [the example config](../deploy/aigm.example.toml) to `deploy/aigm.toml` and redeploy.

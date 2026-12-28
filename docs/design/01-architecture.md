@@ -12,13 +12,14 @@ src/aigm/
   pipeline/         # the turn loop
   session/          # game API for front ends: open/create, play turns, history (D-012)
   cli/              # terminal front end over session/
-  rulesets/<id>/    # one package per game system
+  rulesets/simple_d6/  # the practice game, part of the platform
 prompts/            # versioned prompt templates
+games/<id>/         # one game: its package file, code (aigm_<id>/), prompts and tests
 ```
 
-The platform is everything outside `rulesets/`; each folder in `rulesets/` is a game loaded on top of it (D-399).
-Dependency direction: `rulesets → ruleset.py ← core/memory/llm/pipeline`. Nothing outside `rulesets/` imports or names a specific ruleset; it goes through `registry`. Games never import each other. `tests/test_layering.py` checks both.
-Tests that need one game are in `tests/<id>/`; the rest must pass without `d20` and `d20_dr`. CI runs the platform with both deleted, and each game with the other deleted.
+The platform is `src/aigm`; each folder in `games/` is a package loaded on top of it (D-399). A game names its ruleset in the `aigm.games` entry point group of its `pyproject.toml`, and `registry` finds the games that are installed. After a new game or a changed `pyproject.toml`, install it again.
+Dependency direction: `games → ruleset.py ← core/memory/llm/pipeline`. Nothing in the platform imports or names a specific ruleset; it goes through `registry`. Games never import each other. `tests/test_layering.py` checks both.
+Tests that need one game are in `games/<id>/tests/`; the rest must pass without `d20` and `d20_dr`. CI runs the platform with both deleted, and each game with the other deleted.
 Front ends (`cli/`, later the web app) depend on `session/` and hold no game logic; `session/` never imports a front end.
 
 ## The turn pipeline

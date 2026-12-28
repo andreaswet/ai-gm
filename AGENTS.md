@@ -10,7 +10,7 @@ Read `docs/design/00-vision.md` and `docs/design/01-architecture.md` before your
 
 ## Golden rules
 1. **Rules live in code, never in prompts.** Dice, tests, damage and stats are resolved by a ruleset in Python. The LLM narrates outcomes; it never decides them.
-2. **A game may use the platform; the platform never imports or names a game, and games never import each other (D-399).** The platform is everything in `src/aigm` outside `rulesets/`. It knows only the protocols in `src/aigm/ruleset.py` and general formats for setting content. What only one game needs goes in `src/aigm/rulesets/<id>/`, written for that game; setting names and content go in packs, never in code.
+2. **A game may use the platform; the platform never imports or names a game, and games never import each other (D-399).** The platform is everything in `src/aigm`. It knows only the protocols in `src/aigm/ruleset.py` and general formats for setting content. What only one game needs goes in that game's package, `games/<id>/`, written for that game; setting names and content go in packs, never in code.
 3. **All randomness is seeded and logged** through `aigm.dice.Dice`. A turn must be replayable from its seed.
 4. **The narrator cannot change state.** State changes come from ruleset resolutions or validated state deltas only.
 5. **No published material in the repo.** Rules, maps, place lists and lore from published games stay off GitHub, in packs under `AIGM_DATA_DIR`. Implement mechanics in code with your own wording. Exception (D-069): text from the Voyage add-on and the Voyage world file's prompts may be copied, with a credit line; published game content inside those files still stays in packs.
@@ -50,7 +50,7 @@ The human is not a programmer. Don't ask them to approve technical fixes.
 
 ## Commands
 ```bash
-pip install -e ".[dev]"
+pip install -e ".[dev]" -e games/d20 -e games/d20_dr
 ruff format . && ruff check .
 pytest
 ```

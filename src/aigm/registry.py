@@ -1,27 +1,34 @@
 """Load rulesets by id. Core code uses this instead of importing rulesets.
 
-A ruleset package exposes ``RULESET``, or, if it reads a rules data pack
+A game is an installed package that names its ruleset in the ``aigm.games`` entry point group
+of its ``pyproject.toml`` (D-399). Its module exposes ``RULESET``, or, if it reads a rules data pack
 (D-024), ``with_rules_pack(folder)`` that returns the ruleset for that pack.
 """
 
 from __future__ import annotations
 
-import importlib
-import pkgutil
 from collections.abc import Callable
+from functools import cache
+from importlib.metadata import EntryPoint, entry_points
 from pathlib import Path
 from types import ModuleType
 
-from aigm import rulesets as _pkg
 from aigm.ruleset import Ruleset, RulesPackError
 
 
+@cache
+def _games() -> dict[str, EntryPoint]:
+    return {game.name: game for game in entry_points(group="aigm.games")}
+
+
 def available() -> list[str]:
-    return sorted(m.name for m in pkgutil.iter_modules(_pkg.__path__) if m.ispkg)
+    return sorted(_games())
 
 
 def _module(ruleset_id: str) -> ModuleType:
-    return importlib.import_module(f"aigm.rulesets.{ruleset_id}")
+    if ruleset_id not in _games():
+        raise ModuleNotFoundError(f"No game with the ruleset {ruleset_id!r} is installed.")
+    return _games()[ruleset_id].load()
 
 
 def uses_rules_pack(ruleset_id: str) -> bool:

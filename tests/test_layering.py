@@ -11,13 +11,15 @@ from aigm import registry
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "aigm"
-GAMES = SRC / "rulesets"
-PLATFORM = [p for p in sorted(SRC.rglob("*.py")) if GAMES not in p.parents]
+GAMES = {p.parent.name: p.parent / f"aigm_{p.parent.name}" for p in ROOT.glob("games/*/*.toml")}
+GAMES["simple_d6"] = SRC / "rulesets" / "simple_d6"
+PLATFORM = [p for p in sorted(SRC.rglob("*.py")) if SRC / "rulesets" not in p.parents]
 NAMES = re.compile(r"\b(d20|d20_dr|simple_d6|pirate borg|dragonbane)\b", re.I)
 
 
 def _imports(path: Path, text: str | None = None) -> list[str]:
-    package = ".".join(("aigm", *path.parent.relative_to(SRC).parts))
+    root = next(p for p in path.parents if p == SRC.parent or p.parent == ROOT / "games")
+    package = ".".join(path.parent.relative_to(root).parts)
     names: list[str] = []
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8") if text is None else text)):
         if isinstance(node, ast.Import):
@@ -31,7 +33,8 @@ def _imports(path: Path, text: str | None = None) -> list[str]:
 
 def _games(names: list[str]) -> set[str]:
     """The games that imported names belong to."""
-    return {n.split(".")[2] for n in names if n.startswith("aigm.rulesets.")}
+    found = {n.split(".")[2] for n in names if n.startswith("aigm.rulesets.")}
+    return found | {n.split(".")[0].removeprefix("aigm_") for n in names if n.startswith("aigm_")}
 
 
 def test_the_platform_imports_no_game() -> None:
@@ -46,24 +49,30 @@ def test_the_platform_names_no_game() -> None:
         assert named is None, f"{path} names {named}"
 
 
-@pytest.mark.parametrize("game", registry.available())
+def test_every_game_in_the_repository_is_installed() -> None:
+    assert sorted(GAMES) == registry.available(), "install each folder in games/, see AGENTS.md"
+
+
+@pytest.mark.parametrize("game", sorted(GAMES))
 def test_a_game_imports_no_other_game(game: str) -> None:
-    for path in sorted((GAMES / game).rglob("*.py")):
+    paths = sorted(GAMES[game].rglob("*.py"))
+    assert paths
+    for path in paths:
         assert _games(_imports(path)) <= {game}, path
 
 
 @pytest.mark.parametrize(
     "line",
     [
+        "import aigm_other.pack",
+        "from aigm_other import pack",
         "import aigm.rulesets.other.pack",
         "from aigm.rulesets import other",
         "from aigm.rulesets.other import pack",
-        "from ..other import pack",
-        "from .. import other",
     ],
 )
 def test_every_way_to_import_a_game_is_seen(line: str) -> None:
-    assert _games(_imports(GAMES / "mine" / "new.py", line)) == {"other"}
+    assert _games(_imports(ROOT / "games" / "mine" / "aigm_mine" / "new.py", line)) == {"other"}
 
 
 FRONT_ENDS = ("aigm.cli", "aigm.web", "fastapi", "starlette", "uvicorn")

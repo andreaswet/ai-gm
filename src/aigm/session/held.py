@@ -8,6 +8,7 @@ restart loses nothing.
 
 from __future__ import annotations
 
+import secrets
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
@@ -38,9 +39,17 @@ class Held:
     throws: tuple[Throw, ...] = ()
     roles: tuple[str, ...] = ()
     """The AI roles that were on: a turn goes another way without one of them."""
+    started: str = field(default_factory=lambda: secrets.token_hex(8))
+    """Made anew each time a turn is started, so that a late press meant for one that was
+    dropped or undone can't land on the same words played again. Not a game roll."""
 
     def to_json(self) -> JSON:
         return asdict(self)
+
+    @property
+    def throw_id(self) -> str:
+        """Names the throw that comes next, in this start of the turn alone."""
+        return f"{self.started}-{len(self.throws) + 1}"
 
     @classmethod
     def from_json(cls, row: JSON) -> Held:
@@ -125,12 +134,13 @@ def play(
     state: GameState,
     *,
     new_pick: bool = False,
+    waits: bool = False,
 ) -> tuple[Held, TurnResult | Waiting | ThrowNeeded]:
     """Run the turn to its end or to where it must wait, and what to keep if it waits.
 
     With ``new_pick`` the last pick is one the turn has not seen yet. Raises ``IntentError``
-    for a button or a new pick that isn't offered, and ``TurnChanged`` when the turn no
-    longer plays as it did."""
+    for a button or a new pick that isn't offered, and ``TurnChanged``, with nothing saved,
+    when the turn no longer plays as it did; with ``waits`` it must also stop again."""
     replies = _Replies(list(held.replies))
     providers: dict[str, Any] = {
         role: provider and _Kept(role, provider, replies)
@@ -140,6 +150,20 @@ def play(
     pipeline.heroes = held.heroes
     throws = Throws(state.pcs(pipeline.player_id), held.throws)
     pipeline.throws = throws if held.throwing else None
+    picked = 0
+
+    def check() -> None:
+        """All that went into the turn must have been used again."""
+        throws.check()
+        if replies.at < len(held.replies) or picked < len(held.picks):
+            raise TurnChanged
+
+    def before_save() -> None:
+        check()
+        if waits:
+            raise TurnChanged
+
+    pipeline.before_save = before_save
     result: TurnResult | Waiting | ThrowNeeded
     may_refuse = not (held.picks or held.replies or held.throws)  # the turn's first run
     try:
@@ -150,6 +174,7 @@ def play(
         for i, pick in enumerate(held.picks, 1):
             if isinstance(result, TurnResult):
                 raise TurnChanged
+            picked = i
             may_refuse = new_pick and i == len(held.picks)
             result = pipeline.resume(result, pick)
     except ThrowNeeded as stop:
@@ -158,9 +183,7 @@ def play(
         if may_refuse:
             raise
         raise TurnChanged from exc
-    throws.check()
-    if replies.at < len(held.replies):
-        raise TurnChanged
+    check()
     held = replace(
         held,
         replies=tuple(replies.kept),

@@ -68,7 +68,7 @@ def test_a_throw_after_the_next_adventure_is_written_survives_a_restart(tmp_path
     session = reopen()
     view = session.start_turn("I free the wheel", throwing=True)
     while isinstance(view, WaitingView) and "prep" not in asked:
-        view = session.throw(view.throw.number)[0] if view.throw else session.choose(None)
+        view = session.throw(view.throw.id)[0] if view.throw else session.choose(None)
     assert isinstance(view, WaitingView) and "prep" in asked
     before = list(asked)
     again = reopen()

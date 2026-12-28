@@ -21,7 +21,7 @@ import hashlib
 import json
 import logging
 import re
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from functools import cached_property
 from string import Template
@@ -683,6 +683,8 @@ class TurnPipeline:
     """The player characters the sender may act for; ``None`` for all of them (D-410)."""
     throws: Throws | None = None
     """The throws made so far, when the players throw for their heroes (D-412)."""
+    before_save: Callable[[], None] = lambda: None
+    """Called when the turn is played and about to be saved; raising stops the save."""
     background: str | None = None
     """The setting's hidden campaign background (D-127)."""
     lore: Sequence[LoreEntry] = ()
@@ -2563,6 +2565,7 @@ class TurnPipeline:
             heroes=None if self.heroes is None else tuple(self.heroes),
         )
         usage = _total_usage(calls)
+        self.before_save()
         self.memory.save_turn(
             event,
             _changed_entities(state, new_state),

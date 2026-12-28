@@ -82,7 +82,7 @@ KEYS = {
     "heroes.abilities.use.options": "value label roll why",
     **_under("turns", TURN),
     "waiting": "turn defence choices throw",
-    "waiting.throw": "number hero label count sides",
+    "waiting.throw": "id hero label count sides",
     "dropped": "line words",
     **_under("waiting.turn", TURN),
     "waiting.choices": "id heroes label hint options ask enabled reason same_as_going_on",
@@ -493,14 +493,14 @@ def test_anyone_at_the_table_may_make_a_waiting_throw(table: Table) -> None:
     asked = mia.post(f"{PARTY}/turn", json={"text": text, "throws": True}).json()
     check_state({k: v for k, v in asked.items() if k != "notice"} | {"notice": None})
     throw = asked["waiting"]["throw"]
-    assert (throw["number"], throw["hero"], throw["sides"]) == (1, ann, 6)
+    assert (throw["hero"], throw["sides"]) == (ann, 6)
     assert asked["waiting"]["choices"] == [] and asked["turn"] == 0
     assert tom.post(f"{PARTY}/choose", json={}).status_code == 409
-    done = tom.post(f"{PARTY}/throw", json={"number": 1}).json()
+    done = tom.post(f"{PARTY}/throw", json={"id": throw["id"]}).json()
     assert done["turn"] == 1 and done["waiting"] is None
     assert done["thrown"] in done["turns"][0]["rolls"]
     assert len(done["thrown"]["results"]) == throw["count"]
-    again = tom.post(f"{PARTY}/throw", json={"number": 1})
+    again = tom.post(f"{PARTY}/throw", json={"id": throw["id"]})
     assert again.status_code == 409 and "already thrown" in again.json()["detail"]
 
 
@@ -523,7 +523,7 @@ def test_the_pages_finish_drop_and_explain_a_waiting_turn(
     assert client.post(f"{first}/undo", json={"turn": 1, "waiting": True}).status_code == 409
     assert state_of(client, "first")["turn"] == 1
 
-    client.post(f"{first}/turn", json=ask)
+    waiting = client.post(f"{first}/turn", json=ask).json()["waiting"]
     monkeypatch.setattr(SimpleD6, "_test", lambda *args: (True, 1))  # an update
     campaign_module._waiting.clear()
     page = client.get("/campaigns/first")
@@ -531,5 +531,5 @@ def test_the_pages_finish_drop_and_explain_a_waiting_turn(
     assert html.escape(text) in page.text.replace("&#34;", "&quot;")  # back in the box
     lost = state_of(client, "first")["dropped"]
     assert lost["words"] == text
-    late = client.post(f"{first}/throw", json={"number": 1})
+    late = client.post(f"{first}/throw", json={"id": waiting["throw"]["id"]})
     assert late.status_code == 409 and late.json()["detail"] == lost["line"]

@@ -82,11 +82,11 @@ def settle_roll(session: CampaignSession, choice: str, option: str, text: str) -
             raise HTTPException(400, BAD_PICK_MESSAGE) from exc
 
 
-def throw_dice(session: CampaignSession, number: int) -> tuple[Result, RollView]:
+def throw_dice(session: CampaignSession, throw_id: str) -> tuple[Result, RollView]:
     """Throw the dice a turn waits for (D-412), and what they showed."""
     with _refusals(session):
         try:
-            return session.throw(number)
+            return session.throw(throw_id)
         except LookupError as exc:
             lost = session.dropped()
             line = lost.line if lost else "Those dice are already thrown."

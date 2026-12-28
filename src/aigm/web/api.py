@@ -96,9 +96,9 @@ class Press(BaseModel):
 
 
 class Throw(BaseModel):
-    """``number`` is the waiting throw's own, so a second press throws nothing."""
+    """``id`` is the waiting throw's own, so a second or late press throws nothing."""
 
-    number: int
+    id: str
     hero: str = ""
 
 
@@ -382,7 +382,7 @@ def api_router(
         thrown: list[RollView] = []
 
         def run(session: CampaignSession) -> object:
-            result, roll = throw_dice(session, body.number)
+            result, roll = throw_dice(session, body.id)
             thrown.append(roll)
             return result
 

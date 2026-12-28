@@ -87,6 +87,12 @@ def game(tmp_path: Path, asked: Asked) -> CampaignSession:
     return game
 
 
+def throw_id(game: CampaignSession) -> str:
+    waiting = game.waiting()
+    assert waiting is not None and waiting.throw is not None
+    return waiting.throw.id
+
+
 def last_event(path: Path) -> Event:
     with MemoryStore(path) as store:
         return store.recent_events(1)[0]
@@ -97,11 +103,11 @@ def test_a_turn_stops_for_the_heros_throw_and_not_for_the_foes(
 ) -> None:
     view = game.start_turn(ATTACK, throwing=True)
     assert isinstance(view, WaitingView) and view.throw is not None
-    assert (view.throw.number, view.throw.hero) == (1, "player")
+    assert view.throw.hero == "player"
     assert (view.throw.label, view.throw.sides) == ("reflex test", 6)
     assert [roll.label for roll in view.turn.rolls] == ["Rat HP"]  # rolled by the rules, shown
     assert not view.choices and game.usage().turns == 1
-    done, roll = game.throw(1)
+    done, roll = game.throw(throw_id(game))
     assert isinstance(done, TurnView)
     assert roll.label == "reflex test" and len(roll.results) == view.throw.count
     assert roll in done.rolls and game.waiting() is None
@@ -115,7 +121,7 @@ def test_the_throws_change_no_number_and_the_turn_replays(
     other.write_bytes(game.path.read_bytes())
     before = game._state.copy()
     game.start_turn(ATTACK, throwing=True)
-    game.throw(1)
+    game.throw(throw_id(game))
     CampaignSession.open(other, providers_factory=asked).play_turn(ATTACK)
     event = last_event(game.path)
     assert event == last_event(other)
@@ -139,7 +145,7 @@ def test_a_restart_keeps_the_throw_and_asks_the_ai_nothing_again(
     assert again.waiting() == first and asked.calls == ["intent"]
     with pytest.raises(TurnWaitingError):
         again.start_turn("I run")
-    done, _ = restart(game, asked).throw(1)
+    done, _ = restart(game, asked).throw(throw_id(game))
     assert isinstance(done, TurnView) and asked.calls == ["intent", "narrator", "extractor"]
     assert restart(game, asked).waiting() is None
 
@@ -147,23 +153,45 @@ def test_a_restart_keeps_the_throw_and_asks_the_ai_nothing_again(
 def test_a_throw_counts_once(game: CampaignSession) -> None:
     game.start_turn(ATTACK, throwing=True)
     with pytest.raises(LookupError):
-        game.throw(2)
+        game.throw("another")
     with pytest.raises(IntentError):
         game.choose("push")
-    game.throw(1)
+    made = throw_id(game)
+    game.throw(made)
     with pytest.raises(LookupError):
-        game.throw(1)
+        game.throw(made)
     assert game.usage().turns == 2
+    game.start_turn(ATTACK, throwing=True)
+    with pytest.raises(LookupError):
+        game.throw(made)  # a late press must not make the next turn's throw
+    assert game.usage().turns == 2
+
+
+@pytest.mark.parametrize("finished", [False, True])
+def test_a_late_press_cannot_land_on_the_same_turn_played_again(
+    game: CampaignSession, finished: bool
+) -> None:
+    game.start_turn(ATTACK, throwing=True)
+    old = throw_id(game)
+    if finished:
+        game.throw(old)
+        game.undo_turn(2)
+    else:
+        game.drop_waiting(2)
+    game.start_turn(ATTACK, throwing=True)
+    with pytest.raises(LookupError):
+        game.throw(old)
+    assert isinstance(game.throw(throw_id(game))[0], TurnView)
 
 
 def test_a_failed_step_keeps_the_throw_for_another_try(game: CampaignSession, asked: Asked) -> None:
     waiting = game.start_turn(ATTACK, throwing=True)
     asked.down = True
     with pytest.raises(RuntimeError):
-        game.throw(1)
+        game.throw(throw_id(game))
     assert game.waiting() == waiting
     asked.down = False
-    assert isinstance(game.throw(1)[0], TurnView)
+    assert isinstance(game.throw(throw_id(game))[0], TurnView)
 
 
 def test_going_on_makes_the_throw(game: CampaignSession) -> None:
@@ -185,8 +213,19 @@ def test_rules_that_changed_while_it_waited_drop_the_turn_and_say_so(
         SimpleD6, "_first_fight", lambda self, changes, foe, dice: dice.roll(2, 6, "new rule")
     )
     with pytest.raises(TurnChangedError, match="play it again"):
-        game.throw(1)
+        game.throw(throw_id(game))
     assert game.waiting() is None and game.usage().turns == 1
+
+
+def test_a_turn_that_no_longer_throws_is_not_saved_behind_the_players_backs(
+    game: CampaignSession, asked: Asked, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    game.start_turn(ATTACK, throwing=True)
+    made = throw_id(game)
+    monkeypatch.setattr(SimpleD6, "_test", lambda *args: (True, 1))
+    with pytest.raises(TurnChangedError):
+        game.throw(made)  # the turn would now run to its end without that throw
+    assert restart(game, asked).usage().turns == 1 and last_event(game.path).turn == 1
 
 
 def test_an_update_that_changed_the_turn_is_told_after_the_restart(

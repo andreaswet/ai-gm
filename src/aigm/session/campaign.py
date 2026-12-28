@@ -240,10 +240,10 @@ class WaitingView:
 
 @dataclass(frozen=True)
 class ThrowView:
-    """A roll that waits for a hero's player to throw it. ``number`` counts the turn's
-    throws, so a second press of the same button can't throw the next one."""
+    """A roll that waits for a hero's player to throw it. ``id`` is this throw's own, so a
+    second or late press can't make the next one, in this turn or another."""
 
-    number: int
+    id: str
     hero: str
     label: str
     count: int
@@ -1392,16 +1392,16 @@ class CampaignSession:
             pick = None if choice is None else Pick(choice, option, text)
             return self._run(store, replace(held, picks=(*held.picks, pick)), new_pick=True)
 
-    def throw(self, number: int) -> tuple[TurnView | WaitingView, RollView]:
-        """Throw the dice the turn waits for, and what they showed (D-412). ``number`` is
-        the throw's own. Raises ``LookupError`` when that throw isn't waiting, as after a
+    def throw(self, throw_id: str) -> tuple[TurnView | WaitingView, RollView]:
+        """Throw the dice the turn waits for, and what they showed (D-412). ``throw_id``
+        is the waiting throw's own. Raises ``LookupError`` when that throw isn't waiting, as after a
         second press, and :class:`TurnChangedError` for a turn that can't go on."""
         with self._open() as store:
             waiting = self._waiting_turn(store)
             if waiting is None or not isinstance(waiting[1], ThrowNeeded):
                 raise LookupError("no throw is waiting")
             held, at = waiting
-            if number != len(held.throws) + 1:
+            if throw_id != held.throw_id:
                 raise LookupError("that throw is made")
             made = replace(held, throws=(*held.throws, at.throw))
             landed: list[RollView] = []
@@ -1503,9 +1503,9 @@ class CampaignSession:
             known = _waiting.get(key)
             if known is not None and known[0] == held:
                 return known
-            _, at = play(held, self._pipeline(store, held.text, silent(held)), self._state)
-            if isinstance(at, TurnResult):
-                raise TurnChanged
+            pipeline = self._pipeline(store, held.text, silent(held))
+            _, at = play(held, pipeline, self._state, waits=True)
+            assert not isinstance(at, TurnResult)
         except (Exception, TurnChanged):
             log.exception("could not bring back the waiting turn of %s", key.stem)
             self._drop_waiting(store, record)
@@ -1551,7 +1551,7 @@ class CampaignSession:
             throw = waiting.throw
             so_far = Event(held.turn, held.seed, held.text, rolls=waiting.rolls)
             label = throw.label or "Roll"
-            asked = ThrowView(len(held.throws) + 1, throw.hero, label, throw.count, throw.sides)
+            asked = ThrowView(held.throw_id, throw.hero, label, throw.count, throw.sides)
             return WaitingView(self._view(so_far), (), throw=asked)
         resolution = waiting.resolution
         if waiting.phase == "before":  # only the foes who go first have rolled (#565)

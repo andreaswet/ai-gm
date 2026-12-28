@@ -94,7 +94,7 @@ def play_both(
             )
             assert thrown.waiting() == second
             labels.append(second.throw.label)
-            second, roll = thrown.throw(second.throw.number)
+            second, roll = thrown.throw(second.throw.id)
             assert roll.label == labels[-1]
         assert first == second, step
     with MemoryStore(at_once.path) as a, MemoryStore(thrown.path) as b:

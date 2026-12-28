@@ -12,10 +12,10 @@ from typing import TYPE_CHECKING
 from aigm.core.delta import CAMPAIGN_TARGET, SCENE_TARGET
 from aigm.core.names import entity_title
 from aigm.dice import BACKGROUND
-from aigm.finds import HIDDEN, records
 from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20 import lasting, magic, treasure
+from aigm.rulesets.d20.finds import HIDDEN, records
 from aigm.rulesets.d20.magic import Spell
 
 if TYPE_CHECKING:

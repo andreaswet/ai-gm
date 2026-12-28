@@ -9,10 +9,10 @@ import pytest
 from aigm import registry
 from aigm.core import CAMPAIGN_TARGET
 from aigm.dice import Dice, Roll
-from aigm.finds import FINDS
 from aigm.ruleset import Action, IntentError, Pick, Resolution
 from aigm.rulesets.d20 import D20
 from aigm.rulesets.d20 import treasure as deck
+from aigm.rulesets.d20.finds import FINDS
 
 SAMPLE = Path(__file__).resolve().parents[2] / "playtests" / "rules" / "sample"
 RS = registry.load("d20", SAMPLE)

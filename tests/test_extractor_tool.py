@@ -3,17 +3,20 @@
 from aigm.pipeline.minds import EXTRACTOR_OUTPUT
 from aigm.pipeline.prepared import Rumor, rumors_heard_schema
 from aigm.pipeline.turn import (
-    EXTRACTOR_TOOL,
     OPTIONAL_FIELDS,
     _only_offered,
     _open_fields,
+    extractor_tool,
+    optional_fields,
 )
 
 
 def test_the_tool_holds_every_field_and_marks_the_optional_ones() -> None:
-    assert EXTRACTOR_OUTPUT["properties"].items() <= EXTRACTOR_TOOL["properties"].items()
-    for name in OPTIONAL_FIELDS:
-        assert "fields open this turn" in EXTRACTOR_TOOL["properties"][name]["description"]
+    own = {"own_report": {"type": "string", "description": "A game's own field."}}
+    fields = extractor_tool(optional_fields(own))["properties"]
+    assert EXTRACTOR_OUTPUT["properties"].items() <= fields.items()
+    for name in (*OPTIONAL_FIELDS, "own_report"):
+        assert "fields open this turn" in fields[name]["description"]
 
 
 def test_fields_not_open_this_turn_are_dropped() -> None:

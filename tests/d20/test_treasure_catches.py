@@ -11,10 +11,10 @@ import pytest
 from aigm import registry
 from aigm.core import Entity, GameState, Scene, apply_delta
 from aigm.dice import BACKGROUND, Dice, Roll
-from aigm.finds import GRIMOIRES, HIDDEN
-from aigm.pipeline.treasure import TRAPS, WARNED, draw_deltas, tell_deltas, trap_deltas
 from aigm.ruleset import Action, IntentError, Resolution, StateDelta
 from aigm.rulesets.d20 import D20
+from aigm.rulesets.d20.finds import GRIMOIRES, HIDDEN
+from aigm.rulesets.d20.hoard import TRAPS, WARNED, draw_deltas, tell_deltas, trap_deltas
 from aigm.rulesets.d20.pack import load_rules_pack
 
 SAMPLE = Path(__file__).resolve().parents[2] / "playtests" / "rules" / "sample"

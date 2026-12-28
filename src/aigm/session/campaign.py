@@ -49,7 +49,6 @@ from aigm.core.clock import clock_label, clock_part
 from aigm.core.delta import apply_recorded_delta, apply_recorded_in_place
 from aigm.core.hexes import HexBoard
 from aigm.dice import BACKGROUND, Dice
-from aigm.finds import IN_USE, in_use
 from aigm.llm import load_prompt
 from aigm.memory import MemoryStore
 from aigm.pipeline import (
@@ -69,6 +68,7 @@ from aigm.pipeline.extraction import LAST_PLACE, matters, shortened
 from aigm.pipeline.intent import START_FOE, place_foe_deltas
 from aigm.pipeline.items import ITEMS, carried
 from aigm.pipeline.jobs import OPEN, STATUSES, jobs, next_step
+from aigm.pipeline.own import NO_SYSTEMS, ItemCard, OwnSystems, own_systems
 from aigm.pipeline.prepared import heard_rumors, start_goal, start_rumors
 from aigm.pipeline.relations import relationship, step
 from aigm.pipeline.threats import threat_line
@@ -99,11 +99,9 @@ from aigm.ruleset import (
     SheetLayout,
     SheetView,
     StateDelta,
-    TreasureDeck,
 )
-from aigm.session.loot import FindView, LootView, carried_finds, loot_view
+from aigm.session.loot import LootView, carried_finds, loot_view
 from aigm.session.settings import (
-    CARD,
     START_KEY,
     SettingPack,
     SettingPackError,
@@ -549,7 +547,7 @@ class SessionSummary:
     """``(PC, other PC, other's name, level, line)`` for each pair in the party (D-102)."""
     loot: LootView | None = None
     """What the party can take here (issue #569), or ``None``."""
-    special_items: dict[str, FindView] = field(default_factory=dict)
+    special_items: dict[str, ItemCard] = field(default_factory=dict)
     """The special finds the party carries, by item name (D-134)."""
     gear: dict[str, GearView] = field(default_factory=dict)
     """Each player character's gear by slot, where the ruleset gives it (issue #582)."""
@@ -675,7 +673,7 @@ def _initialize_campaign(
     if len(more_names) + 1 > MAX_PARTY:
         raise ValueError(f"a party has at most {MAX_PARTY} player characters")
     if setting is not None:
-        _check_cards(setting, ruleset)
+        _check_places(setting, ruleset)
     if start is not None and setting is None:
         raise KeyError("a start needs a setting")
     chosen = setting.find_start(start) if setting is not None and start is not None else None
@@ -749,19 +747,12 @@ def _initialize_campaign(
     return state
 
 
-def _check_cards(setting: SettingPack, ruleset: Ruleset) -> None:
-    """Every treasure a setting places by card ID is a special card in the rules pack
-    (issue #623)."""
+def _check_places(setting: SettingPack, ruleset: Ruleset) -> None:
+    """The game's own systems can play every place of the setting."""
+    own = own_systems(ruleset)
     for place in setting.places:
-        for row in place.attrs.get("specials") or []:
-            card = row.get(CARD) if isinstance(row, dict) else None
-            if card is None:
-                continue
-            if not isinstance(ruleset, TreasureDeck) or ruleset.treasure_card(card) is None:
-                raise SettingPackError(
-                    f"{place.id}: specials names the card {card!r}, which the rules pack's "
-                    "treasure deck has no special card with one item for"
-                )
+        if why := own.refuses(place.attrs):
+            raise SettingPackError(f"{place.id}: {why}")
 
 
 def new_pack_entities(setting: SettingPack, known: dict[str, bool]) -> list[Entity]:
@@ -1738,7 +1729,7 @@ class CampaignSession:
             place_id = entity.attrs.get(LAST_PLACE)
             if entity.kind != "character" or eid in pcs or not isinstance(place_id, str):
                 continue
-            seen = _for_player(entity.attrs)
+            seen = _for_player(entity.attrs, own_systems(self.ruleset))
             place = state.entities.get(place_id)
             rel = relationship(state, eid)
             description = seen.get("description")
@@ -1767,7 +1758,7 @@ class CampaignSession:
             waiting = self._waiting_turn() is not None
         lead = state.pcs(self._player_id)[0]  # a successor leads once the first fell (#406)
         player = state.entities.get(lead)
-        sheet = _for_player(player.attrs) if player else {}
+        sheet = _for_player(player.attrs, own_systems(self.ruleset)) if player else {}
         hints: dict[str, str] = {}
         if isinstance(self.ruleset, ItemHints):
             for pc in state.party or [self._player_id]:
@@ -1840,7 +1831,7 @@ class CampaignSession:
     def _sheet(self, state: GameState, pc: str) -> SheetCard:
         attrs = state.entities[pc].attrs
         # A special find in use shows by its name, as everywhere the player looks (D-136).
-        attrs = {**attrs, **{slot: row["find"] for slot, row in in_use(attrs).items()}}
+        attrs = {**attrs, **own_systems(self.ruleset).in_slots(attrs)}
         ruleset = self.ruleset
         return SheetCard(
             pc,
@@ -1851,10 +1842,9 @@ class CampaignSession:
             attrs.get("dead") is True,
         )
 
-    @staticmethod
-    def _party(state: GameState) -> Iterator[tuple[str, str, JSON]]:
+    def _party(self, state: GameState) -> Iterator[tuple[str, str, JSON]]:
         for pc in state.party:
-            attrs = _for_player(state.entities[pc].attrs)
+            attrs = _for_player(state.entities[pc].attrs, own_systems(self.ruleset))
             yield pc, entity_title(attrs) or pc, attrs
 
     @contextmanager
@@ -2146,15 +2136,14 @@ def _details(state: GameState, pcs: Sequence[str]) -> tuple[tuple[str, str, tupl
     return tuple(sorted(rows, key=order))
 
 
-def _for_player(attrs: JSON) -> JSON:
+def _for_player(attrs: JSON, own: OwnSystems = NO_SYSTEMS) -> JSON:
     """A copy of a character's attributes the player may see: hidden ``notes`` and the
     ``sheet`` are only for the AI and never reach the browser (D-032, D-068). A field whose
     name starts with ``_`` is a ruleset's bookkeeping, such as a day's count of uses."""
     shown = {
         k: copy.deepcopy(v)
         for k, v in attrs.items()
-        if k not in HIDDEN and k != IN_USE and not k.startswith("_")
+        if k not in HIDDEN and k not in own.hidden and not k.startswith("_")
     }
-    for slot, row in in_use(attrs).items():  # a special find by its name (D-136)
-        shown[slot] = row["find"]
+    shown.update(own.in_slots(attrs))  # a special item by its name (D-136)
     return shown

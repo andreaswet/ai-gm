@@ -14,9 +14,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from aigm.core.names import entity_title
-from aigm.finds import records
 from aigm.ruleset import JSON, Action, IntentError, Resolution
 from aigm.rulesets.d20 import treasure
+from aigm.rulesets.d20.finds import records
 
 if TYPE_CHECKING:
     from aigm.dice import Dice

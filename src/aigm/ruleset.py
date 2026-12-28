@@ -6,7 +6,7 @@ Core code must depend on these types only, never on a concrete ruleset.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
@@ -696,78 +696,9 @@ class Loot(Protocol):
         ...
 
 
-@dataclass(frozen=True)
-class Find:
-    """One card drawn from a treasure deck (D-134): a plain item and how many, or a special
-    find. ``special`` holds what code knows of it: ``card``, ``category``, the base ``item``
-    and the ``effect`` (``None`` when the card leaves the pick to the AI), and the effect's
-    ``spell`` or ``skill``. A special find's ``item`` is empty until the AI picks one."""
-
-    item: str
-    count: int = 1
-    special: JSON | None = None
-    trap: JSON | None = None
-    """A catch the finder may spring (issue #593): what to roll and the harm, for the rules'
-    :meth:`Traps.spring_trap`. A trap with no ``item`` lays nothing."""
-    hidden: JSON | None = None
-    """Contents that show only once identified: ``{"name", "skill", "table"}``, with
-    ``item`` the true contents (issue #593)."""
-    spells: tuple[str, ...] | None = None
-    """The spells a rolled grimoire holds (issue #593), maybe none; ``None`` for anything
-    that is not a grimoire."""
-
-
-@dataclass(frozen=True)
-class FindLines:
-    """A special find in the player's words (issue #569): ``kind`` ("Weapon · Sword"),
-    ``effect`` in one line, and for a weapon or armor ``compare``: this find and what the
-    hero has now, each "name · one number"."""
-
-    kind: str
-    effect: str
-    compare: tuple[str, str] | None = None
-
-
-@runtime_checkable
-class TreasureDeck(Protocol):
-    """Optional: a rules pack's treasure deck and the qualities a special find may have
-    (D-134, D-135)."""
-
-    def draw_treasure(self, count: int, drawn: Sequence[str], dice: Dice) -> list[Find]:
-        """``count`` cards; special cards in ``drawn`` are out of the deck for this game."""
-        ...
-
-    def check_find(self, special: JSON) -> str | None:
-        """Why a special find's item and effect are not allowed, or ``None``."""
-        ...
-
-    def used_up(self, special: JSON) -> bool:
-        """Whether a special find is gone once used, such as a scroll or a potion."""
-        ...
-
-    def find_lines(self, special: JSON, character: JSON | None) -> FindLines:
-        """What the player sees of a special find, next to ``character``'s own gear."""
-        ...
-
-    def describe_find(self, special: JSON) -> str:
-        """A special find in a few words for the models: what code knows of it, and the
-        choices it still leaves open."""
-        ...
-
-    def item_names(self) -> Collection[str]:
-        """Every item the rules know by name, plain treasure cards included: a special
-        find's name is never one of them, so it can't be mistaken for ordinary gear."""
-        ...
-
-    def treasure_card(self, card_id: str) -> Find | None:
-        """The special card ``card_id`` as a find a setting may place by hand, with all
-        its fixed powers, or ``None`` when the deck has no such card (issue #623)."""
-        ...
-
-
 @runtime_checkable
 class Traps(Protocol):
-    """Optional: springing a trap a treasure card laid (issue #593)."""
+    """Optional: springing a trap a task or the game's own systems laid (issue #593)."""
 
     def spring_trap(self, trap: JSON, victim: str, state: JSON, dice: Dice) -> Resolution:
         """The roll to avoid ``trap`` and its harm to ``victim`` on a failure."""

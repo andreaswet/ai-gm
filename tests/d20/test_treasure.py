@@ -18,10 +18,10 @@ from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.pipeline.extraction import check_extracted
 from aigm.pipeline.items import ITEMS, item_deltas
-from aigm.pipeline.treasure import FINDS, draw_deltas, finds, named_deltas, used_up
 from aigm.ruleset import StateDelta
 from aigm.rulesets.d20 import D20
 from aigm.rulesets.d20 import treasure as deck
+from aigm.rulesets.d20.hoard import FINDS, draw_deltas, finds, named_deltas, used_up
 from aigm.rulesets.d20.pack import load_rules_pack
 from aigm.session.campaign import _replayed
 from aigm.session.settings import SettingPackError, load_setting_pack

@@ -8,9 +8,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from aigm.finds import in_use
 from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta
 from aigm.rulesets.d20 import magic, treasure
+from aigm.rulesets.d20.finds import in_use
 from aigm.rulesets.d20.magic import Spell
 
 if TYPE_CHECKING:

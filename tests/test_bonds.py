@@ -25,7 +25,7 @@ from aigm.pipeline.bonds import (
 )
 from aigm.pipeline.extraction import check_extracted
 from aigm.pipeline.relations import price, step
-from aigm.pipeline.turn import EXTRACTOR_TOOL
+from aigm.pipeline.turn import extractor_tool, optional_fields
 from aigm.ruleset import StateDelta
 from aigm.session import CampaignSession
 
@@ -172,7 +172,7 @@ def test_a_turn_moves_the_bond_and_solo_turns_cost_the_same(tmp_path: Path) -> N
     session._state.scene.present.remove("pc2")  # Bram steps out
     session.play_turn("Ash climbs the wall")
     extractor = calls.made[-1].extractor.calls[0]
-    assert extractor.json_schema == EXTRACTOR_TOOL  # the same tool every turn (D-150)
+    assert extractor.json_schema == extractor_tool(optional_fields({}))
     assert "Fields open this turn\n" in extractor.messages[-1]["content"]
     assert extractor.messages[-1]["content"].endswith("- none")
     narrator = calls.made[-1].narrator.calls[0].messages[-1]["content"]

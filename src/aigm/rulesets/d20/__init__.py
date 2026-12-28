@@ -111,7 +111,6 @@ from aigm.core.board import Board, parse_square
 from aigm.core.delta import CAMPAIGN_TARGET, CLOCK_TARGET, FIGHT_TARGET, SCENE_TARGET
 from aigm.core.names import entity_label, entity_name, entity_title
 from aigm.dice import BACKGROUND, Dice
-from aigm.finds import DROPPED, IN_USE, SLOTS, in_use, records
 from aigm.ruleset import (
     CREATURE_WORDS,
     DANGER_WORDS,
@@ -125,8 +124,6 @@ from aigm.ruleset import (
     Choice,
     ClockUnit,
     CreationStep,
-    Find,
-    FindLines,
     Foe,
     FoeTurn,
     GearView,
@@ -179,6 +176,16 @@ from aigm.rulesets.d20 import (
 )
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20.cards import roll_cards
+from aigm.rulesets.d20.finds import (
+    DROPPED,
+    IN_USE,
+    SLOTS,
+    Find,
+    FindLines,
+    in_use,
+    records,
+)
+from aigm.rulesets.d20.hoard import Hoard
 from aigm.rulesets.d20.pack import (
     RANGED_BANE,
     SIDES,
@@ -899,6 +906,9 @@ class D20:
         amounts, sized for a pack whose smallest coin is a tenth of the next."""
         fine, days = SENTENCES.get(size, SENTENCES["minor"])
         return fine, days * CLOCK_UNITS[-1].size
+
+    def own_systems(self) -> Hoard:
+        return Hoard(self)
 
     def draw_treasure(self, count: int, drawn: Sequence[str], dice: Dice) -> list[Find]:
         pack = self.pack

@@ -58,6 +58,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t aigm-ci .
+      - name: Every prompt in the repository is in the image
+        run: |
+          find prompts src -name '*.v*.md' -printf '%f\n' | sort > wanted.txt
+          docker run --rm --network none aigm-ci python -c '
+          from pathlib import Path
+          import aigm
+          for path in Path(aigm.__file__).parent.rglob("*.v*.md"):
+              print(path.name)' | sort > found.txt
+          test -s wanted.txt
+          diff wanted.txt found.txt
       - name: Play an offline turn on a mounted data directory
         run: |
           docker run --rm --network none --tmpfs /data:rw,uid=0,gid=0,mode=0755 \

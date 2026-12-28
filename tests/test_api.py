@@ -101,7 +101,7 @@ KEYS = {
     "panel.buttons.options": "value label roll why",
     "board": "title grid width height cell_meters cells pieces reach note picture",
     "board.cells": "at kind name",
-    "board.pieces": "id name mark party at facing current portrait",
+    "board.pieces": "id name mark party at facing current states portrait",
     "loot": "lines things take_all specials",
     "loot.lines": "where things",
     "loot.things": "name take",

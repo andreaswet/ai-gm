@@ -23,6 +23,10 @@ function outline(grid: string, at: [number, number]): string {
   }).join(" ");
 }
 
+/** A piece's name with what is the matter with it: The Raven (on fire). */
+const label = ({ name, states }: Data["pieces"][number]) =>
+  states.length ? `${name} (${states.join(", ")})` : name;
+
 /** What a cell is on a board without a picture, drawn around its middle. */
 const SIGNS: Record<string, string> = {
   ground: "M-9 6l6-12M-3 6l6-12M3 6l6-12",
@@ -67,7 +71,7 @@ function Picture({ board }: { board: Data }) {
             class={`piece ${piece.party ? "party" : "foe"} ${piece.current ? "current" : ""}`}
             transform={`translate(${cx} ${cy})`}
           >
-            <title>{piece.name}</title>
+            <title>{label(piece)}</title>
             {piece.facing !== null && (
               <path d={`M0 ${-SIDE / 2 + 1}l5 8h-10z`} transform={`rotate(${piece.facing * 60})`} />
             )}
@@ -100,7 +104,7 @@ export function Board({ board, open }: { board: Data; open: boolean }) {
           <ul class="plain">
             {board.pieces.map((piece) => (
               <li key={piece.id}>
-                {piece.mark} {piece.name}
+                {piece.mark} {label(piece)}
                 {piece.current && " (acts now)"}
               </li>
             ))}

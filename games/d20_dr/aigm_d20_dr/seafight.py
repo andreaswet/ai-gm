@@ -62,6 +62,18 @@ ORDER_ABILITY = {
 BEAM = (45.0, 135.0)
 """Broadsides fire within 45 degrees of straight off either side."""
 LEAST_ORDERS = 2
+HARM_ROLL = ("sails", "sails", "sails", "leak", "leak", "fire")
+"""What a critical hit with broadsides also does, by a d6 (D-425)."""
+BURNS = {"fire": (4, "The fire"), "leak": (2, "The leak")}
+"""What eats at the hull as each round ends, first to last: the die, and its name."""
+MENDS = ("fire", "leak", "guns", "sails", "hull")
+"""What the repair order can mend, in the order it does when the player doesn't say."""
+UNHARMED = {
+    "sails": "has no torn sails",
+    "leak": "isn't taking on water",
+    "fire": "isn't on fire",
+    "guns": "has no misfired guns",
+}
 BECALMED, CALM, HEAVY = 0.06, 0.11, 0.3
 """The climate's wind, from 0 to 1, below which ships are becalmed or slowed, and from which
 they sail faster: 1.2, 2.2 and 6 metres a second as an airport ashore measures it."""
@@ -197,6 +209,8 @@ class Sail:
         clock = self.changes.clock
         speed = block["speed"] + yard.fouled(self.sea.repair, block, clock)
         speed = max(0, speed + yard.boon(block, "speed", clock))
+        if "sails" in block["harm"] and speed > 1:
+            speed -= 1
         if point is None:
             return speed, 2
         weather = self.fight.get("weather") or {}
@@ -280,6 +294,42 @@ class Sail:
             (soak,) = self.dice.roll(1, sides, label=f"{aim} hull", by=self.hands.get(target))
             damage = max(0, damage - soak)
         self.hurt(target, damage, f"{name}'s {order.replace('_', ' ')}")
+        if d20 == 20 and order == "broadsides":
+            self.break_something(target, by or self.hands.get(sid))
+
+    def break_something(self, sid: str, by: str | None) -> None:
+        """What a critical hit does besides the hull (D-425): the same harm never stacks."""
+        block = self.block(sid)
+        kind = self.types[block["type"]]
+        if not self.afloat(sid) or block["hp"] <= 0 or not any(map(kind.can_have, HARM_ROLL)):
+            return
+        name = self.changes.name(sid)
+        (rolled,) = self.dice.roll(1, 6, label=f"{name} critical damage", by=by)
+        harm = HARM_ROLL[rolled - 1]
+        words = f"Critical damage ({rolled})"
+        if harm in block["harm"] or not kind.can_have(harm):
+            self.changes.notes.append(f"{words}: nothing more breaks on {name}.")
+            return
+        self.set_block(sid, harm=[*block["harm"], harm])
+        told = {
+            "sails": "has torn sails, 1 less speed until they are mended",
+            "leak": "is taking on water, the leak costs hull points each round until it is stopped",
+            "fire": "is on fire, the fire costs hull points each round until it is out",
+        }
+        self.changes.notes.append(f"{words}: {name} {told[harm]}.")
+
+    def burn(self, sid: str) -> None:
+        """Fire and flooding eat at the hull, past its protection, until nothing is left."""
+        for harm, (sides, what) in BURNS.items():
+            block = self.block(sid)
+            if self.afloat(sid) and harm in block["harm"] and block["hp"] > 0:
+                (lost,) = self.dice.roll(1, sides, label=f"{self.changes.name(sid)} {harm}")
+                self.hurt(sid, lost, what, one=True)
+
+    def mend(self, sid: str, harm: str) -> None:
+        self.set_block(sid, harm=[h for h in self.block(sid)["harm"] if h != harm])
+        done = {"sails": "sails are mended", "leak": "leak is stopped", "fire": "fire is out"}
+        self.changes.notes.append(f"{self.changes.name(sid)}'s {done[harm]}.")
 
     def attacks(self, sid: str, order: str) -> int:
         block = self.block(sid)
@@ -307,15 +357,16 @@ class Sail:
                     1, sides, label=f"{self.changes.name(other)} hull", by=self.hands.get(other)
                 )
                 damage = max(0, damage - soak)
-            self.hurt(other, damage, f"{name}'s ram")
+            self.hurt(other, damage, f"{name}'s ram", one=True)
 
-    def hurt(self, sid: str, damage: int, source: str) -> None:
+    def hurt(self, sid: str, damage: int, source: str, one: bool = False) -> None:
+        """Take the damage off the hull; ``one`` says the source is a single thing."""
         if not self.afloat(sid):
             return  # what has sunk can't sink again
         notes, name = self.changes.notes, self.changes.name(sid)
         block = self.block(sid)
         if damage <= 0:
-            notes.append(f"{source} do no harm to {name}.")
+            notes.append(f"{source} {'does' if one else 'do'} no harm to {name}.")
             return
         if block["hp"] > 0:
             left = max(0, block["hp"] - damage)
@@ -326,8 +377,12 @@ class Sail:
                 if d20 == 20 or (d20 != 1 and d20 + self.skill(sid) >= self.sea.dr):
                     left = 1
                     notes.append(f"{name}'s dead timbers hold: it stays at 1 HP.")
-            self.set_block(sid, hp=left)
-            notes.append(f"{source} deal {damage} to {name} ({left} HP left).")
+            # A wreck burns and floods no further (D-425), also when it's mended later.
+            harm = [h for h in block["harm"] if left or h not in BURNS]
+            self.set_block(sid, hp=left, harm=harm)
+            notes.append(
+                f"{source} {'deals' if one else 'deal'} {damage} to {name} ({left} HP left)."
+            )
             if left == 0 and "monster" in self.traits(sid):
                 self.spot(sid)["sunk"] = True
                 self.set_block(sid, sunk=True)
@@ -511,6 +566,15 @@ def enemy_turn(sail: Sail, sid: str, party: str) -> None:
         if hexes.distance(at, foe) <= 1 and "ram" in block:
             sail.ram(sid, party)
         return
+    urgent = next((h for h in BURNS if h in block["harm"]), None)
+    if urgent:  # one of the crew's two actions: what is left fires one kind of gun
+        rows: list[str] = []
+        mended = sail.test(sid, "repair", None, rows) not in (None, 1)
+        sail.changes.notes.extend(rows)
+        if mended:
+            sail.mend(sid, urgent)
+        else:
+            sail.changes.notes.append(f"{sail.changes.name(sid)}'s crew can't stop the {urgent}.")
     in_range = hexes.distance(at, foe) <= sail.range()
     for order in FIRE:
         if not sail.afloat(party):
@@ -523,6 +587,8 @@ def enemy_turn(sail: Sail, sid: str, party: str) -> None:
             if sail.afloat(party) and order not in sail.block(sid)["misfired"]:
                 sail.fire(sid, order, party, None)
         block = sail.block(sid)
+        if urgent:
+            break
 
 
 def _walk(
@@ -709,6 +775,8 @@ def check_turn(params: JSON, pcs: list[str], extra: int = 0) -> tuple[list[str],
         name = o.get("order") if isinstance(o, dict) else None
         if name not in ORDERS:
             raise IntentError(f"orders are {', '.join(ORDERS)}")
+        if name == "repair" and o.get("mend") not in (None, *MENDS):
+            raise IntentError(f"repair mends one of {', '.join(MENDS)}")
         names.append(name)
     again = len([n for n in names if n not in FIRE]) - len({n for n in names if n not in FIRE})
     if again > extra:
@@ -719,6 +787,26 @@ def check_turn(params: JSON, pcs: list[str], extra: int = 0) -> tuple[list[str],
     if len(set(names)) + again > most:
         raise IntentError(f"at most {most} orders this turn")
     return moves, orders
+
+
+def check_mend(orders: list[JSON], block: JSON, name: str) -> None:
+    """Refuse a repair the ship doesn't need, before any die is rolled. The enemy's turn can
+    only add damage, so a pick that is right now still is when the crew gets to it."""
+    for order in orders:
+        what = order.get("mend") if order["order"] == "repair" else None
+        why = _needless(block, what)
+        if why:
+            raise IntentError(f"{name} {why}")
+
+
+def _needless(block: JSON, what: str | None) -> str | None:
+    """Why the ship has no use for this repair, or None when it has."""
+    if what == "hull":
+        half = block["hp"] >= block["max_hp"] // 2
+        return "can't have its hull mended past half at sea" if half else None
+    if what is None or what in block["harm"] or (what == "guns" and block["misfired"]):
+        return None
+    return UNHARMED[what]
 
 
 def party_turn(sail: Sail, actor: str, params: JSON, pcs: list[str]) -> None:
@@ -787,7 +875,7 @@ def party_turn(sail: Sail, actor: str, params: JSON, pcs: list[str]) -> None:
             volley = [o for o in orders if o["order"] == name]
             _party_volley(sail, party, name, volley, [by(o) for o in volley], spare)
         elif name == "repair":
-            _repair(sail, party, by(order))
+            _repair(sail, party, by(order), order.get("mend"))
         elif name == "something_else":
             _something_else(sail, order, by(order))
         elif name == "turn_wind":
@@ -969,15 +1057,25 @@ def _party_fire(sail: Sail, party: str, order: str, target: object, by: str | No
     sail.fire(party, order, target, by)
 
 
-def _repair(sail: Sail, party: str, by: str | None) -> None:
+def _repair(sail: Sail, party: str, by: str | None, what: str | None = None) -> None:
+    """Mend one thing (D-425): what the player picked, or else the most pressing."""
+    block = sail.block(party)
+    broken = [m for m in MENDS if m in block["harm"] or (m == "guns" and block["misfired"])]
+    why = _needless(block, what)
+    if why:  # another repair this turn has seen to it
+        sail.changes.notes.append(f"{sail.changes.name(party)} {why}: nothing to mend there.")
+        return
+    what = what or (broken[0] if broken else "hull")
     rows: list[str] = []
     ok = sail.test(party, "repair", by, rows) not in (None, 1)
     sail.changes.notes.extend(rows)
     if not ok:
         sail.changes.notes.append("The repairs come to nothing.")
         return
-    block = sail.block(party)
-    if block["misfired"]:
+    if what in block["harm"]:
+        sail.mend(party, what)
+        return
+    if what == "guns":
         sail.set_block(party, misfired=[])
         sail.changes.notes.append("The misfired guns are fixed.")
         return
@@ -1012,6 +1110,7 @@ def snapshot(sail: Sail) -> str:
         block, at = sail.block(sid), _hex(spot)
         state = " (anchored)" if spot.get("anchored") else ""
         state += " (derelict)" if block["hp"] <= 0 else ""
+        state += "".join(f" ({ships.HARMS[h]})" for h in block["harm"])
         line = (
             f"{sail.changes.name(sid)}: {hexes.hex_name(at)} facing "
             f"{hexes.FACINGS[int(spot.get('facing', 0)) % 6]}, {block['hp']}/{block['max_hp']} HP"
@@ -1029,8 +1128,11 @@ def snapshot(sail: Sail) -> str:
 
 
 def end_round(sail: Sail) -> bool:
-    """Sink what is due, then whether the fight goes on."""
+    """Fire and water take their share, what is due sinks, then whether the fight goes on."""
     round_ = sail.fight["round"]
+    if not sail.fight.get("boarded"):
+        for sid in sail.fight["ships"]:
+            sail.burn(sid)
     for sid, spot in sail.fight["ships"].items():
         if not spot.get("sunk") and spot.get("sinks_at") is not None and spot["sinks_at"] <= round_:
             sail.sink(sid, 0)
@@ -1042,7 +1144,8 @@ def end_round(sail: Sail) -> bool:
 
 def over(sail: Sail) -> bool:
     """Whether the fight has ended (boarded, the party ship gone, no enemy able to fight);
-    when it has, what is due to sink sinks now."""
+    when it has, what is due to sink sinks now, and the crews deal with the other damage: on
+    ships lashed together, once the fight on deck is over (D-425)."""
     party = sail.fight["party_ship"]
     able = [f for f in sail.fight["foes"] if sail.afloat(f) and not sail.derelict(f)]
     if not (sail.fight.get("boarded") or not sail.afloat(party) or not able):
@@ -1050,4 +1153,14 @@ def over(sail: Sail) -> bool:
     for sid, spot in sail.fight["ships"].items():
         if not spot.get("sunk") and spot.get("sinks_at") is not None:
             sail.sink(sid, 0)  # the fight is over, but the water still comes in
+    lashed = (party, sail.fight["boarded"]) if sail.fight.get("boarded") else ()
+    dealt_with(sail.changes, [sid for sid in sail.fight["ships"] if sid not in lashed])
     return True
+
+
+def dealt_with(changes: Changes, ids: list[str]) -> None:
+    """The battle is over for these ships: no torn sails, fire or leak is left."""
+    for sid in ids:
+        held = changes[sid].get("ship") if sid in changes else None
+        if isinstance(held, dict) and held.get("harm"):
+            changes.set(sid, "ship", {**held, "harm": []})

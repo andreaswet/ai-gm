@@ -55,6 +55,8 @@ class BoardPiece:
     """On hexes: sixths of a turn clockwise from north. ``None`` when it has no front."""
     current: bool = False
     """It is this piece's turn."""
+    states: tuple[str, ...] = ()
+    """What anyone can see is the matter with it, in the game's words."""
 
 
 @dataclass(frozen=True)

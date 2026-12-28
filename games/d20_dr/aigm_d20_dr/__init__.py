@@ -611,8 +611,10 @@ class D20DR:
                     "crew's orders (D-124). Ram is the turn's only order. Board ends the sea "
                     "fight and lashes the ships together: the crews fight on as people, and "
                     "only a cast_off turn, once no one is fighting, frees the ship. "
-                    "For something_else, say `what`; for turn_wind (a specialist), the `side` "
-                    "the wind blows from and its `speed` (-1, 0 or 1). "
+                    "For something_else, say `what`; for turn_wind (a specialist, or a character "
+                    "whose ritual commands the weather, named in `by`), the `side` the wind "
+                    "blows from and its `speed` (-1, 0 or 1); with the ritual also "
+                    "the `sky`, and what is left out stays as it is. "
                     "Big ships' guns may be ordered once for each PC firing them.",
                     "properties": {
                         "kind": {"const": "ship_turn"},
@@ -639,6 +641,7 @@ class D20DR:
                                             "what": {"type": "string"},
                                             "side": {"enum": list(hexes.FACINGS)},
                                             "speed": {"type": "integer"},
+                                            "sky": {"enum": list(seafight.SKIES)},
                                         },
                                     },
                                 },

@@ -20,10 +20,11 @@ The pack's ``[sea]`` table is read by :mod:`aigm_d20_dr.sea`.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from itertools import product
 from typing import TYPE_CHECKING
 
+from aigm.core.weather import made
 from aigm.dice import Dice
 from aigm.ruleset import JSON, IntentError
 from aigm_d20_dr import fight, hexes, sheet, ships, voyage, yard
@@ -66,6 +67,12 @@ BECALMED, CALM, HEAVY = 0.06, 0.11, 0.3
 they sail faster: 1.2, 2.2 and 6 metres a second as an airport ashore measures it."""
 VEERS = 40
 """Degrees the climate's wind may stray from the fight's hex side before the side changes."""
+
+
+COMMANDS_WEATHER = "commands_weather_until"
+"""On a character: until when their ritual lets them command the weather."""
+SKIES = {"fair": "fair", "rain": "rain", "fog": "mist", "storm": "storm"}
+"""What a ritual can make of the weather, besides the wind: the climate's word for each."""
 
 
 # --- the board -------------------------------------------------------------------------
@@ -606,14 +613,24 @@ def follow(sail: Sail, sky: JSON | None) -> None:
         sail.changes.notes.append(f"The weather changes. {now}.")
 
 
+def _looks(weather: JSON) -> str:
+    sky = weather.get("sky") or (asdict(made(weather["kind"], 0, 0)) if "kind" in weather else None)
+    if sky:
+        return "broken cloud" if sky["kind"] == "norther" else str(sky["text"]).split(",")[0]
+    return weather["effect"] if weather.get("effect") in ("fog", "storm") else "fair"
+
+
+def sky_kind(weather: JSON) -> str:
+    """The kind of weather to draw for the fight's weather."""
+    kind = (weather.get("sky") or weather).get("kind")
+    return kind or SKIES.get(str(weather.get("effect")), "fair")
+
+
 def wind_note(fight_now: JSON) -> str:
     """The fight's wind and weather in words, the same for the player and the narrator."""
     weather = fight_now.get("weather") or {}
     effect, speed = weather.get("effect", "fair"), int(weather.get("speed") or 0)
-    if sky := weather.get("sky"):
-        looks = "broken cloud" if sky["kind"] == "norther" else sky["text"].split(",")[0]
-    else:
-        looks = effect if effect in ("fog", "storm") else "fair"
+    looks = _looks(weather)
     side = hexes.FACINGS[int(fight_now["wind"]) % 6]
     if effect == "becalmed":
         return f"Hardly any wind ({looks})"
@@ -729,6 +746,16 @@ def party_turn(sail: Sail, actor: str, params: JSON, pcs: list[str]) -> None:
             used.add(who)
         return who
 
+    # Whoever commands the weather is kept for that before the other orders take their crew.
+    commands: dict[int, str] = {}
+    for i, order in enumerate(orders):
+        if order["order"] == "turn_wind":
+            named = {o.get("by") for o in orders} | used
+            masters = [pc for pc in pcs if pc not in named and _commands_weather(sail, pc)]
+            who = order.get("by") or (masters[0] if masters else None)
+            if who in pcs and _commands_weather(sail, who):
+                commands[i] = str(by({"by": who}))
+
     extra_hexes = extra_turns = 0
     spot = sail.spot(party)
     for order in orders:
@@ -748,7 +775,7 @@ def party_turn(sail: Sail, actor: str, params: JSON, pcs: list[str]) -> None:
     if not sail.afloat(party):
         return  # sailed off the board: the rest of the orders go with her
     fired: set[str] = set()
-    for order in orders:
+    for i, order in enumerate(orders):
         name = order["order"]
         if name in FIRE and name not in fired:
             fired.add(name)
@@ -759,8 +786,11 @@ def party_turn(sail: Sail, actor: str, params: JSON, pcs: list[str]) -> None:
         elif name == "something_else":
             _something_else(sail, order, by(order))
         elif name == "turn_wind":
-            by(order)
-            _turn_wind(sail, party, order)
+            if i in commands:
+                _command_weather(sail, commands[i], order)
+            else:
+                by(order)
+                _turn_wind(sail, party, order)
         elif name == "ram":
             by(order)
             target = _alongside(sail, party, order.get("target"), "ram")
@@ -808,6 +838,38 @@ def _something_else(sail: Sail, order: JSON, by: str | None) -> None:
 def extra_orders(sea: Sea, block: JSON) -> int:
     """Crew actions a round beyond the usual, from the ship's specialists."""
     return sum(s.orders for s in sea.aboard(block))
+
+
+def _commands_weather(sail: Sail, pc: str) -> bool:
+    return int(sail.changes[pc].get(COMMANDS_WEATHER) or 0) > sail.changes.clock
+
+
+def _command_weather(sail: Sail, pc: str, order: JSON) -> None:
+    """A ritual's caster sets the wind and the sky; what the order leaves out stays."""
+    if "wind" not in sail.fight:
+        raise IntentError("this sea fight is played without the wind rules")
+    held = sail.fight.get("weather") or {}
+    side = order.get("side") or hexes.FACINGS[int(sail.fight["wind"])]
+    speed, sky = order.get("speed", int(held.get("speed") or 0)), order.get("sky")
+    if side not in hexes.FACINGS or type(speed) is not int or not -1 <= speed <= 1:
+        raise IntentError(f"side is one of {', '.join(hexes.FACINGS)}; speed is -1, 0 or 1")
+    if sky is not None and sky not in SKIES:
+        raise IntentError(f"sky is one of {', '.join(SKIES)}")
+    kind = SKIES[sky] if sky else sky_kind(held)
+    effect = {"mist": "fog", "storm": "storm"}.get(kind)
+    weather: JSON = {"effect": "speed" if speed else "fair", "range": 0, "damage": None}
+    if held.get("effect") == "becalmed" and "speed" not in order:
+        weather["effect"] = "becalmed"  # until the wind is told to blow
+    if effect is not None:
+        row = next((r for r in sail.sea.winds if r.effect == effect), None)
+        if row is None:
+            raise IntentError(f"this game has no rules for {effect} at sea")
+        weather = _held(row)
+    sail.fight["wind"] = hexes.FACINGS.index(side)
+    sail.fight["weather"] = {**weather, "speed": speed, "kind": kind}
+    sail.fight.pop("wind_held_until", None)  # a sung wind gives way
+    name = sail.changes.name(pc)
+    sail.changes.notes.append(f"{name} commands the weather. {wind_note(sail.fight)}.")
 
 
 def _turn_wind(sail: Sail, party: str, order: JSON) -> None:

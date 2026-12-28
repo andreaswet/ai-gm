@@ -82,7 +82,7 @@ class SeaChart(OwnSystems):
             at = sky["wind_from"] if off <= seafight.VEERS else side
             return Weather(**{**sky, "text": text, "wind_from": at})
         effect, speed = rolled.get("effect", "fair"), int(rolled.get("speed") or 0)
-        kind = {"fog": "mist", "storm": "storm"}.get(effect, "fair")
+        kind = seafight.sky_kind(rolled)
         wind = 0.0 if effect == "becalmed" else WINDS[max(-1, min(1, speed))]
         return replace(made(kind, wind, side), text=text)
 

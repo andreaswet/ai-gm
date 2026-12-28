@@ -37,10 +37,10 @@ def test_fly_mounts_the_campaign_volume_at_the_data_dir() -> None:
 
 def test_model_config_is_built_into_the_image_where_fly_points() -> None:
     dockerfile = (ROOT / "Dockerfile").read_text()
-    workdir = re.search(r"^WORKDIR (\S+)$", dockerfile, re.MULTILINE)
+    workdirs = re.findall(r"^WORKDIR (\S+)$", dockerfile, re.MULTILINE)
     copy = re.search(r"^COPY deploy/aigm\.toml (\S+)$", dockerfile, re.MULTILINE)
-    assert workdir and copy
-    image_path = Path(workdir[1]) / copy[1]
+    assert workdirs and copy
+    image_path = Path(workdirs[-1]) / copy[1]  # the last stage is the image that runs
     assert str(image_path) == fly()["env"]["AIGM_CONFIG"]
     assert "!deploy/aigm.toml" in (ROOT / ".dockerignore").read_text().splitlines()
 

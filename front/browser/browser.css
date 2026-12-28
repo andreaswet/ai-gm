@@ -1,0 +1,5 @@
+.bar { display: flex; align-items: center; gap: var(--s4); min-block-size: 3.5rem; padding: var(--s1) var(--s4); border-block-end: 1px solid color-mix(in srgb, var(--edge) 45%, transparent); }
+.bar a { flex: none; display: inline-flex; align-items: center; min-block-size: 2.75rem; white-space: nowrap; }
+.bar .who { margin-inline-start: auto; min-inline-size: 0; line-height: 1.25; text-align: end; overflow-wrap: anywhere; }
+.bar button { flex: none; }
+.plain { margin: var(--s2) 0 0; padding: 0; list-style: none; }

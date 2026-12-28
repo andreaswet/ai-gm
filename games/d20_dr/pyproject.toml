@@ -15,3 +15,6 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["aigm_d20_dr*"]
+
+[tool.setuptools.package-data]
+aigm_d20_dr = ["look/*"]

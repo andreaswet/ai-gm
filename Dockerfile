@@ -1,8 +1,16 @@
+FROM node:22-slim AS front
+WORKDIR /build/front
+COPY front/package.json front/package-lock.json ./
+RUN npm ci
+COPY front/ ./
+RUN npm run build
+
 FROM python:3.12-slim
 
 WORKDIR /app
 COPY pyproject.toml setup.py ./
 COPY src/ ./src/
+COPY --from=front /build/src/aigm/web/front/ ./src/aigm/web/front/
 COPY prompts/ ./prompts/
 COPY games/ ./games/
 COPY deploy/aigm.toml ./deploy/aigm.toml

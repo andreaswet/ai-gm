@@ -31,6 +31,13 @@ def _module(ruleset_id: str) -> ModuleType:
     return _games()[ruleset_id].load()
 
 
+def look_folder(ruleset_id: str) -> Path | None:
+    """The game's folder ``look``: its ``look.css`` for the new screens, with the fonts that
+    names (D-419). Anyone can fetch these files, so nothing private goes there."""
+    folder = Path(_module(ruleset_id).__file__ or "").parent / "look"
+    return folder if folder.is_dir() else None
+
+
 def uses_rules_pack(ruleset_id: str) -> bool:
     return hasattr(_module(ruleset_id), "with_rules_pack")
 

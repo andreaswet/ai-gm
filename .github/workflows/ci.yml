@@ -58,8 +58,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t aigm-ci .
-      - name: Every prompt in the repository is in the image
+      - name: Every game and prompt in the repository is in the image
         run: |
+          { ls games; echo simple_d6; } | sort > wanted_games.txt
+          docker run --rm --network none aigm-ci python -c '
+          from aigm import registry
+          for game in registry.available():
+              registry.uses_rules_pack(game)  # loads its code
+              print(game)' | sort > found_games.txt
+          diff wanted_games.txt found_games.txt
           find prompts games -name '*.v*.md' -printf '%f\n' | sort > wanted.txt
           docker run --rm --network none aigm-ci python -c '
           import sysconfig

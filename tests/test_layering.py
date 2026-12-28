@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "aigm"
 GAMES = {p.parent.name: p.parent / f"aigm_{p.parent.name}" for p in ROOT.glob("games/*/*.toml")}
 GAMES["simple_d6"] = SRC / "rulesets" / "simple_d6"
-PLATFORM = [p for p in sorted(SRC.rglob("*.py")) if SRC / "rulesets" not in p.parents]
+PLATFORM = [p for p in sorted(SRC.rglob("*.py")) if GAMES["simple_d6"] not in p.parents]
 NAMES = re.compile(r"\b(d20|d20_dr|simple_d6|pirate borg|dragonbane)\b", re.I)
 
 

@@ -1,8 +1,9 @@
 """The main play path in a real browser, with the fake models (issue #567).
 
-Skipped unless Playwright and a Chromium are installed (``pip install -e ".[dev,browser]"``
-then ``playwright install chromium``), so a plain ``pytest`` stays fast. CI runs it on every
-pull request at a desktop and a phone size. ``AIGM_CHROMIUM`` may name a Chromium binary.
+Skipped unless Playwright and a Chromium are installed (``pip install -e ".[dev,browser]"
+-e games/d20`` then ``playwright install chromium``), so a plain ``pytest`` stays fast.
+CI runs it on every pull request at a desktop and a phone size. ``AIGM_CHROMIUM`` may name a
+Chromium binary.
 ``AIGM_SCREENSHOTS`` names a folder for the screenshots (CI uploads them).
 
 Whatever sends a form or opens a page is wrapped in ``page.expect_navigation()``. A plain

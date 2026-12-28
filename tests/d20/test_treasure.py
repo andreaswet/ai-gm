@@ -9,13 +9,15 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from test_tables import ASKED, NAMED, _pack
 
 from aigm import registry
-from aigm.core import Entity, GameState, Scene, apply_delta
+from aigm.core import DeltaError, Entity, GameState, Scene, apply_delta
 from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
+from aigm.pipeline.apply import _apply_checked
 from aigm.pipeline.extraction import check_extracted
 from aigm.pipeline.items import ITEMS, item_deltas
 from aigm.ruleset import StateDelta
@@ -24,7 +26,7 @@ from aigm.rulesets.d20 import treasure as deck
 from aigm.rulesets.d20.hoard import FINDS, draw_deltas, finds, named_deltas, used_up
 from aigm.rulesets.d20.pack import load_rules_pack
 from aigm.session.campaign import _replayed
-from aigm.session.settings import SettingPackError, load_setting_pack
+from aigm.session.settings import SettingPack, SettingPackError, load_setting_pack
 
 SAMPLE = Path(__file__).resolve().parents[2] / "playtests" / "rules" / "sample"
 SETTING = Path(__file__).parents[2] / "playtests" / "settings" / "brackenreach"
@@ -401,12 +403,18 @@ def test_naming_a_lent_find_renames_the_loan(rs: D20) -> None:
     assert bad == [] and _apply(state, deltas).entities["pc"].attrs[ITEMS] == {"Thorn": 1}
 
 
-def test_the_extractor_cannot_make_a_place_with_treasure() -> None:
+def test_the_extractor_cannot_make_a_place_with_treasure(rs: D20) -> None:
     state = _state(1)
     place = {"kind": "place", "name": "Hoard", "scale": "area", "treasure": 100}
-    assert check_extracted(StateDelta("create", "hoard", "", place), state, ["pc"])
-    more = StateDelta("create", "vault", "treasure", 5)
-    assert check_extracted(more, state, ["pc"])
+    for delta in (
+        StateDelta("create", "hoard", "", place),
+        StateDelta("create", "vault", "specials", [{"card": "legend"}]),
+        StateDelta("create", "vault", "traps", []),
+    ):
+        with pytest.raises(DeltaError, match="rejected by ruleset"):
+            _apply_checked(rs, state, delta)
+    rewrite = StateDelta("set", "vault", "treasure", "a heap of gold")
+    assert check_extracted(rewrite, state, ["pc"])
 
 
 def test_a_setting_place_may_hold_treasure_cards(tmp_path: Path) -> None:
@@ -419,6 +427,21 @@ def test_a_setting_place_may_hold_treasure_cards(tmp_path: Path) -> None:
     manifest.write_text(manifest.read_text().replace("treasure = 2", "treasure = 0", 1))
     with pytest.raises(SettingPackError, match="treasure needs"):
         load_setting_pack(pack)
+
+
+def test_a_row_of_an_asked_table_may_give_treasure_cards(tmp_path: Path) -> None:
+    def pack(folder: str, text: str) -> SettingPack:
+        return load_setting_pack(_pack(tmp_path / folder, text))
+
+    asked = ASKED.replace('cache" }', 'cache", treasure = 2 }')
+    assert pack("a", asked).tables["cache"].rows[0].gives == (("treasure", 2),)
+    with pytest.raises(SettingPackError, match="treasure must be 0 to 6"):
+        pack("b", asked.replace("treasure = 2", "treasure = 9"))
+    nothing = pack("c", asked.replace("treasure = 2", "treasure = 0"))
+    assert nothing.tables["cache"].rows[0].gives == ()
+    stray = NAMED.replace('{ text = "Eel fishers" }', '{ text = "Eel fishers", treasure = 1 }')
+    with pytest.raises(SettingPackError, match="treasure rows may only be"):
+        pack("d", stray)
 
 
 def test_the_deck_module_lists_every_category() -> None:
@@ -439,7 +462,7 @@ def test_an_asked_table_row_lays_treasure_cards_here(rs: D20) -> None:
     )
     with MemoryStore(":memory:") as memory:
         pipeline = TurnPipeline(rs, providers, memory, TurnPrompts.load(), "pc")
-        pipeline.tables = {"cache": Table((Row("A hidden cache", treasure=2),))}
+        pipeline.tables = {"cache": Table((Row("A hidden cache", gives=(("treasure", 2),)),))}
         pipeline.asks = {"deep": (Asked("cache", "when the party searches"),)}
         result = pipeline.run("I search the vault.", state, 4)
     assert sum(result.state.entities["vault"].attrs[ITEMS].values()) >= 2

@@ -185,7 +185,7 @@ from aigm.rulesets.d20.finds import (
     in_use,
     records,
 )
-from aigm.rulesets.d20.hoard import Hoard
+from aigm.rulesets.d20.hoard import SPECIALS, TRAPS, TREASURE, Hoard
 from aigm.rulesets.d20.pack import (
     RANGED_BANE,
     SIDES,
@@ -199,6 +199,7 @@ from aigm.rulesets.d20.pack import (
     load_rules_pack,
     shields,
 )
+from aigm.rulesets.d20.placed import PACK_FIELDS as PACK_FIELDS
 
 logger = logging.getLogger(__name__)
 
@@ -343,6 +344,9 @@ CODE_ONLY = (
     riding.MOUNT_HP,
     *arcana.FIELDS,
     IN_USE,
+    TREASURE,
+    SPECIALS,
+    TRAPS,
 )
 """Sheet entries the rules write; the extractor may not create them (D-036). The pack's
 attributes are code-only too (issue #315)."""

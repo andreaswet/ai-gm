@@ -224,7 +224,7 @@ text = "The river runs red for an hour."
   the named `table`s, `ask` (when the GM should ask for it, at most 30 words)
   and `on_success` (roll it only when the action succeeded). While the party is
   in that region the GM may ask for it; code rolls it and the narrator keeps
-  the result. A row's `treasure = N` (0 to 6) has code draw that many treasure
+  the result. In `d20` a row's `treasure = N` (0 to 6) has code draw that many treasure
   cards at the party's place (D-186).
 
 ```toml
@@ -256,7 +256,7 @@ always = true
   included, such as `items = { Chainmail = 1, silver = 12 }`. They lie there
   from the start, kept by code like a dropped item (D-087): the party can pick
   up what is listed and nothing else (issue #569).
-- **Treasure** is optional on a place: `treasure = 2` draws two cards from the
+- **Treasure** (only `d20` reads it) is optional on a place: `treasure = 2` draws two cards from the
   rules pack's treasure deck the first time the party is there, with the
   turn's seeded dice, and lays them there as items (D-134). A special card
   lies there as "unusual <item>" until the story names it.
@@ -303,7 +303,7 @@ time = { amount = 1, unit = "stretch" }
 done = "The wheel turns again and the curse on the mill lifts."
 failed = "The wheel cracks; the curse holds for good."
 ```
-- **Placed treasure** is optional on a place: `specials` lists treasures laid
+- **Placed treasure** (only `d20` reads it) is optional on a place: `specials` lists treasures laid
   there the first time the party arrives (D-138). Either write one out (name,
   history, category, item, effect) or name a rules-pack card by its ID, such as
   `specials = [{ card = "legend-grimjaw" }]`, to lay that card with all its

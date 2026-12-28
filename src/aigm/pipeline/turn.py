@@ -1945,7 +1945,7 @@ class TurnPipeline:
                 brief += "\n" + Template(self.prompts.new_place).safe_substitute(text=rolled)
             else:
                 log.warning("turn %d: refused a new place: no table here", turn)
-        # 3e'. A table the GM asked for, rolled by code; treasure it gives lies here (D-186).
+        # 3e'. A table the GM asked for, rolled by code; what it gives lies here (D-186).
         if isinstance(intent_out, dict) and "table" in intent_out:
             # Only the action's own roll counts: a freeform turn, or upkeep the pipeline
             # adds, succeeds at nothing.
@@ -1956,10 +1956,10 @@ class TurnPipeline:
             if rolled_ask is None:
                 log.info("turn %d: no table roll for %r", turn, intent_out["table"])
             else:
-                text, cards = rolled_ask
+                text, given = rolled_ask
                 here = new_state.scene.location
-                if cards and here in new_state.entities:
-                    drawn_here = self._own.lays(new_state, cards, dice)
+                if given and here in new_state.entities:
+                    drawn_here = self._own.lays(new_state, given, dice)
                     new_state = _apply_scene(
                         self.ruleset, new_state, drawn_here, turn, laid, dropped
                     )

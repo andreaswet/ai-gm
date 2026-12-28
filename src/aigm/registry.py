@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib
 import pkgutil
+from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
 
@@ -25,6 +26,20 @@ def _module(ruleset_id: str) -> ModuleType:
 
 def uses_rules_pack(ruleset_id: str) -> bool:
     return hasattr(_module(ruleset_id), "with_rules_pack")
+
+
+PackCheck = Callable[[object], tuple[object, list[str]]]
+"""Reads one field of a setting pack: the value to keep, or ``None`` for nothing, and every
+reason it can't be used."""
+
+
+def pack_fields(kind: str) -> dict[str, PackCheck]:
+    """The fields the games add to a setting pack's ``place`` or table ``row``, each with its
+    check. A game lists its own in ``PACK_FIELDS`` (D-399)."""
+    found: dict[str, PackCheck] = {}
+    for ruleset_id in available():
+        found |= getattr(_module(ruleset_id), "PACK_FIELDS", {}).get(kind, {})
+    return found
 
 
 def load(ruleset_id: str, rules_pack: Path | None = None) -> Ruleset:

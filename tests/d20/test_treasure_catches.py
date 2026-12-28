@@ -242,7 +242,7 @@ def test_a_trap_drawn_by_an_asked_table_shows_its_tell_then_springs_when_touched
     )
     with MemoryStore(":memory:") as memory:
         pipeline = TurnPipeline(rules, providers, memory, TurnPrompts.load(), "pc")
-        pipeline.tables = {"cache": Table((Row("A hidden cache", treasure=1),))}
+        pipeline.tables = {"cache": Table((Row("A hidden cache", gives=(("treasure", 1),)),))}
         pipeline.asks = {"deep": (Asked("cache", "when the party searches"),)}
         result = pipeline.run("I search the vault.", state, 4)
         # The turn it is found, only its tell is shown.

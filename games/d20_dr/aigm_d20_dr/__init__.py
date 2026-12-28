@@ -1419,8 +1419,7 @@ class D20DR:
         weathered = False  # the weather's harm stands whatever the party then orders
         if sea.wind and "wind" in sail.fight:
             weathered = True
-            ruled = seafight.follow(sail, state.get("weather"))
-            if params.get("winds") is True and not ruled:
+            if params.get("winds") is True and not sail.fight.get("climate"):
                 seafight.change_winds(sail)
             elif (sail.fight.get("weather") or {}).get("effect") == "storm":
                 seafight.storm(sail)
@@ -1454,6 +1453,8 @@ class D20DR:
                 seafight.enemy_turn(sail, foe, here)
         going = seafight.end_round(sail)
         changes.tick(1)
+        if going and "wind" in sail.fight:
+            seafight.follow(sail, state.get("weather"))
         changes.deltas.append(StateDelta("set", "@fight", "", sail.fight if going else None))
         if not going and not sail.fight.get("boarded"):
             changes.notes.append("The sea fight is over.")

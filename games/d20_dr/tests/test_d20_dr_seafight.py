@@ -921,5 +921,28 @@ def test_a_song_that_holds_the_wind_and_one_that_changes_it_beat_the_climate(win
     seafight.follow(sail, state["weather"])
     assert sail.fight["wind"] == 4
     seafight.change_winds(sail)  # 2 on the table: becalmed
-    assert not seafight.follow(sail, state["weather"])
+    seafight.follow(sail, state["weather"])
     assert sail.fight["weather"]["effect"] == "becalmed"
+
+
+def test_a_song_that_turns_the_wind_keeps_it_turned(windy):
+    state = _under(windy, made("rain", 0.2, 80))
+    state["fight"] = _fight(_turn(windy, state, Dice(4), target="raven", moves=["ahead"]))
+    sail = _sail(windy, state, state["fight"], Script(5, 6, 5))
+    seafight.change_winds(sail)  # 11 on the table: the wind turns to the fifth side
+    state["fight"] = sail.fight
+    after = _fight(_turn(windy, state, Dice(4), moves=["ahead"], winds=True))
+    assert after["wind"] == 4 and after["weather"]["effect"] == "fair"
+    text = "wind from the south-west (light rain)"
+    shown = SeaChart().weather(GameState.from_json({**_state(windy), "fight": after}))
+    assert (shown.text, shown.wind_from, shown.rain) == (text, 240, state["weather"]["rain"])
+
+
+def test_orders_meet_the_weather_the_player_saw(windy):
+    state = _under(windy, made("fair", 0.05, 80))
+    state["fight"] = _fight(_turn(windy, state, Dice(4), target="raven", moves=[]))
+    state["weather"] = asdict(made("fair", 0.2, 80))  # the wind is back
+    for seed in range(20):  # whoever acts first
+        result = _turn(windy, state, Dice(seed), moves=[])  # fine for a becalmed ship
+        assert not any("can't carry out" in n for n in result.details["notes"])
+        assert _fight(result)["weather"]["effect"] == "fair"

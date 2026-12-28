@@ -548,6 +548,7 @@ def start(
     }
     if sea.wind and sky:
         fight_now["wind"], fight_now["weather"] = _nearest(sky), _amounts_to(sea, sky)
+        fight_now["climate"] = True
     elif sea.wind:
         (side,) = dice.roll(1, 6, label="wind")
         fight_now["wind"], fight_now["weather"] = side - 1, {"effect": "fair"}
@@ -579,12 +580,12 @@ def _held(row: Winds) -> JSON:
     return {"effect": row.effect, "range": row.range, "speed": row.speed, "damage": damage}
 
 
-def follow(sail: Sail, sky: JSON | None) -> bool:
+def follow(sail: Sail, sky: JSON | None) -> None:
     """Bring the fight's weather up to the climate's, unless a song or a specialist has
-    changed it. True when the climate rules it, so the table isn't rolled."""
+    changed it. Only as a round ends, so that orders meet the weather the player saw."""
     held = sail.fight.get("weather") or {}
-    if not sky or "sky" not in held:
-        return False
+    if not sky or "sky" not in held or held.get("shifted"):
+        return
     before = wind_note(sail.fight)
     weather = sail.fight["weather"] = _amounts_to(sail.sea, sky)
     side = int(sail.fight["wind"])
@@ -594,7 +595,6 @@ def follow(sail: Sail, sky: JSON | None) -> bool:
         sail.fight["wind"] = _nearest(sky)
     if (now := wind_note(sail.fight)) != before:
         sail.changes.notes.append(f"The weather changes. {now}.")
-    return True
 
 
 def wind_note(fight_now: JSON) -> str:
@@ -638,6 +638,8 @@ def change_winds(sail: Sail) -> None:
     sail.changes.notes.append(f"Changing winds ({total}): {row.text or row.effect}")
     if row.effect == "shift":
         _new_wind(sail)
+        if "sky" in (weather := sail.fight.get("weather") or {}):
+            sail.fight["weather"] = {**weather, "shifted": True}  # the climate's no longer
         return
     sail.fight["weather"] = _held(row)
     if row.effect == "storm":

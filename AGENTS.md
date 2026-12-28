@@ -24,6 +24,7 @@ Read `docs/design/00-vision.md` and `docs/design/01-architecture.md` before your
 - Branch name: `<agent>/<issue-number>-<slug>`, e.g. `codex/4-llm-providers`.
 - One issue → one PR. PR body uses the template and links `Closes #N`. Exception: Claude's Ravenseat queue sends one PR per batch, listing `Closes #N` for each issue (D-051).
 - Codex reviews every PR automatically on every push. Claude merges a PR itself, with **Squash and merge**, once every line of the merge checklist in `docs/workflow.md` is true (D-061). Ravenseat batch PRs still use a merge commit (D-051).
+- **Nothing finished goes through without the `reviewer` agent (D-401):** code, rules, plans, research, documents, pictures, 3D and maps. It critiques, the agent that made the work fixes, and it checks the fixes. Steps in `docs/workflow.md`, "The reviewer".
 - Don't start play-test runs; the human runs them.
 - Record any design decision a future agent could undo by accident as a new file in `docs/decisions/` (see its README for numbering).
 - Questions for the human: open an issue labelled `needs:human` and stop work on that point.

@@ -1,4 +1,4 @@
-# D-406 · The ship types, and how large they are drawn in a battle
+# D-407 · The ship types, and how large they are drawn in a battle
 
 **Date:** 2026-12-28
 
@@ -20,7 +20,7 @@
 **Size on the battle board** (easy to change):
 - A ship **stands on one hex**, and every rule counts from that hex. The hex is marked under the ship.
 - Hulls up to 13.7 m are drawn at true size. Longer ones are drawn `14.4 × (length / 16) ^ 0.3` metres long, with height and width shrunk by the same share. A 16 m sloop becomes 14.4 m, a 28.5 m frigate 17 m and a 46 m ship of the line 20 m. The largest reach 2.3 m past their hex at each end. Lengths leave out the bowsprit, which may reach over a neighbour.
-- **Hulls that would cross are moved apart in the drawing,** never in the rules. This happens bow to stern: two ships of the line need 4.75 m more between them, so each moves about 2.4 m. A sloop and a ship of the line need 2 m. No ship is drawn more than 7 m from the middle of its hex, so it always lies over its own; that is enough for four of the largest in a row. Beyond that, hulls may touch.
+- **Hulls that would cross are moved apart in the drawing,** never in the rules. This happens bow to stern: two ships of the line need about 4.5 m more between them, so each moves about 2.3 m. A sloop and a ship of the line need about 2 m. Where there is room, a gap of about 1 m is left between the hulls. No ship is drawn more than 7 m from the middle of its hex, so it always lies over its own; that is just enough for four of the largest in a row, without gaps. Beyond that, hulls may touch.
 - **Next to land,** a large ship is moved away from the shore in the same way.
 
 **Why:** at true size a ship of the line covers three hexes, but the rules move every ship as one hex. Shrinking all ships equally makes a sloop 5 m long and hard to see. Drawing all of them one hex long needs no moving apart, but makes a sloop look as big as a galleon. This rules out ships that take up several hexes.

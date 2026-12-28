@@ -229,7 +229,7 @@ def _spells(climate: Climate, place: str, seed: int, block: int, first_day: int)
         kind = _pick(odds, _part(dice))
         # Long spells are rarer than short ones.
         lasts = GLIDE - math.log(1 - _part(dice)) * (climate.hours[kind] - GLIDE)
-        wind = _in_month(climate.wind, date) / STRONG * (0.6 + 0.8 * _part(dice))
+        wind = _in_month(climate.wind, date) / STRONG * _gusts(_part(dice))
         side, sways = _turning(climate.wind_from, date), 2 * climate.sways
         if kind == "norther":
             side, sways = _NORTHER
@@ -238,6 +238,12 @@ def _spells(climate: Climate, place: str, seed: int, block: int, first_day: int)
         spells.append(_Spell(at, end, made(kind, wind, side)))
         at = end
     return spells
+
+
+def _gusts(part: float) -> float:
+    """How the wind compares with the month's mean: the spread measured on open coasts such
+    as Barbados and Curaçao, from near calm to twice the mean (a Weibull curve of shape 3)."""
+    return (-math.log(1 - part)) ** (1 / 3) / math.gamma(4 / 3)
 
 
 def _dice(name: str) -> Dice:

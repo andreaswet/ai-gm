@@ -40,6 +40,7 @@ from aigm.core import (
 )
 from aigm.core.board import Board, board_for_place, describe, generic_board
 from aigm.core.names import entity_title
+from aigm.core.weather import Weather
 from aigm.dice import BACKGROUND, Dice, Throws
 from aigm.llm import (
     Completion,
@@ -717,14 +718,24 @@ class TurnPipeline:
     """The setting's hidden plan, moving on the game clock (D-144)."""
     secrets: Sequence[Secret] = ()
     """The setting's free secrets, not tied to a place (D-195)."""
-    weather: Callable[[GameState], str | None] = lambda state: None
-    """The weather where the party is, in words, worked out by code (D-413)."""
+    climate: Callable[[GameState], Weather | None] = lambda state: None
+    """The weather that the climate gives where the party is, worked out by code (D-413)."""
     adventure_kinds: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     """The setting's own words for an adventure's kind, added to the general lists (D-195)."""
 
     @cached_property
     def _own(self) -> OwnSystems:
         return own_systems(self.ruleset)
+
+    def _weather_text(self, state: GameState) -> str | None:
+        """The weather for the narrator: what the game's rules have set, else the climate's."""
+        weather = self._own.weather(state) or self.climate(state)
+        return weather.text if weather else None
+
+    def _for_rules(self, state: GameState) -> JSON:
+        """The state as the rules read it to resolve an action, with the climate's weather."""
+        weather = self.climate(state)
+        return state.to_json() | ({"weather": asdict(weather)} if weather else {})
 
     def run(
         self,
@@ -773,7 +784,7 @@ class TurnPipeline:
         dice = Dice(seed, throws=self.throws)
         calls: list[LLMCall] = []
         scene_text = _render_scene(
-            state, self._board_text(state), self.weather(state), opening=turn == 1
+            state, self._board_text(state), self._weather_text(state), opening=turn == 1
         )
         recent = self.memory.recent_events(RECENT_TURNS)[::-1]
 
@@ -952,7 +963,7 @@ class TurnPipeline:
         if action is not None and action.actor not in state.entities:
             intent_error = f"unknown actor {action.actor!r}"
         elif spent is None:
-            state_json = acting_state.to_json()
+            state_json = self._for_rules(acting_state)
             try:
                 order = action or Action(FREEFORM, acting, foes=foes, board=plan.board)
                 if isinstance(self.ruleset, CompelledTurns) and order.actor in state.entities:
@@ -1257,7 +1268,7 @@ class TurnPipeline:
             try:
                 if action.actor not in scratch.entities:
                     raise IntentError(f"unknown actor {action.actor!r}")
-                before = scratch.to_json()
+                before = self._for_rules(scratch)
                 self._check_asked(action, before)
                 if isinstance(ruleset, RelatedActions):
                     result = ruleset.resolve_followup(action, before, dice, earlier)
@@ -1471,7 +1482,7 @@ class TurnPipeline:
             if waiting.phase == "before":
                 entry["phase"] = "before"
             picks = [*waiting.picks, entry]
-            state_json = (waiting.acting_state or waiting.state).to_json()
+            state_json = self._for_rules(waiting.acting_state or waiting.state)
             if not waiting.defence:  # a defence pick is read by the foes' attacks, not applied here
                 prepared = self._prepare_action(
                     action, waiting.acting_state or waiting.state, calls, pick
@@ -2129,7 +2140,7 @@ class TurnPipeline:
             "scene": _render_scene(
                 new_state,
                 self._board_text(new_state),
-                self.weather(new_state),
+                self._weather_text(new_state),
                 opening=new_state.turn == 1,
             ),
             "brief": brief,

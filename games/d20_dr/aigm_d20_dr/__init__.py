@@ -623,7 +623,8 @@ class D20DR:
                                 "winds": {
                                     "type": "boolean",
                                     "description": "Roll for changing winds this round, "
-                                    "when the story calls for it.",
+                                    "when the story calls for it. Where the setting has "
+                                    "a climate, its weather decides instead.",
                                 },
                                 "moves": {"type": "array", "items": {"enum": list(seafight.MOVES)}},
                                 "orders": {
@@ -1400,7 +1401,13 @@ class D20DR:
                 raise IntentError(f"{changes.name(enemy)} is lashed to another ship")
             env = params.get("environment")
             fight_now = seafight.start(
-                sea, here, [enemy], pcs, env if isinstance(env, str) else None, dice
+                sea,
+                here,
+                [enemy],
+                pcs,
+                env if isinstance(env, str) else None,
+                dice,
+                state.get("weather"),
             )
             changes.notes.append(f"A sea fight with {changes.name(enemy)} begins.")
         sail = seafight.Sail(
@@ -1412,7 +1419,7 @@ class D20DR:
         weathered = False  # the weather's harm stands whatever the party then orders
         if sea.wind and "wind" in sail.fight:
             weathered = True
-            if params.get("winds") is True:
+            if params.get("winds") is True and not sail.fight.get("climate"):
                 seafight.change_winds(sail)
             elif (sail.fight.get("weather") or {}).get("effect") == "storm":
                 seafight.storm(sail)
@@ -1446,6 +1453,8 @@ class D20DR:
                 seafight.enemy_turn(sail, foe, here)
         going = seafight.end_round(sail)
         changes.tick(1)
+        if going and "wind" in sail.fight:
+            seafight.follow(sail, state.get("weather"))
         changes.deltas.append(StateDelta("set", "@fight", "", sail.fight if going else None))
         if not going and not sail.fight.get("boarded"):
             changes.notes.append("The sea fight is over.")

@@ -7,12 +7,13 @@ work.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from html import escape
 
 from aigm.core import GameState, entity_title
 from aigm.core.weather import Weather, made
 from aigm.pipeline.own import BoardCell, BoardData, BoardPiece, OwnBoard, OwnSystems
+from aigm_d20_dr import seafight
 from aigm_d20_dr.hexes import FACINGS, Hex, HexBoard, describe, hex_name, parse_hex
 
 EDGE = 24
@@ -63,8 +64,7 @@ def sea_of(state: GameState) -> Sea | None:
         ships.append(Ship(sid, name or sid, ours, at, int(spot.get("facing", 0))))
     note = ""
     if "wind" in fight:
-        weather = (fight.get("weather") or {}).get("effect", "fair")
-        note = f"Wind from the {FACINGS[int(fight['wind']) % 6]} ({weather})."
+        note = f"{seafight.wind_note(fight)}."
     return Sea(HexBoard.from_json(fight["board"]), tuple(ships), note)
 
 
@@ -74,11 +74,17 @@ class SeaChart(OwnSystems):
         fight = state.fight
         if not isinstance(fight, dict) or not fight.get("sea") or "wind" not in fight:
             return None
-        rolled = fight.get("weather") or {}
+        rolled, side = fight.get("weather") or {}, int(fight["wind"]) % 6 * 60
+        text = seafight.wind_note(fight)
+        text = text[0].lower() + text[1:]
+        if sky := rolled.get("sky"):  # the climate's, with the wind where the rules have it
+            off = abs((sky["wind_from"] - side + 180) % 360 - 180)
+            at = sky["wind_from"] if off <= seafight.VEERS else side
+            return Weather(**{**sky, "text": text, "wind_from": at})
         effect, speed = rolled.get("effect", "fair"), int(rolled.get("speed") or 0)
         kind = {"fog": "mist", "storm": "storm"}.get(effect, "fair")
         wind = 0.0 if effect == "becalmed" else WINDS[max(-1, min(1, speed))]
-        return made(kind, wind, int(fight["wind"]) % 6 * 60)
+        return replace(made(kind, wind, side), text=text)
 
     def board_text(self, state: GameState) -> str | None:
         sea = sea_of(state)

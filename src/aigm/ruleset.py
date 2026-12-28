@@ -829,7 +829,11 @@ class Ruleset(Protocol):
         ...
 
     def resolve(self, action: Action, state: JSON, dice: Dice) -> Resolution:
-        """Resolve an action deterministically, raising UnknownTargetError for an absent target."""
+        """Resolve an action deterministically, raising UnknownTargetError for an absent target.
+
+        ``state`` has ``weather`` too, the fields of :class:`aigm.core.weather.Weather`, when
+        the setting gives the party's place a climate (D-413).
+        """
         ...
 
     def choices(self, action: Action, resolution: Resolution, state: JSON) -> list[Choice]:

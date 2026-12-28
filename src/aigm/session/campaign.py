@@ -2251,7 +2251,7 @@ def _cost_by_role(event: Event) -> tuple[RoleCost, ...]:
 def _fighters(state: GameState) -> list[str]:
     """Everyone in the fight, joiners too; empty outside a fight."""
     fight = state.fight if isinstance(state.fight, dict) else {}
-    return [*fight.get("fighters", []), *fight.get("joining", [])]
+    return [*fight.get("fighters", []), *fight.get("joining", []), *fight.get("foes", [])]
 
 
 def _foe(state: GameState, eid: str, pcs: Collection[str]) -> bool:

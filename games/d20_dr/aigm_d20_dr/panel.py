@@ -6,6 +6,7 @@ buttons whenever they may act. Every button maps to an action ``resolve`` alread
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from aigm.core.names import entity_title
@@ -123,6 +124,12 @@ def buttons(rules: D20DR, actor: str, state: JSON) -> tuple[Button, ...]:
     treat = _treat_button(rules, actor, state)
     if treat is not None:
         out.append(treat)
+    # Someone out cold keeps theirs, and so do the dead when nobody else is left: a press lets
+    # the round go on, and a relic may bring its carrier back.
+    others = (chars.get(eid) for eid in party_here(state, actor) if eid != actor)
+    if sheet.is_dead(char) and any(c and not sheet.is_dead(c) for c in others):
+        why = f"{entity_title(char) or actor} is dead"
+        return tuple(replace(button, enabled=False, reason=why) for button in out)
     return tuple(out)
 
 

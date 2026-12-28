@@ -114,3 +114,20 @@ def test_out_of_a_fight_the_panel_shows_only_when_someone_is_hurt(rs):
 
 def test_there_is_no_turn_order(rs):
     assert rs.turn_of(_fight(rs)) is None
+
+
+def test_the_dead_cannot_press_a_button(rs):
+    state = _fight(rs, dead=True)
+    assert _buttons(rs, state)["attack"].enabled  # alone: a relic may still wake them
+    mate = {"kind": "character", **rs.new_character({"name": "Mate"})}
+    state["entities"]["mate"], state["party"] = mate, ["pc", "mate"]
+    state["scene"] = {"present": ["pc", "mate"]}
+    assert [(b.enabled, b.reason) for b in _buttons(rs, state).values()] == [
+        (False, "Hero is dead")
+    ]
+    with pytest.raises(IntentError, match="Hero is dead"):
+        rs.press("pc", "attack", "foe", state)
+
+
+def test_someone_out_cold_keeps_a_button_so_the_round_can_go_on(rs):
+    assert _buttons(rs, _fight(rs, out_until=99))["attack"].enabled

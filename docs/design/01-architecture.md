@@ -69,6 +69,10 @@ A ruleset provides:
 - `validate_delta(delta, state)` — reject impossible state changes
 - `narration_brief(resolution) -> str` — plain-language facts for the narrator
 
+A game may have systems of its own, such as a treasure deck. They act through
+`OwnSystems` (`src/aigm/pipeline/own.py`): a few moments of the turn at which the platform
+asks the game, without knowing what the systems are (D-399).
+
 `tests/test_ruleset_contract.py` runs against every registered ruleset.
 
 ## Memory

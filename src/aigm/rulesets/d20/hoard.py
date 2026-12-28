@@ -1,4 +1,4 @@
-"""Treasure drawn at places and special finds named once (D-134, D-135, issue #569).
+"""Treasure in play: drawn at places, and special finds named once (D-134, D-135, issue #569).
 
 A setting place may say ``treasure = N``. The first time the party is there, code draws N
 cards from the rules pack's deck with the turn's dice and lays them in the place's
@@ -11,13 +11,20 @@ card, checked by the ruleset; the name and history are flavour only and never ch
 from __future__ import annotations
 
 from collections.abc import Collection
+from importlib.resources import files
 from string import Template
+from typing import TYPE_CHECKING
 
 from aigm.core import CAMPAIGN_TARGET, GameState, apply_delta, display_name, entity_title
 from aigm.dice import Dice
-from aigm.finds import FINDS, GRIMOIRES, HIDDEN, IN_USE, in_use
+from aigm.llm.prompts import load_fragment
 from aigm.pipeline.items import BORROWED, ITEMS, borrowed, carried, coin
-from aigm.ruleset import JSON, Coins, StateDelta, Traps, TreasureDeck
+from aigm.pipeline.own import ItemCard, OwnSystems, Struck
+from aigm.ruleset import JSON, StateDelta
+from aigm.rulesets.d20.finds import FINDS, GRIMOIRES, HIDDEN, IN_USE, in_use
+
+if TYPE_CHECKING:
+    from aigm.rulesets.d20 import D20
 
 TREASURE = "treasure"
 """A setting place's count of treasure cards still to draw."""
@@ -78,17 +85,16 @@ def finds(state: GameState) -> dict[str, JSON]:
     return dict(record) if isinstance(record, dict) else {}
 
 
-def used_up(state: GameState, deck: object) -> dict[str, bool]:
-    """Every special find by lower-case name, and whether one use spends it."""
-    spent = deck.used_up if isinstance(deck, TreasureDeck) else (lambda _f: False)
-    return {k.lower(): spent(f) for k, f in finds(state).items()}
+def used_up(state: GameState, deck: D20) -> dict[str, bool]:
+    """Every special find by name, and whether one use spends it."""
+    return {k: deck.used_up(f) for k, f in finds(state).items()}
 
 
-def draw_deltas(state: GameState, deck: object, dice: Dice) -> list[StateDelta]:
+def draw_deltas(state: GameState, deck: D20, dice: Dice) -> list[StateDelta]:
     """The cards of the place the party is at, drawn the first time they are there, and the
     named treasures the setting placed there by hand (D-134)."""
     place = state.entities.get(state.scene.location or "")
-    if not isinstance(deck, TreasureDeck) or place is None:
+    if place is None:
         return []
     count, placed = place.attrs.get(TREASURE), place.attrs.get(SPECIALS)
     count = count if type(count) is int and count >= 1 else 0
@@ -136,7 +142,7 @@ def draw_deltas(state: GameState, deck: object, dice: Dice) -> list[StateDelta]:
         drawn.append(find.special["card"])
         items[key] = 1
     taken = {*_names(state), *known, *items, *(n.lower() for n in deck.item_names())}
-    units = deck.coin_units() if isinstance(deck, Coins) else {}
+    units = deck.coin_units()
     for row in placed if isinstance(placed, list) else []:
         name = row.get("name") if isinstance(row, dict) else None
         if not isinstance(name, str) or name.lower() in {t.lower() for t in taken}:
@@ -191,7 +197,7 @@ def touches_schema(state: GameState) -> JSON:
 
 
 def trap_deltas(
-    state: GameState, deck: object, dice: Dice, pcs: Collection[str], touched: object = ()
+    state: GameState, deck: D20, dice: Dice, pcs: Collection[str], touched: object = ()
 ) -> tuple[list[StateDelta], list[str], list[JSON]]:
     """The traps lying where the party is that are due spring on the first player
     character there, who rolls to avoid each (issue #593); the summaries are for the
@@ -203,7 +209,7 @@ def trap_deltas(
     place = state.entities.get(state.scene.location or "")
     traps = place.attrs.get(TRAPS) if place is not None else None
     victim = next((p for p in pcs if p in state.scene.present), None)
-    if not traps or not isinstance(deck, Traps) or victim is None or place is None:
+    if not traps or victim is None or place is None:
         return [], [], []
     lying = carried(place.attrs)
     touched = touched if isinstance(touched, list) else []
@@ -311,10 +317,8 @@ def _has(state: GameState, eid: str) -> set[str]:
     return {*carried(attrs), *(r["find"] for r in in_use(attrs).values())}
 
 
-def unnamed(state: GameState, pcs: Collection[str], deck: object) -> list[tuple[str, str]]:
+def unnamed(state: GameState, pcs: Collection[str], deck: D20) -> list[tuple[str, str]]:
     """The special finds the party can see that have no name yet, each with its words."""
-    if not isinstance(deck, TreasureDeck):
-        return []
     return [
         (key, deck.describe_find(find))
         for key, find in finds(state).items()
@@ -322,13 +326,13 @@ def unnamed(state: GameState, pcs: Collection[str], deck: object) -> list[tuple[
     ]
 
 
-def finds_brief(state: GameState, pcs: Collection[str], deck: object, guide: str) -> str:
+def finds_brief(state: GameState, pcs: Collection[str], deck: D20, guide: str) -> str:
     """The special finds here still waiting for a name, for the narrator."""
     lines = [Template(guide).safe_substitute(item=k, what=w) for k, w in unnamed(state, pcs, deck)]
     return "".join(f"\n{line}" for line in lines)
 
 
-def named_prompt(state: GameState, pcs: Collection[str], deck: object, guide: str) -> str:
+def named_prompt(state: GameState, pcs: Collection[str], deck: D20, guide: str) -> str:
     """The extractor's part on naming finds, or nothing while none waits for a name."""
     rows = unnamed(state, pcs, deck)
     if not rows:
@@ -340,7 +344,7 @@ def named_deltas(
     report: object,
     state: GameState,
     pcs: Collection[str],
-    deck: object,
+    deck: D20,
     seen: GameState | None = None,
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
     """The names and histories the narration gave special finds here, each kept once.
@@ -349,11 +353,11 @@ def named_deltas(
     moved); the name then follows it to whoever holds it now, or stays on the record alone
     once it was used up."""
     rows = report.get("named_finds") if isinstance(report, dict) else None
-    if not rows or not isinstance(deck, TreasureDeck):
+    if not rows:
         return [], []
     known, bad = finds(state), []
     used = _names(state) | {n.lower() for n in deck.item_names()}
-    units = deck.coin_units() if isinstance(deck, Coins) else {}
+    units = deck.coin_units()
     holdings: dict[str, dict[str, int]] = {}
     loans: dict[str, list[JSON]] = {}
     slots: dict[str, JSON] = {}
@@ -433,3 +437,88 @@ def _names(state: GameState) -> set[str]:
     """Every item name in play, so a new name is never one already used."""
     names = {k.lower() for e in state.entities.values() for k in carried(e.attrs)}
     return names | {k.lower() for k in finds(state)}
+
+
+def _fragment(name: str) -> str:
+    return load_fragment(name, 1, files("aigm.rulesets.d20.prompts"))
+
+
+class Hoard(OwnSystems):
+    """Treasure at its moments in the turn and on the play page (D-399)."""
+
+    fields = {"named_finds": NAMED_SCHEMA}
+    hidden = (IN_USE,)
+
+    def __init__(self, deck: D20) -> None:
+        self.deck = deck
+
+    def refuses(self, place: JSON) -> str | None:
+        """A treasure placed by card ID must be a special card in the pack (issue #623)."""
+        for row in place.get(SPECIALS) or []:
+            card = row.get(CARD) if isinstance(row, dict) else None
+            if card is not None and self.deck.treasure_card(card) is None:
+                return (
+                    f"specials names the card {card!r}, which the rules pack's "
+                    "treasure deck has no special card with one item for"
+                )
+        return None
+
+    def asks(self, state: GameState) -> JSON:
+        return touches_schema(state)
+
+    def arrives(self, state: GameState, dice: Dice) -> list[StateDelta]:
+        return draw_deltas(state, self.deck, dice)
+
+    def lays(self, state: GameState, cards: int, dice: Dice) -> list[StateDelta]:
+        laid = StateDelta("set", state.scene.location or "", TREASURE, cards)
+        return [laid, *draw_deltas(apply_delta(state, laid), self.deck, dice)]
+
+    def strikes(self, state: GameState, dice: Dice, pcs: Collection[str], intent: object) -> Struck:
+        touched = intent.get(TOUCHES) if isinstance(intent, dict) else None
+        deltas, lines, rows = trap_deltas(state, self.deck, dice, pcs, touched)
+        return Struck(deltas, _lines("trap", lines), tuple(rows))
+
+    def warns(self, state: GameState, pcs: Collection[str]) -> tuple[list[StateDelta], str]:
+        deltas, names = tell_deltas(state, pcs)
+        return deltas, _lines("tell", names)
+
+    def tells(self, state: GameState, pcs: Collection[str]) -> str:
+        return (
+            finds_brief(state, pcs, self.deck, _fragment("find"))
+            + clues_brief(state, pcs, _fragment("clue"))
+            + grimoires_brief(state, pcs, _fragment("grimoire"))
+        )
+
+    def reports(self, state: GameState, pcs: Collection[str]) -> tuple[str, JSON]:
+        """Naming special finds, only while one here has no name (D-134)."""
+        naming = named_prompt(state, pcs, self.deck, _fragment("named"))
+        return naming, self.fields if naming else {}
+
+    def told(
+        self, report: object, state: GameState, pcs: Collection[str], seen: GameState
+    ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
+        return named_deltas(report, state, pcs, self.deck, seen)
+
+    def specials(self, state: GameState) -> dict[str, bool]:
+        return used_up(state, self.deck)
+
+    def in_slots(self, attrs: JSON) -> dict[str, str]:
+        return {slot: row["find"] for slot, row in in_use(attrs).items()}
+
+    def card(self, state: GameState, key: str, hero: str) -> ItemCard | None:
+        find = finds(state).get(key)
+        if find is None:
+            return None
+        who = state.entities.get(hero)
+        lines = self.deck.find_lines(find, who.attrs if who else None)
+        title = find.get("name") or key[:1].upper() + key[1:]
+        effect = lines.effect
+        site = state.entities.get(str(find.get(POINTS_TO)))
+        if site is not None and (place := entity_title(site.attrs)):
+            effect = f"Points the way to {place}"  # D-138
+        return ItemCard(key, title, find.get("history") or "", lines.kind, effect, lines.compare)
+
+
+def _lines(fragment: str, whats: Collection[str]) -> str:
+    text = Template(_fragment(fragment))
+    return "".join("\n" + text.safe_substitute(what=what) for what in whats)

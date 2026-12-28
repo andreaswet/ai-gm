@@ -1,0 +1,113 @@
+"""The moments at which a game's own systems act (D-399).
+
+A game with systems of its own, such as a treasure deck, gives an :class:`OwnSystems`
+through ``own_systems()``. Each method is one moment of a turn or of the play page, and one
+that isn't written does nothing. The platform never learns what the systems are.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass
+from typing import Protocol, runtime_checkable
+
+from aigm.core import GameState
+from aigm.dice import Dice
+from aigm.ruleset import JSON, StateDelta
+
+
+@dataclass(frozen=True)
+class ItemCard:
+    """An item the play page shows on a card of its own."""
+
+    key: str
+    title: str
+    history: str
+    kind: str
+    effect: str
+    compare: tuple[str, str] | None
+    take: str = ""
+    """The words of a turn that takes it."""
+
+
+@dataclass(frozen=True)
+class Struck:
+    """What befell the party this turn: the changes, the narrator's lines, and the rows for
+    the turn's outcome."""
+
+    deltas: list[StateDelta]
+    text: str = ""
+    rows: tuple[JSON, ...] = ()
+
+
+class OwnSystems:
+    fields: Mapping[str, JSON] = {}
+    """The optional extractor fields of :meth:`reports`: they stand in its tool on every
+    turn, so that its cached prompt holds (D-150)."""
+    hidden: Collection[str] = ()
+    """A character's attributes that the player never sees."""
+
+    def refuses(self, place: JSON) -> str | None:
+        """Why a setting's place can't be played with these rules, or ``None``."""
+        return None
+
+    def asks(self, state: GameState) -> JSON:
+        """Fields the intent step may answer beyond the ruleset's actions."""
+        return {}
+
+    def arrives(self, state: GameState, dice: Dice) -> list[StateDelta]:
+        """What the place the party is at lays out the first time they are there."""
+        return []
+
+    def lays(self, state: GameState, cards: int, dice: Dice) -> list[StateDelta]:
+        """What so many cards from a table the GM asked for lay out here (D-186)."""
+        return []
+
+    def strikes(self, state: GameState, dice: Dice, pcs: Collection[str], intent: object) -> Struck:
+        """What the player's action, as the intent step read it, set off here."""
+        return Struck([])
+
+    def warns(self, state: GameState, pcs: Collection[str]) -> tuple[list[StateDelta], str]:
+        """What shows its sign now, before it can strike, with the narrator's lines."""
+        return [], ""
+
+    def tells(self, state: GameState, pcs: Collection[str]) -> str:
+        """What the narrator hears of these systems."""
+        return ""
+
+    def reports(self, state: GameState, pcs: Collection[str]) -> tuple[str, JSON]:
+        """What the extractor is asked this turn, and which of ``fields`` are open."""
+        return "", {}
+
+    def told(
+        self, report: object, state: GameState, pcs: Collection[str], seen: GameState
+    ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
+        """What follows from the extractor's report, and the rows refused, each with why.
+        ``seen`` is the state before items moved."""
+        return [], []
+
+    def specials(self, state: GameState) -> Mapping[str, bool]:
+        """The items that exist once, by name, and whether one use spends each."""
+        return {}
+
+    def in_slots(self, attrs: JSON) -> Mapping[str, str]:
+        """The slots of a character that hold such an item, with its name."""
+        return {}
+
+    def card(self, state: GameState, key: str, hero: str) -> ItemCard | None:
+        """The card of item ``key``, next to what ``hero`` has, or ``None`` without one."""
+        return None
+
+
+NO_SYSTEMS = OwnSystems()
+
+
+@runtime_checkable
+class HasOwnSystems(Protocol):
+    """Optional: the game has systems of its own."""
+
+    def own_systems(self) -> OwnSystems: ...
+
+
+def own_systems(ruleset: object) -> OwnSystems:
+    return ruleset.own_systems() if isinstance(ruleset, HasOwnSystems) else NO_SYSTEMS

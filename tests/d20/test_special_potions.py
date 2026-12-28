@@ -10,11 +10,11 @@ import pytest
 from aigm import registry
 from aigm.core import Entity, GameState, Scene, apply_delta
 from aigm.dice import Dice
-from aigm.finds import FINDS
-from aigm.pipeline.treasure import POINTS_TO, clues_brief, draw_deltas, finds
 from aigm.ruleset import Action, IntentError, StateDelta
 from aigm.rulesets.d20 import D20
 from aigm.rulesets.d20 import treasure as deck
+from aigm.rulesets.d20.finds import FINDS
+from aigm.rulesets.d20.hoard import POINTS_TO, clues_brief, draw_deltas, finds
 from aigm.session.loot import carried_finds
 from aigm.session.settings import SettingPackError, load_setting_pack
 

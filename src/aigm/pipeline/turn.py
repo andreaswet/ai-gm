@@ -23,6 +23,7 @@ import logging
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
+from functools import cached_property
 from string import Template
 from typing import Any, Protocol
 
@@ -214,6 +215,7 @@ from aigm.pipeline.orders import (
     persuaded,
     unmarked,
 )
+from aigm.pipeline.own import OwnSystems, own_systems
 from aigm.pipeline.paths import Waypoint, path_brief, path_refusal, trail_deltas
 from aigm.pipeline.people import (
     MORE_SCHEMA,
@@ -338,21 +340,6 @@ from aigm.pipeline.tasks import (
     way_refusal,
 )
 from aigm.pipeline.threats import Threat, threat_deltas, threat_place
-from aigm.pipeline.treasure import (
-    NAMED_SCHEMA,
-    TOUCHES,
-    TREASURE,
-    clues_brief,
-    draw_deltas,
-    finds_brief,
-    grimoires_brief,
-    named_deltas,
-    named_prompt,
-    tell_deltas,
-    touches_schema,
-    trap_deltas,
-    used_up,
-)
 from aigm.pipeline.wants import want_deltas
 from aigm.ruleset import (
     JSON,
@@ -496,24 +483,12 @@ class TurnPrompts:
     """How to handle a hidden piece at its site, added to the narrator's brief (D-127)."""
     shut: str = field(default_factory=lambda: load_fragment("shut", 1))
     """The places still shut to the party, added to the narrator's brief (D-127)."""
-    find: str = field(default_factory=lambda: load_fragment("find", 1))
-    """A special find here still waiting for its name and history (D-134)."""
-    named: str = field(default_factory=lambda: load_fragment("named", 1))
-    """The extractor's part on naming special finds, added while one waits (D-134)."""
-    clue: str = field(default_factory=lambda: load_fragment("clue", 1))
-    """A clue the party holds and where it leads, added to the narrator's brief (D-138)."""
-    grimoire: str = field(default_factory=lambda: load_fragment("grimoire", 1))
-    """A found grimoire the party carries and its spells, for the narrator (issue #593)."""
-    trap: str = field(default_factory=lambda: load_fragment("trap", 1))
     foe_purpose: str = field(default_factory=lambda: load_fragment("foe_purpose", 1))
     """What the setting's foes in the scene are there for (D-198)."""
     foe_purpose_end: str = field(default_factory=lambda: load_fragment("foe_purpose_end", 1))
     """The same, on the turn a fight with them ends (D-198)."""
     cost: str = field(default_factory=lambda: load_fragment("cost", 1))
     """What a failed roll cost, by the rules, for the narrator (D-197)."""
-    """A treasure's trap that code sprang this turn, added to the narrator's brief (#593)."""
-    tell: str = field(default_factory=lambda: load_fragment("tell", 1))
-    """A trap's tell, shown the turn before it can spring (D-196)."""
     threat_sign: str = field(default_factory=lambda: load_fragment("threat_sign", 1))
     """The sign a threat shows one step before it strikes (D-196)."""
     foes_near: str = field(default_factory=lambda: load_fragment("foes_near", 1))
@@ -740,6 +715,10 @@ class TurnPipeline:
     adventure_kinds: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     """The setting's own words for an adventure's kind, added to the general lists (D-195)."""
 
+    @cached_property
+    def _own(self) -> OwnSystems:
+        return own_systems(self.ruleset)
+
     def run(
         self,
         player_input: str,
@@ -846,8 +825,7 @@ class TurnPipeline:
                         **(asked_schema(asked_here(state, self.asks)) or {}),
                         # Who comes into the scene, cast before it is told (D-191).
                         **({} if state.fight else {ARRIVALS: ARRIVALS_SCHEMA}),
-                        # A trap whose tell was shown springs when the find is touched (D-196).
-                        **touches_schema(state),
+                        **self._own.asks(state),
                     },
                 ),
             )
@@ -1797,9 +1775,9 @@ class TurnPipeline:
             ]
             resolution = replace(resolution, details={**resolution.details, "also": rows})
 
-        # 3c. Treasure cards at a place the party is at for the first time (D-134).
+        # 3c. What the game's own systems lay out at a place reached for the first time.
         # Saved with the turn's extracted deltas, so a reopened campaign keeps the draw.
-        drawn = draw_deltas(new_state, self.ruleset, dice)
+        drawn = self._own.arrives(new_state, dice)
         new_state = _apply_scene(self.ruleset, new_state, drawn, turn, laid, dropped)
         # Who the intent step cast into the scene, before the narrator tells it (D-191).
         foe_kinds = (self.ruleset.action_schema().get("foe_kinds") or {}).get("enum") or ()
@@ -1814,17 +1792,15 @@ class TurnPipeline:
         fresh_cast = [d.target for d in cast if d.op == "create"]
         waiting = place_foe_deltas(new_state, self.place_foes, fresh_cast)
         new_state = _apply_scene(self.ruleset, new_state, waiting, turn, laid, dropped)
-        # A trap among them springs on the first player character here (issue #593).
-        # Only after its tell was shown, and when the find is touched or taken (D-196).
-        touched = intent_data.get(TOUCHES) if isinstance(intent_data, dict) else None
-        sprung, caught, trap_rows = trap_deltas(
-            new_state, self.ruleset, dice, new_state.pcs(self.player_id), touched
-        )
-        new_state = _apply_scene(self.ruleset, new_state, sprung, turn, laid, dropped)
-        told, tells = tell_deltas(new_state, new_state.pcs(self.player_id))
+        # What the player's action set off among them (issue #593), then what shows its sign
+        # now, before it can strike (D-196).
+        struck = self._own.strikes(new_state, dice, new_state.pcs(self.player_id), intent_data)
+        new_state = _apply_scene(self.ruleset, new_state, struck.deltas, turn, laid, dropped)
+        told, signs = self._own.warns(new_state, new_state.pcs(self.player_id))
         new_state = _apply_scene(self.ruleset, new_state, told, turn, laid, dropped)
-        if resolution is not None and trap_rows:  # the turn's outcome tells it (issue #622)
-            resolution = replace(resolution, details={**resolution.details, "traps": trap_rows})
+        if resolution is not None and struck.rows:  # the turn's outcome tells it (issue #622)
+            traps = list(struck.rows)
+            resolution = replace(resolution, details={**resolution.details, "traps": traps})
         # A failed roll costs something real (D-197): where no threat takes it up and no
         # time passed, the ruleset names the cost and its deltas apply it. Before the
         # clock's upkeep below, so a day the cost crosses is acted on this turn. A task
@@ -1879,9 +1855,7 @@ class TurnPipeline:
         # 4. Retrieve memory for this scene
         mechanics = self.ruleset.narration_brief(resolution) if resolution else NO_MECHANICS
         brief = mechanics
-        brief += "".join(
-            "\n" + Template(self.prompts.trap).safe_substitute(what=line) for line in caught
-        )
+        brief += struck.text
         if parts:
             names = [a.actor for a in (action, *(a for a, _ in also)) if a is not None]
             brief = "\n\n".join([brief, *(self.ruleset.narration_brief(r) for r in parts)])
@@ -1985,23 +1959,17 @@ class TurnPipeline:
                 text, cards = rolled_ask
                 here = new_state.scene.location
                 if cards and here in new_state.entities:
-                    laid_here = [StateDelta("set", here, TREASURE, cards)]
-                    new_state = _apply_scene(
-                        self.ruleset, new_state, laid_here, turn, laid, dropped
-                    )
-                    drawn_here = draw_deltas(new_state, self.ruleset, dice)
+                    drawn_here = self._own.lays(new_state, cards, dice)
                     new_state = _apply_scene(
                         self.ruleset, new_state, drawn_here, turn, laid, dropped
                     )
-                    # A trap among the cards shows its tell first, as on a first visit (D-196).
-                    told, more = tell_deltas(new_state, new_state.pcs(self.player_id))
+                    # A danger among them shows its sign first, as on a first visit (D-196).
+                    told, more = self._own.warns(new_state, new_state.pcs(self.player_id))
                     new_state = _apply_scene(self.ruleset, new_state, told, turn, laid, dropped)
-                    tells += more
+                    signs += more
                 name = str(intent_out["table"]).replace("_", " ")
                 brief += "\n" + Template(self.prompts.asked).safe_substitute(name=name, text=text)
-        brief += "".join(
-            "\n" + Template(self.prompts.tell).safe_substitute(what=what) for what in tells
-        )
+        brief += signs
         brief += foe_signs(new_state, self.place_foes, self.prompts.foes_near)
         took_part = {acting, *(a.actor for a, _ in also)}
         pcs_then = state.pcs(self.player_id)
@@ -2031,9 +1999,7 @@ class TurnPipeline:
         brief += items_brief(
             new_state, pcs_now, self._beaten(new_state), units, self._gear(new_state)
         )
-        brief += finds_brief(new_state, pcs_now, self.ruleset, self.prompts.find)
-        brief += clues_brief(new_state, pcs_now, self.prompts.clue)
-        brief += grimoires_brief(new_state, pcs_now, self.prompts.grimoire)
+        brief += self._own.tells(new_state, pcs_now)
         brief += talk_brief(new_state)
         brief += notes_brief(new_state, self.place_notes, self.background, self.prompts.gm_notes)
         said = [player_input, recent[-1].narration if recent else ""]
@@ -2173,17 +2139,18 @@ class TurnPipeline:
                 sort_keys=True,
             ),
         )
+        optional = optional_fields(self._own.fields)
         offered: JSON = {}  # optional fields open this turn, as their schema for this turn
         # The bond-act field only when one PC may have acted toward another (D-102).
         if acts_asked(new_state, pcs_now, acting, player_input):
             offered["bond_acts"] = BOND_ACTS_SCHEMA
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.bonds}
-        # Naming special finds, only while one here has no name (D-134).
-        if naming := named_prompt(new_state, pcs_now, self.ruleset, self.prompts.named):
-            offered["named_finds"] = NAMED_SCHEMA
+        own_text, own_fields = self._own.reports(new_state, pcs_now)
+        if own_fields:
+            offered.update(own_fields)
             last = extractor_messages[-1]
-            extractor_messages[-1] = {**last, "content": last["content"] + naming}
+            extractor_messages[-1] = {**last, "content": last["content"] + own_text}
         if law_open(new_state, self.ruleset):  # the law is here, or a fine is owed (D-143)
             offered["law"] = LAW_SCHEMA
             last = extractor_messages[-1]
@@ -2223,12 +2190,15 @@ class TurnPipeline:
         # The tool schema is the same every turn so the cached prompt holds (D-150); the
         # message says which optional fields are open, and code drops the rest.
         last = extractor_messages[-1]
-        extractor_messages[-1] = {**last, "content": last["content"] + _open_fields(offered)}
-        schema = EXTRACTOR_TOOL
+        extractor_messages[-1] = {
+            **last,
+            "content": last["content"] + _open_fields(offered, optional),
+        }
+        schema = extractor_tool(optional)
         extraction = self._call("extractor", extractor_messages, calls, json_schema=schema)
         extracted: list[StateDelta] = laid
         past_goals: list[StateDelta] = []  # a group's replaced goals (D-080)
-        output = _only_offered(_extractor_output(extraction.text, dropped), offered)
+        output = _only_offered(_extractor_output(extraction.text, dropped), offered, optional)
         facts_saved = 0
         proposals = _proposals(output, dropped)
         # Overused names become rarer, in the record and the narration alike (#232).
@@ -2379,9 +2349,9 @@ class TurnPipeline:
         }
         here += faction_upkeep(new_state)  # the dead leave factions (D-059, D-080)
         new_state = _apply_scene(self.ruleset, new_state, here, turn, extracted, dropped)
-        # A place the narration just moved the party to lays out its treasure now (D-134),
-        # so it is there before the items below and in the next turn's brief.
-        drawn = draw_deltas(new_state, self.ruleset, dice)
+        # A place the narration just moved the party to is laid out now, so what lies there
+        # is there before the items below and in the next turn's brief.
+        drawn = self._own.arrives(new_state, dice)
         new_state = _apply_scene(self.ruleset, new_state, drawn, turn, extracted, dropped)
         # 6c'. Who now knows the player, and who was told a secret (D-070).
         # How they feel about the player, priced by code (D-067).
@@ -2420,8 +2390,8 @@ class TurnPipeline:
         beaten, gear = self._beaten(new_state), self._gear(new_state)
         # Here at the start of the turn: died since, or left behind as the party moved on.
         bodies = [e for e in was_here if e not in new_state.scene.present]
-        special = used_up(new_state, self.ruleset)
-        seen = new_state  # where finds lay before items moved, for naming them below
+        special = {k.lower(): spent for k, spent in self._own.specials(new_state).items()}
+        seen = new_state  # where things lay before items moved, for the game's own report
         moved, bad_items = item_deltas(
             output, new_state, pcs, units, spent, earned, beaten, gear, bodies, special
         )
@@ -2534,8 +2504,8 @@ class TurnPipeline:
         missed = missed_deltas(new_state)
         new_state = _apply_scene(self.ruleset, new_state, missed, turn, extracted, dropped)
 
-        # Special finds named by the narration, once, after the items moved (D-134).
-        named, bad_named = named_deltas(output, new_state, pcs, self.ruleset, seen)
+        # What the narration told of the game's own systems, after the items moved.
+        named, bad_named = self._own.told(output, new_state, pcs, seen)
         dropped += [DroppedDelta(row, reason) for row, reason in bad_named]
         new_state = _apply_scene(self.ruleset, new_state, named, turn, extracted, dropped)
 
@@ -2820,7 +2790,6 @@ _RUMOR_ROWS: JSON = {
 }
 OPTIONAL_FIELDS: JSON = {
     "bond_acts": BOND_ACTS_SCHEMA,
-    "named_finds": NAMED_SCHEMA,
     "law": LAW_SCHEMA,
     "plan_shown": _ID_LIST,
     "plan_heard": _ID_LIST,
@@ -2832,32 +2801,36 @@ OPTIONAL_FIELDS: JSON = {
     LORE_CHANGES: LORE_CHANGE_SCHEMA,
     BARRIERS: BARRIER_SCHEMA,
 }
-EXTRACTOR_TOOL: JSON = {
-    **EXTRACTOR_OUTPUT,
-    "properties": {
-        **EXTRACTOR_OUTPUT["properties"],
-        **{name: _open_only(spec) for name, spec in OPTIONAL_FIELDS.items()},
-    },
-}
-"""The extractor's schema on every turn: one fixed tool keeps the cached system prompt valid,
-since a changed tool resets the provider's prompt cache (D-150)."""
+"""The optional extractor fields of every game."""
 
 
-def _open_fields(offered: JSON) -> str:
+def optional_fields(own: Mapping[str, JSON]) -> JSON:
+    """Every optional field of a game whose own systems add ``own``."""
+    return {**OPTIONAL_FIELDS, **own}
+
+
+def extractor_tool(optional: JSON) -> JSON:
+    """The extractor's schema on every turn of a game: one fixed tool keeps the cached system
+    prompt valid, since a changed tool resets the provider's prompt cache (D-150)."""
+    fields = {name: _open_only(spec) for name, spec in optional.items()}
+    return {**EXTRACTOR_OUTPUT, "properties": {**EXTRACTOR_OUTPUT["properties"], **fields}}
+
+
+def _open_fields(offered: JSON, optional: JSON = OPTIONAL_FIELDS) -> str:
     """The message's list of optional fields open this turn. A field whose schema this turn
     is narrower than the fixed tool's (allowed IDs, the rumor's text) is given in full."""
     lines = [
-        f"- {name}" if spec is OPTIONAL_FIELDS.get(name) else f"- {name}: {json.dumps(spec)}"
+        f"- {name}" if spec is optional.get(name) else f"- {name}: {json.dumps(spec)}"
         for name, spec in offered.items()
     ]
     return "\n\n" + _OPEN_FIELDS.substitute(fields="\n".join(lines) or "- none")
 
 
-def _only_offered(output: Any, offered: JSON) -> Any:
+def _only_offered(output: Any, offered: JSON, optional: JSON = OPTIONAL_FIELDS) -> Any:
     """The extractor's output without optional fields that weren't open this turn."""
     if not isinstance(output, dict):
         return output
-    return {k: v for k, v in output.items() if k not in OPTIONAL_FIELDS or k in offered}
+    return {k: v for k, v in output.items() if k not in optional or k in offered}
 
 
 def replay(

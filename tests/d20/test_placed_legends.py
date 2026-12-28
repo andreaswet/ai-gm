@@ -10,13 +10,13 @@ import pytest
 from aigm import registry
 from aigm.core import Entity, GameState, Scene
 from aigm.dice import Dice
-from aigm.finds import FINDS
-from aigm.pipeline.treasure import DRAWN, draw_deltas
 from aigm.ruleset import RulesPackError
 from aigm.rulesets.d20 import D20
 from aigm.rulesets.d20 import treasure as deck
+from aigm.rulesets.d20.finds import FINDS
+from aigm.rulesets.d20.hoard import DRAWN, draw_deltas
 from aigm.rulesets.d20.pack import load_rules_pack
-from aigm.session.campaign import _check_cards
+from aigm.session.campaign import _check_places
 from aigm.session.settings import SettingPackError, load_setting_pack
 
 SAMPLE = Path(__file__).resolve().parents[2] / "playtests" / "rules" / "sample"
@@ -108,9 +108,9 @@ def test_only_a_special_card_with_one_fixed_item_can_be_placed(tmp_path: Path) -
 def test_a_setting_card_must_be_in_the_rules_pack(tmp_path: Path) -> None:
     rules = _rules(tmp_path)
     good = load_setting_pack(_setting(tmp_path / "a", '{ card = "legend" }'))
-    _check_cards(good, rules)  # no error
+    _check_places(good, rules)  # no error
     bad = load_setting_pack(_setting(tmp_path / "b", '{ card = "no-such-card" }'))
     with pytest.raises(SettingPackError, match="no-such-card"):
-        _check_cards(bad, rules)
+        _check_places(bad, rules)
     with pytest.raises(SettingPackError, match="names only its card"):
         load_setting_pack(_setting(tmp_path / "c", '{ card = "legend", name = "Spear" }'))

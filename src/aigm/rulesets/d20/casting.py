@@ -6,7 +6,6 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from aigm.core.names import entity_title
-from aigm.finds import records
 from aigm.ruleset import JSON, Action, Button, Choice, IntentError, Pick, Resolution, StateDelta
 from aigm.rulesets.d20 import (
     abilities,
@@ -22,6 +21,7 @@ from aigm.rulesets.d20 import (
     treasure,
 )
 from aigm.rulesets.d20 import fight as fights
+from aigm.rulesets.d20.finds import records
 from aigm.rulesets.d20.magic import Spell
 
 if TYPE_CHECKING:

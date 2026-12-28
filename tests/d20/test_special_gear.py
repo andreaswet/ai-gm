@@ -9,12 +9,12 @@ import pytest
 from aigm import registry
 from aigm.core import FIGHT_TARGET, Entity, GameState, Scene
 from aigm.dice import Dice
-from aigm.finds import FINDS, IN_USE, in_use
-from aigm.pipeline.treasure import named_deltas
 from aigm.ruleset import Action, IntentError
 from aigm.rulesets.d20 import D20, gear
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20 import treasure as deck
+from aigm.rulesets.d20.finds import FINDS, IN_USE, in_use
+from aigm.rulesets.d20.hoard import named_deltas
 from aigm.session.campaign import _for_player
 
 SAMPLE = Path(__file__).resolve().parents[2] / "playtests" / "rules" / "sample"
@@ -129,7 +129,7 @@ def test_mastercrafted_is_for_weapons_and_shields_only() -> None:
 
 def test_the_sheet_shows_the_find_by_name() -> None:
     row = {"find": "Thorn", "item": "Sword", "effect": "damage_bonus"}
-    shown = _for_player({"weapon": "Sword", IN_USE: {"weapon": row}})
+    shown = _for_player({"weapon": "Sword", IN_USE: {"weapon": row}}, RS.own_systems())
     assert shown == {"weapon": "Thorn"}
 
 

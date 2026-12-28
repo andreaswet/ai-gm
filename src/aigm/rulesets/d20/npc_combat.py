@@ -6,10 +6,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from aigm.core.names import entity_title
-from aigm.finds import records
 from aigm.ruleset import JSON, Action, FoeTurn, Pick
 from aigm.rulesets.d20 import abilities, equipment, lasting, magic, maneuvers, spell_effects
 from aigm.rulesets.d20 import fight as fights
+from aigm.rulesets.d20.finds import records
 from aigm.rulesets.d20.magic import Spell
 
 if TYPE_CHECKING:

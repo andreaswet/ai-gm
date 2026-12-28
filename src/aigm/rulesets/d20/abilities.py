@@ -10,10 +10,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from aigm.finds import in_use
 from aigm.ruleset import JSON, IntentError, StateDelta
 from aigm.rulesets.d20.crafts import Craft, read_craft
 from aigm.rulesets.d20.fight import CARDS
+from aigm.rulesets.d20.finds import in_use
 
 PASSIVE = ("max_hp", "max_wp", "school")
 """Applied once, when the ability is added to a sheet."""

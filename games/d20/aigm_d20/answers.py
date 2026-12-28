@@ -110,7 +110,8 @@ def choices(rules: D20, resolution: Resolution, state: JSON) -> list[Choice]:
             for eid, name, levels in able
         ]
         casters = tuple(dict.fromkeys(eid for eid, _, _ in able))
-        let = Choice(LET, "Let it come", f"Nobody counters {who}'s {spell}.", heroes=casters)
+        nobody = f"Nobody counters {who}'s {spell}."
+        let = Choice(LET, "Let it come", nobody, default=True, heroes=casters)
         return [*out, let]
     eid = step["target"]
     char, whom = now["entities"][eid], _name(now, eid)
@@ -136,7 +137,9 @@ def choices(rules: D20, resolution: Resolution, state: JSON) -> list[Choice]:
             reason=no_shield,
             heroes=(eid,),
         ),
-        Choice("take", "Take it", f"{whom} lets {who}'s {spell} land.", heroes=(eid,)),
+        Choice(
+            "take", "Take it", f"{whom} lets {who}'s {spell} land.", default=True, heroes=(eid,)
+        ),
     ]
 
 

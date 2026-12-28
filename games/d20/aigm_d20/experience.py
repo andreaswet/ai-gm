@@ -274,6 +274,9 @@ def end_session(rules: D20, action: Action, state: JSON, dice: Dice) -> Resoluti
     if rules.pack.experience is None:
         raise IntentError("this rules pack has no experience rules")
     rules._outside_fight(action, state)
+    if action.actor not in (state.get("party") or [action.actor]):
+        # Nobody is asked to pick on a companion's action, so the heroes' marks would be lost.
+        raise IntentError("only one of the heroes can end the session")
     if (why := button(rules, action.actor, state)) is None or not why.enabled:
         raise IntentError(why.reason if why else "the session can't end now")
     params, chars = action.params, state["entities"]
@@ -424,11 +427,12 @@ def choose(
 
 def decline(
     rules: D20, action: Action, resolution: Resolution, state: JSON, dice: Dice
-) -> Resolution:
-    """Go on without what is offered now. The others still get theirs (D-410)."""
+) -> Resolution | None:
+    """Go on without what is offered now; ``None`` when nothing is. The others still get
+    theirs (D-410)."""
     offered = choices(rules, resolution, state)
     if not offered:
-        return resolution
+        return None
     details, (eid,) = dict(resolution.details), offered[0].heroes
     if offered[0].id == "ability":
         details["abilities_due"] = [e for e in details["abilities_due"] if e != eid]

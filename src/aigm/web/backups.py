@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event, Lock, Thread
 
-from aigm.web.storage import storage_entries
+from aigm.web.storage import folder_size, storage_entries
 
 LOG = logging.getLogger(__name__)
 NEWEST = 5
@@ -24,7 +24,7 @@ DAYS = 14
 SECONDS_BETWEEN = 24 * 60 * 60
 STAMP = "%Y-%m-%d-%H%M%S"
 COPY_ID = re.compile(r"\d{4}-\d{2}-\d{2}-\d{6}")
-NAME_ROOM = 48
+NAME_ROOM = 46
 """Characters of the old name a restored campaign keeps, so the time still fits."""
 _LOCK = Lock()  # One copy, restore or removal at a time.
 
@@ -161,7 +161,7 @@ def start_backups(data_dir: Path, free_bytes: FreeBytes, stop: Event, failed: se
 
 
 def restored_name(campaign: str, copy_id: str) -> str:
-    return f"{campaign[:NAME_ROOM]}-{copy_id[:-2]}"
+    return f"{campaign[:NAME_ROOM]}-{copy_id}"
 
 
 def restore(data_dir: Path, campaign: str, copy_id: str, free_bytes: FreeBytes) -> str:
@@ -173,7 +173,8 @@ def restore(data_dir: Path, campaign: str, copy_id: str, free_bytes: FreeBytes) 
             raise FileNotFoundError(copy_id)
         name = restored_name(campaign, copy_id)
         target = data_dir / f"{name}.sqlite3"
-        _check_room(copy.stat().st_size, free_bytes)
+        portraits = folder_size(data_dir / "portraits" / campaign) or 0  # copied next
+        _check_room(copy.stat().st_size + portraits, free_bytes)
         staging = Path(tempfile.mkdtemp(prefix=".restore-", dir=data_dir))
         try:
             shutil.copy2(copy, staging / target.name)

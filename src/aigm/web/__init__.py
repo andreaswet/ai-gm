@@ -342,7 +342,7 @@ def create_app(
             upload_errors=upload_errors,
             upload_kind=upload_kind,
             backups=[
-                (name, [(copy, f"{copy_time(copy):%-d %b %Y, %H:%M} UTC") for copy in copies])
+                (name, [(copy, f"{copy_time(copy):%-d %b %Y, %H:%M:%S} UTC") for copy in copies])
                 for name, copies in list_copies(data_dir).items()
             ],
             not_backed_up=sorted(not_backed_up),

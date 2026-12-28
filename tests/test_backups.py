@@ -60,20 +60,20 @@ def test_a_restored_campaign_plays_on_and_the_old_one_is_unchanged(
     played = (data_dir / "first.sqlite3").read_bytes()
 
     page = client.get("/admin").text
-    assert "first (1 copy)" in page and "28 Dec 2026, 06:40 UTC" in page
+    assert "first (1 copy)" in page and "28 Dec 2026, 06:40:05 UTC" in page
     response = restore(client, token, "first", "2026-12-28-064005", follow_redirects=False)
     assert response.status_code == 303
     assert (
-        "as a new campaign, “first 2026 12 28 0640”"
+        "as a new campaign, “first 2026 12 28 064005”"
         in client.get(response.headers["location"]).text
     )
 
-    new = data_dir / "first-2026-12-28-0640.sqlite3"
+    new = data_dir / "first-2026-12-28-064005.sqlite3"
     assert (turns(data_dir / "first.sqlite3"), turns(new)) == (2, 1)
-    play(client, token, "first-2026-12-28-0640")
+    play(client, token, "first-2026-12-28-064005")
     assert turns(new) == 2
     assert (data_dir / "first.sqlite3").read_bytes() == played
-    assert (data_dir / "portraits" / "first-2026-12-28-0640" / "player.png").is_file()
+    assert (data_dir / "portraits" / "first-2026-12-28-064005" / "player.png").is_file()
 
     again = restore(client, token, "first", "2026-12-28-064005")
     assert again.status_code == 409 and "already in your campaign list" in again.text
@@ -87,7 +87,7 @@ def test_a_lost_campaign_comes_back(client: TestClient, tmp_path: Path) -> None:
     backups.back_up(data_dir, "first", roomy, NOW)
     (data_dir / "first.sqlite3").unlink()
     restore(client, token, "first", "2026-12-28-064005")
-    assert client.get("/campaigns/first-2026-12-28-0640").status_code == 200
+    assert client.get("/campaigns/first-2026-12-28-064005").status_code == 200
 
 
 def test_starting_the_server_copies_what_changed(web_config: Path) -> None:
@@ -210,6 +210,22 @@ def test_no_copy_uses_the_storage_kept_for_play(tmp_path: Path, free: int | None
     with pytest.raises(backups.NoRoomError):
         backups.restore(tmp_path, "first", "2026-12-28-064005", lambda: free)
     assert [p.name for p in tmp_path.glob("*.sqlite3")] == ["first.sqlite3"]
+
+
+def test_a_restore_leaves_room_for_the_portraits_too(tmp_path: Path) -> None:
+    save(tmp_path, 1)
+    backups.back_up(tmp_path, "first", roomy, NOW)
+    save_portrait(tmp_path, "first", "player", PNG + b"x" * 50_000)
+    with pytest.raises(backups.NoRoomError):
+        backups.restore(tmp_path, "first", "2026-12-28-064005", lambda: 40_000)
+
+
+def test_two_copies_from_one_minute_can_both_be_restored(tmp_path: Path) -> None:
+    for second in range(2):
+        save(tmp_path, second)
+        backups.back_up(tmp_path, "first", roomy, NOW + timedelta(seconds=second))
+    copies = backups.list_copies(tmp_path)["first"]
+    assert len({backups.restore(tmp_path, "first", copy, roomy) for copy in copies}) == 2
 
 
 def test_restore_refuses_bad_requests(client: TestClient, tmp_path: Path) -> None:

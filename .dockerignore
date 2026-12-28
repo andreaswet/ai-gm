@@ -5,7 +5,9 @@
 !deploy/docker-entrypoint.sh
 !deploy/aigm.toml
 !src/aigm/**/*.py
-!src/aigm/rulesets/**/prompts/*.v*.md
+!games/*/pyproject.toml
+!games/*/aigm_*/**/*.py
+!games/*/aigm_*/prompts/*.v*.md
 !src/aigm/web/templates/*.html
 !src/aigm/web/static/*.js
 !src/aigm/web/static/*.css

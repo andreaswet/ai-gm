@@ -243,7 +243,7 @@ the "Stretch rest with" button or `abilities` on the rest. `fear_immune` resists
 test without the roll for its WP, offered after a failed roll; NPCs and companions use it
 on their own. `two_spells` lets a caster cast a second, different spell in the same action.
 Effects that wait on missing rules (`school`, `fall`, `water`, `craft`, `smash_object`)
-are listed in `src/aigm/rulesets/d20/abilities.py` and show as not built yet.
+are listed in `games/d20/aigm_d20/abilities.py` and show as not built yet.
 `[character] abilities` lists the starting character's abilities. Creation adds the
 kin's and the profession's ability.
 

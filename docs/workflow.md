@@ -23,7 +23,7 @@ Claude merges  (Squash and merge, once the checklist below passes; D-061)
 ## Lanes (historical — since D-061 Claude Code owns every lane)
 | Lane | Owner | Paths |
 |---|---|---|
-| Rules & core | Claude Code | `ruleset.py`, `dice.py`, `registry.py`, `core/`, `rulesets/`, `pipeline/` |
+| Rules & core | Claude Code | `ruleset.py`, `dice.py`, `registry.py`, `core/`, `rulesets/`, `pipeline/`, `games/` |
 | Infra & I/O | Codex | `memory/`, `llm/`, `cli/`, cost tracking |
 | Shared | either, claim first | `prompts/`, `tests/` helpers, docs |
 

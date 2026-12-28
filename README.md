@@ -2,7 +2,7 @@
 
 A rules-agnostic AI game master for long-running solo campaigns.
 
-- **Rulesets are plug-ins.** Game mechanics live in code under `src/aigm/rulesets/`; the engine core knows only the `Ruleset` interface.
+- **Rulesets are plug-ins.** Game mechanics live in code in a package of its own under `games/`; the platform knows only the `Ruleset` interface and loads the games that are installed.
 - **Persistent memory.** Every turn and entity is stored in SQLite and retrieved when relevant, so long campaigns stay coherent.
 - **Split model roles.** A strong model narrates; cheaper models parse intent and extract state changes. Any provider can fill any role.
 
@@ -18,7 +18,7 @@ Built by two coding agents (Claude Code and Codex) coordinating through GitHub. 
 | `AGENTS.md` | Rules every agent follows |
 
 ```bash
-pip install -e ".[dev]"
+pip install -e ".[dev]" -e games/d20 -e games/d20_dr
 pytest
 ```
 

@@ -14,7 +14,6 @@ from pathlib import Path
 from threading import Event as ThreadEvent
 
 import pytest
-from conftest import MB, PASSWORD
 from fastapi.testclient import TestClient
 from httpx import Response
 
@@ -34,6 +33,7 @@ from aigm.session import (
 )
 from aigm.web import create_app
 from aigm.web import storage as web_storage
+from conftest import MB, PASSWORD
 
 COOKIE = "aigm_session"
 ACTION = '{"kind":"test","params":{"attribute":"body"}}'

@@ -1,0 +1,17 @@
+[project]
+name = "aigm-d20-dr"
+version = "0.0.1"
+description = "The d20 against a difficulty game for AI GM"
+requires-python = ">=3.12"
+# It needs the platform, ``aigm``, from this repository. That is not listed as a dependency,
+# because pip would fetch whatever has that name on PyPI when the platform isn't installed.
+
+[project.entry-points."aigm.games"]
+d20_dr = "aigm_d20_dr"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["aigm_d20_dr*"]

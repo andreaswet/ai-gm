@@ -11,7 +11,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev]" -e games/d20 -e games/d20_dr
       - run: ruff format --check .
       - run: ruff check .
       - run: pytest -q
@@ -23,16 +23,16 @@ jobs:
       matrix:
         include:
           - { name: platform, without: "d20 d20_dr" }
-          - { name: d20, without: "d20_dr" }
-          - { name: d20_dr, without: "d20" }
+          - { name: d20, without: "d20_dr", install: "-e games/d20" }
+          - { name: d20_dr, without: "d20", install: "-e games/d20_dr" }
     name: apart (${{ matrix.name }})
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: for game in ${{ matrix.without }}; do rm -r "src/aigm/rulesets/$game" "tests/$game"; done
-      - run: pip install -e ".[dev]"
+      - run: for game in ${{ matrix.without }}; do rm -r "games/$game"; done
+      - run: pip install -e ".[dev]" ${{ matrix.install }}
       - run: pytest -q
   browser:
     # The main play path in a real Chromium with the fake models, desktop and phone (#567).
@@ -42,9 +42,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -e ".[dev,browser]"
+      - run: pip install -e ".[dev,browser]" -e games/d20
       - run: playwright install --with-deps chromium
-      - run: pytest -q tests/d20/test_browser.py -rs
+      - run: pytest -q games/d20/tests/test_browser.py -rs
         env:
           AIGM_SCREENSHOTS: screenshots
       - uses: actions/upload-artifact@v4
@@ -58,13 +58,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t aigm-ci .
-      - name: Every prompt in the repository is in the image
+      - name: Every game and prompt in the repository is in the image
         run: |
-          find prompts src -name '*.v*.md' -printf '%f\n' | sort > wanted.txt
+          { ls games; echo simple_d6; } | sort > wanted_games.txt
           docker run --rm --network none aigm-ci python -c '
+          from aigm import registry
+          for game in registry.available():
+              registry.uses_rules_pack(game)  # loads its code
+              print(game)' | sort > found_games.txt
+          diff wanted_games.txt found_games.txt
+          find prompts games -name '*.v*.md' -printf '%f\n' | sort > wanted.txt
+          docker run --rm --network none aigm-ci python -c '
+          import sysconfig
           from pathlib import Path
-          import aigm
-          for path in Path(aigm.__file__).parent.rglob("*.v*.md"):
+          for path in Path(sysconfig.get_path("purelib")).glob("aigm*/**/*.v*.md"):
               print(path.name)' | sort > found.txt
           test -s wanted.txt
           diff wanted.txt found.txt

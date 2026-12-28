@@ -50,7 +50,7 @@ All finished work goes through the `reviewer` agent (`.claude/agents/reviewer.md
 
 1. **Finish and check the work yourself first.** For code: tests and ruff pass, and it is committed.
 2. **Start the reviewer.** Give it Andreas's own words, the issue, where the work is (branch and commit, or files), the references used, and test output if you have it. Leave out your opinion of the work. If your session doesn't list a `reviewer` agent, start a general-purpose agent and tell it to read and follow `.claude/agents/reviewer.md`.
-3. **It comes back to you.** The agent that made the work makes the fixes. The reviewer never does.
+3. **It comes back to you.** The agent that made the work makes the fixes. The reviewer never does. It is told not to edit, but it can run commands, so check that `git status` and the commit are unchanged after each review.
 4. **The reviewer checks the fixes.** Send it its findings, what you did about each, and the new commit or files. Repeat until it says PASS.
 5. **If you disagree** with a blocker, answer it with evidence in step 4. If the reviewer keeps it after that one round, stop and ask Andreas (`needs:human` on a PR). Never pass your own work.
 6. **Say it.** On a PR, write `Reviewer: PASS at <full commit id>` in the body. Elsewhere, say in one line that it was reviewed and name anything the reviewer couldn't check.
@@ -62,6 +62,7 @@ Claude Code may work through the Ravenseat plugin once the human has run `/raven
 - Ravenseat runs one Claude agent per task in its own worktree, runs ruff and pytest on each finished task, and merges passing tasks into the local `main`.
 - It never pushes `main`. When the human says "push", it pushes a `ravenseat/batch-<date>` branch and opens one draft PR for the batch. The PR lists `Closes #N` for every issue in it.
 - Claude marks that PR ready for review, then it goes through the normal loop: CI, the automatic Codex review, then the merge checklist below. Merge it with **Create a merge commit**, not squash.
+- The `reviewer` agent (D-401) looks at the whole batch branch before the PR leaves draft, not at each task.
 - Codex does not use Ravenseat.
 
 ## Merge checklist (Claude checks it before merging)

@@ -5,7 +5,7 @@ import re
 import sys
 
 VERDICT = re.compile(r"^[-* ]*Reviewer:[* ]*(.*?)\s*$", re.MULTILINE)
-PASS = re.compile(r"PASS at `?([0-9a-f]{12,40})\b")
+PASS = re.compile(r"PASS at `?([0-9a-f]{12,40})`?$")
 
 
 def problem(body: str, head: str) -> str | None:
@@ -16,7 +16,7 @@ def problem(body: str, head: str) -> str | None:
         return f"The text needs one 'Reviewer:' line, and has {len(verdicts)}."
     passed = PASS.match(verdicts[0])
     if not passed:
-        return "The 'Reviewer:' line doesn't say 'PASS at <commit>'."
+        return f"The 'Reviewer:' line doesn't say just 'PASS at {head}'."
     if not head.startswith(passed[1]):
         return f"The reviewer passed {passed[1][:12]}, but the latest commit is {head[:12]}."
     return None

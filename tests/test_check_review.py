@@ -26,7 +26,7 @@ def _check(body: str) -> subprocess.CompletedProcess[str]:
     [
         f"Reviewer: PASS at {HEAD}",
         f"- Reviewer: PASS at {HEAD[:12]}",
-        f"**Reviewer:** PASS at `{HEAD}`, after one round of fixes",
+        f"**Reviewer:** PASS at `{HEAD}`",
     ],
 )
 def test_a_pass_for_the_latest_commit_goes_through(line: str) -> None:
@@ -42,6 +42,7 @@ def test_a_pass_for_the_latest_commit_goes_through(line: str) -> None:
         (f"Reviewer: PASS at {HEAD}\nReviewer: FIX FIRST at {HEAD}", "has 2"),
         ("Reviewer:\n\nPASS", "doesn't say"),
         (f"Reviewer: FIX FIRST at {HEAD}", "doesn't say"),
+        (f"Reviewer: PASS at {HEAD} but FIX FIRST", "doesn't say"),
         (f"Reviewer: not yet, will PASS at {HEAD}", "doesn't say"),
         ("Reviewer: PASS", "doesn't say"),
         (f"Reviewer: PASS at {HEAD[:7]}", "doesn't say"),

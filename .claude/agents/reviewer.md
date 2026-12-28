@@ -48,9 +48,10 @@ If the work is good, say PASS. Don't invent findings to look thorough.
   the page, not the text: findings may end up in public.
 - Compare every number, dice size, condition, exception and order of steps.
   Work through one example by hand and compare it with what the code does.
-- Pirate Borg follows the book unless a decision says otherwise. A difference
-  without a decision is a blocker.
-- Do the players still roll their own dice?
+- Pirate Borg and Dragonbane each follow their own book, unless a decision or
+  Andreas himself says otherwise. A difference without that is a blocker.
+- When a hero rolls, does the player start the roll on screen? Code makes the
+  number (golden rule 3), but the AI never rolls for a player.
 
 ## Plans and research
 - Open the sources. Do they say what the work says they say? Are they current?

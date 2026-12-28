@@ -1978,6 +1978,11 @@ class D20DR:
     def panel(self, actor: str, state: JSON) -> Panel | None:
         return panel.panel(self, actor, state)
 
+    def asks(self, action: Action, state: JSON) -> tuple[str, ...]:
+        """Who gives up one of the day's rituals to help with one (D-409)."""
+        helper = action.params.get("helper")
+        return (helper,) if isinstance(helper, str) else ()
+
     def turn_of(self, state: JSON) -> str | None:
         return None  # the party acts in any order
 

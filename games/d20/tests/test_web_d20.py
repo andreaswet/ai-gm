@@ -5,7 +5,9 @@ import re
 import shutil
 import sqlite3
 import zipfile
+from collections.abc import Callable
 from contextlib import closing
+from dataclasses import replace
 from html import unescape
 from io import BytesIO
 from pathlib import Path
@@ -13,7 +15,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
-from test_api import state_of
+from test_api import sign_in, state_of
+from test_d20_answers import RS, _mage, _witch
 from test_web import (
     PNG,
     RULES_SAMPLE,
@@ -24,6 +27,9 @@ from test_web import (
     sheet_of,
 )
 
+from aigm.core import Event
+from aigm.memory import MemoryStore
+from aigm.pipeline import TurnPrompts, replay
 from aigm.session import (
     INTENT_ERROR_MESSAGE,
     CampaignSession,
@@ -748,6 +754,191 @@ def test_the_narrators_fight_rules_stay_out_of_the_screen_data(
     )
     assert "Narrate this fight" in session.history()[-1].outcome
     assert "Narrate this fight" not in json.dumps([state_of(client, "road"), played])
+
+
+ROAD = "/api/v1/campaigns/road"
+
+
+def _two_players(
+    client: TestClient, tmp_path: Path, change: Callable[[dict], None] = lambda state: None
+) -> dict[str, TestClient]:
+    """Wren and Bo in the road fight, each with a player of their own, signed in (D-409)."""
+    path = _board_campaign(tmp_path)
+    with closing(sqlite3.connect(path)) as db, db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        state["entities"]["bo"] = {**state["entities"]["player"], "name": "Bo"}
+        state["entities"]["orc"].update(attack=19, damage=2)
+        state["party"] = ["player", "bo"]
+        state["scene"]["present"].append("bo")
+        fight = state["fight"]
+        fight.update(pcs=["player", "bo"], fighters=["player", "orc", "bo"])
+        fight["cards"] = {"player": 1, "orc": 2, "bo": 3}
+        fight["board"]["at"] = {"player": [2, 2], "orc": [11, 2], "bo": [12, 2]}
+        change(state)
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    sign_in(client)
+    devices = {}
+    for hero in ("player", "bo"):
+        made = client.post("/api/v1/players", json={"name": f"Plays {hero}"}).json()
+        seat = f"/api/v1/players/{made['player']['id']}/seat"
+        client.post(seat, json={"campaign": "road", "heroes": [hero]})
+        devices[hero] = TestClient(client.app, base_url="https://testserver")
+        devices[hero].post("/api/v1/login", json={"key": made["key"]})
+    return devices
+
+
+def test_in_a_fight_only_the_hero_it_concerns_may_act(client: TestClient, tmp_path: Path) -> None:
+    """On another hero's turn a player waits, and only the hero a blow lands on picks how to
+    meet it."""
+    devices = _two_players(client, tmp_path)
+    assert state_of(devices["player"], "road")["panel"]["buttons"]
+    assert state_of(devices["bo"], "road")["panel"] is None
+    early = devices["bo"].post(f"{ROAD}/press", json={"button": "hold", "hero": "bo"})
+    assert early.status_code == 403 and early.json()["detail"] == "It is Wren's turn."
+    held = devices["player"].post(f"{ROAD}/press", json={"button": "hold"}).json()
+    assert held["waiting"]["defence"]
+    assert all(choice["heroes"] == ["bo"] for choice in held["waiting"]["choices"])
+    for body in ({}, {"choice": "take"}):
+        refused = devices["player"].post(f"{ROAD}/choose", json=body)
+        assert refused.status_code == 403 and "another player" in refused.json()["detail"]
+    settled = devices["bo"].post(f"{ROAD}/choose", json={"choice": "take"})
+    assert settled.status_code == 200 and settled.json()["waiting"] is None
+    assert settled.json()["turn_of"] == "bo"
+
+
+def _near(state: dict) -> None:
+    state["fight"]["board"]["at"]["orc"] = [3, 2]
+
+
+@pytest.mark.parametrize(
+    "press",
+    [
+        {"button": "attack", "option": '["orc", null, "bo"]'},  # Bo helps: his turn
+        {"button": "wait", "option": "bo"},  # Bo's initiative card
+    ],
+)
+def test_nobody_spends_another_players_turn(
+    client: TestClient, tmp_path: Path, press: dict
+) -> None:
+    devices = _two_players(client, tmp_path, _near)
+    refused = devices["player"].post(f"{ROAD}/press", json=press)
+    line = "Bo would pay for that, and is someone else's hero."
+    assert refused.status_code == 200 and refused.json()["notice"].endswith(line)
+    rolls = [roll["label"] for turn in refused.json()["turns"] for roll in turn["rolls"]]
+    assert not [label for label in rolls if label.startswith("Wren")]
+    # The owner acts for the whole party.
+    allowed = client.post(f"{ROAD}/press", json=press).json()
+    assert "would pay" not in (allowed["notice"] or "")
+
+
+@pytest.mark.parametrize("sender", ["player", "owner"])
+def test_nobody_sends_in_another_players_animal_companion(
+    client: TestClient, tmp_path: Path, sender: str
+) -> None:
+    """Its owner pays WP for its attack, so Wren's player can't order it; the server's owner,
+    who acts for everyone, can."""
+    name = next(n for n, a in RS.pack.abilities.items() if a.effect == "animal_companion")
+
+    def tamed(state: dict) -> None:
+        _near(state)
+        chars = state["entities"]
+        chars["bo"].update(abilities=[name], wp=9, max_wp=9)
+        pet = {"name": "Fang", "creature": "animal", "companion": True}
+        bond = {"agreed_by": "bo", "approves": "Meat.", "disapproves": "Fire.", "goal": "Eat."}
+        pet["companionship"] = {**bond, "step": 0}
+        chars["wolf"] = {**chars["player"], **pet, "pet_of": {"owner": "bo", "ability": name}}
+        state["scene"]["present"].append("wolf")
+        state["fight"]["board"]["at"]["wolf"] = [3, 3]
+
+    devices = _two_players(client, tmp_path, tamed)
+    order = {"actor": "wolf", "kind": "attack", "params": {"target": "orc"}}
+    text = json.dumps({"kind": "crouch", "params": {}, "also": [order]})
+    device = devices.get(sender, client)
+    sent = device.post(f"{ROAD}/turn", json={"text": text})
+    assert sent.status_code == 200
+    while (waiting := sent.json()["waiting"]) is not None:
+        assert waiting["choices"]
+        sent = client.post(f"{ROAD}/choose", json={})
+    with MemoryStore(tmp_path / "campaigns" / "road.sqlite3") as store:
+        (event,) = store.iter_events()
+    paid = [d.value for d in event.resolution.deltas if d.target == "bo" and d.path == "wp"]
+    assert len(paid) == (1 if sender == "owner" else 0)
+
+
+def test_a_players_turn_replays_with_the_heroes_they_had(
+    client: TestClient, tmp_path: Path
+) -> None:
+    devices = _two_players(client, tmp_path, _near)
+    order = {"kind": "attack", "actor": "player", "params": {"target": "orc", "helper": "bo"}}
+    sent = devices["player"].post(f"{ROAD}/turn", json={"text": json.dumps(order)})
+    assert "Bo would pay for that" in sent.json()["notice"]
+    path = tmp_path / "campaigns" / "road.sqlite3"
+    session = CampaignSession.open(
+        path, providers_factory=fake_providers, data_dir=tmp_path / "campaigns"
+    )
+    with MemoryStore(path) as store:
+        (event,) = store.iter_events()
+        _, _, lead, start = store.load_campaign()
+
+    def again(event: Event) -> Event:
+        with MemoryStore(":memory:") as scratch:
+            prompts = TurnPrompts.load()
+            return replay(
+                event,
+                start,
+                ruleset=session.ruleset,
+                memory=scratch,
+                prompts=prompts,
+                player_id=lead,
+            ).event
+
+    assert event.heroes == ("player",)
+    assert (same := again(event)).rolls == event.rolls and same.resolution == event.resolution
+    assert again(replace(event, heroes=None)).rolls != event.rolls  # the seat is what differs
+
+
+def test_a_guardian_answers_for_themselves(client: TestClient, tmp_path: Path) -> None:
+    """Drawing the blow onto Bo is Bo's pick, and costs Bo's WP; meeting it is Wren's."""
+
+    def guarded(state: dict) -> None:
+        state["entities"]["bo"]["abilities"] = ["Bodyguard"]
+        state["fight"]["cards"] = {"orc": 1, "player": 2, "bo": 3}
+        state["fight"]["board"]["at"] = {"player": [2, 2], "orc": [3, 2], "bo": [2, 3]}
+
+    devices = _two_players(client, tmp_path, guarded)
+    held = devices["player"].post(f"{ROAD}/press", json={"button": "hold"}).json()
+    whose = {choice["id"]: choice["heroes"] for choice in held["waiting"]["choices"]}
+    assert whose["swap:Bodyguard"] == ["bo"] and whose["take"] == ["player"]
+    guard = {"choice": "swap:Bodyguard", "option": "bo"}
+    assert devices["player"].post(f"{ROAD}/choose", json=guard).status_code == 403
+    for body in ({}, {"choice": "take"}):
+        assert devices["bo"].post(f"{ROAD}/choose", json=body).status_code == 403
+    assert devices["bo"].post(f"{ROAD}/choose", json=guard).status_code == 200
+
+
+def test_only_those_who_could_counter_a_spell_let_it_come(
+    client: TestClient, tmp_path: Path
+) -> None:
+    """The witch's spell at Wren can only be countered by Bo, so its waiting is Bo's too."""
+
+    def casters(state: dict) -> None:
+        state["fight"] = None
+        for hero, name in (("player", "Wren"), ("bo", "Bo")):
+            state["entities"][hero].update(_mage(name=name))
+        state["entities"]["player"].update(spells=[], prepared=[])
+        state["entities"]["witch"] = {"kind": "character", "name": "Witch"}
+        state["entities"]["witch"] = _witch(state)
+        state["scene"]["present"] = ["player", "bo", "witch"]
+
+    devices = _two_players(client, tmp_path, casters)
+    params = {"caster": "witch", "reason": "hates", "spell": "Brine dart", "target": "player"}
+    text = json.dumps({"kind": "npc_cast", "params": params})
+    held = devices["player"].post(f"{ROAD}/turn", json={"text": text}).json()
+    assert {hero for c in held["waiting"]["choices"] for hero in c["heroes"]} == {"bo"}
+    for body in ({}, {"choice": "let"}):
+        assert devices["player"].post(f"{ROAD}/choose", json=body).status_code == 403
+    assert devices["bo"].post(f"{ROAD}/choose", json={"choice": "let"}).status_code == 200
 
 
 def test_a_board_with_artwork_draws_it_under_the_markers(

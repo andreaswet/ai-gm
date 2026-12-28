@@ -20,7 +20,17 @@ class Auth:
         self._lock = Lock()
 
     def check_password(self, submitted: str) -> bool:
-        # One shared budget for this single-user app, independent of proxy headers.
+        return self._check(
+            hmac.compare_digest(self._password, submitted.encode(errors="replace")), forgive=True
+        )
+
+    def check_key(self, known: bool) -> bool:
+        """Count a player's key (D-409) against the same budget. A good key forgives no wrong
+        passwords, or a player could guess the owner's password without end."""
+        return self._check(known, forgive=False)
+
+    def _check(self, valid: bool, forgive: bool) -> bool:
+        # One shared budget for everybody, independent of proxy headers.
         with self._lock:
             now = time.monotonic()
             while self._failures and self._failures[0] <= now - FAILURE_WINDOW:
@@ -31,8 +41,9 @@ class Auth:
                     "Too many login attempts. Try again in a minute.",
                     headers={"Retry-After": str(FAILURE_WINDOW)},
                 )
-            if hmac.compare_digest(self._password, submitted.encode()):
-                self._failures.clear()
+            if valid:
+                if forgive:
+                    self._failures.clear()
                 return True
             self._failures.append(now)
             return False

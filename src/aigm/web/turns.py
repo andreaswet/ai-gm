@@ -2,7 +2,7 @@
 interface (D-408). A refusal is an ``HTTPException`` whose detail is a line for the player."""
 
 import logging
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
 
 from fastapi import HTTPException
@@ -34,20 +34,29 @@ def lead_orders(session: CampaignSession, orders: Sequence[tuple[str, str]]) -> 
     return "\n".join(f"{names[pc]}: {text}" for pc, text in given), given[0][0]
 
 
-def write_turn(session: CampaignSession, action: str, actor: str) -> Result:
-    """A turn from the player's own words."""
+def write_turn(
+    session: CampaignSession, action: str, actor: str, heroes: Collection[str] | None = None
+) -> Result:
+    """A turn from the player's own words. ``heroes`` are the ones they may act for;
+    ``None`` for all."""
     text = action.strip()
     if not 1 <= len(text) <= 8000:
         raise HTTPException(400, "Enter an action of up to 8,000 characters.")
     with _refusals(session):
-        return session.start_turn(text, _hero(session, actor))
+        return session.start_turn(text, _hero(session, actor), heroes)
 
 
-def press_button(session: CampaignSession, button: str, option: str, actor: str) -> Result:
+def press_button(
+    session: CampaignSession,
+    button: str,
+    option: str,
+    actor: str,
+    heroes: Collection[str] | None = None,
+) -> Result:
     """A turn from a button; it goes straight to the ruleset (D-035)."""
     with _refusals(session):
         try:
-            return session.press_turn(button, option or None, _hero(session, actor))
+            return session.press_turn(button, option or None, _hero(session, actor), heroes)
         except IntentError as exc:
             raise HTTPException(400, str(exc)) from exc
 

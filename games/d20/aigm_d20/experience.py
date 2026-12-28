@@ -377,14 +377,18 @@ def choices(rules: D20, resolution: Resolution, state: JSON) -> list[Choice]:
             return _ability_choice(rules, resolution, state)
         name = entity_title(state["entities"][due[0]]) or due[0]
         ask = "A new weakness, in a few words, ideally from what happened in play."
-        return [Choice("weakness", f"Pick a new weakness for {name}", ask=ask)]
+        return [Choice("weakness", f"Pick a new weakness for {name}", ask=ask, heroes=(due[0],))]
     eid, count = pending
     char = state["entities"][eid]
     marks = _marked(char, resolution.deltas, eid)
     options = tuple((s, s) for s in rules.pack.skills if s not in marks)
     name = entity_title(char) or eid
     word = "mark" if count == 1 else "marks"
-    return [Choice("mark", f"Mark a skill for {name}", f"{count} {word} to place", options)]
+    return [
+        Choice(
+            "mark", f"Mark a skill for {name}", f"{count} {word} to place", options, heroes=(eid,)
+        )
+    ]
 
 
 def choose(
@@ -514,7 +518,14 @@ def _ability_choice(rules: D20, resolution: Resolution, state: JSON) -> list[Cho
         options = tuple((n, n) for n in eligible(rules, char))
         if options:
             name = entity_title(char) or eid
-            return [Choice("ability", f"Pick a new heroic ability for {name}", options=options)]
+            return [
+                Choice(
+                    "ability",
+                    f"Pick a new heroic ability for {name}",
+                    options=options,
+                    heroes=(eid,),
+                )
+            ]
     return []
 
 

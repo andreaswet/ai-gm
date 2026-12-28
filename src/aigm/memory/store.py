@@ -326,8 +326,8 @@ class MemoryStore:
             """
             INSERT INTO events
                 (turn, player_input, action, resolution, narration, seed, tokens, cost, rolls,
-                 llm_calls, extracted, narrator_input)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 llm_calls, extracted, narrator_input, heroes)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(turn) DO UPDATE SET
                 player_input = excluded.player_input,
                 action = excluded.action,
@@ -339,7 +339,8 @@ class MemoryStore:
                 rolls = excluded.rolls,
                 llm_calls = excluded.llm_calls,
                 extracted = excluded.extracted,
-                narrator_input = excluded.narrator_input
+                narrator_input = excluded.narrator_input,
+                heroes = excluded.heroes
             """,
             (
                 event.turn,
@@ -354,6 +355,7 @@ class MemoryStore:
                 json.dumps(data["llm_calls"]),
                 json.dumps(data["extracted"]),
                 None if narrator_input is None else json.dumps(narrator_input.to_json()),
+                None if event.heroes is None else json.dumps(data["heroes"]),
             ),
         )
 
@@ -447,6 +449,8 @@ def _read_event(row: sqlite3.Row) -> EventRecord:
     data = dict(row)
     for field in ("action", "resolution", "rolls", "llm_calls", "extracted"):
         data[field] = json.loads(data[field])
+    if (heroes := data.pop("heroes", None)) is not None:  # no such column before version 10
+        data["heroes"] = json.loads(heroes)
     return EventRecord(Event.from_json(data), tokens=row["tokens"], cost=row["cost"])
 
 

@@ -97,6 +97,7 @@ def choices(rules: D20, resolution: Resolution, state: JSON) -> list[Choice]:
     spell = resolution.details["spell"]["name"]
     who = pending["name"]
     if step["kind"] == "counter":
+        able = counters(rules, now, resolution.details)
         out = [
             Choice(
                 f"{COUNTER}{eid}:{name}",
@@ -104,10 +105,13 @@ def choices(rules: D20, resolution: Resolution, state: JSON) -> list[Choice]:
                 f"{_name(now, eid)} casts {name} to weaken {who}'s {spell} before it lands. "
                 "It doesn't use their action.",
                 options=tuple((str(p), f"Power {p}") for p in levels) if len(levels) > 1 else (),
+                heroes=(eid,),
             )
-            for eid, name, levels in counters(rules, now, resolution.details)
+            for eid, name, levels in able
         ]
-        return [*out, Choice(LET, "Let it come", f"Nobody counters {who}'s {spell}.")]
+        casters = tuple(dict.fromkeys(eid for eid, _, _ in able))
+        let = Choice(LET, "Let it come", f"Nobody counters {who}'s {spell}.", heroes=casters)
+        return [*out, let]
     eid = step["target"]
     char, whom = now["entities"][eid], _name(now, eid)
     pack_spell = rules.pack.spells[spell]
@@ -122,6 +126,7 @@ def choices(rules: D20, resolution: Resolution, state: JSON) -> list[Choice]:
             f"the way; it uses {whom}'s turn.{crit}",
             enabled=bool(rules.pack.evade_skill),
             reason="This rules pack has no dodge rule.",
+            heroes=(eid,),
         ),
         Choice(
             "parry",
@@ -129,8 +134,9 @@ def choices(rules: D20, resolution: Resolution, state: JSON) -> list[Choice]:
             f"{whom} blocks {who}'s {spell} with a shield; it uses {whom}'s turn.{crit}",
             enabled=bool(shields),
             reason=no_shield,
+            heroes=(eid,),
         ),
-        Choice("take", "Take it", f"{whom} lets {who}'s {spell} land."),
+        Choice("take", "Take it", f"{whom} lets {who}'s {spell} land.", heroes=(eid,)),
     ]
 
 

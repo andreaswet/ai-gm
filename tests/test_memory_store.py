@@ -109,6 +109,26 @@ def test_a_save_from_another_version_is_refused_clearly(
         MemoryStore(path, require_campaign=require_campaign)
 
 
+def test_a_version_9_file_opens_and_then_stores_whose_heroes_acted(tmp_path: Path) -> None:
+    """Saves from before D-409 keep their turns, read-only too, and gain the new column."""
+    path = tmp_path / "campaign.sqlite"
+    old = Event(turn=1, seed=1, narration="Before.")
+    with MemoryStore(path) as store:
+        store.initialize_campaign("simple_d6", 1, "player", GameState())
+        store.save_event(old)
+    with closing(sqlite3.connect(path)) as connection, connection:
+        connection.execute("ALTER TABLE events DROP COLUMN heroes")
+        connection.execute("PRAGMA user_version = 9")
+    with MemoryStore(path, read_only=True) as store:
+        assert list(store.iter_events()) == [old]
+    new = Event(turn=2, seed=2, narration="After.", heroes=("player",))
+    watched = Event(turn=3, seed=3, heroes=())
+    with MemoryStore(path) as store:
+        store.save_event(new)
+        store.save_event(watched)
+        assert list(store.iter_events()) == [old, new, watched]
+
+
 @pytest.mark.parametrize(
     ("query", "stored"),
     [("goblins", "goblin"), ("goblin", "goblins"), ("fighting", "fought the fight")],

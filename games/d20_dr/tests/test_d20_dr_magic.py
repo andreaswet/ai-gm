@@ -382,3 +382,13 @@ def test_harmful_magic_gives_an_untouched_npc_hp_first(rs):
     done = _do(rs, state, "cast_ritual", Dice(3), ritual="Cold fire", targets=["gull"])
     gull = _apply(state, done)["entities"]["gull"]
     assert done.success and gull["max_hp"] == 4 and gull["hp"] == 0  # rolled, then hit
+
+
+def test_only_a_named_helper_is_asked_for_a_ritual(rs):
+    """Rest, dawn and rations touch everyone's sheet, but ask nothing of them (D-409)."""
+    state = _state(rs, rituals=["Drowning curse"])
+    ritual = {"ritual": "Drowning curse", "targets": ["rat"]}
+    helped = Action("cast_ritual", "ann", {**ritual, "helper": "bo"})
+    assert rs.asks(helped, state) == ("bo",)
+    assert rs.asks(Action("cast_ritual", "ann", ritual), state) == ()
+    assert rs.asks(Action("rest", "ann", {"length": "long"}), state) == ()

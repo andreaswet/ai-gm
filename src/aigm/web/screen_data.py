@@ -6,7 +6,7 @@ Hidden notes never go in, and no value is HTML. ``TurnView.outcome`` stays out: 
 the narrator is told, with its instructions, not a line for the player.
 """
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import asdict
 
 from aigm.session import (
@@ -40,19 +40,28 @@ Address = Callable[[str], str | None]
 """The address of a picture by its owner's ID, or ``None`` when it has none."""
 
 
-def campaign_state(session: CampaignSession, actor: str, face: Address, board_art: Address) -> JSON:
-    """Everything the play screen shows. ``actor`` is whose buttons to give when the game
-    doesn't say whose turn it is."""
+def campaign_state(
+    session: CampaignSession,
+    actor: str,
+    face: Address,
+    board_art: Address,
+    controls: Collection[str] | None = None,
+) -> JSON:
+    """What the play screen shows. ``actor`` is whose buttons to give when the game doesn't
+    say whose turn it is. ``controls`` are the heroes the reader plays; ``None`` for all."""
     if (pc := session.creating()) is not None:
         return {"making": pc}  # the heroes come first (#223)
     summary, scene = session.summary(), session.scene_snapshot()
     history = session.history(limit=RECENT_TURNS)
     waiting, turn_of = session.waiting(), session.turn_of()
     heroes = [card.id for card in summary.sheets]
-    acting = turn_of or (actor if actor in heroes else heroes[0])
+    yours = [pc for pc in heroes if controls is None or pc in controls]
+    acting = turn_of or (actor if actor in heroes else (yours or heroes)[0])
     # Nothing to rest from before turn 1; a start in a fight keeps its buttons (#452).
     paused = waiting is not None or session.ended
-    panel = session.panel(acting) if (history or turn_of) and not paused else None
+    panel = (
+        session.panel(acting) if (history or turn_of) and acting in yours and not paused else None
+    )
     met = {person.id: person for person in session.people()}
     board = session.board_data()
     return {
@@ -65,6 +74,7 @@ def campaign_state(session: CampaignSession, actor: str, face: Address, board_ar
         "in_fight": session.in_fight(),
         "turn_of": turn_of,
         "acting": acting,
+        "yours": yours,
         "time": {
             "text": scene.clock,
             "part": scene.clock_part and {"now": scene.clock_part[0], "of": scene.clock_part[1]},
@@ -222,6 +232,7 @@ def _waiting(waiting: WaitingView) -> JSON:
     def choice(row: Choice) -> JSON:
         return {
             "id": row.id,
+            "heroes": list(row.heroes),
             "label": row.label,
             "hint": row.hint,
             "options": _options(row.options),

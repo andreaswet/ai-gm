@@ -36,6 +36,8 @@ class Event:
     rolls: list[Roll] = field(default_factory=list)
     llm_calls: list[LLMCall] = field(default_factory=list)
     extracted: list[StateDelta] = field(default_factory=list)
+    heroes: tuple[str, ...] | None = None
+    """The player characters the sender could act for; ``None`` for all (D-409)."""
 
     def to_json(self) -> JSON:
         return {
@@ -48,6 +50,7 @@ class Event:
             "rolls": [roll_to_json(r) for r in self.rolls],
             "llm_calls": [llm_call_to_json(c) for c in self.llm_calls],
             "extracted": [delta_to_json(d) for d in self.extracted],
+            **({} if self.heroes is None else {"heroes": list(self.heroes)}),
         }
 
     @classmethod
@@ -64,6 +67,7 @@ class Event:
             rolls=[roll_from_json(r) for r in data.get("rolls", [])],
             llm_calls=[llm_call_from_json(c) for c in data.get("llm_calls", [])],
             extracted=[delta_from_json(d) for d in data.get("extracted", [])],
+            heroes=tuple(data["heroes"]) if "heroes" in data else None,
         )
 
 

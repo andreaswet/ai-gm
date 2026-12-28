@@ -75,10 +75,11 @@ def test_the_months_and_the_hours_keep_their_shares(tmp_path):
 def test_weather_changes_gradually_even_where_drawing_starts_anew(tmp_path):
     wet = climate(tmp_path)
     step = 1 / 24 / 60  # a minute
-    seen = [weather_at(wet, "cove", 3, i * step, JULY) for i in range(2 * 24 * 60)]
-    for name in ("cover", "storm", "rain", "wind"):
-        values = [getattr(w, name) for w in seen]
-        assert max(abs(a - b) for a, b in zip(values, values[1:], strict=False)) < 0.03, name
+    for seed in range(8):
+        seen = [weather_at(wet, "cove", seed, i * step, JULY) for i in range(2 * 24 * 60)]
+        for name in ("cover", "storm", "rain", "wind"):
+            values = [getattr(w, name) for w in seen]
+            assert max(abs(a - b) for a, b in zip(values, values[1:], strict=False)) < 0.03, name
     changed = 0
     for n in range(1, 30):  # around the hour where a new block of days is drawn
         edge = [weather_at(wet, "cove", 3, BLOCK * n + i * step, JULY - 9) for i in range(-3, 4)]
@@ -87,6 +88,20 @@ def test_weather_changes_gradually_even_where_drawing_starts_anew(tmp_path):
             values = [getattr(w, name) for w in edge]
             assert max(abs(a - b) for a, b in zip(values, values[1:], strict=False)) < 0.07, name
     assert changed
+
+
+def test_a_norther_blows_from_the_north(tmp_path):
+    cold = climate(
+        tmp_path, TOML.replace("storm =", "norther =").replace("sways = 20", "sways = 85")
+    )
+    sides = {
+        weather_at(cold, "cove", seed, h / 24 + 0.02, JULY).wind_from
+        for seed in range(4)
+        for h, now in enumerate(hours(cold, "cove", JULY, 40, seed))
+        if {now.kind, weather_at(cold, "cove", seed, h / 24 + 0.04, JULY).kind} == {"norther"}
+        and weather_at(cold, "cove", seed, h / 24 - 0.03, JULY).kind == "norther"
+    }
+    assert len(sides) > 20 and all(side >= 320 or side <= 20 for side in sides)
 
 
 def test_ground_stays_wet_after_rain_and_then_dries(tmp_path):
@@ -114,7 +129,7 @@ def test_days_are_counted_from_midnight():
     ("old", "new", "why"),
     [
         ('name = "Wet summer"', "", "needs a name"),
-        ("storm = 2", "", "hours needs a number above 0 for storm"),
+        ("storm = 2", "", "hours needs a number of 1 or more for storm"),
         ("fair = 5", "", "for fair"),
         ("sways = 20", "gusts = 1", "unknown fields gusts"),
         ("[wet_summer.share]", "[wet_summer.share]\nsnow = 1", "by kind of weather"),
@@ -149,6 +164,18 @@ name = "Inn"
 scale = "location"
 inside = "shore"
 description = "An inn."
+"""
+
+
+TOWN = """
+[[places]]
+id = "town"
+name = "Town"
+scale = "location"
+inside = "shore"
+climate = "wet_summer"
+description = "A town on the shore's own map."
+position = { x = 90, y = 90 }
 """
 
 
@@ -215,3 +242,21 @@ def test_screens_and_the_narrator_get_the_weather_where_the_party_is(
     path = data / "first.sqlite3"
     CampaignSession.open(path, data_dir=data, providers_factory=listening).start_turn("I look.")
     assert f'"weather": "{here["text"]}"' in asked[0].narrator.calls[0].messages[-1]["content"]
+
+
+def test_a_town_plotted_on_a_site_map_is_not_on_the_settings_map(tmp_path, monkeypatch):
+    units = (ClockUnit("hour", 1), ClockUnit("day", 24))
+    monkeypatch.setattr(SimpleD6, "clock_units", lambda self: units)
+    folder = pack(tmp_path, PACK.replace('id = "shore"', 'id = "shore"\nmap = "shore.png"') + TOWN)
+    (folder / "shore.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 16)
+    session = CampaignSession.create(
+        tmp_path / "first.sqlite3",
+        "simple_d6",
+        "Rowan",
+        3,
+        setting_id="shores",
+        data_dir=tmp_path,
+        providers_factory=fake_providers,
+    )
+    assert set(session.setting.place_climates) == {"shore", "town"}
+    assert set(session.weather()[1]) == {"shore"}

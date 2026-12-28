@@ -22,7 +22,8 @@ BLOCK = 10
 DRYING = 2.0
 """Hours for wet ground to dry to about a third."""
 GLIDE = 1.0
-"""Hours over which one spell passes into the next."""
+"""Hours over which one spell passes into the next. No spell is shorter, so each glide ends
+before the next begins."""
 STRONG = 20.0
 """Wind in metres a second that counts as 1."""
 YEAR = 365
@@ -63,6 +64,8 @@ _KINDS = {  # kind: words, cover, storm, rain, mist, dust, times the usual wind
 USUAL = "fair"
 """What the weather is when nothing else is."""
 KINDS = tuple(_KINDS)
+_NORTHER = (-10.0, 30.0)
+"""Where a norther blows from, in degrees from north, and how far it strays at most."""
 _WINDS = ((0.06, "hardly any wind"), (0.2, "a light wind"), (0.36, "a fresh wind"))
 _POINTS = ("north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west")
 
@@ -159,12 +162,14 @@ def _spells(climate: Climate, place: str, seed: int, block: int, first_day: int)
             for kind, s in share.items()
         }
         kind = _pick(odds, _part(dice))
-        # Long spells are rarer than short ones; none lasts under a quarter of an hour.
-        lasts = max(0.25, -math.log(1 - _part(dice)) * climate.hours[kind])
+        # Long spells are rarer than short ones.
+        lasts = GLIDE - math.log(1 - _part(dice)) * (climate.hours[kind] - GLIDE)
         wind = _in_month(climate.wind, date) / STRONG * (0.6 + 0.8 * _part(dice))
-        side = 0.0 if kind == "norther" else _turning(climate.wind_from, date)
-        side += (_part(dice) + _part(dice) - 1) * 2 * climate.sways
-        end = min(last, at + lasts)
+        side, sways = _turning(climate.wind_from, date), 2 * climate.sways
+        if kind == "norther":
+            side, sways = _NORTHER
+        side += (_part(dice) + _part(dice) - 1) * sways
+        end = at + lasts if at + lasts <= last - GLIDE else last
         spells.append(_Spell(at, end, made(kind, wind, side)))
         at = end
     return spells
@@ -233,11 +238,11 @@ def _climate(cid: str, table: object) -> Climate:
     share = {k: _numbers(v, 12, f"share {k}") for k, v in _by_kind(table, "share").items()}
     if USUAL in share:
         raise ValueError(f"{USUAL} has the hours the other kinds leave, so it takes no share")
-    if any(sum(month) > 100 for month in zip(*share.values(), strict=True)):
+    if any(sum(month) > 100.001 for month in zip(*share.values(), strict=True)):
         raise ValueError("a month's shares add up to more than 100")
     hours = {k: _numbers([v], 1, f"hours {k}")[0] for k, v in _by_kind(table, "hours").items()}
-    if missing := [k for k in (*share, USUAL) if hours.get(k, 0) <= 0]:
-        raise ValueError(f"hours needs a number above 0 for {', '.join(missing)}")
+    if missing := [k for k in (*share, USUAL) if hours.get(k, 0) < GLIDE]:
+        raise ValueError(f"hours needs a number of 1 or more for {', '.join(missing)}")
     day = {k: _numbers(v, 4, f"day {k}") for k, v in _by_kind(table, "day").items()}
     if any(not all(parts) for parts in day.values()):
         raise ValueError("day needs numbers above 0")

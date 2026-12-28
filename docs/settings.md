@@ -503,6 +503,7 @@ rain = [1, 0.8, 1.4, 0.9]
   `mist`, `haze` (dust), `norther` (a cool, hard north wind), `rain` (light),
   `downpour` and `storm` (with thunder).
 - **Hours** is how long a spell lasts on average, for each kind used and for `fair`.
+  It is 1 or more: no spell is shorter than an hour, so the weather changes gradually.
 - **Day** is optional: how much likelier a kind begins at night (from 0:00), in the
   morning, in the afternoon and in the evening.
 - **Wind** is the usual wind in metres a second, and **wind_from** where it comes

@@ -30,6 +30,12 @@ def weather_here(
     nearest place around the party with a climate; ``None`` without one."""
     if (ruled := own_systems(ruleset).weather(state)) is not None:
         return ruled
-    known = weather_in(setting, ruleset, seed, state)
-    around = state.place_chain(state.scene.location)
-    return next((known[place.id] for place in around if place.id in known), None)
+    day = clock_days(state.clock, ruleset.clock_units())
+    if setting is None or day is None:
+        return None
+    around = (place.id for place in state.place_chain(state.scene.location))
+    place = next((pid for pid in around if pid in setting.place_climates), None)
+    if place is None:
+        return None
+    climate = setting.climates[setting.place_climates[place]]
+    return weather_at(climate, place, seed, day, setting.first_day)

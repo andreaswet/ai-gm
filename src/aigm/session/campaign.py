@@ -1495,10 +1495,18 @@ class CampaignSession:
         return here.text if here else None
 
     def weather(self) -> tuple[Weather | None, dict[str, Weather]]:
-        """The weather where the party is, and that of every place with a climate (D-413)."""
+        """The weather where the party is, and that of every place with a climate on the
+        setting's own map, which leaves out those plotted on a site map (D-130, D-413)."""
         with self._open():
             state = self._state
-        everywhere = weather_in(self.setting, self.ruleset, self._campaign_seed, state)
+        sites = self.setting.place_maps if self.setting else {}
+        everywhere = {
+            place: weather
+            for place, weather in weather_in(
+                self.setting, self.ruleset, self._campaign_seed, state
+            ).items()
+            if not any(above.id in sites for above in state.place_chain(place)[1:])
+        }
         return self._weather_here(state), everywhere
 
     def refusal(self, turn: int) -> str | None:

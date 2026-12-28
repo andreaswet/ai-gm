@@ -69,7 +69,7 @@ A ruleset provides:
 - `validate_delta(delta, state)` — reject impossible state changes
 - `narration_brief(resolution) -> str` — plain-language facts for the narrator
 
-A game may have systems of its own, such as a treasure deck. They act through
+A game may have systems of its own, such as a treasure deck or a sea chart. They act through
 `OwnSystems` (`src/aigm/pipeline/own.py`): a few moments of the turn at which the platform
 asks the game, without knowing what the systems are (D-399). The fields such a system adds to
 a setting pack are the game's too: it lists them in `PACK_FIELDS`, each with its check, and

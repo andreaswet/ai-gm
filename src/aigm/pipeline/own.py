@@ -31,6 +31,17 @@ class ItemCard:
 
 
 @dataclass(frozen=True)
+class OwnBoard:
+    """A board of the game's own kind, as the play page shows it."""
+
+    title: str
+    svg: str
+    """Its picture, ready to put in the page: the game escapes every name in it."""
+    legend: tuple[tuple[str, str], ...]
+    """Each a colour key (``party``, ``foe``, ``wall``, or none) and its words."""
+
+
+@dataclass(frozen=True)
 class Struck:
     """What befell the party this turn: the changes, the narrator's lines, and the rows for
     the turn's outcome."""
@@ -99,6 +110,14 @@ class OwnSystems:
 
     def card(self, state: GameState, key: str, hero: str) -> ItemCard | None:
         """The card of item ``key``, next to what ``hero`` has, or ``None`` without one."""
+        return None
+
+    def board_text(self, state: GameState) -> str | None:
+        """The game's own board of the fight in progress as text for the AI."""
+        return None
+
+    def board(self, state: GameState) -> OwnBoard | None:
+        """The same board for the play page."""
         return None
 
 

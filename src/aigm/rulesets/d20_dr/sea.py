@@ -36,7 +36,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from aigm.core import hexes
+from aigm.rulesets.d20_dr import hexes
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
 
 GUNS = ("broadsides", "small_arms", "ram")

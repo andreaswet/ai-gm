@@ -282,17 +282,15 @@
           {% endif %}
           {% if scene and scene.threat %}<p class="threat-line">{{ scene.threat }}</p>{% endif %}
         </header>
-        {% if hex_svg %}
+        {% if own_board %}
         <details class="fight-board" open>
-          <summary>Sea fight</summary>
+          <summary>{{ own_board.title }}</summary>
           <figure class="board-figure">
-            <div class="board-scroll">{{ hex_svg }}</div>
+            <div class="board-scroll">{{ own_board.svg|safe }}</div>
             <figcaption class="board-legend">
-              <span><i class="key party"></i>party</span>
-              <span><i class="key foe"></i>foes</span>
-              <span><i class="key wall"></i>rocks</span>
-              <span>the line points to the bow</span>
-              {% if hex_note %}<span>{{ hex_note }}</span>{% endif %}
+              {% for key, words in own_board.legend %}
+              <span>{% if key %}<i class="key {{ key }}"></i>{% endif %}{{ words }}</span>
+              {% endfor %}
             </figcaption>
           </figure>
         </details>

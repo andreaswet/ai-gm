@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from aigm.core.board import BoardError
-from aigm.core.hexes import (
+from aigm.rulesets.d20_dr.hexes import (
     HexBoard,
     bearing,
     distance,
@@ -99,7 +99,7 @@ def test_bad_hex_boards_are_refused(grid, tags):
 
 
 def test_a_hex_board_as_text_for_the_ai():
-    from aigm.core.hexes import describe, parse_hex_board
+    from aigm.rulesets.d20_dr.hexes import describe, parse_hex_board
 
     board = parse_hex_board(["....", ".#..", "...."])
     text = describe(board, {"gull": ((0, 1), 2)}, {"gull": "The Gull"})

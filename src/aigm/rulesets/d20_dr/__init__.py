@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 
-from aigm.core import CLOCK_TARGET, hexes
+from aigm.core import CLOCK_TARGET
 from aigm.dice import Dice
 from aigm.ruleset import (
     DANGER_WORDS,
@@ -46,6 +46,7 @@ from aigm.rulesets.d20_dr import (
     features,
     fight,
     growth,
+    hexes,
     panel,
     seafight,
     shanty,
@@ -55,6 +56,7 @@ from aigm.rulesets.d20_dr import (
     voyage,
     yard,
 )
+from aigm.rulesets.d20_dr.chart import SeaChart
 from aigm.rulesets.d20_dr.magic import Effect
 from aigm.rulesets.d20_dr.pack import ABILITIES, RulesPack, load_rules_pack
 from aigm.rulesets.d20_dr.sea import HEADINGS, STORES, Sea
@@ -1970,22 +1972,8 @@ class D20DR:
     ) -> FoeTurn | None:
         return None  # foes attack the acting character
 
-    def hex_board(self, state: JSON) -> JSON | None:
-        """A sea fight's hex board, ships and wind, for the AI and the play page (D-123)."""
-        fight_now = state.get("fight")
-        if not isinstance(fight_now, dict) or not fight_now.get("sea"):
-            return None
-        party = fight_now.get("party_ship")
-        markers = {
-            sid: {"at": spot["at"], "facing": int(spot.get("facing", 0)), "party": sid == party}
-            for sid, spot in fight_now.get("ships", {}).items()
-            if not spot.get("sunk") and not spot.get("gone")
-        }
-        note = ""
-        if "wind" in fight_now:
-            weather = (fight_now.get("weather") or {}).get("effect", "fair")
-            note = f"Wind from the {hexes.FACINGS[int(fight_now['wind']) % 6]} ({weather})."
-        return {"board": fight_now["board"], "markers": markers, "note": note}
+    def own_systems(self) -> SeaChart:
+        return SeaChart()
 
     def panel(self, actor: str, state: JSON) -> Panel | None:
         return panel.panel(self, actor, state)

@@ -5,8 +5,8 @@ Hexes are flat-topped and laid out in columns; every odd column sits half a hex 
 a square (``D8``: column letter, row number from 1). The six facings are counted clockwise
 from north: 0 north, 1 north-east, 2 south-east, 3 south, 4 south-west, 5 north-west.
 
-Core knows only the geometry and which hexes are open. What a facing, an arc or a range
-means is the ruleset's.
+This module knows only the geometry and which hexes are open. What a facing, an arc or a
+range means is :mod:`~aigm.rulesets.d20_dr.seafight`'s.
 """
 
 from __future__ import annotations

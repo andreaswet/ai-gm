@@ -23,11 +23,10 @@ from dataclasses import dataclass
 from itertools import product
 from typing import TYPE_CHECKING
 
-from aigm.core import hexes
-from aigm.core.hexes import Hex, HexBoard
 from aigm.dice import Dice
 from aigm.ruleset import JSON, IntentError
-from aigm.rulesets.d20_dr import fight, sheet, ships, voyage, yard
+from aigm.rulesets.d20_dr import fight, hexes, sheet, ships, voyage, yard
+from aigm.rulesets.d20_dr.hexes import Hex, HexBoard
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
 from aigm.rulesets.d20_dr.sea import Sea
 from aigm.rulesets.d20_dr.sheet import Changes

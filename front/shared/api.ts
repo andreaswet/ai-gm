@@ -121,6 +121,8 @@ export interface Board {
     at: [number, number];
     facing: number | null;
     current: boolean;
+    /** What anyone can see is the matter with it: "on fire". */
+    states: string[];
   }[];
   reach: [number, number][];
   note: string;

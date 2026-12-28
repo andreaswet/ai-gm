@@ -611,6 +611,7 @@ class D20DR:
                     "crew's orders (D-124). Ram is the turn's only order. Board ends the sea "
                     "fight and lashes the ships together: the crews fight on as people, and "
                     "only a cast_off turn, once no one is fighting, frees the ship. "
+                    "For repair, `mend` is what the player wants mended, if they said. "
                     "For something_else, say `what`; for turn_wind (a specialist, or a character "
                     "whose ritual commands the weather, named in `by`), the `side` the wind "
                     "blows from and its `speed` (-1, 0 or 1); with the ritual also "
@@ -639,6 +640,7 @@ class D20DR:
                                             "target": {"type": "string"},
                                             "by": {"type": "string"},
                                             "what": {"type": "string"},
+                                            "mend": {"enum": list(seafight.MENDS)},
                                             "side": {"enum": list(hexes.FACINGS)},
                                             "speed": {"type": "integer"},
                                             "sky": {"enum": list(seafight.SKIES)},
@@ -1479,6 +1481,7 @@ class D20DR:
             return Resolution(False, why)
         if fight_now:
             return Resolution(False, f"{name} can't cast off while the fight goes on")
+        seafight.dealt_with(changes, [here, other])
         held = dict(changes[here].get("ship") or {})
         changes.set(here, "ship", {**held, "boarded": None})
         if other in changes and isinstance(changes[other].get("ship"), dict):
@@ -1705,6 +1708,7 @@ class D20DR:
                 changes.deltas.append(StateDelta("set", "@fight", "", None))
                 changes.notes.append("The fight is over.")
                 fight.end_fight_conditions(self.pack, changes, changes.ids())
+                seafight.dealt_with(changes, changes.ids())
             else:
                 changes.tick(1)
                 round_ = fight_now.get("round", 1) + 1

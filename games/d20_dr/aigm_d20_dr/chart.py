@@ -15,6 +15,7 @@ from aigm.core.weather import Weather, made
 from aigm.pipeline.own import BoardCell, BoardData, BoardPiece, OwnBoard, OwnSystems
 from aigm_d20_dr import seafight
 from aigm_d20_dr.hexes import FACINGS, Hex, HexBoard, describe, hex_name, parse_hex
+from aigm_d20_dr.ships import HARMS
 
 EDGE = 24
 """Room for the column letters above and the row numbers to the left."""
@@ -34,6 +35,13 @@ class Ship:
     """Whether it is the player's side."""
     hex: Hex
     facing: int
+    states: tuple[str, ...] = ()
+    """Damage anyone can see on it (D-425): torn sails, fire, a leak."""
+
+    @property
+    def seen(self) -> str:
+        """Its name, and what is wrong with it."""
+        return self.name + (f" ({', '.join(self.states)})" if self.states else "")
 
     @property
     def mark(self) -> str:
@@ -59,9 +67,12 @@ def sea_of(state: GameState) -> Sea | None:
         at = parse_hex(str(spot["at"]))
         if at is None or spot.get("sunk") or spot.get("gone"):
             continue
-        name = entity_title(state.entities[sid].attrs) if sid in state.entities else ""
+        attrs = state.entities[sid].attrs if sid in state.entities else {}
+        name = entity_title(attrs) if attrs else ""
+        held = attrs.get("ship") or {}
+        states = tuple(HARMS[h] for h in held.get("harm", ()))
         ours = sid == fight.get("party_ship")
-        ships.append(Ship(sid, name or sid, ours, at, int(spot.get("facing", 0))))
+        ships.append(Ship(sid, name or sid, ours, at, int(spot.get("facing", 0)), states))
     note = ""
     if "wind" in fight:
         note = f"{seafight.wind_note(fight)}."
@@ -91,7 +102,7 @@ class SeaChart(OwnSystems):
         if sea is None:
             return None
         markers = {s.id: (s.hex, s.facing) for s in sea.markers}
-        text = describe(sea.board, markers, {s.id: s.name for s in sea.markers})
+        text = describe(sea.board, markers, {s.id: s.seen for s in sea.markers})
         return text + (f"\n{sea.note}" if sea.note else "")
 
     def board(self, state: GameState) -> OwnBoard | None:
@@ -113,7 +124,8 @@ def _data(sea: Sea) -> BoardData:
             elif name := board.tag((x, y)):
                 cells.append(BoardCell((x, y), "ground", name))
     pieces = tuple(
-        BoardPiece(s.id, s.name, s.mark, s.party, s.hex, s.facing % 6) for s in sea.markers
+        BoardPiece(s.id, s.name, s.mark, s.party, s.hex, s.facing % 6, states=s.states)
+        for s in sea.markers
     )
     return BoardData(
         "Sea fight", "hex", board.width, board.height, tuple(cells), pieces, note=sea.note
@@ -132,7 +144,7 @@ def _svg(sea: Sea) -> str:
     width = EDGE + HEX * (1.5 * board.width + 0.5) + 2
     height = EDGE + tall * (board.height + 0.5) + 2
     where = "; ".join(
-        f"{m.name} at {hex_name(m.hex)} facing {FACINGS[m.facing % 6]}" for m in sea.markers
+        f"{m.seen} at {hex_name(m.hex)} facing {FACINGS[m.facing % 6]}" for m in sea.markers
     )
     parts = [
         f'<svg class="board-svg" viewBox="0 0 {width:.0f} {height:.0f}" role="img" '
@@ -171,7 +183,7 @@ def _svg(sea: Sea) -> str:
         bx, by = cx + (HEX - 3) * math.sin(angle), cy - (HEX - 3) * math.cos(angle)
         cls = "b-party" if m.party else "b-foe"
         parts.append(
-            f'<g class="b-marker"><title>{escape(m.name)} at {hex_name(m.hex)}, facing '
+            f'<g class="b-marker"><title>{escape(m.seen)} at {hex_name(m.hex)}, facing '
             f"{FACINGS[m.facing % 6]}</title>"
             f'<line class="b-bow" x1="{cx:.1f}" y1="{cy:.1f}" x2="{bx:.1f}" y2="{by:.1f}"/>'
             f'<circle class="{cls}" cx="{cx:.1f}" cy="{cy:.1f}" r="{HEX * 0.55:.1f}"/>'

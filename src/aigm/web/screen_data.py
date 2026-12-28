@@ -429,6 +429,7 @@ def _board(board: BoardData, face: Address, art: Address) -> JSON:
                 "at": list(p.at),
                 "facing": p.facing,
                 "current": p.current,
+                "states": list(p.states),
                 "portrait": face(p.id),
             }
             for p in board.pieces

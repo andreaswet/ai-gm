@@ -15,7 +15,7 @@ from aigm_d20_dr.sheet import Changes
 from aigm.core import GameState
 from aigm.core.weather import Weather, made
 from aigm.dice import Dice, Roll
-from aigm.ruleset import Action, IntentError, RulesPackError, StateDelta
+from aigm.ruleset import Action, Foe, IntentError, RulesPackError, StateDelta
 
 SAMPLE = Path(__file__).resolve().parents[3] / "playtests" / "rules" / "d20_dr-sample"
 
@@ -1082,3 +1082,174 @@ def test_casting_again_never_shortens_the_command(windy):
     assert done.success and all(
         d.value == 2400 for d in done.deltas if d.path == seafight.COMMANDS_WEATHER
     )
+
+
+# --- torn sails, fire and flooding (D-425) ---
+
+
+@pytest.mark.parametrize(
+    ("rolled", "harm"),
+    [(1, "sails"), (2, "sails"), (3, "sails"), (4, "leak"), (5, "leak"), (6, "fire")],
+)
+def test_a_critical_broadside_breaks_something(rs, rolled, harm):
+    state = _state(rs)
+    sail = _sail(rs, state, _alongside(rs, state), Script(20, 1, 1, 1, rolled, rolled))
+    sail.fire("gull", "broadsides", "raven", "ann")
+    assert sail.block("raven")["harm"] == [harm]
+    sail.break_something("raven", None)  # the same again does nothing more
+    assert sail.block("raven")["harm"] == [harm]
+    assert "nothing more breaks" in sail.changes.notes[-1]
+
+
+def test_who_throws_for_what_breaks_and_what_never_does(rs):
+    thrown = []
+
+    class Hands(Script):
+        def roll(self, count, sides, label="", by=None):
+            thrown.append((label, by))
+            return super().roll(count, sides, label)
+
+    state = _state(rs)
+    crit = (20, 1, 1, 1, 6)
+    sail = _sail(rs, state, _alongside(rs, state), Hands(*crit, *crit, 4, 2))
+    sail.hands = {"gull": "ann"}
+    sail.fire("gull", "broadsides", "raven", "bo")
+    sail.fire("raven", "broadsides", "gull", None)
+    seafight.end_round(sail)
+    by = dict(thrown)
+    assert by["The Raven critical damage"] == "bo" and by["The Gull critical damage"] is None
+    assert by["The Gull fire"] is None and by["The Raven fire"] is None
+    thrown.clear()
+    sail.dice = Hands(20, 1, 1, 1)
+    sail.fire("gull", "small_arms", "raven", "ann")  # only broadsides do this
+    sail.set_block("raven", hp=1, harm=[])
+    sail.dice = Hands(20, 6, 6)
+    sail.fire("gull", "broadsides", "raven", "ann")  # the hit makes her a derelict
+    state["entities"]["raven"]["ship"] = {"type": "sea_beast"}
+    beast = _sail(rs, state, _alongside(rs, state), Hands(6))
+    beast.break_something("raven", "ann")
+    assert beast.block("raven")["harm"] == [] and not any("critical" in w for w, _ in thrown)
+
+
+def test_only_what_has_sails_can_have_them_torn(rs):
+    cog = rs.pack.ships["cog"]
+    boat, fort = replace(cog, wind="none", oars=3), replace(cog, speed=0)
+    assert [boat.can_have(h) for h in ("sails", "leak", "fire")] == [False, True, True]
+    assert not any(fort.can_have(h) for h in ("sails", "leak", "fire"))
+
+
+def test_torn_sails_slow_a_ship_but_never_stop_it(windy):
+    torn = {"harm": ["sails"]}
+    state = _state(windy, mine=torn)  # a cog, speed 3
+    assert _windy_sail(windy, state, 3).speed_now("gull") == (2, 2)
+    assert _windy_sail(windy, state, 1).speed_now("gull") == (1, 2)
+    assert _windy_sail(windy, state, 3, "becalmed").speed_now("gull") == (0, 1)
+    assert _windy_sail(windy, state, 0).speed_now("gull") == (0, 1)
+    slow = _state(windy, mine={**torn, "speed": 1})
+    assert _windy_sail(windy, slow, 3).speed_now("gull") == (1, 2)
+    skiff = _state(windy, mine={**torn, "type": "skiff"})  # oars 2
+    assert _windy_sail(windy, skiff, 0).speed_now("gull") == (2, 2)
+
+
+def test_fire_and_water_eat_at_the_hull_until_nothing_is_left(rs):
+    state = _state(rs, mine={"harm": ["leak", "fire"], "hp": 30, "armor": 3})
+    sail = _sail(rs, state, _alongside(rs, state), Script(4, 2))
+    assert seafight.end_round(sail)
+    assert sail.block("gull")["hp"] == 24  # the hull's protection doesn't help
+    state = _state(rs, theirs={"harm": ["fire", "leak"], "hp": 2})
+    sail = _sail(rs, state, _alongside(rs, state), Script(4))
+    assert not seafight.end_round(sail)  # a derelict: the fire goes no further
+    assert sail.block("raven")["hp"] == 0 and not sail.dice.values
+    assert sail.afloat("raven") and "sinks_at" not in sail.spot("raven")
+    assert sail.block("raven")["harm"] == []  # and the battle is over
+
+
+def test_the_crew_mends_what_the_player_picks(rs):
+    broken = {"hp": 30, "misfired": ["broadsides"], "harm": ["sails", "fire", "leak"]}
+    for what, harm, guns in (
+        ("sails", ["fire", "leak"], ["broadsides"]),
+        ("leak", ["sails", "fire"], ["broadsides"]),
+        ("guns", ["sails", "fire", "leak"], []),
+        (None, ["sails", "leak"], ["broadsides"]),  # not said: the fire first
+    ):
+        state = _state(rs, mine=broken)
+        sail = _sail(rs, state, _alongside(rs, state), Script(18))
+        seafight._repair(sail, "gull", "ann", what)
+        block = sail.block("gull")
+        assert (block["harm"], block["misfired"], block["hp"]) == (harm, guns, 30)
+    sail = _sail(rs, state, _alongside(rs, state), Script(2))
+    seafight._repair(sail, "gull", "ann", "fire")
+    assert len(sail.block("gull")["harm"]) == 3  # a failed test mends nothing
+    with pytest.raises(IntentError, match="past half"):
+        seafight._repair(sail, "gull", "ann", "hull")
+    whole = _state(rs, mine={"hp": 10, "harm": ["fire"]})
+    sail = _sail(rs, whole, _alongside(rs, whole), Script(18, 6))
+    seafight._repair(sail, "gull", "ann", "hull")
+    assert sail.block("gull")["hp"] == 16 and sail.block("gull")["harm"] == ["fire"]
+    with pytest.raises(IntentError, match="no such damage"):
+        seafight._repair(sail, "gull", "ann", "leak")
+    with pytest.raises(IntentError, match="repair mends one of"):
+        seafight.check_turn({"orders": [{"order": "repair", "mend": "mast"}]}, ["ann"])
+
+
+@pytest.mark.parametrize(("d20", "left"), [(20, ["leak"]), (2, ["leak", "fire"])])
+def test_an_enemy_on_fire_fights_it_with_half_its_crew(rs, d20, left):
+    state = _state(rs, theirs={"harm": ["leak", "fire"]})
+    fight_now = _alongside(rs, state)
+    fight_now["ships"]["raven"]["anchored"] = True
+    sail = _sail(rs, state, fight_now, Script(d20, 2))
+    seafight.enemy_turn(sail, "raven", "gull")
+    assert sail.block("raven")["harm"] == left
+    assert not any("small arms" in n for n in sail.changes.notes)
+    assert any(n.startswith("broadsides") for n in sail.changes.notes)
+
+
+def test_after_the_battle_the_crews_deal_with_the_damage(rs):
+    burning = {"harm": ["fire", "sails"]}
+    state = _state(rs, mine=burning, theirs={**burning, "hp": 0})
+    sail = _sail(rs, state, _alongside(rs, state), Script(1))
+    assert not seafight.end_round(sail)
+    assert sail.block("gull")["harm"] == sail.block("raven")["harm"] == []
+
+
+def test_damage_shows_while_the_crews_fight_on_deck(rs):
+    burning = {"harm": ["fire"], "hp": 30}
+    state = _state(rs, mine=burning, theirs=burning)
+    state["fight"] = _touching(rs, state)
+    boarded = _turn(rs, state, Script(6, 1), moves=[], orders=[{"order": "board"}])
+    after = _with_fight(state, boarded)
+    for ship in ("gull", "raven"):
+        held = after["entities"][ship]["ship"]
+        assert held["harm"] == ["fire"] and held.get("hp") == 30  # no more is lost
+    cast = _turn(rs, after, Dice(1), moves=[], orders=[{"order": "cast_off"}])
+    free = _with_fight(after, cast)
+    assert all(free["entities"][s]["ship"]["harm"] == [] for s in ("gull", "raven"))
+
+
+def test_the_end_of_the_fight_on_deck_ends_the_fire_too(rs):
+    state = _state(rs, mine={"harm": ["fire"], "boarded": "raven"})
+    foe = {"kind": "character", "name": "Pirate", "hp": 0, "max_hp": 4, "dead": True}
+    state["entities"]["pirate"] = foe
+    state["fight"] = {"first": "pcs", "round": 1, "foes": ["pirate"]}
+    action = Action("test", "ann", {"ability": "agility"}, foes=(Foe("pirate"),))
+    base = rs.resolve(action, state, Dice(1))
+    changes, _, _ = rs._round(action, base, state, Dice(1), "after", ask=False)
+    assert "The fight is over." in changes.notes
+    assert changes["gull"]["ship"]["harm"] == []
+
+
+def test_everyone_sees_what_is_the_matter_with_a_ship(rs):
+    state = _state(rs, theirs={"harm": ["sails", "fire"]})
+    state["fight"] = _alongside(rs, state)
+    at_sea, chart = GameState.from_json(state), rs.own_systems()
+    pieces = {p.id: p.states for p in chart.board(at_sea).data.pieces}
+    assert pieces == {"gull": (), "raven": ("torn sails", "on fire")}
+    assert "The Raven (torn sails, on fire) at" in chart.board_text(at_sea)
+    told = seafight.snapshot(_sail(rs, state, state["fight"], Dice(1)))
+    assert "HP (torn sails) (on fire)" in told
+
+
+def test_the_harm_of_a_ship_is_checked(rs):
+    state = _state(rs)
+    for value, ok in ((["fire"], True), (["fire", "fire"], False), (["mast"], False)):
+        assert rs.validate_delta(StateDelta("set", "gull", "ship.harm", value), state) is ok

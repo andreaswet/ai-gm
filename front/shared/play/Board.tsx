@@ -67,7 +67,7 @@ function Picture({ board }: { board: Data }) {
             class={`piece ${piece.party ? "party" : "foe"} ${piece.current ? "current" : ""}`}
             transform={`translate(${cx} ${cy})`}
           >
-            <title>{piece.name}</title>
+            <title>{[piece.name, ...piece.states].join(", ")}</title>
             {piece.facing !== null && (
               <path d={`M0 ${-SIDE / 2 + 1}l5 8h-10z`} transform={`rotate(${piece.facing * 60})`} />
             )}
@@ -100,7 +100,7 @@ export function Board({ board, open }: { board: Data; open: boolean }) {
           <ul class="plain">
             {board.pieces.map((piece) => (
               <li key={piece.id}>
-                {piece.mark} {piece.name}
+                {piece.mark} {[piece.name, ...piece.states].join(", ")}
                 {piece.current && " (acts now)"}
               </li>
             ))}

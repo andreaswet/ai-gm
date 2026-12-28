@@ -59,6 +59,7 @@ KEYS = frozenset(
         *WEAPONS,
         "morale",
         "misfired",
+        "harm",
         "careened",
         "upgrades",
         "sunk",
@@ -77,6 +78,8 @@ KEYS = frozenset(
 )
 MODIFIER_RANGE = (-6, 6)
 WIND_KINDS = ("normal", "close", "none")
+HARMS = {"sails": "torn sails", "leak": "taking on water", "fire": "on fire"}
+"""What a critical hit can do to a ship besides its hull (D-425), as the player reads it."""
 TRAITS = ("winds_of_hell", "undead_fortitude", "terrifying", "monster")
 
 
@@ -100,6 +103,13 @@ class ShipType:
     wind: str = "normal"
     oars: int = 0
     traits: frozenset[str] = frozenset()
+
+    def can_have(self, harm: str) -> bool:
+        """Whether a critical hit can do this to it (D-425): not to a sea monster or a fort,
+        and only what has sails can have them torn."""
+        if "monster" in self.traits or self.speed == 0:
+            return False
+        return harm != "sails" or self.wind != "none"
 
     def attacks_now(self, weapon: str, hp: int, max_hp: int) -> int:
         """How many attacks ``weapon`` makes with the hull at ``hp`` of ``max_hp``."""
@@ -186,6 +196,7 @@ def new_block(kind: ShipType) -> JSON:
         "cargo_max": kind.cargo,
         "morale": None,
         "misfired": [],
+        "harm": [],
         "upgrades": [],
     }
     for name in WEAPONS:
@@ -255,6 +266,8 @@ def _value_ok(key: str, value: object, types: Mapping[str, ShipType]) -> bool:
             and type(b.get("until")) is int
             for b in value
         )
+    if key == "harm":
+        return isinstance(value, list) and all(value.count(h) == 1 and h in HARMS for h in value)
     if key in ("misfired", "upgrades", "specialists", "shanties"):
         return isinstance(value, list) and all(isinstance(v, str) for v in value)
     return False

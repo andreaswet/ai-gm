@@ -1,0 +1,1 @@
+The moves other than a plain attack: `topple:ID` (knock them down), `disarm:ID` (take their weapon), `grapple:ID` (seize them), `mount:ID` (strike the animal they ride), and `help:ID` (give up this turn so another foe's next attack has a boon). A brawler grapples, a guard disarms, a pack of foes helps its leader.

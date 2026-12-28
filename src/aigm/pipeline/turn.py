@@ -446,7 +446,7 @@ class TurnPrompts:
     extractor: PromptTemplate
     foe: PromptTemplate
     foe_choice: PromptTemplate = field(default_factory=lambda: load_prompt("foe_choice", 3))
-    sheet: PromptTemplate = field(default_factory=lambda: load_prompt("sheet", 4))
+    sheet: PromptTemplate = field(default_factory=lambda: load_prompt("sheet", 5))
     sheet_more: PromptTemplate = field(default_factory=lambda: load_prompt("sheet_more", 3))
     summary: PromptTemplate = field(default_factory=lambda: load_prompt("summary", 1))
     prep: PromptTemplate = field(default_factory=lambda: load_prompt("prep", 6))
@@ -533,9 +533,9 @@ class TurnPrompts:
         intent: int = 14,
         narrator: int = 14,
         extractor: int = 25,
-        foe: int = 3,
+        foe: int = 4,
         foe_choice: int = 3,
-        sheet: int = 4,
+        sheet: int = 5,
         sheet_more: int = 3,
         summary: int = 1,
     ) -> TurnPrompts:
@@ -1353,7 +1353,7 @@ class TurnPipeline:
                 else self.prompts.foe.render(
                     scene=_render_scene(state),
                     foe=turn.name,
-                    targets=options,
+                    targets=options + (f"\n\n{turn.guide}" if turn.guide else ""),
                     waits="\n".join(f"wait:{eid}: {name}" for eid, name in turn.waits)
                     or "(the foe can't wait)",
                     log=history,

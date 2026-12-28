@@ -38,7 +38,10 @@ def schema(pack: RulesPack) -> JSON | None:
     abilities = sorted({a for names in professions.values() for a in names})
     low, high = SKILLS
     properties: JSON = {
-        "profession": {"enum": list(professions)},
+        "profession": {
+            "enum": list(professions),
+            "description": "Their profession, fitting them, the story and the setting.",
+        },
         "skills": {
             "type": "array",
             "items": {"enum": list(pack.common_skills())},

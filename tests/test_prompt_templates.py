@@ -55,7 +55,7 @@ SNAPSHOT_CASES = [
     ("extractor", 25, RENDER_CASES["extractor"]),
     (
         "foe",
-        3,
+        4,
         {
             "scene": SCENE,
             "foe": "Orc",
@@ -77,7 +77,7 @@ SNAPSHOT_CASES = [
     ),
     (
         "sheet",
-        4,
+        5,
         {
             "person": json.dumps({"id": "rowan", "name": "Rowan", "label": "the gatekeeper"}),
             "seed": json.dumps({"personality": {"name": "Gossip"}, "kin": "hill-folk"}),
@@ -132,9 +132,9 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "intent.v14.md",
         "narrator.v14.md",
         "extractor.v25.md",
-        "foe.v3.md",
+        "foe.v4.md",
         "foe_choice.v3.md",
-        "sheet.v4.md",
+        "sheet.v5.md",
         "sheet_more.v3.md",
         "summary.v1.md",
         "prep.v6.md",

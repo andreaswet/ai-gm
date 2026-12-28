@@ -11,7 +11,6 @@ from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers
 from aigm.session import CampaignSession, TurnWaitingError
-from aigm.session.campaign import _waiting
 
 USAGE = Usage(10, 5, 0.01)
 ATTACK = '{"kind":"attack","params":{"target":"player"}}'
@@ -100,10 +99,14 @@ def test_nothing_to_undo_or_a_waiting_roll_refuses(tmp_path: Path) -> None:
     with pytest.raises(LookupError):
         game.undo_turn()
     game.play_turn("I look around")
-    _waiting[game.path.resolve()] = type("W", (), {"state": game._state})()  # type: ignore[assignment]
-    try:
-        with pytest.raises(TurnWaitingError):
-            game.undo_turn()
-    finally:
-        _waiting.pop(game.path.resolve(), None)
-    assert game.usage().turns == 1
+    game.start_turn(ATTACK, throwing=True)
+    with pytest.raises(TurnWaitingError):
+        game.undo_turn(1)
+    game.drop_waiting(2)
+    assert game.waiting() is None
+    with pytest.raises(LookupError):
+        game.drop_waiting(2)  # pressed twice
+    game.play_turn("I look around")
+    with pytest.raises(LookupError):
+        game.drop_waiting(2)  # finished meanwhile on another screen: it stays
+    assert game.usage().turns == 2

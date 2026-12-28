@@ -37,7 +37,9 @@ class Scripted(Dice):
         super().__init__(0)
         self._results = list(results)
 
-    def roll(self, count: int, sides: int, label: str = "") -> tuple[int, ...]:
+    def roll(
+        self, count: int, sides: int, label: str = "", by: str | None = None
+    ) -> tuple[int, ...]:
         rolled = tuple(self._results.pop(0) for _ in range(count))
         self.log.append(Roll(label, sides, rolled))
         return rolled

@@ -465,7 +465,7 @@ def _advance(
         skills = dict(char["skills"])
         for skill in _marked(char, deltas, eid):
             level = skills.get(skill, 0)
-            (roll,) = dice.roll(1, 20, label=f"{name} {skill} advancement")
+            (roll,) = dice.roll(1, 20, label=f"{name} {skill} advancement", by=eid)
             up = roll > level and level < cap
             if up:
                 skills[skill] = level + 1
@@ -641,7 +641,7 @@ def train(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         if not coins.pay_worth(mine, rule.lesson, rules.pack.money):
             return Resolution(False, f"{name} can't pay {teacher} for the lessons")
         changes.set(action.actor, coins.COINS, mine)
-    (roll,) = dice.roll(1, 20, label=f"{name} {skill} lesson")
+    (roll,) = dice.roll(1, 20, label=f"{name} {skill} lesson", by=action.actor)
     details: JSON = {"slip": [[name, f"{skill} lesson: {roll} against {level}"]]}
     up = roll > level and level < rules.pack.max_attribute
     if up:

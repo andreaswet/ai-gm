@@ -659,6 +659,8 @@ def create_app(
         rules_turn: int | None = None,
     ) -> Response:
         summary = session.summary()
+        if (lost := session.dropped()) is not None and not action:  # by an update (D-412)
+            error, action = error or lost.line, lost.words
         # The fight panel's buttons are for one party member, chosen with ?actor= .
         party_ids = [pc for pc, _, _ in summary.party]
         panel_actor = session.turn_of() or request.query_params.get("actor")  # D-044
@@ -1243,14 +1245,16 @@ def create_app(
         return after_turn(request, name, result)
 
     @app.post("/campaigns/{name}/undo")
-    def undo(request: Request, name: str, turn: Field = "", csrf: Field = "") -> Response:
-        """Take back the latest turn (D-085). ``turn`` names it, so a second press of the
-        same button can't undo the turn before it."""
+    def undo(
+        request: Request, name: str, turn: Field = "", waiting: Field = "", csrf: Field = ""
+    ) -> Response:
+        """Take back the latest turn (D-085), or drop the ``waiting`` one (D-412). ``turn``
+        names it, so a second press of the same button can't undo the turn before it."""
         verify_form(request, csrf)
         path = existing_campaign_path(name)
         with open_campaign(path) as session:
             try:
-                undo_turn(session, int(turn) if turn.isdigit() else -1)
+                undo_turn(session, int(turn) if turn.isdigit() else -1, bool(waiting))
             except HTTPException as exc:
                 return play_page(
                     request, name, session, status_code=exc.status_code, error=exc.detail

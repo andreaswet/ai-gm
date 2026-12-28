@@ -118,7 +118,7 @@ def free(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         attribute, chance = rules._target(char, skill, name)
         banes = rules._condition_banes(char, attribute, skill)
         boons = treasure.item_boons(char, skill, records(state))
-        roll = roll_under(chance, boons, banes, dice, f"{name} {skill} to slip free")
+        roll = roll_under(chance, boons, banes, dice, f"{name} {skill} to slip free", by=actor)
         word = "slips free" if roll.success else "fails to slip free"
         details = {
             "skill": skill,
@@ -216,7 +216,9 @@ def apply(rules: D20, changes: _Changes, fight: JSON, foe: str, pick: JSON, dice
             if char.get("hp") == 0 and not char.get(fights.KNOCKED_OUT) and skill:
                 attribute, chance = rules._target(changes[foe], skill, name, npc=True)
                 boons = treasure.item_boons(changes[foe], skill, changes.found)  # D-137
-                roll = roll_under(chance, boons, [], dice, f"{name} {skill} to keep {who} alive")
+                roll = roll_under(
+                    chance, boons, [], dice, f"{name} {skill} to keep {who} alive", by=foe
+                )
                 if not roll.success:
                     lines.append(f"{name} fails to keep {who} alive to take ({roll.kept})")
                     continue

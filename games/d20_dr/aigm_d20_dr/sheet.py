@@ -69,10 +69,10 @@ class Changes:
             self.deltas.append(StateDelta("add", "@clock", "", rounds))
 
 
-def roll(dice: Dice, spec: Roll, label: str) -> int:
+def roll(dice: Dice, spec: Roll, label: str, by: str | None = None) -> int:
     if not spec.count:
         return spec.bonus
-    return sum(dice.roll(spec.count, spec.sides, label=label)) + spec.bonus
+    return sum(dice.roll(spec.count, spec.sides, label=label, by=by)) + spec.bonus
 
 
 def ability(char: JSON, name: str, clock: int) -> int:
@@ -183,7 +183,7 @@ def _reforms(changes: Changes, eid: str, spec: Roll, dice: Dice, pack: RulesPack
     if feature is None:
         return False
     name = changes.name(eid)
-    again = roll(dice, spec, f"{name} reforms?")
+    again = roll(dice, spec, f"{name} reforms?", by=eid)
     said = f"{name}'s {feature.name}: rolls {again} ({feature.reform} or less)"
     if again > feature.reform:
         changes.notes.append(f"{said}, does not reform.")
@@ -247,7 +247,7 @@ def _rises(changes: Changes, eid: str, dice: Dice) -> bool:
 def broken(changes: Changes, eid: str, dice: Dice, pack: RulesPack) -> None:
     """Roll on the 0-HP table and apply the row."""
     name = changes.name(eid)
-    (number,) = dice.roll(1, len(pack.broken), label=f"{name} at 0 HP")
+    (number,) = dice.roll(1, len(pack.broken), label=f"{name} at 0 HP", by=eid)
     row = pack.broken[number]
     changes.notes.append(f"{name} is at 0 HP and rolls {number}: {row.text}")
     _apply_broken(changes, eid, row, dice, pack)
@@ -261,14 +261,14 @@ def _apply_broken(changes: Changes, eid: str, row: BrokenRow, dice: Dice, pack: 
         return
     if row.effect == "bleeding":
         assert row.hours is not None
-        hours = roll(dice, row.hours, f"{name} bleeding hours")
+        hours = roll(dice, row.hours, f"{name} bleeding hours", by=eid)
         bleeding = {"dies_at": clock + hours * HOUR, "dr": row.dr, "last_dr": row.last_dr}
         changes.set(eid, "bleeding", bleeding)
         changes.notes.append(f"{name} dies in {hours} hours unless treated.")
         return
     if row.effect == "injury":
         assert row.days is not None
-        days = roll(dice, row.days, f"{name} injury days")
+        days = roll(dice, row.days, f"{name} injury days", by=eid)
         injuries = list(changes[eid].get("injuries") or [])
         injuries.append({"ability": row.ability, "amount": row.amount, "until": clock + days * DAY})
         changes.set(eid, "injuries", injuries)
@@ -279,18 +279,18 @@ def _apply_broken(changes: Changes, eid: str, row: BrokenRow, dice: Dice, pack: 
         return
     if row.effect == "limb":
         weights = [w for w, _ in row.lasting]
-        (pick,) = dice.roll(1, sum(weights), label=f"{name} lasting harm")
+        (pick,) = dice.roll(1, sum(weights), label=f"{name} lasting harm", by=eid)
         text = next(t for w, t in _running(row.lasting) if pick <= w)
         scars = [*(changes[eid].get("scars") or []), text]
         changes.set(eid, "scars", scars)
         changes.notes.append(f"{name} suffers {text}.")
     assert row.out_rounds is not None and row.hp is not None
-    rounds = roll(dice, row.out_rounds, f"{name} rounds out")
+    rounds = roll(dice, row.out_rounds, f"{name} rounds out", by=eid)
     changes.set(eid, "out_until", clock + rounds)
-    new_hp = max(1, roll(dice, row.hp, f"{name} HP on waking"))
+    new_hp = max(1, roll(dice, row.hp, f"{name} HP on waking", by=eid))
     changes.set(eid, "hp", min(new_hp, max_hp(changes[eid]) or new_hp))
     if row.luck is not None:
-        changes.set(eid, "luck", max(0, roll(dice, row.luck, f"{name} luck on waking")))
+        changes.set(eid, "luck", max(0, roll(dice, row.luck, f"{name} luck on waking", by=eid)))
     changes.notes.append(f"{name} is out for {rounds} rounds, then wakes with {new_hp} HP.")
 
 

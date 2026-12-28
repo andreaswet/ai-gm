@@ -196,11 +196,13 @@ class SimpleD6:
             ]
         }
 
-    def _test(self, actor: JSON, attribute: str, odds: str, dice: Dice) -> tuple[bool, int]:
+    def _test(
+        self, by: str, actor: JSON, attribute: str, odds: str, dice: Dice
+    ) -> tuple[bool, int]:
         if attribute not in ATTRIBUTES:
             raise ValueError(f"unknown attribute {attribute!r}")
         pool = max(1, actor.get(attribute, DEFAULT_ATTRIBUTE) + ODDS_DICE[odds])
-        rolls = dice.roll(pool, 6, label=f"{attribute} test")
+        rolls = dice.roll(pool, 6, label=f"{attribute} test", by=by)
         hits = sum(1 for r in rolls if r >= HIT)
         return hits > 0, hits
 
@@ -226,7 +228,7 @@ class SimpleD6:
         if action.kind == "test":
             attr = action.params["attribute"]
             odds = _odds(action.params)
-            ok, hits = self._test(actor, attr, odds, dice)
+            ok, hits = self._test(action.actor, actor, attr, odds, dice)
             hit_label = "hit" if hits == 1 else "hits"
             return Resolution(
                 success=ok,
@@ -244,7 +246,7 @@ class SimpleD6:
                 # Being attacked is a fight: numbers first, then the blow (D-033).
                 danger = next((f.danger for f in action.foes if f.id == target_id), None)
                 self._first_fight(changes, Foe(target_id, danger), dice)
-            ok, hits = self._test(actor, "reflex", "normal", dice)
+            ok, hits = self._test(action.actor, actor, "reflex", "normal", dice)
             if ok:
                 changes.set(target_id, "hp", max(0, _hp(changes[target_id]) - hits))
             return Resolution(
@@ -266,7 +268,7 @@ class SimpleD6:
             )
         if action.kind == "flee":
             odds = _odds(action.params)
-            ok, hits = self._test(actor, "reflex", odds, dice)
+            ok, hits = self._test(action.actor, actor, "reflex", odds, dice)
             return Resolution(
                 success=ok,
                 summary=f"{actor_name} {'gets away' if ok else 'fails to get away'} "

@@ -144,14 +144,16 @@ def _put_to_sea(changes: Changes, ship: str) -> None:
         changes.set(ship, "inside", sea)  # the people aboard stay in the ship
 
 
-def morale(sea: Sea | None, changes: Changes, ship: str, block: JSON, dice: Dice) -> bool:
+def morale(
+    sea: Sea | None, changes: Changes, ship: str, block: JSON, dice: Dice, by: str | None = None
+) -> bool:
     """The crew's morale test: 2d6 + crew skill; under the pack's number fails."""
     skill, why = skill_now(sea, block, changes.clock)
     bonus = sum(s.morale for s in sea.aboard(block)) if sea is not None else 0
     bonus += yard.boon(block, "morale", changes.clock)
     if bonus:
         why.append(f"specialists {bonus:+d}")
-    total = sum(dice.roll(2, 6, label="crew morale")) + skill + bonus
+    total = sum(dice.roll(2, 6, label="crew morale", by=by)) + skill + bonus
     least = sea.morale if sea is not None else 4
     ok = total >= least
     held = dict(changes[ship].get("ship") or {})

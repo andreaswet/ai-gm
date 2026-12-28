@@ -129,7 +129,7 @@ def apply(
                         stop_chain = stop_chain or i == 0
                         continue
         if spell.effect == "heal":
-            row.update(_heal(rules, spell, changes, eid, count, sides, dice))
+            row.update(_heal(rules, spell, changes, eid, count, sides, dice, by=action.actor))
             continue
         if spell.effect in arcana.EFFECTS:
             fight = arcana.land(rules, spell, changes, action, now, eid, power, fight, dice, row)
@@ -152,14 +152,18 @@ def apply(
             from aigm_d20 import roll_under
 
             boons = treasure.item_boons(char, skill, changes.found)
-            test = roll_under(chance, boons, banes, dice, f"{name} {skill}")
+            test = roll_under(chance, boons, banes, dice, f"{name} {skill}", by=eid)
             row["test"] = {"skill": skill, "roll": test.kept, "target": chance}
             if test.success:
                 continue
         mine, own_sides = count - lower, sides
         if spell.level_dice:  # a ward lowers the power level, then the table applies
             mine, own_sides = _level_dice(spell, level - lower) if level > lower else (0, sides)
-        raw = sum(dice.roll(mine, own_sides, label=f"{spell.name} on {name}")) if mine > 0 else 0
+        raw = (
+            sum(dice.roll(mine, own_sides, label=f"{spell.name} on {name}", by=action.actor))
+            if mine > 0
+            else 0
+        )
         if spell.effect == "push":
             row["meters"] = raw
             if fight is not None and eid in fight.get("cards", {}) and eid not in party:
@@ -171,7 +175,9 @@ def apply(
         if spell.effect == "damage":
             _after_hit(rules, spell, changes, action.actor, eid, power, dice, row)
     if spell.chain and spell.effect == "damage" and aimed and not stop_chain and fight:
-        rows += _chain(rules, spell, changes, fight, aimed, power, harm, party, dice)
+        rows += _chain(
+            rules, spell, changes, fight, aimed, power, harm, party, dice, by=action.actor
+        )
     for row in rows:
         if "damage" in row:
             row["size"] = _size(row["damage"], _top(changes[row["id"]]))
@@ -223,7 +229,7 @@ def _defend(
     weapon = rules.pack.weapons.get(item) if how == "parry" else None
     if how == "parry" and (weapon is None or item != char.get("shield")):
         return fight, None
-    rolled = rules._defend(how, char, name, dice, weapon, npc=npc, found=changes.found)
+    rolled = rules._defend(how, char, name, dice, weapon, npc=npc, found=changes.found, by=eid)
     if rolled is None:
         return fight, None
     fight = fights.use_card(fight, eid) or {**fight, "reacted": [*fight.get("reacted", []), eid]}
@@ -270,7 +276,7 @@ def _after_hit(
     if char.get("dead"):
         return
     if spell.wp_dice:
-        lost = sum(dice.roll(*spell.wp_dice, label=f"{spell.name} WP on {name}"))
+        lost = sum(dice.roll(*spell.wp_dice, label=f"{spell.name} WP on {name}", by=caster))
         changes.set(eid, "wp", max(0, char.get("wp", 0) - lost))
         row["wp_lost"] = lost
     if spell.chill:  # cold: no healing until warm again, which the GM's cold call ends
@@ -293,12 +299,19 @@ def _after_hit(
 
 
 def _heal(
-    rules: D20, spell: Spell, changes: _Changes, eid: str, count: int, sides: int, dice: Dice
+    rules: D20,
+    spell: Spell,
+    changes: _Changes,
+    eid: str,
+    count: int,
+    sides: int,
+    dice: Dice,
+    by: str | None = None,
 ) -> JSON:
     char = changes[eid]
     if char.get("dead"):
         return {"note": f"{changes.name(eid)} is dead"}
-    raw = sum(dice.roll(count, sides, label=f"{spell.name} heals")) if count else 0
+    raw = sum(dice.roll(count, sides, label=f"{spell.name} heals", by=by)) if count else 0
     hp, most = char.get("hp", 0), char.get("max_hp", char.get("hp", 0))
     healed = max(0, min(most, hp + raw) - hp)
     out: JSON = {"raw": raw, "healed": healed}
@@ -335,7 +348,7 @@ def _transfer(
     what the giver has and the taker can hold."""
     take = action.params.get("direction") == "take"
     giver, taker = (eid, action.actor) if take else (action.actor, eid)
-    rolled = sum(dice.roll(count, sides, label="WP moved")) if count else 0
+    rolled = sum(dice.roll(count, sides, label="WP moved", by=action.actor)) if count else 0
     have = changes[giver].get("wp", 0)
     room = changes[taker].get("max_wp", 0) - changes[taker].get("wp", 0)
     moved = max(0, min(rolled, have, room))
@@ -355,6 +368,7 @@ def _chain(
     harm: list[JSON],
     party: set[str],
     dice: Dice,
+    by: str | None = None,
 ) -> list[JSON]:
     """The spell jumps on to random foes near the last one hit, each step its own dice."""
     rows: list[JSON] = []
@@ -381,7 +395,9 @@ def _chain(
         if why := _no_effect(spell, changes[eid]):
             row["note"] = f"{spell.name} {why}"
             continue
-        raw = sum(dice.roll(count + power - 1, sides, label=f"{spell.name} on {row['name']}"))
+        raw = sum(
+            dice.roll(count + power - 1, sides, label=f"{spell.name} on {row['name']}", by=by)
+        )
         _damage(rules, spell, changes, eid, raw, row, harm, eid in party)
     return rows
 

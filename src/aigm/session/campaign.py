@@ -15,6 +15,7 @@ from __future__ import annotations
 import copy
 import itertools
 import json
+import logging
 import secrets
 import shutil
 import stat
@@ -46,7 +47,7 @@ from aigm.core.board import Board
 from aigm.core.board import reach as board_reach
 from aigm.core.clock import clock_label, clock_part
 from aigm.core.delta import apply_recorded_delta, apply_recorded_in_place
-from aigm.dice import BACKGROUND, Dice
+from aigm.dice import BACKGROUND, Dice, ThrowNeeded, TurnChanged
 from aigm.llm import load_prompt
 from aigm.memory import MemoryStore
 from aigm.pipeline import (
@@ -94,6 +95,7 @@ from aigm.ruleset import (
     FightBoards,
     GearSlots,
     GearView,
+    IntentError,
     ItemHints,
     Panel,
     Pick,
@@ -106,6 +108,7 @@ from aigm.ruleset import (
     SheetView,
     StateDelta,
 )
+from aigm.session.held import Held, play, silent
 from aigm.session.loot import LootView, carried_finds, loot_view
 from aigm.session.settings import (
     START_KEY,
@@ -224,13 +227,27 @@ class TurnView:
 
 @dataclass(frozen=True)
 class WaitingView:
-    """A turn paused after the player's roll (D-038). Nothing is saved yet."""
+    """A turn paused for the player: at a choice after a roll (D-038) or for a throw."""
 
     turn: TurnView
     """The turn so far: the action and its roll slip, with no narration."""
     choices: tuple[Choice, ...]
     defence: bool = False
     """The wait is for a defence against a foe's hit, not for the player's own roll."""
+    throw: ThrowView | None = None
+    """The dice a player must throw before the turn goes on (D-412); then no choices."""
+
+
+@dataclass(frozen=True)
+class ThrowView:
+    """A roll that waits for a hero's player to throw it. ``id`` is this throw's own, so a
+    second or late press can't make the next one, in this turn or another."""
+
+    id: str
+    hero: str
+    label: str
+    count: int
+    sides: int
 
 
 class CampaignEndedError(RuntimeError):
@@ -245,6 +262,25 @@ class TurnWaitingError(RuntimeError):
 
     def __init__(self) -> None:
         super().__init__(WAITING_MESSAGE)
+
+
+class TurnChangedError(RuntimeError):
+    """The waiting turn no longer plays as it did, so it was dropped (D-412)."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "The game was updated while your last turn waited, so that turn can't go on. "
+            "Nothing from it was saved. Please play it again."
+        )
+
+
+@dataclass(frozen=True)
+class Dropped:
+    """A waiting turn that was dropped: what to tell the players, and the words they sent,
+    to offer again. A turn from a button has no words."""
+
+    line: str
+    words: str
 
 
 @dataclass(frozen=True)
@@ -776,13 +812,16 @@ def new_pack_entities(setting: SettingPack, known: dict[str, bool]) -> list[Enti
     return ordered + people
 
 
+log = logging.getLogger(__name__)
 _locks: dict[Path, threading.RLock] = {}
 _locks_guard = threading.Lock()
-_waiting: dict[Path, Waiting] = {}
+_waiting: dict[Path, tuple[Held, Waiting | ThrowNeeded]] = {}
+"""Turns that wait for a player, by campaign file, so that a look at one needn't run it
+again. The campaign file keeps what went into it (D-412)."""
 _refusals: dict[Path, tuple[int, str]] = {}
 """The rules' reason for the latest refused turn, shown after the page reloads (#559)."""
-"""Turns paused at a waiting roll, by campaign file. Kept in memory only, under the
-campaign's lock: a restart drops them and the player sends the action again (D-038)."""
+_dropped: dict[Path, Dropped] = {}
+"""A waiting turn that couldn't go on after an update, until the next turn is played."""
 
 
 _undos: dict[Path, int] = {}
@@ -849,6 +888,7 @@ def delete_campaign(path: Path) -> None:
         shutil.rmtree(staging)
         _waiting.pop(path.resolve(), None)
         _refusals.pop(path.resolve(), None)
+        _dropped.pop(path.resolve(), None)
     finally:
         lock.release()
 
@@ -1007,7 +1047,7 @@ class CampaignSession:
         """Play on as a living companion once every player character is dead (D-055): they
         stop being a companion and become the party. Raises ``LookupError`` for anyone else."""
         with self._open() as store:
-            if self._waiting_turn() is not None:
+            if self._waiting_turn(store) is not None:
                 raise TurnWaitingError
             name = dict(self._successors(self._state)).get(eid)
             if name is None:
@@ -1145,7 +1185,7 @@ class CampaignSession:
         saved as a turn of its own with no model call, so undo and replay keep it. Raises
         ``ValueError`` for a bad level or line."""
         with self._open() as store:
-            if self._waiting_turn() is not None:
+            if self._waiting_turn(store) is not None:
                 raise TurnWaitingError
             delta = set_bond(self._state, pc, other, level, line)
             if not self._state.turn:
@@ -1195,11 +1235,17 @@ class CampaignSession:
         return view
 
     def start_turn(
-        self, text: str, actor: str | None = None, heroes: Collection[str] | None = None
+        self,
+        text: str,
+        actor: str | None = None,
+        heroes: Collection[str] | None = None,
+        *,
+        throwing: bool = False,
     ) -> TurnView | WaitingView:
         """Like :meth:`play_turn`, but stop when the player's roll offers choices (D-038).
-        ``heroes`` are the ones the sender may act for; ``None`` for all of them (D-410)."""
-        return self._play(text, wait=True, actor=actor, heroes=heroes)
+        ``heroes`` are the ones the sender may act for; ``None`` for all of them (D-410).
+        With ``throwing`` it also stops before each roll of a player's hero (D-412)."""
+        return self._play(text, wait=True, actor=actor, heroes=heroes, throwing=throwing)
 
     def _play(
         self,
@@ -1209,17 +1255,17 @@ class CampaignSession:
         actor: str | None,
         pressed: tuple[str, str | None] | None = None,
         heroes: Collection[str] | None = None,
+        throwing: bool = False,
     ) -> TurnView | WaitingView:
         with self._open() as store:
             if self._ended():
                 raise CampaignEndedError
-            if self._waiting_turn() is not None:
+            if self._waiting_turn(store) is not None:
                 raise TurnWaitingError
-            action = None
             if pressed is not None:
                 actor = actor or self._due(self._state)
                 state = self._state.to_json()
-                action = self.ruleset.press(actor, *pressed, state)
+                self.ruleset.press(actor, *pressed, state)  # refuses one it doesn't offer
                 panel = self.ruleset.panel(actor, state)
                 button = (
                     next((b for b in panel.buttons if b.id == pressed[0]), None) if panel else None
@@ -1227,12 +1273,15 @@ class CampaignSession:
                 if button is not None and button.intent:
                     option = dict(button.options).get(pressed[1])
                     text = f"{button.label} ({option})" if option else button.label
-                    action = None  # the GM judges the scene via the ordinary intent step
-            pipeline = self._pipeline(store, text)
-            pipeline.heroes = heroes
+                    pressed = None  # the GM judges the scene via the ordinary intent step
             seed = turn_seed(self._campaign_seed, self._state.turn + 1)
-            run = pipeline.start if wait else pipeline.run
-            return self._after(run(text, self._state, seed, actor, action), heroes)
+            if not wait:
+                return self._finished(
+                    self._pipeline(store, text).run(text, self._state, seed, actor)
+                )
+            mine = None if heroes is None else tuple(sorted(heroes))
+            held = Held(self._state.turn + 1, seed, text, actor, pressed, mine, throwing)
+            return self._run(store, held)
 
     def panel(self, actor: str | None = None) -> Panel | None:
         """The fight panel for ``actor``, if any. By default it is for the character whose turn
@@ -1283,6 +1332,8 @@ class CampaignSession:
         option: str | None = None,
         actor: str | None = None,
         heroes: Collection[str] | None = None,
+        *,
+        throwing: bool = False,
     ) -> TurnView | WaitingView:
         """Play a turn from a fight panel button. Raises ``IntentError`` for a button the
         panel doesn't offer or has greyed out (D-035)."""
@@ -1296,7 +1347,14 @@ class CampaignSession:
             label = f"I cast {button.removeprefix('cast:')}"
         elif button.startswith("gear:"):  # Take in hand or Put away in the Items drawer (#582)
             label = self._gear_label(button, actor)
-        return self._play(label, wait=True, actor=actor, pressed=(button, option), heroes=heroes)
+        return self._play(
+            label,
+            wait=True,
+            actor=actor,
+            pressed=(button, option),
+            heroes=heroes,
+            throwing=throwing,
+        )
 
     @property
     def ended(self) -> bool:
@@ -1308,33 +1366,94 @@ class CampaignSession:
         return self.ruleset.campaign_over(self._state.to_json(), self._state.pcs(self._player_id))
 
     def waiting(self) -> WaitingView | None:
-        """The turn waiting for the player's choice, if any."""
-        with self._open():
-            waiting = self._waiting_turn()
-            return None if waiting is None else self._waiting_view(waiting)
+        """The turn waiting for a player's choice or throw, if any."""
+        with self._open() as store:
+            waiting = self._waiting_turn(store)
+            return None if waiting is None else self._waiting_view(*waiting)
 
     def choose(
         self, choice: str | None, option: str | None = None, text: str = ""
     ) -> TurnView | WaitingView:
-        """Go on from the waiting roll with a choice's ``id``, or ``None`` to go on.
+        """Go on from the waiting roll with a choice's ``id``, or ``None`` to go on, which
+        makes a waiting throw.
 
-        Raises ``LookupError`` when no turn waits and ``IntentError`` for a pick
-        that isn't offered.
+        Raises ``LookupError`` when no turn waits, ``IntentError`` for a pick that isn't
+        offered and :class:`TurnChangedError` for a turn that can't go on.
         """
-        return self._go_on(choice, option, text)
-
-    def _go_on(self, choice: str | None, option: str | None, text: str) -> TurnView | WaitingView:
         with self._open() as store:
-            waiting = self._waiting_turn()
+            waiting = self._waiting_turn(store)
             if waiting is None:
                 raise LookupError("no turn is waiting")
+            held, at = waiting
+            if isinstance(at, ThrowNeeded):
+                if choice is not None:
+                    raise IntentError("the dice must be thrown first")
+                return self._run(store, replace(held, throws=(*held.throws, at.throw)))
             pick = None if choice is None else Pick(choice, option, text)
-            pipeline = self._pipeline(store, text or waiting.player_input)
-            pipeline.heroes = waiting.heroes
-            return self._after(pipeline.resume(waiting, pick), waiting.heroes)
+            return self._run(store, replace(held, picks=(*held.picks, pick)), new_pick=True)
 
-    def _pipeline(self, store: MemoryStore, text: str) -> TurnPipeline:
-        providers = self._providers_factory(text)
+    def throw(self, throw_id: str) -> tuple[TurnView | WaitingView, RollView]:
+        """Throw the dice the turn waits for, and what they showed (D-412). ``throw_id``
+        is the waiting throw's own. Raises ``LookupError`` when that throw isn't waiting, as after a
+        second press, and :class:`TurnChangedError` for a turn that can't go on."""
+        with self._open() as store:
+            waiting = self._waiting_turn(store)
+            if waiting is None or not isinstance(waiting[1], ThrowNeeded):
+                raise LookupError("no throw is waiting")
+            held, at = waiting
+            if throw_id != held.throw_id:
+                raise LookupError("that throw is made")
+            made = replace(held, throws=(*held.throws, at.throw))
+            landed: list[RollView] = []
+            view = self._run(store, made, landed=landed)
+            return view, landed[0]
+
+    def _run(
+        self,
+        store: MemoryStore,
+        held: Held,
+        *,
+        new_pick: bool = False,
+        landed: list[RollView] | None = None,
+    ) -> TurnView | WaitingView:
+        """Play a turn up to where it must wait next, or to its end. A failed step leaves
+        what was kept as it was, so the player can try again. Call under the lock."""
+        key = self.path.resolve()
+        try:
+            held, result = play(
+                held, self._pipeline(store, held.text), self._state, new_pick=new_pick
+            )
+        except TurnChanged:
+            self._drop_waiting(store, held.to_json())
+            raise TurnChangedError from None
+        if landed is not None:
+            thrown = held.throws[-1]
+            landed.append(RollView(thrown.label or "Roll", thrown.sides, thrown.results or ()))
+        if isinstance(result, TurnResult):
+            view = self._finished(result)
+            self._drop_waiting(store)
+            return view
+        store.set_waiting_turn(held.to_json())
+        _waiting[key] = held, result
+        _dropped.pop(key, None)
+        return self._waiting_view(held, result)
+
+    def _drop_waiting(self, store: MemoryStore, lost: JSON | None = None) -> None:
+        """Forget the waiting turn; ``lost``, what was kept of it, when an update dropped it,
+        to tell the players."""
+        key = self.path.resolve()
+        store.set_waiting_turn(None)
+        _waiting.pop(key, None)
+        _dropped.pop(key, None)
+        if lost is not None:
+            log.warning("a waiting turn of %s changed: dropped", key.stem)
+            words = "" if lost.get("pressed") else str(lost.get("text") or "")
+            _dropped[key] = Dropped(str(TurnChangedError()), words)
+
+    def _pipeline(
+        self, store: MemoryStore, text: str, providers: Providers | None = None
+    ) -> TurnPipeline:
+        providers = providers or self._providers_factory(text)
         pipeline = TurnPipeline(self.ruleset, providers, store, self._prompts, self._player_id)
         if self.setting is not None and self.setting.personalities:
             pipeline.personalities = self.setting.personalities
@@ -1368,24 +1487,42 @@ class CampaignSession:
         kept = _refusals.get(self.path.resolve())
         return kept[1] if kept and kept[0] == turn else None
 
-    def _waiting_turn(self) -> Waiting | None:
-        """The waiting turn, if it still follows the latest saved turn. Call under the lock."""
+    def _waiting_turn(self, store: MemoryStore) -> tuple[Held, Waiting | ThrowNeeded] | None:
+        """The turn that waits, if it still follows the latest saved turn. After a restart it
+        is run again up to where it waited, with no new AI call. One that can't be is dropped,
+        whatever the reason: a turn must never lock its campaign. Call under the lock."""
+        record = store.waiting_turn()
+        if record is None:
+            return None
+        if record.get("turn") != self._state.turn + 1:  # it was saved just before a crash
+            self._drop_waiting(store)
+            return None
         key = self.path.resolve()
-        waiting = _waiting.get(key)
-        if waiting is not None and waiting.state.turn != self._state.turn:
-            del _waiting[key]  # another session saved a turn since
-            waiting = None
-        return waiting
+        try:
+            held = Held.from_json(record)
+            known = _waiting.get(key)
+            if known is not None and known[0] == held:
+                return known
+            pipeline = self._pipeline(store, held.text, silent(held))
+            _, at = play(held, pipeline, self._state, waits=True)
+            assert not isinstance(at, TurnResult)
+        except (Exception, TurnChanged):
+            log.exception("could not bring back the waiting turn of %s", key.stem)
+            self._drop_waiting(store, record)
+            return None
+        _waiting[key] = held, at
+        return held, at
 
-    def _after(
-        self, result: TurnResult | Waiting, heroes: Collection[str] | None
-    ) -> TurnView | WaitingView:
-        """Keep a waiting turn, or commit a finished one and show it. Call under the lock."""
+    def dropped(self) -> Dropped | None:
+        """The waiting turn that an update dropped (D-412), until the next turn is played."""
+        with self._open() as store:
+            self._waiting_turn(store)
+            return _dropped.get(self.path.resolve())
+
+    def _finished(self, result: TurnResult) -> TurnView:
+        """Take in a turn that was saved, and show it. Call under the lock."""
         key = self.path.resolve()
-        if isinstance(result, Waiting):
-            _waiting[key] = result = replace(result, heroes=heroes)
-            return self._waiting_view(result)
-        _waiting.pop(key, None)
+        _dropped.pop(key, None)
         party = self._state.party or [self._player_id]
         before = {pc: carried(self._state.entities[pc].attrs) for pc in party}
         self._item_changes[result.event.turn] = _item_changes(result.state, before)
@@ -1409,7 +1546,13 @@ class CampaignSession:
             view = replace(view, intent_error=RULES_ERROR_MESSAGE)
         return view
 
-    def _waiting_view(self, waiting: Waiting) -> WaitingView:
+    def _waiting_view(self, held: Held, waiting: Waiting | ThrowNeeded) -> WaitingView:
+        if isinstance(waiting, ThrowNeeded):
+            throw = waiting.throw
+            so_far = Event(held.turn, held.seed, held.text, rolls=waiting.rolls)
+            label = throw.label or "Roll"
+            asked = ThrowView(held.throw_id, throw.hero, label, throw.count, throw.sides)
+            return WaitingView(self._view(so_far), (), throw=asked)
         resolution = waiting.resolution
         if waiting.phase == "before":  # only the foes who go first have rolled (#565)
             details = {**resolution.details, "pre_rolls": len(waiting.dice.log)}
@@ -1773,9 +1916,9 @@ class CampaignSession:
         return people[::-1]
 
     def summary(self) -> SessionSummary:
-        with self._open():
+        with self._open() as store:
             state = self._state
-            waiting = self._waiting_turn() is not None
+            waiting = self._waiting_turn(store) is not None
         lead = state.pcs(self._player_id)[0]  # a successor leads once the first fell (#406)
         player = state.entities.get(lead)
         sheet = _for_player(player.attrs, own_systems(self.ruleset)) if player else {}
@@ -1888,13 +2031,22 @@ class CampaignSession:
         self._undos = _undos.get(self.path.resolve(), 0)
         self._catch_up(store)
 
+    def drop_waiting(self, turn: int) -> None:
+        """Drop ``turn``, which still waits, without running it: the way out if it can't go
+        on (D-412). Raises ``LookupError`` when it waits no more, so that a late press can't
+        take back a turn that was finished meanwhile."""
+        with self._open() as store:
+            if turn != self._state.turn + 1 or store.waiting_turn() is None:
+                raise LookupError("That turn no longer waits.")
+            self._drop_waiting(store)
+
     def undo_turn(self, turn: int | None = None) -> None:
         """Take back the latest turn (D-085): delete it, put back the records it wrote,
         and rebuild the state from the turns before it. ``turn``, if given, must be the
         latest turn, so a repeated request doesn't undo two. Raises
         :class:`TurnWaitingError` while a roll waits, and ``LookupError`` with no turn."""
         with self._open() as store:
-            if self._waiting_turn() is not None:
+            if self._waiting_turn(store) is not None:
                 raise TurnWaitingError
             last = self._state.turn
             if last == 0 or (turn is not None and turn != last):
@@ -1916,6 +2068,7 @@ class CampaignSession:
             key = self.path.resolve()
             _undos[key] = _undos.get(key, 0) + 1
             _refusals.pop(key, None)
+            _dropped.pop(key, None)
             self._restart(store)
 
     def _catch_up(self, store: MemoryStore) -> None:

@@ -184,7 +184,7 @@ def strike(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         if smasher.craft and smasher.craft.tools and not _has(char, smasher.craft.tools):
             raise IntentError(f"{smasher.name} needs {smasher.craft.tools}")
         count, sides = smash_dice(smasher) or (1, 12)
-        damage = sum(dice.roll(count * wp, sides, label=f"{name} {smasher.name}"))
+        damage = sum(dice.roll(count * wp, sides, label=f"{name} {smasher.name}", by=actor))
         changes.set(actor, "wp", char["wp"] - wp)
         slip.append(["Ability", f"{smasher.name}: {wp} WP, armor ignored"])
         details.update(abilities=abilities.record([smasher]), ability_user=name)
@@ -197,13 +197,13 @@ def strike(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
             if rule.cuts:  # a saw cuts through in a stretch, no roll (issue #412)
                 return _saw(rules, action, state, changes, label, thing, dice, details)
             assert rule.object_damage is not None
-            rolled = sum(dice.roll(*rule.object_damage, label=f"{name} {tool}"))
+            rolled = sum(dice.roll(*rule.object_damage, label=f"{name} {tool}", by=actor))
             slip.append(["Tool", f"{tool}: {rolled}"])
         else:
             weapon = rules._wielded(char) or rules.pack.weapons.get(rules.pack.unarmed or "")
             if weapon is None:
                 raise IntentError(f"{name} has nothing to strike with")
-            base, _, extra = rules._weapon_damage(char, weapon, dice, name, False, False)
+            base, _, extra = rules._weapon_damage(char, weapon, dice, name, False, False, by=actor)
             rolled = base + extra
             slip.append(["Blow", str(rolled)])
         damage = max(0, rolled - thing.armor)

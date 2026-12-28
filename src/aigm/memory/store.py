@@ -158,6 +158,28 @@ class MemoryStore:
             "(id INTEGER PRIMARY KEY CHECK (id = 1), record TEXT NOT NULL)"
         )
 
+    def waiting_turn(self) -> dict[str, Any] | None:
+        """What went into the turn that waits for a player (D-412), if any."""
+        self._waiting_table()
+        row = self._connection.execute("SELECT record FROM waiting_turn WHERE id = 1").fetchone()
+        return None if row is None else json.loads(row["record"])
+
+    def set_waiting_turn(self, record: dict[str, Any] | None) -> None:
+        with self._connection:
+            self._waiting_table()
+            self._connection.execute("DELETE FROM waiting_turn")
+            if record is not None:
+                self._connection.execute(
+                    "INSERT INTO waiting_turn (id, record) VALUES (1, ?)", (json.dumps(record),)
+                )
+
+    def _waiting_table(self) -> None:
+        # Made on first use, like the successor table, so older files still open (D-034).
+        self._connection.execute(
+            "CREATE TABLE IF NOT EXISTS waiting_turn "
+            "(id INTEGER PRIMARY KEY CHECK (id = 1), record TEXT NOT NULL)"
+        )
+
     def pinned_job(self) -> str | None:
         """The job the player pinned in the Jobs drawer (issue #585), if any. Not game state:
         nothing in a turn reads it, so replay and undo leave it alone (D-172)."""

@@ -39,14 +39,14 @@ def level_up(pack: RulesPack, levels: Levels, changes: Changes, eid: str, dice: 
         now = char.get(ability, 0)
         now = now if type(now) is int else 0
         label = pack.abilities[ability].name
-        (rolled,) = dice.roll(1, ABILITY_DIE, label=f"{who} {label}")
+        (rolled,) = dice.roll(1, ABILITY_DIE, label=f"{who} {label}", by=eid)
         up = rolled != 1 if now <= levels.sure_up_to else rolled >= now
         after = min(high, now + 1) if up else max(low, now - 1)
         if after != now:
             changes.set(eid, ability, after)
             changes.notes.append(f"{who}'s {label} goes from {now:+d} to {after:+d}.")
             parts.append(f"{label} {'up' if after > now else 'down'} to {after:+d}")
-    gained = max(0, sheet.roll(dice, levels.hp, f"{who} HP"))
+    gained = max(0, sheet.roll(dice, levels.hp, f"{who} HP", by=eid))
     top = char.get("max_hp", 0)
     top = top if type(top) is int else 0
     if gained:
@@ -89,7 +89,7 @@ def _new_feature(
         changes.notes.append(f"{who} has nothing new to learn.")
         return []
     for _ in range(TRIES):
-        (n,) = dice.roll(1, table.die, label=f"{who} new feature")
+        (n,) = dice.roll(1, table.die, label=f"{who} new feature", by=eid)
         row = table.row(n)
         if _open(pack, have, row):
             break
@@ -115,18 +115,20 @@ def find(pack: RulesPack, levels: Levels, changes: Changes, eid: str, dice: Dice
     table, depth, who = pack.creation.tables[levels.find], 0, changes.name(eid)
     parts: list[str] = []
     while True:
-        (n,) = dice.roll(1, table.die, label=f"{who} find")
+        (n,) = dice.roll(1, table.die, label=f"{who} find", by=eid)
         row = table.row(n)
         found = f"{who} finds {row.text}." if row.text else f"{who} finds nothing."
         changes.notes.append(found)
         if row.text and not row.table:
             parts.append(row.text)
         for item, spec in row.items.items():
-            _give(changes, eid, item, max(0, sheet.roll(dice, spec, item)))
+            _give(changes, eid, item, max(0, sheet.roll(dice, spec, item, by=eid)))
         for name in (row.weapon, row.armor, row.hat):
             _give(changes, eid, name, 1 if name else 0)
         if row.silver is not None:
-            silver = max(0, sheet.roll(dice, row.silver, f"{who} silver")) * row.silver_times
+            silver = (
+                max(0, sheet.roll(dice, row.silver, f"{who} silver", by=eid)) * row.silver_times
+            )
             coins = dict(changes[eid].get("coins") or {})
             have = coins.get("silver", 0)
             coins["silver"] = (have if type(have) is int else 0) + silver

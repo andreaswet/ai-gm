@@ -25,6 +25,7 @@ from aigm.session import (
     Panel,
     PersonView,
     RollCard,
+    RollView,
     SessionSummary,
     SheetView,
     TurnView,
@@ -54,6 +55,7 @@ def campaign_state(
     summary, scene = session.summary(), session.scene_snapshot()
     history = session.history(limit=RECENT_TURNS)
     waiting, turn_of = session.waiting(), session.turn_of()
+    lost = session.dropped()
     heroes = [card.id for card in summary.sheets]
     yours = [pc for pc in heroes if controls is None or pc in controls]
     acting = turn_of or (actor if actor in heroes else (yours or heroes)[0])
@@ -85,6 +87,7 @@ def campaign_state(
         "heroes": _heroes(summary, face),
         "turns": [turn_data(turn) for turn in history],
         "waiting": waiting and _waiting(waiting),
+        "dropped": lost and vars(lost),
         "panel": panel and _panel(panel),
         "board": board and _board(board, face, board_art),
         "loot": _loot(summary) if not (paused or turn_of) else None,
@@ -144,13 +147,15 @@ def turn_data(turn: TurnView) -> JSON:
             {"attacker": a.attacker, "target": a.target, "hit": a.hit, "damage": a.damage}
             for a in turn.attacks
         ],
-        "rolls": [
-            {"label": r.label, "sides": r.sides, "results": list(r.results)} for r in turn.rolls
-        ],
+        "rolls": [roll_data(roll) for roll in turn.rolls],
         "cards": [_card(card) for card in turn.cards],
         "items": [{"who": c.who, "item": c.item, "count": c.count} for c in turn.item_changes],
         "entered": turn.entered and _place(turn.entered),
     }
+
+
+def roll_data(roll: RollView) -> JSON:
+    return {"label": roll.label, "sides": roll.sides, "results": list(roll.results)}
 
 
 def _named(eid: str, name: str) -> JSON:
@@ -246,6 +251,7 @@ def _waiting(waiting: WaitingView) -> JSON:
         "turn": turn_data(waiting.turn),
         "defence": waiting.defence,
         "choices": [choice(row) for row in waiting.choices],
+        "throw": waiting.throw and vars(waiting.throw),
     }
 
 

@@ -208,6 +208,18 @@
                 <input type="hidden" name="action" value="{{ words }}">
                 <button class="button secondary" type="submit">Take {{ thing.removesuffix(" (" ~ owner ~ ")") if owner else thing }}</button>
               </form>{% endmacro %}
+{% macro drop_fold() %}
+      <details class="undo-turn">
+        <summary>Drop the waiting turn</summary>
+        <form method="post" action="{{ url_for('undo', name=name).path }}">
+          <input type="hidden" name="csrf" value="{{ session.csrf }}">
+          <input type="hidden" name="turn" value="{{ waiting.turn.turn }}">
+          <input type="hidden" name="waiting" value="1">
+          <p class="muted">Nothing from turn {{ waiting.turn.turn }} is saved yet. Played again, it rolls the same dice.</p>
+          <button class="button secondary" type="submit">Yes, drop turn {{ waiting.turn.turn }}</button>
+        </form>
+      </details>
+{% endmacro %}
 {% macro undo_fold() %}
       <details class="undo-turn">
         <summary>Undo last turn</summary>
@@ -233,7 +245,7 @@
     </form>
   </li>
   {# On a phone Undo sits here, not under the text box where it was cut off (#451). #}
-  {% if latest and not waiting and not ended %}<li class="settings-undo">{{ undo_fold() }}</li>{% endif %}
+  {% if latest and not waiting and not ended %}<li class="settings-undo">{{ undo_fold() }}</li>{% elif waiting %}<li class="settings-undo">{{ drop_fold() }}</li>{% endif %}
 {% endblock %}
 {% block page %}
   {% set rest_panel = panel and not turn_of and not in_fight %}
@@ -455,7 +467,7 @@
       {% if waiting %}
       <section id="waiting" class="composer waiting-panel" aria-labelledby="waiting-heading">
         {% if error %}<p class="notice" role="alert">{{ error }}</p>{% endif %}
-        <p class="field-label" id="waiting-heading">{% if waiting.defence and waiting.choices|selectattr('options')|list %}Make your pick before the fight goes on.{% elif waiting.defence %}A blow lands. How do you meet it?{% else %}Your roll is waiting. What do you do?{% endif %}</p>
+        <p class="field-label" id="waiting-heading">{% if waiting.defence and waiting.choices|selectattr('options')|list %}Make your pick before the fight goes on.{% elif waiting.throw %}Your roll is waiting.{% elif waiting.defence %}A blow lands. How do you meet it?{% else %}Your roll is waiting. What do you do?{% endif %}</p>
         {# Each choice says in one line what it does (#451). A choice the ruleset marks as doing
            what Continue does takes Continue's place, so two buttons never do the same. #}
         {% set go_on = waiting.choices|selectattr("enabled")|selectattr("default")|rejectattr("options")|rejectattr("ask")|first %}
@@ -497,7 +509,7 @@
           <input type="hidden" name="csrf" value="{{ session.csrf }}">
           {% if go_on %}<input type="hidden" name="choice" value="{{ go_on.id }}">{% endif %}
           <button class="button" type="submit" data-go-on>{{ go_on.label if go_on else "Continue" }}</button>
-          <p class="choice-line">{{ go_on.hint if go_on and go_on.hint else "Go on without any of these." }}</p>
+          <p class="choice-line">{{ go_on.hint if go_on and go_on.hint else "Make the roll and go on." if waiting.throw else "Go on without any of these." }}</p>
           <span class="thinking" role="status"></span>
         </form>
         {% set shut = waiting.choices|rejectattr("enabled")|list %}
@@ -512,6 +524,7 @@
         </details>
         {% endif %}
       </section>
+      {{ drop_fold() }}
       {% elif ended %}
       <section class="play-on" aria-labelledby="play-on-heading">
         <h2 id="play-on-heading">Your characters have fallen</h2>

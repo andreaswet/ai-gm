@@ -12,6 +12,7 @@ from aigm.dice import Dice, Roll
 from aigm.pipeline.turn import Waiting
 from aigm.ruleset import START_FOE, Action, Choice, Resolution
 from aigm.session import CampaignSession, fake_providers
+from aigm.session.held import Held
 
 SAMPLE = Path(__file__).resolve().parents[3] / "playtests" / "rules" / "sample"
 
@@ -106,5 +107,5 @@ def test_a_defence_before_the_action_shows_no_test_card(tmp_path: Path) -> None:
         defence=True,
         phase="before",
     )
-    view = session._waiting_view(waiting)
+    view = session._waiting_view(Held(1, 1, "sneak"), waiting)
     assert view.turn.rolls and view.turn.combat_test is None

@@ -124,7 +124,9 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         attribute, chance = rules._target(char, skill, name)
         banes = rules._condition_banes(char, attribute, skill)
         boons = treasure.item_boons(char, skill, records(state))
-        roll = roll_under(chance, boons, banes, dice, f"{name} {skill} to make fire")
+        roll = roll_under(
+            chance, boons, banes, dice, f"{name} {skill} to make fire", by=action.actor
+        )
         details.update(rules._elapse(state, changes, STRETCH, dice, action.actor))
         details.update(skill=skill, roll=roll.kept, chance=chance)
         if not roll.success:
@@ -168,7 +170,7 @@ def shake(rules: D20, changes: _Changes, eid: str, dice: Dice, when: str) -> str
     rule = rules.pack.items.get(item or "")
     if rule is None or rule.light is None or rule.light.get("shaken") != when:
         return None
-    if dice.roll(1, rule.light["die"], label=f"{changes.name(eid)} {item}")[0] > 1:
+    if dice.roll(1, rule.light["die"], label=f"{changes.name(eid)} {item}", by=eid)[0] > 1:
         return None
     return _out(rules, changes, eid, "in the fight")
 
@@ -189,7 +191,12 @@ def elapse(rules: D20, state: JSON, changes: _Changes, rounds: int, dice: Dice) 
             if (start // STRETCH + n + 1) * STRETCH - lit.get("at", 0) >= SHIFT:
                 lines.append(_out(rules, changes, eid, "as it burns down"))
                 break
-            if dice.roll(1, rule.light["die"], label=f"{changes.name(eid)} {held(before)}")[0] == 1:
+            if (
+                dice.roll(
+                    1, rule.light["die"], label=f"{changes.name(eid)} {held(before)}", by=eid
+                )[0]
+                == 1
+            ):
                 lines.append(_out(rules, changes, eid, "with a gutter"))
                 break
     return lines

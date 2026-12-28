@@ -94,7 +94,7 @@ def learn_spell(rules: D20, action: Action, state: JSON, dice: Dice) -> Resoluti
         _, chance = rules._target(char, skill, who)
         banes = rules._condition_banes(char, pack.skills.get(skill, skill), skill)
         boons = [*boons, *treasure.item_boons(char, skill, records(state))]  # D-137
-        roll = roll_under(chance, boons, banes, dice, f"{who} {skill} roll")
+        roll = roll_under(chance, boons, banes, dice, f"{who} {skill} roll", by=actor)
         success = roll.success
         slip += [["Mark used", school], *(["Boon", b] for b in boons)]
         slip += [["Bane", b] for b in banes]
@@ -168,7 +168,7 @@ def learn_school(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolut
     attribute = pack.magic.attribute
     _, chance = rules._target(char, attribute, who)
     banes = rules._condition_banes(char, attribute, attribute)
-    roll = roll_under(chance, [], banes, dice, f"{who} {attribute} roll")
+    roll = roll_under(chance, [], banes, dice, f"{who} {attribute} roll", by=actor)
     if roll.success:
         changes.set(actor, "skills", {**skills, school: pack.base(char[attribute])})
         changes.set(actor, TALENT_SCHOOLS, [*learned, school])

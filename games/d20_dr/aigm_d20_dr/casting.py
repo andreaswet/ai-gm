@@ -107,7 +107,7 @@ def apply(
 ) -> None:
     """Work one relic, ritual or mishap's effect."""
     notes, clock = changes.notes, changes.clock
-    amount = sheet.roll(dice, effect.roll, effect.name) if effect.roll is not None else 0
+    amount = sheet.roll(dice, effect.roll, effect.name, by=caster) if effect.roll is not None else 0
     if effect.spirit:
         amount += sheet.ability(changes[caster], "spirit", clock)
     amount = max(0, amount)
@@ -217,7 +217,7 @@ def _on_target(
         dr = effect.save
         if effect.save_ability and eid in party:  # a PC's usual test penalties apply
             dr = fight.dr_for(pack, changes[eid], effect.save_ability, dr, changes.clock, [])
-        (d20,) = dice.roll(1, 20, label=f"{name} resists {effect.name}")
+        (d20,) = dice.roll(1, 20, label=f"{name} resists {effect.name}", by=eid)
         if d20 + mod >= dr:
             notes.append(f"{name} resists ({d20 + mod} vs DR {dr}).")
             return
@@ -349,7 +349,7 @@ def use_relic(
     if strike.fumble:
         if not relic.once and sheet.carries(changes[eid], name):
             sheet.use_item(changes, eid, name)
-        lost = sheet.roll(dice, magic.fumble_hp, "relic backlash")
+        lost = sheet.roll(dice, magic.fumble_hp, "relic backlash", by=eid)
         changes.notes.append(f"The {name} is destroyed, and {who} loses {lost} HP.")
         sheet.take_damage(changes, eid, lost, dice, pack, pc=eid in party, spec=magic.fumble_hp)
     return False, strike
@@ -572,7 +572,7 @@ def _daily(
     uses = dict(char.get(daily.key) or {})
     if uses.get("day") != day:  # rolled at the first use of the day
         spirit = sheet.ability(char, "spirit", clock)
-        left = max(0, sheet.roll(dice, roll, f"{who}'s {daily.label}") + spirit)
+        left = max(0, sheet.roll(dice, roll, f"{who}'s {daily.label}", by=eid) + spirit)
         uses = {"day": day, "left": left}
         times = {0: "not at all", 1: "once"}.get(left, f"{left} times")
         changes.notes.append(f"{who} can {daily.can} {times} {daily.when}.")
@@ -709,7 +709,7 @@ def dawn(pack: RulesPack, changes: Changes, party: list[str], dice: Dice) -> Non
                     changes.notes.append(f"{who} did not feed and loses {lost} HP.")
                     sheet.take_damage(changes, eid, lost, dice, pack, pc=True, spec=hunger[0])
             if luck and not sheet.is_dead(changes[eid]):
-                rolled = sheet.roll(dice, luck[0], f"{who} luck")
+                rolled = sheet.roll(dice, luck[0], f"{who} luck", by=eid)
                 changes.set(eid, "luck", rolled)
                 changes.notes.append(f"{who} has {rolled} luck today.")
             if unused and char.get(GIFT) and not sheet.is_dead(changes[eid]):
@@ -775,7 +775,7 @@ def _today(magic: Magic, changes: Changes, eid: str, dice: Dice) -> JSON:
     if casts.get("day") != clock // DAY:
         who = changes.name(eid)
         spirit = sheet.ability(char, "spirit", clock)
-        left = max(0, sheet.roll(dice, magic.casts, f"{who} rituals today") + spirit)
+        left = max(0, sheet.roll(dice, magic.casts, f"{who} rituals today", by=eid) + spirit)
         casts = {"day": clock // DAY, "left": left}
         changes.notes.append(f"{who} can cast {left} ritual(s) today.")
     return casts
@@ -824,7 +824,7 @@ def mishap(
     if not magic.mishaps:
         changes.notes.append("The ritual fails.")
         return
-    (number,) = dice.roll(1, len(magic.mishaps), label="mystical mishap")
+    (number,) = dice.roll(1, len(magic.mishaps), label="mystical mishap", by=eid)
     before = [n for n in changes[eid].get("mishaps") or () if type(n) is int]
     changes.set(eid, "mishaps", [*before, number])
     if number in before:

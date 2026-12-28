@@ -1,5 +1,6 @@
 """The data interface that the browser and desktop screens use (D-408)."""
 
+import html
 import json
 import re
 import shutil
@@ -13,7 +14,9 @@ from fastapi.testclient import TestClient
 from test_web import ACTION, PNG, csrf
 
 from aigm import registry
+from aigm.rulesets.simple_d6 import SimpleD6
 from aigm.session import CampaignSession, fake_providers, save_portrait
+from aigm.session import campaign as campaign_module
 from aigm.web.markup import narration_data
 from conftest import PASSWORD
 
@@ -46,8 +49,8 @@ def _under(path: str, rows: dict[str, str]) -> dict[str, str]:
 
 KEYS = {
     "": "campaign notice making game turn opening ended successors in_fight turn_of acting yours "
-    "time place inside present heroes turns waiting panel board loot jobs rumors bonds bond_levels "
-    "details asks_for_detail has_map",
+    "time place inside present heroes turns waiting dropped panel board loot jobs rumors bonds "
+    "bond_levels details asks_for_detail has_map",
     "game": "id name",
     "successors": "id name",
     "time": "text part",
@@ -78,7 +81,9 @@ KEYS = {
     "heroes.abilities.use": BUTTON,
     "heroes.abilities.use.options": "value label roll why",
     **_under("turns", TURN),
-    "waiting": "turn defence choices",
+    "waiting": "turn defence choices throw",
+    "waiting.throw": "id hero label count sides",
+    "dropped": "line words",
     **_under("waiting.turn", TURN),
     "waiting.choices": "id heroes label hint options ask enabled reason same_as_going_on",
     "waiting.choices.options": "value label",
@@ -477,3 +482,54 @@ def test_narration_as_data() -> None:
     assert (speech["speaker"], speech["manner"]) == ("Mara", "quietly")
     assert {"text": "now", "bold": True, "italic": False} in speech["runs"]
     assert narration_data(" \n\n ") == []
+
+
+def test_anyone_at_the_table_may_make_a_waiting_throw(table: Table) -> None:
+    """So the game goes on when a hero's player has left (D-412)."""
+    ann, bo, _ = (hero["id"] for hero in state_of(table.owner, "party")["heroes"])
+    mia, _ = table.invite("Mia", [ann])
+    tom, _ = table.invite("Tom", [bo])
+    text = json.dumps({"kind": "test", "params": {"attribute": "body"}})
+    asked = mia.post(f"{PARTY}/turn", json={"text": text, "throws": True}).json()
+    check_state({k: v for k, v in asked.items() if k != "notice"} | {"notice": None})
+    throw = asked["waiting"]["throw"]
+    assert (throw["hero"], throw["sides"]) == (ann, 6)
+    assert asked["waiting"]["choices"] == [] and asked["turn"] == 0
+    assert tom.post(f"{PARTY}/choose", json={}).status_code == 409
+    done = tom.post(f"{PARTY}/throw", json={"id": throw["id"]}).json()
+    assert done["turn"] == 1 and done["waiting"] is None
+    assert done["thrown"] in done["turns"][0]["rolls"]
+    assert len(done["thrown"]["results"]) == throw["count"]
+    again = tom.post(f"{PARTY}/throw", json={"id": throw["id"]})
+    assert again.status_code == 409 and "already thrown" in again.json()["detail"]
+
+
+def test_the_pages_finish_drop_and_explain_a_waiting_turn(
+    client: TestClient, first: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A turn begun on a screen that throws stays usable on the play page (D-412)."""
+    text = json.dumps({"kind": "test", "params": {"attribute": "body"}})
+    ask = {"text": text, "throws": True}
+    assert client.post(f"{first}/turn", json=ask).json()["waiting"]["throw"]
+    page = client.get("/campaigns/first")
+    assert "Make the roll and go on." in page.text and "Drop the waiting turn" in page.text
+    form = {"csrf": csrf(page.text), "turn": "1", "waiting": "1"}
+    client.post("/campaigns/first/undo", data=form)
+    assert state_of(client, "first")["waiting"] is None
+    client.post(f"{first}/turn", json=ask)
+    client.post("/campaigns/first/choose", data={"csrf": form["csrf"]})
+    late = client.post("/campaigns/first/undo", data=form)  # it was finished meanwhile
+    assert late.status_code == 409 and "no longer waiting" in late.text
+    assert client.post(f"{first}/undo", json={"turn": 1, "waiting": True}).status_code == 409
+    assert state_of(client, "first")["turn"] == 1
+
+    waiting = client.post(f"{first}/turn", json=ask).json()["waiting"]
+    monkeypatch.setattr(SimpleD6, "_test", lambda *args: (True, 1))  # an update
+    campaign_module._waiting.clear()
+    page = client.get("/campaigns/first")
+    assert page.status_code == 200 and "that turn can&#39;t go on" in page.text
+    assert html.escape(text) in page.text.replace("&#34;", "&quot;")  # back in the box
+    lost = state_of(client, "first")["dropped"]
+    assert lost["words"] == text
+    late = client.post(f"{first}/throw", json={"id": waiting["throw"]["id"]})
+    assert late.status_code == 409 and late.json()["detail"] == lost["line"]

@@ -95,7 +95,7 @@ def soak(changes: Changes, eid: str, dice: Dice) -> int:
     sides = ARMOR_DIE[tier(changes[eid])]
     if not sides:
         return 0
-    (rolled,) = dice.roll(1, sides, label=f"{changes.name(eid)} armor")
+    (rolled,) = dice.roll(1, sides, label=f"{changes.name(eid)} armor", by=eid)
     return rolled
 
 
@@ -207,7 +207,7 @@ def magic_soak(pack: RulesPack, changes: Changes, eid: str, dice: Dice) -> int:
     for condition in _now(pack, changes[eid], changes.clock):
         if condition.soak is not None:
             total += max(
-                0, sheet.roll(dice, condition.soak, f"{changes.name(eid)} {condition.name}")
+                0, sheet.roll(dice, condition.soak, f"{changes.name(eid)} {condition.name}", by=eid)
             )
     return total
 
@@ -258,7 +258,7 @@ def test(
         rows.append(["Luck", f"DR -{over.dr_shift}"])
     if over.d20 is None:
         label = "defence" if ability == "defence" else pack.abilities[base].name
-        (d20,) = dice.roll(1, 20, label=f"{changes.name(eid)} {label}")
+        (d20,) = dice.roll(1, 20, label=f"{changes.name(eid)} {label}", by=eid)
     else:
         d20 = over.d20
     fumble = d20 == 1 and not over.no_fumble
@@ -267,8 +267,8 @@ def test(
     return Strike(d20, modifier, dr, hit, crit, fumble, rows=rows)
 
 
-def damage_roll(dice: Dice, spec: Roll, label: str, most: bool) -> int:
-    return spec.most if most else max(0, sheet.roll(dice, spec, label))
+def damage_roll(dice: Dice, spec: Roll, label: str, most: bool, by: str | None = None) -> int:
+    return spec.most if most else max(0, sheet.roll(dice, spec, label, by=by))
 
 
 def player_attack(
@@ -309,7 +309,7 @@ def player_attack(
     if weapon is not None and weapon.close is not None and close:
         spec = weapon.close
     name = changes.name(actor)
-    damage = damage_roll(dice, spec, f"{name} damage", over.max_damage)
+    damage = damage_roll(dice, spec, f"{name} damage", over.max_damage, by=actor)
     damage += features.damage_bonus(pack.features, char, weapon.name if weapon else None)
     damage = max(0, damage + bonus)
     if strike.crit:
@@ -339,7 +339,7 @@ def befall(
         modifier = sheet.ability(char, hit.ability, changes.clock) if pc else 0
         # A player character's own penalties (bleeding, conditions, armor) count here too.
         dr = dr_for(pack, char, hit.ability, hit.dr, changes.clock, []) if pc else hit.dr
-        (d20,) = dice.roll(1, 20, label=f"{name} {pack.abilities[hit.ability].name} test")
+        (d20,) = dice.roll(1, 20, label=f"{name} {pack.abilities[hit.ability].name} test", by=eid)
         if d20 + modifier >= dr:
             changes.notes.append(f"{name} shrugs it off.")
             return
@@ -408,11 +408,11 @@ def _fumble(pack: RulesPack, changes: Changes, eid: str, weapon: Weapon | None, 
         changes.notes.append(f"{name} fumbles.")
         return
     if weapon.gun:
-        (rolled,) = dice.roll(1, 6, label=f"{name} misfire")
+        (rolled,) = dice.roll(1, 6, label=f"{name} misfire", by=eid)
         row = next((r for r in pack.gear.misfire if rolled <= r.up_to), pack.gear.misfire[-1])
         changes.notes.append(f"{name}'s {weapon.name} misfires: {row.text}")
         if row.backfire is not None:
-            hurt = max(0, sheet.roll(dice, row.backfire, f"{name} backfire"))
+            hurt = max(0, sheet.roll(dice, row.backfire, f"{name} backfire", by=eid))
             sheet.take_damage(changes, eid, hurt, dice, pack, pc=True, spec=row.backfire)
         if row.broken:
             break_weapon(changes, eid, weapon.name)
@@ -520,7 +520,7 @@ def defend(
         changes.set(defender, "hat_broken", True)
         changes.notes.append(f"{name}'s {hat.name} takes the blow and breaks.")
     if spend is not None and spend.luck and _luck(changes[defender]) > 0:
-        (cut,) = dice.roll(1, LUCK_CUT, label=f"{name} luck")
+        (cut,) = dice.roll(1, LUCK_CUT, label=f"{name} luck", by=defender)
         damage = max(0, damage - cut)
         changes.set(defender, "luck", _luck(changes[defender]) - 1)
         changes.notes.append(f"{name} spends luck to take {cut} off the hit.")
@@ -549,7 +549,9 @@ class KeptDice(Dice):
         self._inner = inner
         self._kept = [r for r in kept if isinstance(r, dict)]
 
-    def roll(self, count: int, sides: int, label: str = "") -> tuple[int, ...]:
+    def roll(
+        self, count: int, sides: int, label: str = "", by: str | None = None
+    ) -> tuple[int, ...]:
         for i, row in enumerate(self._kept):
             results = row.get("results")
             if (
@@ -561,7 +563,7 @@ class KeptDice(Dice):
                 out = tuple(results)
                 self.log.append(DiceRoll(label=label, sides=sides, results=out))
                 return out
-        return self._inner.roll(count, sides, label)
+        return self._inner.roll(count, sides, label, by)
 
     def unused(self) -> list[JSON]:
         """The kept rolls this resolution never asked for."""
@@ -576,8 +578,10 @@ class Labelled(Dice):
         super().__init__(inner.seed, inner.log)
         self._inner, self._suffix = inner, suffix
 
-    def roll(self, count: int, sides: int, label: str = "") -> tuple[int, ...]:
-        return self._inner.roll(count, sides, f"{label} {self._suffix}")
+    def roll(
+        self, count: int, sides: int, label: str = "", by: str | None = None
+    ) -> tuple[int, ...]:
+        return self._inner.roll(count, sides, f"{label} {self._suffix}", by)
 
 
 def rolls_since(dice: Dice, start: int) -> list[JSON]:

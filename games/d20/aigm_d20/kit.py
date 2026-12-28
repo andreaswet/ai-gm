@@ -354,7 +354,7 @@ def use(
         if not has_fire(rules, char, action.params):
             raise IntentError(f"setting the {key} alight needs a fire at hand")
         assert rule.oil.rounds is not None
-        rounds = sum(dice.roll(*rule.oil.rounds, label=f"{key} burns"))
+        rounds = sum(dice.roll(*rule.oil.rounds, label=f"{key} burns", by=action.actor))
         sets[FLAMING] = {"weapon": held, "type": rule.oil.weapon, "left": rounds}
         summary = f"{who} sets the {held} alight with the {key} for {rounds} rounds"
     elif rule.oil is not None:
@@ -476,8 +476,8 @@ def reel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         raise IntentError("this rules pack has no strength attribute")
     _, mine = rules._target(char, strength, who, npc=strength not in char)
     _, theirs = rules._target(foe, strength, foe_name, npc=strength not in foe)
-    pull = roll_under(mine, [], [], dice, f"{who} {strength}")
-    hold = roll_under(theirs, [], [], dice, f"{foe_name} {strength}")
+    pull = roll_under(mine, [], [], dice, f"{who} {strength}", by=action.actor)
+    hold = roll_under(theirs, [], [], dice, f"{foe_name} {strength}", by=target)
     slip = [[who, f"{pull.kept} against {mine}"], [foe_name, f"{hold.kept} against {theirs}"]]
     if not _wins(pull, hold):
         return Resolution(

@@ -177,7 +177,7 @@ def _resist(rules: D20, state: JSON, eid: str, dice: Dice, bane: str | None = No
     banes = rules._condition_banes(char, wp)
     if bane:
         banes.append(bane)
-    return roll_under(chance, [], banes, dice, f"{_name(state, eid)} resists fear")
+    return roll_under(chance, [], banes, dice, f"{_name(state, eid)} resists fear", by=eid)
 
 
 def _run(
@@ -354,7 +354,9 @@ def continue_fear(
         for delta in paid:
             world = apply_delta(world, delta)
         state = world.to_json()
-        roll = roll_under(row["target"], [], row["banes"], dice, f"{row['name']} pushes fear")
+        roll = roll_under(
+            row["target"], [], row["banes"], dice, f"{row['name']} pushes fear", by=row["id"]
+        )
         row = {
             **row,
             "first_roll": row["roll"],
@@ -385,7 +387,7 @@ def _settle(
     deltas: list[StateDelta] = []
     spread: list[str] = []
     if not row["success"]:
-        (draw,) = dice.roll(1, len(rules.pack.fear), label=f"{name} fear effect")
+        (draw,) = dice.roll(1, len(rules.pack.fear), label=f"{name} fear effect", by=row["id"])
         effect = rules.pack.fear[draw - 1]
         row = {**row, "draw": draw, "effect": effect.effect, "text": effect.text}
         deltas, spread, facts = _effect(rules, state, dice, progress, row["id"], effect)

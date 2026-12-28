@@ -276,7 +276,7 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice, hold: bool = False
             )
         if spell.effect == "heal":
             raise IntentError("power from the body can't fuel a healing spell")
-        (body,) = dice.roll(1, sides, label=f"{who} power from the body")
+        (body,) = dice.roll(1, sides, label=f"{who} power from the body", by=actor)
         slip.append(["Power from the body", f"D{sides}: {body} WP and {body} damage"])
     else:
         raise IntentError(
@@ -330,7 +330,7 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice, hold: bool = False
         if spell.area and params.get("sparing") is True:  # issue #419
             banes.append("sparing someone in the area")
         boons = treasure.item_boons(char, school, found)  # a held find's boon (D-137)
-        roll = roll_under(target, boons, banes, dice, f"{school} roll")
+        roll = roll_under(target, boons, banes, dice, f"{school} roll", by=actor)
         success = roll.success
         slip += [["Boon", b] for b in boons] + [["Bane", b] for b in banes]
         slip.append(["Roll", f"{school} {roll.kept} against {target}"])
@@ -476,7 +476,9 @@ def _on_things(
         label, thing = crafts.target(rules, action.params)
         count, sides = spell.dice or (0, 0)
         power = details["spell"]["power"]
-        damage = sum(dice.roll(count + power - 1, sides, label=f"{spell.name} on {label}"))
+        damage = sum(
+            dice.roll(count + power - 1, sides, label=f"{spell.name} on {label}", by=action.actor)
+        )
         broken, left = crafts.hit(state, changes, label, thing, damage)
         details.update(object=label, damage=damage, broken=broken)
         details["things"] = f"{label} " + (
@@ -580,7 +582,9 @@ def choose(
         return Resolution(True, summary, deltas, details)
     paid, pushed, cost, _harm = rules._pay_push(action.actor, pick, offered["push"], state)
     skill, target = details["skill"], details["target"]
-    roll = roll_under(target, details["boons"], details["banes"], dice, f"{skill} push")
+    roll = roll_under(
+        target, details["boons"], details["banes"], dice, f"{skill} push", by=action.actor
+    )
     details.update(
         pushed={**pushed, "first_roll": details["roll"]},
         roll=roll.kept,
@@ -952,7 +956,7 @@ def mishap(
     table = rules.pack.magic.mishaps if rules.pack.magic else ()
     if not table:
         return {}
-    (n,) = dice.roll(1, len(table), label=f"{changes.name(actor)} magical mishap")
+    (n,) = dice.roll(1, len(table), label=f"{changes.name(actor)} magical mishap", by=actor)
     out = befall(rules, changes, actor, table[n - 1], spell, power, dice, pc)
     out["row"] = n
     out["slip"] = [["Magical mishap", f"{n}: {table[n - 1].text}"], *out["slip"][1:]]
@@ -986,7 +990,7 @@ def befall(
             lines.append(f"{who} becomes {row.condition}")
     elif row.effect in ("damage", "wp_loss") and row.dice:
         count, sides = row.dice
-        rolled = sum(dice.roll(count * power, sides, label=f"{who} mishap {row.effect}"))
+        rolled = sum(dice.roll(count * power, sides, label=f"{who} mishap {row.effect}", by=actor))
         if row.effect == "damage":
             harm: list[JSON] = []
             rules._hurt(changes, actor, rolled, pc, False, harm)
@@ -996,7 +1000,7 @@ def befall(
             changes.set(actor, "wp", max(0, char.get("wp", 0) - rolled))
             lines.append(f"{who} loses {rolled} WP")
     elif row.effect == "disease" and row.dice:
-        virulence = sum(dice.roll(*row.dice, label=f"{who} mishap virulence"))
+        virulence = sum(dice.roll(*row.dice, label=f"{who} mishap virulence", by=actor))
         if rules.pack.disease is not None:
             caught = hazards.expose(rules, changes, actor, "magical sickness", dice, virulence)
             lines.append(caught["line"])
@@ -1095,7 +1099,7 @@ def mornings(rules: D20, changes: _Changes, start: int, end: int, dice: Dice) ->
             ended = False
             each = "shift" if curse.get("every") == "shift" else "morning"
             for _ in range(shifts if each == "shift" else days):
-                (n,) = dice.roll(1, curse["ends"], label=f"{changes.name(eid)} {each} roll")
+                (n,) = dice.roll(1, curse["ends"], label=f"{changes.name(eid)} {each} roll", by=eid)
                 if n == 1:
                     ended = True
                     break

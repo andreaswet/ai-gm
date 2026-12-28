@@ -161,7 +161,7 @@ def fall(
     attribute, chance = rules._target(char, falling.skill, name, npc=True)
     banes = rules._condition_banes(char, attribute, falling.skill)
     boons = treasure.item_boons(char, falling.skill, changes.found)
-    roll = roll_under(chance, boons, banes, dice, f"{name} {falling.skill} to land well")
+    roll = roll_under(chance, boons, banes, dice, f"{name} {falling.skill} to land well", by=eid)
     out["slip"].append([name, f"{falling.skill} {roll.kept} against {chance}"])
     if roll.success:
         count = (count + 1) // 2
@@ -219,7 +219,9 @@ def _swim(rules: D20, changes: _Changes, eid: str, dice: Dice) -> bool:
         banes.append("heavy armor")
     boons = [ability.name] if (ability := _ability(rules, char, "water")) else []
     boons += treasure.item_boons(char, water.skill, changes.found)  # D-137
-    return roll_under(chance, boons, banes, dice, f"{name} {water.skill} to stay afloat").success
+    return roll_under(
+        chance, boons, banes, dice, f"{name} {water.skill} to stay afloat", by=eid
+    ).success
 
 
 def upkeep(rules: D20, state: JSON, changes: _Changes, dice: Dice, harm: list[JSON]) -> list[str]:
@@ -250,7 +252,7 @@ def upkeep(rules: D20, state: JSON, changes: _Changes, dice: Dice, harm: list[JS
         if not wet.get("drowning"):
             attribute, chance = rules._target(char, rules.pack.hp_attribute, name, npc=True)
             banes = rules._condition_banes(char, attribute)
-            if roll_under(chance, [], banes, dice, f"{name} holds their breath").success:
+            if roll_under(chance, [], banes, dice, f"{name} holds their breath", by=eid).success:
                 continue
             changes.set(eid, "in_water", {**wet, "drowning": True})
         damage = sum(dice.roll(*water.drowning, label=f"{name} drowning"))

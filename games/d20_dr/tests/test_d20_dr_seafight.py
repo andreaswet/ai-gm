@@ -1057,6 +1057,18 @@ def test_a_command_leaves_the_rest_of_the_weather_as_it_was(windy):
     seafight._command_weather(sail, "bo", {"sky": "rain"})
     assert seafight.wind_note(sail.fight) == "Hardly any wind (light rain)"
     assert "wind_held_until" not in sail.fight
+    for sky in ("fog", None):  # a fog called in a dead calm leaves it calm
+        seafight._command_weather(sail, "bo", {"sky": sky})
+        assert sail.range() == 6 and sail.speed_now("gull")[0] == 0
+        assert seafight.wind_note(sail.fight) == "Hardly any wind (misty)"
+        drawn = SeaChart().weather(GameState.from_json({**_state(windy), "fight": sail.fight}))
+        assert (drawn.kind, drawn.wind) == ("mist", 0)
+    seafight._command_weather(sail, "bo", {"sky": "rain"})
+    assert sail.fight["weather"]["effect"] == "becalmed" and sail.range() == 12
+    calm = sail.fight["weather"]
+    seafight._command_weather(sail, "bo", {"sky": "storm"})
+    assert sail.fight["weather"]["effect"] == "storm" and sail.speed_now("gull")[0] > 0
+    sail.fight["weather"] = calm
     seafight._command_weather(sail, "bo", {"speed": 0})
     assert sail.fight["weather"]["effect"] == "fair"
 

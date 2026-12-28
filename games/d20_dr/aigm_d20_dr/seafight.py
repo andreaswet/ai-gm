@@ -200,7 +200,7 @@ class Sail:
         if point is None:
             return speed, 2
         weather = self.fight.get("weather") or {}
-        if weather.get("effect") == "becalmed" or point == "in irons":
+        if becalmed(weather) or point == "in irons":
             speed = 0
         else:
             speed = max(0, speed + int(weather.get("speed") or 0))
@@ -620,6 +620,11 @@ def _looks(weather: JSON) -> str:
     return weather["effect"] if weather.get("effect") in ("fog", "storm") else "fair"
 
 
+def becalmed(weather: JSON) -> bool:
+    """Whether no wind blows: the table's row, or a fog that a caster called in a calm."""
+    return weather.get("effect") == "becalmed" or weather.get("becalmed") is True
+
+
 def sky_kind(weather: JSON) -> str:
     """The kind of weather to draw for the fight's weather."""
     kind = (weather.get("sky") or weather).get("kind")
@@ -629,10 +634,10 @@ def sky_kind(weather: JSON) -> str:
 def wind_note(fight_now: JSON) -> str:
     """The fight's wind and weather in words, the same for the player and the narrator."""
     weather = fight_now.get("weather") or {}
-    effect, speed = weather.get("effect", "fair"), int(weather.get("speed") or 0)
+    speed = int(weather.get("speed") or 0)
     looks = _looks(weather)
     side = hexes.FACINGS[int(fight_now["wind"]) % 6]
-    if effect == "becalmed":
+    if becalmed(weather):
         return f"Hardly any wind ({looks})"
     how = "Strong wind" if speed > 0 else "Light wind" if speed < 0 else "Wind"
     return f"{how} from the {side} ({looks})"
@@ -845,7 +850,8 @@ def _commands_weather(sail: Sail, pc: str) -> bool:
 
 
 def _command_weather(sail: Sail, pc: str, order: JSON) -> None:
-    """A ritual's caster sets the wind and the sky; what the order leaves out stays."""
+    """A ritual's caster sets the wind and the sky; what the order leaves out stays, except
+    that a storm brings wind to a dead calm."""
     if "wind" not in sail.fight:
         raise IntentError("this sea fight is played without the wind rules")
     held = sail.fight.get("weather") or {}
@@ -858,13 +864,16 @@ def _command_weather(sail: Sail, pc: str, order: JSON) -> None:
     kind = SKIES[sky] if sky else sky_kind(held)
     effect = {"mist": "fog", "storm": "storm"}.get(kind)
     weather: JSON = {"effect": "speed" if speed else "fair", "range": 0, "damage": None}
-    if held.get("effect") == "becalmed" and "speed" not in order:
-        weather["effect"] = "becalmed"  # until the wind is told to blow
+    still = becalmed(held) and "speed" not in order  # until the wind is told to blow
+    if still:
+        weather["effect"] = "becalmed"
     if effect is not None:
         row = next((r for r in sail.sea.winds if r.effect == effect), None)
         if row is None:
             raise IntentError(f"this game has no rules for {effect} at sea")
         weather = _held(row)
+        if still and effect == "fog":
+            weather["becalmed"] = True
     sail.fight["wind"] = hexes.FACINGS.index(side)
     sail.fight["weather"] = {**weather, "speed": speed, "kind": kind}
     sail.fight.pop("wind_held_until", None)  # a sung wind gives way

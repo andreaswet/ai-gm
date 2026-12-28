@@ -3253,6 +3253,7 @@ class D20:
             pending["log"],
             pending["waits"],
             pending.get("question", ""),
+            maneuvers.guide(pending["options"]) if pending["kind"] == "target" else "",
         )
 
     def _attacks(

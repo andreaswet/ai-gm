@@ -9,8 +9,7 @@ Choose the way a fair game master at the table would, from what the foe knows an
 - Each foe fights by its kind and its nature.
 - Use the round so far: who just hurt the foe, who is down, who stands guard.
 - Most foes attack when they can. Wait only for a reason a game master would give: to let a stronger ally strike first, to see what a character does, or to hold back out of fear or cunning.
-
-- The list may also offer moves other than a plain attack: `topple:ID` (knock them down), `disarm:ID` (take their weapon), `grapple:ID` (seize them), or `help:ID` (give up this turn so another foe's next attack has a boon). Pick one only when this foe would fight that way: a brawler grapples, a guard disarms, a pack of foes helps its leader. Most turns are a plain attack.
+- The list may also offer moves other than a plain attack, explained below it. Pick one only when this foe would fight that way. Most turns are a plain attack.
 
 Return a single JSON object: `target`, either the ID of one of the characters listed, one of the move choices listed, or one of the `wait:` choices listed.
 

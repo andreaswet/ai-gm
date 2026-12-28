@@ -287,6 +287,8 @@ class FoeTurn:
     waits: tuple[tuple[str, str], ...] = ()
     question: str = ""
     """When set, the offered options answer this question instead of choosing a target."""
+    guide: str = ""
+    """What the options that aren't a plain attack mean, in the game's own words."""
 
 
 @runtime_checkable

@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from importlib.resources import files
+
 from aigm.core import FIGHT_TARGET
+from aigm.llm.prompts import load_fragment
 from aigm.ruleset import JSON, StateDelta
 from aigm.rulesets.d20 import fight as fights
 
@@ -13,6 +17,14 @@ VERBS = {
     "grapple": ("grapples", "fails to grapple"),
     "escape": ("breaks free from", "fails to break free from"),
 }
+
+
+def guide(options: Iterable[tuple[str, str]]) -> str:
+    """What a foe's moves other than a plain attack mean, for the AI that picks one (#409);
+    nothing when ``options`` holds none."""
+    if not any(":" in option for option, _ in options):
+        return ""
+    return load_fragment("moves", 1, files("aigm.rulesets.d20.prompts"))
 
 
 def partner(state: JSON, eid: str) -> tuple[str | None, bool]:

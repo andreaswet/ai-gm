@@ -7,7 +7,7 @@ from pathlib import Path
 
 from aigm.dice import Dice, Roll
 from aigm.ruleset import Action, Resolution
-from aigm.rulesets.d20 import _Changes, with_rules_pack
+from aigm.rulesets.d20 import _Changes, maneuvers, with_rules_pack
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20.pack import Mishap
 
@@ -77,6 +77,8 @@ def test_a_foe_with_two_targets_is_offered_special_moves() -> None:
     offered = [o for o, _ in turn.targets]
     assert offered[:2] == ["p", "ash"]
     assert {"topple:p", "disarm:p", "grapple:p", "help:jay"} <= set(offered)
+    assert "`disarm:ID` (take their weapon)" in turn.guide
+    assert maneuvers.guide(turn.targets[:2]) == ""  # only plain attacks to choose from
 
 
 def test_a_foe_topples_a_player_character_with_an_opposed_roll() -> None:

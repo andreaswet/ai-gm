@@ -247,7 +247,7 @@ table = "mere_folk"
 always = true
 ```
 
-- **Kin** is optional on a place: a table of the ruleset's kin names and
+- **Kin** (only `d20` reads it) is optional on a place: a table of the ruleset's kin names and
   whole-number weights, such as `kin = { dwarf = 7, human = 3 }`, for a
   mostly-dwarf town. People first named there (or in a place inside it) pick
   their kin with these weights; kin a place doesn't list keep the rules pack's

@@ -1,8 +1,8 @@
 """People sheets (D-068): a sheet for each named person that grows, each part fixed once written.
 
 Step 1 runs when a non-player character first has a name and is in the scene: code picks a
-personality type with the turn's dice, and the ruleset may add kin, profession and stock
-stats (``PeopleSeeds``). The AI writes a short sheet (``FIRST``, D-154); code checks every
+personality type with the turn's dice, and the ruleset may add picks and stock stats
+of its own (``PeopleSeeds``). The AI writes a short sheet (``FIRST``, D-154); code checks every
 field is there and within its limit, and that each of the 1-3 ``roots`` names a saved place,
 faction or character. Step 2 runs when the person starts to matter: they are met again in a
 later scene, or code names them for another reason (a relationship step, D-067; joining,
@@ -124,8 +124,6 @@ SHEETS_PER_TURN = 2
 """Most sheets (step 1 or 2) written in one turn, to bound the cost per turn."""
 
 STRING = {"type": "string"}
-LOCAL_KIN = "kin"
-"""A place's own kin weights, from the setting pack (D-068)."""
 
 
 SHEET_SCHEMA: JSON = {
@@ -230,16 +228,9 @@ def _home(state: GameState, eid: str) -> tuple[Entity, ...]:
     return state.place_chain(place if isinstance(place, str) else None)
 
 
-def local_kin(state: GameState, eid: str) -> dict[str, int]:
-    """The kin weights of the person's place, or of the nearest place around it with any.
-    Only whole numbers of 0 or more count, whoever wrote the place."""
-    for place in _home(state, eid):
-        weights = place.attrs.get(LOCAL_KIN)
-        if isinstance(weights, dict):
-            good = {k: w for k, w in weights.items() if type(w) is int and w >= 0}
-            if good:
-                return good
-    return {}
+def home_places(state: GameState, eid: str) -> list[JSON]:
+    """The person's place and the places around it, nearest first, as a game reads them."""
+    return [place.attrs for place in _home(state, eid)]
 
 
 def setting_lines(state: GameState, eid: str) -> JSON:

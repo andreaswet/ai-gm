@@ -58,6 +58,9 @@ class OwnSystems:
     hidden: Collection[str] = ()
     """A character's attributes that the player never sees."""
 
+    about: Sequence[str] = ("age", "gender", "looks", "description")
+    """The texts of a player character's sheet that say who they are, in reading order."""
+
     def refuses(self, place: JSON) -> str | None:
         """Why a setting's place can't be played with these rules, or ``None``."""
         return None

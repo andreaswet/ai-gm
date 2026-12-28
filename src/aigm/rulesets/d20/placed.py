@@ -1,13 +1,15 @@
-"""Treasure a setting pack places: the fields this game adds to its places and table rows.
+"""The fields this game adds to a setting pack's places and table rows.
 
 A place may say ``treasure = N``, cards drawn on the first visit (D-134), and ``specials``,
 named treasures laid by hand (D-138, issue #623). A row of a table the GM asks for may say
-``treasure = N`` too (D-186).
+``treasure = N`` too (D-186). A place may weight the ``kin`` of the people met there (D-068).
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
+
+from aigm.ruleset import JSON
 
 SPECIAL_KEYS = ("name", "history", "category", "item", "effect", "spell", "skill", "points_to")
 CARD = "card"
@@ -57,8 +59,27 @@ def _special(row: object) -> tuple[dict[str, str], str | None]:
     return {k: " ".join(v.split()) for k, v in row.items()}, None
 
 
+def _weights(value: object) -> dict[str, int]:
+    """The whole-number weights of 0 or more in ``value``, by kin name."""
+    if not isinstance(value, dict):
+        return {}
+    return {k: w for k, w in value.items() if isinstance(k, str) and type(w) is int and w >= 0}
+
+
+def _kin(value: object) -> tuple[object, list[str]]:
+    weights = _weights(value)
+    if not weights or weights != value:
+        return None, ["kin needs whole-number weights of 0 or more by kin name"]
+    return weights, []
+
+
+def local_kin(places: Sequence[JSON]) -> dict[str, int]:
+    """The kin weights of the nearest of ``places`` with any, whoever wrote the place."""
+    return next((w for place in places if (w := _weights(place.get("kin")))), {})
+
+
 PACK_FIELDS: Mapping[str, Mapping[str, Callable[[object], tuple[object, list[str]]]]] = {
-    "place": {"treasure": _cards, "specials": _specials},
+    "place": {"treasure": _cards, "specials": _specials, "kin": _kin},
     "row": {"treasure": _row_cards},
 }
 """See :func:`aigm.registry.pack_fields`."""

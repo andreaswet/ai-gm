@@ -440,10 +440,11 @@ class PeopleSeeds(Protocol):
     """Optional: who people are in this game (D-068). A ruleset without it still writes
     sheets, without these fields."""
 
-    def person_seed(self, dice: Dice, local: Mapping[str, int]) -> dict[str, str]:
-        """Picks code makes with ``dice`` when a person first gets a sheet, such as kin and
-        age, as short texts the sheet writer reads. ``local`` holds the place's own kin
-        weights, if the setting gives any."""
+    def person_seed(self, dice: Dice, places: Sequence[JSON]) -> dict[str, str]:
+        """Picks code makes with ``dice`` when a person first gets a sheet, such as
+        their age, as short texts the sheet writer reads. ``places`` are the attributes of
+        the person's place and those around it, nearest first: a setting pack may have given
+        them fields of the game's own (:func:`aigm.registry.pack_fields`)."""
         ...
 
 

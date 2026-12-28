@@ -227,7 +227,7 @@ from aigm.pipeline.people import (
     Personality,
     check_more,
     check_sheet,
-    local_kin,
+    home_places,
     more_deltas,
     more_slots,
     need_more,
@@ -2602,7 +2602,7 @@ class TurnPipeline:
             if new:
                 seed: JSON = {"personality": asdict(pick_personality(dice, self.personalities))}
                 if isinstance(self.ruleset, PeopleSeeds):
-                    seed.update(self.ruleset.person_seed(dice, local_kin(state, eid)))
+                    seed.update(self.ruleset.person_seed(dice, home_places(state, eid)))
                 messages = self.prompts.sheet.render(**sheet_slots(state, eid, seed, narration))
             else:
                 messages = self.prompts.sheet_more.render(**more_slots(state, eid, narration))

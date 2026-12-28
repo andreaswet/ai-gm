@@ -1157,7 +1157,8 @@ class CampaignSession:
             state = self._state
             if pc == other or pc not in state.party or other not in state.party:
                 raise ValueError("a bond is between two of the party's player characters")
-            sides = [_bond_side(state.entities[e].attrs) for e in (pc, other)]
+            about = own_systems(self.ruleset).about
+            sides = [_bond_side(state.entities[e].attrs, about) for e in (pc, other)]
         messages = load_prompt("bond_line", 1).render(pc=sides[0], other=sides[1])
         try:
             text = self._providers_factory("").intent.complete(messages).text
@@ -2074,10 +2075,9 @@ def _bond_views(state: GameState) -> tuple[tuple[str, str, str, str, str], ...]:
     return tuple(rows)
 
 
-def _bond_side(attrs: JSON) -> str:
+def _bond_side(attrs: JSON, about: Sequence[str]) -> str:
     """Who a player character is, for a bond suggestion: their name and public text."""
-    keys = ("kin", "profession", "age", "gender", "looks", "weakness", "memento", "description")
-    parts = [f"{k}: {attrs[k]}" for k in keys if isinstance(attrs.get(k), str)]
+    parts = [f"{k}: {attrs[k]}" for k in about if isinstance(attrs.get(k), str)]
     return "; ".join([entity_title(attrs) or "unnamed", *parts])
 
 

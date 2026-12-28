@@ -1056,6 +1056,13 @@ spirit = true
 unit = "hours"
 text = "A few may breathe the sea."
 
+[rituals."Call the weather"]
+effect = "note"
+weather = true
+roll = "d4"
+unit = "hours"
+text = "The wind and the sky do as you say."
+
 [rituals."Drowning curse"]
 effect = "condition"
 condition = "entangled"

@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from aigm.core.delta import SCENE_TARGET
 from aigm.dice import Dice
 from aigm.ruleset import JSON, IntentError, StateDelta
-from aigm_d20_dr import effects, features, fight, sheet
+from aigm_d20_dr import effects, features, fight, seafight, sheet
 from aigm_d20_dr.magic import UNITS, Effect, Magic
 from aigm_d20_dr.pack import RulesPack
 from aigm_d20_dr.rolls import Roll
@@ -46,6 +46,7 @@ SHEET_KEYS = (
     SPELL_RANKS,
     "_spelled",
     SUMMONED,
+    seafight.COMMANDS_WEATHER,
     "_powers",
     "_fed",
     "_dawn",
@@ -117,6 +118,10 @@ def apply(
     if kind == "note":
         if effect.roll is not None:
             notes.append(f"({amount} {effect.unit})")
+        if effect.weather:
+            until = _until(changes, caster, amount, effect.unit)
+            held = int(changes[caster].get(seafight.COMMANDS_WEATHER) or 0)
+            changes.set(caster, seafight.COMMANDS_WEATHER, max(held, until))
         return
     if kind == "self_harm":
         spec = effect.roll

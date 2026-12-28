@@ -970,3 +970,115 @@ def test_a_rolled_wind_starts_no_ship_in_irons(windy):
 def test_ships_start_as_before_without_the_wind_rules(rs):
     ships = seafight.start(rs.pack.sea, "gull", ["raven"], [], None, Dice(1))["ships"]
     assert (ships["gull"]["facing"], ships["raven"]["facing"]) == (2, 4)
+
+
+def _commanding(rs, sky: Weather, until: int = 600) -> dict:
+    state = _under(rs, sky)
+    state["entities"]["bo"][seafight.COMMANDS_WEATHER] = until
+    state["fight"] = _fight(_turn(rs, state, Dice(4), target="raven", moves=["ahead"]))
+    return state
+
+
+def test_a_ritual_gives_its_caster_command_of_the_weather_for_its_hours(windy):
+    state = _state(windy)
+    state["entities"]["ann"] |= {"rituals": ["Call the weather"], "spirit": 3}
+    done = windy.resolve(
+        Action("cast_ritual", "ann", {"ritual": "Call the weather"}), state, Script(4, 15, 2)
+    )
+    until = next(d.value for d in done.deltas if d.path == seafight.COMMANDS_WEATHER)
+    assert done.success and until == 2 * 600
+
+
+@pytest.mark.parametrize(
+    ("order", "note", "kind", "effect"),
+    [
+        ({"side": "south", "speed": 1}, "Strong wind from the south (cloudy)", "cloudy", "speed"),
+        ({"sky": "rain"}, "Wind from the north-east (light rain)", "rain", "fair"),
+        ({"sky": "fog", "speed": -1}, "Light wind from the north-east (misty)", "mist", "fog"),
+        ({"sky": "storm"}, "(a thunderstorm)", "storm", "storm"),
+    ],
+)
+def test_a_caster_commands_the_weather_of_a_climates_fight(windy, order, note, kind, effect):
+    state = _commanding(windy, made("cloudy", 0.2, 80))
+    orders = [{"order": "turn_wind", **order}]
+    done = _turn(windy, state, Dice(4), moves=["ahead"], orders=orders)
+    said = next(n for n in done.details["notes"] if "commands the weather" in n)
+    assert said.startswith("Bo commands the weather. ") and note in said
+    held = _fight(done)["weather"]
+    assert (held["effect"], held["speed"]) == (effect, order.get("speed", 0))
+    drawn = SeaChart().weather(GameState.from_json({**_state(windy), "fight": _fight(done)}))
+    assert (
+        drawn.kind == kind and seafight.wind_note(_fight(done)) + "." in done.details["notes"][-1]
+    )
+    later = _turn(
+        windy, _with_fight(state, done), Dice(4), moves=["ahead"]
+    )  # the climate stays away
+    assert _fight(later)["weather"] == held
+
+
+def test_the_weather_is_commanded_only_while_the_ritual_lasts(windy):
+    state = _commanding(windy, made("fair", 0.2, 80), until=1)
+    state["clock"] = 1
+    sail = _sail(windy, state, state["fight"], Dice(1))
+    orders = {"moves": ["ahead"], "orders": [{"order": "turn_wind", "side": "south", "by": "bo"}]}
+    with pytest.raises(IntentError, match="no one aboard"):
+        seafight.party_turn(sail, "ann", orders, ["ann", "bo"])
+    sail.changes.clock = 0
+    for bad in ({"sky": "snow"}, {"side": "up"}, {"speed": 2}):
+        with pytest.raises(IntentError):
+            seafight._command_weather(sail, "bo", bad)
+    seafight._command_weather(sail, "bo", {"sky": "storm"})
+    seafight._command_weather(sail, "bo", {"sky": "fair"})
+    assert sail.fight["weather"]["effect"] == "fair"
+
+
+@pytest.mark.parametrize("other", ["full_sail", "come_about", "repair", "small_arms"])
+@pytest.mark.parametrize("named", [True, False])
+@pytest.mark.parametrize("first", [True, False])
+def test_a_caster_alone_can_give_another_order_too(windy, other, named, first):
+    state = _under(windy, made("fair", 0.2, 80))
+    state["entities"]["ann"][seafight.COMMANDS_WEATHER] = 600
+    state["party"] = state["scene"]["present"] = ["ann"]
+    state["fight"] = _fight(_turn(windy, state, Dice(4), target="raven", moves=["ahead"]))
+    turn = {"order": "turn_wind", "sky": "rain"} | ({"by": "ann"} if named else {})
+    orders = [turn, {"order": other}] if first else [{"order": other}, turn]
+    sail = _sail(windy, state, state["fight"], Dice(1))
+    seafight.party_turn(sail, "ann", {"moves": ["ahead"], "orders": orders}, ["ann"])
+    assert sail.fight["weather"]["kind"] == "rain"
+
+
+def test_a_command_leaves_the_rest_of_the_weather_as_it_was(windy):
+    state = _commanding(windy, made("fair", 0.4, 80))
+    sail = _sail(windy, state, state["fight"], Dice(1))
+    seafight._command_weather(sail, "bo", {"sky": "rain"})
+    assert (sail.fight["weather"]["effect"], sail.fight["weather"]["speed"]) == ("speed", 1)
+    sail.fight["weather"] = {"effect": "becalmed", "range": 0, "speed": 0, "damage": None}
+    sail.fight["wind_held_until"] = 600
+    seafight._command_weather(sail, "bo", {"sky": "rain"})
+    assert seafight.wind_note(sail.fight) == "Hardly any wind (light rain)"
+    assert "wind_held_until" not in sail.fight
+    for sky in ("fog", None):  # a fog called in a dead calm leaves it calm
+        seafight._command_weather(sail, "bo", {"sky": sky})
+        assert sail.range() == 6 and sail.speed_now("gull")[0] == 0
+        assert seafight.wind_note(sail.fight) == "Hardly any wind (misty)"
+        drawn = SeaChart().weather(GameState.from_json({**_state(windy), "fight": sail.fight}))
+        assert (drawn.kind, drawn.wind) == ("mist", 0)
+    seafight._command_weather(sail, "bo", {"sky": "rain"})
+    assert sail.fight["weather"]["effect"] == "becalmed" and sail.range() == 12
+    calm = sail.fight["weather"]
+    seafight._command_weather(sail, "bo", {"sky": "storm"})
+    assert sail.fight["weather"]["effect"] == "storm" and sail.speed_now("gull")[0] > 0
+    sail.fight["weather"] = calm
+    seafight._command_weather(sail, "bo", {"speed": 0})
+    assert sail.fight["weather"]["effect"] == "fair"
+
+
+def test_casting_again_never_shortens_the_command(windy):
+    state = _state(windy)
+    ann = {"rituals": ["Call the weather"], "spirit": 3, seafight.COMMANDS_WEATHER: 2400}
+    state["entities"]["ann"] |= ann
+    action = Action("cast_ritual", "ann", {"ritual": "Call the weather"})
+    done = windy.resolve(action, state, Script(4, 15, 1))
+    assert done.success and all(
+        d.value == 2400 for d in done.deltas if d.path == seafight.COMMANDS_WEATHER
+    )

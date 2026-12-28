@@ -25,6 +25,7 @@
 Each relic, ritual and mishap does one thing (``effect``), with its numbers:
 
 - ``note``: only its words, with ``roll`` (and ``unit``) rolled for how long or how many.
+  ``weather = true``: for that long the caster commands the weather of a sea fight.
 - ``harm``: each target loses ``roll`` HP, armor ignored; ``save`` (a DR) and
   ``save_ability`` let a target test to avoid it.
 - ``heal``: each target regains ``roll`` HP.
@@ -99,6 +100,7 @@ class Effect:
     group: str = ""
     feeds: bool = False
     soaks: bool = False
+    weather: bool = False
 
     @property
     def needs_targets(self) -> bool:
@@ -154,14 +156,18 @@ def _effect(
     if row.get("per", "") not in PERIODS:
         raise ValueError(f"{where}.per is one of {', '.join(p for p in PERIODS if p)}")
     numbers = {k: row.get(k, 0) for k in ("save", "amount", "dr")}
-    flags = {k: row.get(k, False) for k in ("spirit", "once", "passive", "feeds", "soaks")}
+    flags = {
+        k: row.get(k, False) for k in ("spirit", "once", "passive", "feeds", "soaks", "weather")
+    }
     if any(type(v) is not int for v in numbers.values()) or any(
         type(v) is not bool for v in flags.values()
     ):
         raise ValueError(
             f"{where}: save, amount and dr are whole numbers; "
-            "spirit, once, passive, feeds and soaks are flags"
+            "spirit, once, passive, feeds, soaks and weather are flags"
         )
+    if flags["weather"] and (row["effect"] != "note" or "roll" not in row):
+        raise ValueError(f"{where}: weather needs the note effect and a roll for how long")
     if flags["passive"] and row["effect"] != "revive":
         raise ValueError(f"{where}: only a revive relic can be passive")
     return Effect(

@@ -44,7 +44,11 @@ def test_the_platform_imports_no_game() -> None:
 
 
 def test_the_platform_names_no_game() -> None:
-    for path in [*PLATFORM, *sorted((ROOT / "prompts").glob("*.v*.md"))]:
+    front = [
+        p for part in ("browser", "shared") for p in sorted((ROOT / "front" / part).rglob("*.*"))
+    ]
+    assert front
+    for path in [*PLATFORM, *sorted((ROOT / "prompts").glob("*.v*.md")), *front]:
         named = NAMES.search(path.read_text(encoding="utf-8"))
         assert named is None, f"{path} names {named}"
 

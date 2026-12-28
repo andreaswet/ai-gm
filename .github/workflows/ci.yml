@@ -44,7 +44,12 @@ jobs:
           python-version: "3.12"
       - run: pip install -e ".[dev,browser]" -e games/d20
       - run: playwright install --with-deps chromium
-      - run: pytest -q games/d20/tests/test_browser.py -rs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci && npm run build
+        working-directory: front
+      - run: pytest -q games/d20/tests/test_browser.py tests/test_front_browser.py -rs
         env:
           AIGM_SCREENSHOTS: screenshots
       - uses: actions/upload-artifact@v4
@@ -75,6 +80,11 @@ jobs:
               print(path.name)' | sort > found.txt
           test -s wanted.txt
           diff wanted.txt found.txt
+          docker run --rm --network none aigm-ci python -c '
+          from aigm import registry
+          from aigm.web import front
+          assert (front.BUILT / "index.html").is_file() and list((front.BUILT / "assets").iterdir())
+          assert (registry.look_folder("d20_dr") / "look.css").is_file()'
       - name: Play an offline turn on a mounted data directory
         run: |
           docker run --rm --network none --tmpfs /data:rw,uid=0,gid=0,mode=0755 \

@@ -13,6 +13,13 @@
 !src/aigm/web/static/*.css
 !src/aigm/web/static/fonts/*.woff2
 !src/aigm/web/static/fonts/*-OFL.txt
+!games/*/aigm_*/look/*
+!front/package.json
+!front/package-lock.json
+!front/tsconfig.json
+!front/vite.config.ts
+!front/browser/*
+!front/shared/*
 !prompts/__init__.py
 !prompts/*.v*.md
 

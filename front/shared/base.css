@@ -1,0 +1,104 @@
+/* What every screen of both versions shares: the platform's own colours and lettering, which
+   a game's look.css changes, and the plain parts. Rules name no colour of their own. */
+@font-face {
+  font-family: "Source Serif";
+  src: url("/static/fonts/SourceSerif4.woff2") format("woff2");
+  font-weight: 200 900;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light;
+  --panel: #f3f5f6;
+  --inset: #e4e9ec;
+  --ink: #1c2226;
+  --muted: #4c565c;
+  --line: #667178;
+  --accent: #2a6583;
+  --on-accent: #ffffff;
+  --mark: #1f5a78;
+  --edge: #66727a;
+  --error: #a3261b;
+  --ring: #ffffff; /* the focus ring: two colours, so that one of them shows on any ground */
+  --ring-edge: #0b0f12;
+  --corner: 4px;
+  --heading: "Source Serif", serif;
+  --body: "Source Serif", serif;
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --panel: #14181b;
+    --inset: #1f2529;
+    --ink: #ece7dc;
+    --muted: #b3ada0;
+    --line: #7d868b;
+    --accent: #2f6f8f;
+    --mark: #8cc4dc;
+    --edge: #8a9297;
+    --error: #ff9d8a;
+  }
+}
+
+* { box-sizing: border-box; }
+html { background: var(--panel); }
+body { margin: 0; min-block-size: 100dvh; font: 1.0625rem/1.55 var(--body); color: var(--ink); }
+h1, h2 { margin: 0; font-family: var(--heading); font-weight: 400; line-height: 1.2; overflow-wrap: anywhere; }
+h1 { font-size: 1.75rem; }
+p { margin: 0; overflow-wrap: anywhere; }
+a { color: var(--mark); }
+button, input { font: inherit; color: inherit; }
+
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; box-shadow: 0 0 0 6px var(--ring-edge); }
+h1:focus { outline: none; box-shadow: none; } /* moved there by the page, not by the player */
+
+button {
+  min-block-size: 2.75rem;
+  padding: var(--s2) var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--corner);
+  background: var(--inset);
+  cursor: pointer;
+}
+button.main { inline-size: 100%; border-color: transparent; background: var(--accent); color: var(--on-accent); font-weight: 600; }
+[aria-disabled="true"] { cursor: progress; }
+
+.muted { color: var(--muted); font-size: .9375rem; }
+.error { color: var(--error); }
+.error:empty { display: none; }
+.hidden { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.page { max-inline-size: 45rem; margin-inline: auto; padding: var(--s5) var(--s4); display: grid; gap: var(--s4); }
+.action { display: inline-flex; align-items: center; min-block-size: 2.75rem; }
+.card { max-inline-size: 26rem; margin-inline: auto; padding: 12vh var(--s4) var(--s5); }
+.card form { display: grid; gap: var(--s3); margin-block-start: var(--s4); }
+
+.field { display: grid; gap: var(--s1); }
+.field input {
+  min-block-size: 3rem;
+  padding-inline: var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--corner);
+  background: var(--inset);
+}
+
+.switch { display: grid; grid-template-columns: 1fr 1fr; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--corner); }
+.switch input { position: absolute; opacity: 0; }
+.switch span { display: grid; place-items: center; min-block-size: 2.75rem; padding-inline: var(--s2); color: var(--muted); text-align: center; cursor: pointer; }
+.switch input:checked + span { background: var(--inset); color: var(--ink); box-shadow: inset 0 0 0 1px var(--mark); }
+.switch input:focus-visible + span { outline: 2px solid var(--ring); outline-offset: 2px; box-shadow: 0 0 0 6px var(--ring-edge); }
+
+.rows { margin: 0; padding: 0; list-style: none; }
+.rows li + li { border-block-start: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
+.rows a { display: grid; align-content: center; min-block-size: 4rem; padding: var(--s2); color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.rows a:hover { background: var(--inset); }
+.rows strong { font: 400 1.25rem/1.25 var(--heading); }
+
+.strip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); padding: var(--s2) var(--s4); background: var(--inset); border-block-end: 1px solid var(--edge); }

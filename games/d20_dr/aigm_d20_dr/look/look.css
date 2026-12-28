@@ -1,0 +1,23 @@
+/* Dark glass and thin brass lines. Dark on every device. It changes only the names in
+   front/shared/base.css. A draft until the ship's wheel concept is built (#1299). */
+@font-face { font-family: Bellefair; src: url("Bellefair.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: Spectral; src: url("Spectral.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: Spectral; src: url("Spectral-SemiBold.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: Spectral; src: url("Spectral-Italic.woff2") format("woff2"); font-style: italic; font-display: swap; }
+
+:root {
+  color-scheme: dark;
+  --panel: #11171c;
+  --inset: #1b242b;
+  --ink: #efe6d0;
+  --muted: #b8ad95;
+  --line: #74858d;
+  --accent: #c2382d;
+  --on-accent: #fff5e4;
+  --mark: #e3b84f;
+  --edge: #c9b27a;
+  --error: #ff9480;
+  --corner: 3px;
+  --heading: Bellefair, serif;
+  --body: Spectral, serif;
+}

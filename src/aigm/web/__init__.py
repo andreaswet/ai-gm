@@ -104,6 +104,7 @@ from .devnotes import (
     store_from_env,
     watch_errors,
 )
+from .front import front_headers, is_front, mount_front
 from .live import Live
 from .markup import narration_blocks
 from .players import Players, PlayersFileError
@@ -203,6 +204,7 @@ def create_app(
     )
     app.router.on_shutdown.append(stop_backups.set)
     app.mount("/static", StaticFiles(directory=ASSETS / "static"), name="static")
+    mount_front(app)
 
     @app.middleware("http")
     async def require_login(
@@ -222,6 +224,10 @@ def create_app(
             response.headers["Cache-Control"] = "no-store"
             return response
         owner = request.session.get("authenticated")
+        if is_front(path):  # the same files for everybody, with nothing of a campaign in them
+            response = await answer(request)
+            response.headers.update(front_headers(path, response.status_code))
+            return response
         if not (path in PUBLIC_PATHS or owner or may_load_picture(request, reader)):
             return RedirectResponse(
                 request.url_for("login").path,

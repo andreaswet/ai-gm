@@ -10,5 +10,9 @@ aigm.local.toml
 # Commercial / copyrighted rulesets stay local
 rulesets_private/
 
+# The built front end (npm run build in front/)
+node_modules/
+src/aigm/web/front/
+
 # In-game developer notes stay out of the repo (D-188)
 .devnotes/

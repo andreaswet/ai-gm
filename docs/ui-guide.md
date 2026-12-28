@@ -154,6 +154,8 @@ characters.
 - The play page is an open book on leather (D-190): grain and a gilt double
   rule on the pages, the player's words as a red rubric, rolls as a tinted slip,
   framed upright portraits in one gilt frame (D-203). Words that sit on the leather use `--on-leather`.
+- The new screens (D-419) have their tokens at the top of `front/shared/base.css`, light and
+  dark. A game's `look/look.css` changes those tokens and nothing else.
 - Check every changed screen in both themes.
 
 ## 8. Readable and reachable

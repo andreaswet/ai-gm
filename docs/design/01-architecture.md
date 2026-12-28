@@ -15,14 +15,15 @@ src/aigm/
   web/              # today's pages, and the data interface for the new screens (D-408)
   rulesets/simple_d6/  # the practice game, part of the platform
 prompts/            # versioned prompt templates
-games/<id>/         # one game: its package file, code (aigm_<id>/), prompts and tests
+front/              # the new screens: shared/ for both versions, browser/ for the browser (D-419)
+games/<id>/         # one game: its package file, code (aigm_<id>/), look, prompts and tests
 ```
 
 The platform is `src/aigm`; each folder in `games/` is a package loaded on top of it (D-399). A game names its ruleset in the `aigm.games` entry point group of its `pyproject.toml`, and `registry` finds the games that are installed. After a new game or a changed `pyproject.toml`, install it again.
 Dependency direction: `games → ruleset.py ← core/memory/llm/pipeline`. Nothing in the platform imports or names a specific ruleset; it goes through `registry`. Games never import each other. `tests/test_layering.py` checks both.
 Tests that need one game are in `games/<id>/tests/`; the rest must pass without `d20` and `d20_dr`. CI runs the platform with both deleted, and each game with the other deleted.
 Front ends (`cli/`, `web/`) depend on `session/` and hold no game logic; `session/` never imports a front end.
-The browser and desktop screens (D-402) get everything as JSON from `web/api.py`, under `/api/v1`: signing in, campaigns, a campaign's state, its story, and playing a turn. `web/screen_data.py` builds the state, and `web/turns.py` plays turns for both the pages and the interface (D-408). `web/players.py` keeps who is invited and which heroes they control; `web/api.py` checks every action against it (D-410). `web/live.py` tells every open screen when to ask for the state again (D-411). `session/held.py` keeps what went into a turn that waits for a choice or a throw, and runs it again up to the next stop (D-412).
+The browser and desktop screens (D-402) get everything as JSON from `web/api.py`, under `/api/v1`: signing in, campaigns, a campaign's state, its story, and playing a turn. `web/screen_data.py` builds the state, and `web/turns.py` plays turns for both the pages and the interface (D-408). `web/players.py` keeps who is invited and which heroes they control; `web/api.py` checks every action against it (D-410). `web/live.py` tells every open screen when to ask for the state again (D-411). `session/held.py` keeps what went into a turn that waits for a choice or a throw, and runs it again up to the next stop (D-412). `front/` is built into `web/front/` and handed out at `/play` by `web/front.py`; each game's own look is in its package's `look/` (D-419).
 
 ## The turn pipeline
 ```

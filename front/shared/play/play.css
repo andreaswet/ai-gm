@@ -47,11 +47,14 @@ select { min-inline-size: 0; max-inline-size: 100%; min-block-size: 2.75rem; pad
 .map { overflow: auto; }
 .map .board { min-inline-size: calc(var(--cells) * 2.25rem); }
 .board { display: block; inline-size: 100%; block-size: auto; }
-.cell { fill: transparent; stroke: var(--line); stroke-opacity: .5; }
-.cell.ground { fill: var(--inset); }
-.cell.wall { fill: var(--line); }
-.cell.door, .cell.ascent { fill: var(--accent); }
-.cell.reach { stroke: var(--mark); stroke-opacity: 1; stroke-width: 2; }
+.board polygon { fill: transparent; stroke: var(--line); stroke-opacity: .5; }
+.cell path { fill: none; stroke: var(--line); stroke-width: 1.5; }
+.cell.wall polygon { fill: var(--line); }
+.cell.ground polygon { fill: var(--inset); }
+.cell.door polygon, .cell.ascent polygon { fill: var(--accent); }
+.cell.door path, .cell.ascent path { stroke: var(--on-accent); stroke-width: 3; }
+.board .reach { stroke: var(--mark); stroke-opacity: 1; stroke-width: 2; pointer-events: none; }
+.board .reach:is(.door, .ascent) { stroke: var(--on-accent); transform-box: fill-box; transform-origin: center; transform: scale(.8); }
 .piece { fill: var(--panel); stroke: var(--ink); stroke-width: 1.5; }
 .piece.current { stroke: var(--mark); stroke-width: 3; }
 .piece text { fill: var(--ink); stroke: none; font-size: 15px; text-anchor: middle; }

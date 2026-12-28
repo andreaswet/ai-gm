@@ -85,7 +85,7 @@ export function useGame(name: string, onGone: (status: number) => void, onConnec
       turns = older?.turns ?? [];
     }
     if (mine(turns) || whole(turns)) end(mine(turns), failed, request);
-    else end(false, "Look in the story to see if your turn got through.", null);
+    else end(false, "Look in the story to see if your turn got through. If it isn't there, send it again.", null);
   }, []);
 
   useEffect(() => {

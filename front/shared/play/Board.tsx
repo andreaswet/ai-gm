@@ -23,13 +23,20 @@ function outline(grid: string, at: [number, number]): string {
   }).join(" ");
 }
 
+/** What a cell is on a board without a picture, drawn around its middle. */
+const SIGNS: Record<string, string> = {
+  ground: "M-9 6l6-12M-3 6l6-12M3 6l6-12",
+  door: "M-9 0h18",
+  ascent: "M-9 -6h6M-6 0h12M-3 6h12",
+};
+
 function Picture({ board }: { board: Data }) {
   const { grid, width, height } = board;
   const hex = grid === "hex";
   const wide = hex ? SIDE * (0.75 * width + 0.25) : SIDE * width;
   const tall = hex ? TALL * (height + (width > 1 ? 0.5 : 0)) : SIDE * height;
   const kinds = new Map(board.cells.map((cell) => [`${cell.at}`, cell]));
-  const reach = new Set(board.reach.map(String));
+  const kindAt = (at: [number, number]) => (!board.picture && kinds.get(`${at}`)?.kind) || "";
   const cells: [number, number][] = [];
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) cells.push([x, y]);
   return (
@@ -39,16 +46,19 @@ function Picture({ board }: { board: Data }) {
       )}
       {cells.map((at) => {
         const cell = kinds.get(`${at}`);
+        const kind = kindAt(at);
+        const [cx, cy] = middle(grid, at);
         return (
-          <polygon
-            key={`${at}`}
-            points={outline(grid, at)}
-            class={`cell ${board.picture ? "" : (cell?.kind ?? "")} ${reach.has(`${at}`) ? "reach" : ""}`}
-          >
+          <g key={`${at}`} class={`cell ${kind}`}>
             {cell && <title>{cell.name || cell.kind}</title>}
-          </polygon>
+            <polygon points={outline(grid, at)} />
+            {SIGNS[kind] && <path d={SIGNS[kind]} transform={`translate(${cx} ${cy})`} />}
+          </g>
         );
       })}
+      {board.reach.map((at) => (
+        <polygon key={`${at}`} class={`reach ${kindAt(at)}`} points={outline(grid, at)} />
+      ))}
       {board.pieces.map((piece) => {
         const [cx, cy] = middle(grid, piece.at);
         return (

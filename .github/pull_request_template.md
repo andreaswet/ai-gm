@@ -11,6 +11,11 @@ Closes #
 - [ ] Added a file in `docs/decisions/` if I made a design decision
 - [ ] Changed what the player sees: `ui-ux` check says PASS (verdict under "How I tested it", D-132)
 
+## Review
+<!-- The reviewer agent's verdict for the latest commit (D-401): PASS at, then the full commit id.
+Update this line before you push a new commit. -->
+Reviewer:
+
 ## Ready to merge
 Claude merges using the merge checklist in `docs/workflow.md`. Before asking for review:
 - [ ] CI green on the latest commit

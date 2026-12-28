@@ -101,6 +101,13 @@ def _place(sea: Sea, party: str, foes: list[str]) -> dict[str, JSON]:
     return out
 
 
+def _off_the_wind(fight_now: JSON) -> None:
+    """Turn a ship that would start in irons one side away, still towards the other ships."""
+    for sid, spot in fight_now["ships"].items():
+        if spot["facing"] == fight_now["wind"]:
+            spot["facing"] = 1 if sid == fight_now["party_ship"] else 5
+
+
 def _hex(spot: JSON) -> Hex:
     found = hexes.parse_hex(str(spot.get("at", "")))
     return found if found is not None else (0, 0)
@@ -552,6 +559,8 @@ def start(
     elif sea.wind:
         (side,) = dice.roll(1, 6, label="wind")
         fight_now["wind"], fight_now["weather"] = side - 1, {"effect": "fair"}
+    if sea.wind:
+        _off_the_wind(fight_now)
     return fight_now
 
 

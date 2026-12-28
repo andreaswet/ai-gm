@@ -1,14 +1,8 @@
 """The rules' reason for a refused action, readable by the player (#559)."""
 
-import shutil
-from pathlib import Path
-
 from aigm.core import Entity, GameState
 from aigm.pipeline.turn import _readable
-from aigm.session import CampaignSession, fake_providers
 from aigm.session.campaign import refusal_message
-
-SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
 
 
 def _state() -> GameState:
@@ -46,41 +40,3 @@ def test_the_message_is_a_sentence() -> None:
     assert refusal_message("travel is only for time outside a fight.") == (
         "Not possible now. Travel is only for time outside a fight."
     )
-
-
-def test_an_undone_refusal_is_forgotten(tmp_path: Path) -> None:
-    data = tmp_path / "data"
-    shutil.copytree(SAMPLE, data / "rules" / "sample")
-    session = CampaignSession.create(
-        tmp_path / "c.sqlite3",
-        "d20",
-        "Wren",
-        3,
-        providers_factory=fake_providers,
-        rules_pack="sample",
-        data_dir=data,
-    )
-    session.play_turn('{"kind":"test","params":{"skill":"Juggling"}}')
-    assert session.refusal(1) == "Not possible now. Unknown skill 'Juggling'."
-    session.undo_turn(1)
-    assert session.refusal(1) is None
-    session.play_turn('{"kind":"test","params":{"skill":"Sneaking","helper":"nobody"}}')
-    assert session.refusal(1) is None
-
-
-def test_an_action_that_is_no_rules_matter_is_told_as_story(tmp_path: Path) -> None:
-    """Using an item with no rule effect, outside a fight, is not refused: the turn goes on
-    as story with no red line under it (D-176)."""
-    data = tmp_path / "data"
-    shutil.copytree(SAMPLE, data / "rules" / "sample")
-    session = CampaignSession.create(
-        tmp_path / "c.sqlite3",
-        "d20",
-        "Wren",
-        3,
-        providers_factory=fake_providers,
-        rules_pack="sample",
-        data_dir=data,
-    )
-    view = session.play_turn('{"kind":"use_item","params":{"item":"Feather"}}')
-    assert not view.intent_error and session.refusal(1) is None

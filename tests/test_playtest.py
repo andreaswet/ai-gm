@@ -1,10 +1,12 @@
 import json
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
 
+from aigm import registry
 from aigm.cli.playtest import playtest
 from aigm.cli.playtest_scenario import (
     Check,
@@ -309,7 +311,15 @@ def test_model_failure_leaves_partial_report(
     assert markdown.count("### Turn ") == finished_turns
 
 
-@pytest.mark.parametrize("scenario", sorted(PLAYTESTS.glob("*.toml")), ids=lambda path: path.name)
+PLAYABLE = [
+    path
+    for path in sorted(PLAYTESTS.glob("*.toml"))
+    if tomllib.loads(path.read_text(encoding="utf-8"))["ruleset"] in registry.available()
+]
+"""The committed scenarios whose game is here: CI also runs with a game deleted (D-399)."""
+
+
+@pytest.mark.parametrize("scenario", PLAYABLE, ids=lambda path: path.name)
 def test_committed_scenarios_run_offline(
     tmp_path: Path, scenario: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

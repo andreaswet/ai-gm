@@ -6,7 +6,7 @@
 
 **Decision:** Andreas asked on 2026-12-27 to split AI GM up so that Pirate Borg and Dragonbane share no code, "and just keep AIGM as the underlying platform. And then you load the game on top."
 - **One platform, two games.** The platform is everything in `src/aigm` outside `rulesets/`. A game's home is `src/aigm/rulesets/<id>/` until each game gets a package of its own (last step below). This is not two copies of the whole program.
-- **One way only.** A game may use the platform. The platform never imports or names a game, and games never import each other. `tests/test_games_apart.py` checks this.
+- **One way only.** A game may use the platform. The platform never imports or names a game, and games never import each other. `tests/test_layering.py` checks this.
 - **A game is more than its rules.** World systems, prompts and screens that only one game needs belong to that game, written for it, without a general version.
 - **Share late.** Something moves to the platform only when both games need the same thing and the move makes both simpler.
 - **Both games stay playable.** Neither is put to sleep by this decision.

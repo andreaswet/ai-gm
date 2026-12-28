@@ -15,6 +15,25 @@ jobs:
       - run: ruff format --check .
       - run: ruff check .
       - run: pytest -q
+  apart:
+    # The platform without a game, and each game without the other (D-399).
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: platform, without: "d20 d20_dr" }
+          - { name: d20, without: "d20_dr" }
+          - { name: d20_dr, without: "d20" }
+    name: apart (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: for game in ${{ matrix.without }}; do rm -r "src/aigm/rulesets/$game" "tests/$game"; done
+      - run: pip install -e ".[dev]"
+      - run: pytest -q
   browser:
     # The main play path in a real Chromium with the fake models, desktop and phone (#567).
     runs-on: ubuntu-latest
@@ -25,7 +44,7 @@ jobs:
           python-version: "3.12"
       - run: pip install -e ".[dev,browser]"
       - run: playwright install --with-deps chromium
-      - run: pytest -q tests/test_browser.py -rs
+      - run: pytest -q tests/d20/test_browser.py -rs
         env:
           AIGM_SCREENSHOTS: screenshots
       - uses: actions/upload-artifact@v4

@@ -2,17 +2,12 @@
 
 from __future__ import annotations
 
-import json
 import logging
 from pathlib import Path
 
 import pytest
 
-from aigm import registry
 from aigm.core import Entity, GameState, Scene
-from aigm.llm import Completion, FakeProvider, Usage
-from aigm.memory import MemoryStore
-from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.pipeline.free_secrets import (
     Secret,
     found,
@@ -22,9 +17,6 @@ from aigm.pipeline.free_secrets import (
 )
 from aigm.session.settings import SettingPackError, load_setting_pack
 
-SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
-RS = registry.load("d20", SAMPLE)
-USAGE = Usage(0, 0, 0.0)
 PACK = (
     Secret("deed", "The mill deed was forged by the sister of the miller."),
     Secret("gold", "Gold lies under the old ford stones."),
@@ -66,22 +58,6 @@ def test_the_extractor_field_names_each_offered_id_with_its_text() -> None:
     field = secrets_schema(PACK[:1])["secrets_found"]
     assert field["items"]["enum"] == ["deed"] and "forged" in field["description"]
     assert secrets_schema(()) == {}
-
-
-def test_a_turn_offers_a_fitting_secret_and_keeps_it_found() -> None:
-    report = {"deltas": [], "secrets_found": ["deed"]}
-    narrator = FakeProvider([Completion("Hob mutters about his sister.", USAGE)])
-    extractor = FakeProvider([Completion(json.dumps(report), USAGE)])
-    providers = Providers(
-        FakeProvider([Completion('{"kind":"freeform"}', USAGE)]), narrator, extractor
-    )
-    with MemoryStore(":memory:") as memory:
-        pipeline = TurnPipeline(RS, providers, memory, TurnPrompts.load(), "pc")
-        pipeline.secrets = PACK
-        after = pipeline.run("I ask Hob about the deed.", _state(), 1).state
-    assert "(deed) The mill deed" in narrator.calls[0].messages[-1]["content"]
-    assert "## Secrets" in extractor.calls[0].messages[-1]["content"]
-    assert found(after) == {"deed"}
 
 
 HEAD = (

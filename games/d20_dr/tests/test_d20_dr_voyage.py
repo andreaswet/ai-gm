@@ -203,6 +203,30 @@ def test_crew_repairs_reach_half_at_sea_and_whole_in_port(rs):
     assert _ship(yard_day)["hp"] == 40 and yard_day["clock"] == 7 * DAY
 
 
+def test_torn_sails_get_new_canvas_only_in_port(rs):
+    state = _state(rs, harm=["torn_until_port"])
+    done = _do(rs, state, "repair_ship", work="sails", by="crew")
+    after = _apply(state, done)
+    assert _ship(after)["harm"] == [] and after["clock"] == DAY
+    for delta in done.deltas:
+        assert rs.validate_delta(delta, state), delta
+    with pytest.raises(IntentError, match="sails are whole"):
+        _do(rs, after, "repair_ship", work="sails", by="crew")
+    state["entities"]["gull"]["inside"] = "sea"
+    with pytest.raises(IntentError, match="only in port"):
+        _do(rs, state, "repair_ship", work="sails", by="crew")
+
+
+def test_torn_sails_cost_a_hex_of_each_day_at_sea(rs):
+    def day(**ship):
+        state = _state(rs, **ship)
+        done = _do(rs, state, "sail", to="Port Rot", hexes=30, heading="south")
+        return _ship(_apply(state, done))["voyage"]["done"], " ".join(done.details["notes"])
+
+    (whole, quiet), (torn, told) = day(), day(harm=["torn_until_port"])
+    assert torn == whole - 1 and "Torn sails: speed -1" in told and "Torn" not in quiet
+
+
 def test_armor_and_careening_need_port_and_take_days(rs):
     state = _state(rs, armor=0, careened=0)
     done = _apply(state, _do(rs, state, "repair_ship", work="armor", by="shipwright"))

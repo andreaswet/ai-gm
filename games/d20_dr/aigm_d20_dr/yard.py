@@ -30,8 +30,9 @@ from aigm.ruleset import JSON, IntentError
 from aigm_d20_dr.rolls import roll_of
 from aigm_d20_dr.sea import Repair, Spirits, Upgrade
 from aigm_d20_dr.sheet import DAY, Changes
+from aigm_d20_dr.ships import CANVAS
 
-WORKS = ("hull", "armor", "careen")
+WORKS = ("hull", "sails", "armor", "careen")
 BY = ("crew", "shipwright")
 EVENTS = ("prize", "shore_leave")
 STAMPS = ("careened", "prize_at", "shared_at")
@@ -83,6 +84,14 @@ def spirits_now(spirits: Spirits | None, block: JSON, clock: int) -> int:
         return 0
     back = block.get("spirits", 0)
     return min(0, lost_spirits(spirits, block, clock) + (back if type(back) is int else 0))
+
+
+def under_canvas(block: JSON, speed: int) -> int:
+    """The speed the sails leave a ship (D-425): torn ones cost 1, destroyed ones all but 1."""
+    if "destroyed" in block["harm"]:
+        return min(1, speed)
+    torn = "sails" in block["harm"] or "torn_until_port" in block["harm"]
+    return speed - 1 if torn and speed > 1 else speed
 
 
 def fouled(repair: Repair | None, block: JSON, clock: int) -> int:
@@ -181,9 +190,9 @@ def stow(changes: Changes, ship: str, block: JSON, params: JSON) -> None:
 
 def mend(repair: Repair | None, changes: Changes, ship: str, block: JSON, params: JSON) -> None:
     """Repairs or careening; ``block`` is the ship's whole block. In port is checked here."""
-    if repair is None:
-        raise IntentError("this game has no ship repairs")
     work, by = params.get("work", "hull"), params.get("by", "crew")
+    if repair is None and work != "sails":
+        raise IntentError("this game has no ship repairs")
     if work not in WORKS or by not in BY:
         raise IntentError(f"work is one of {', '.join(WORKS)}; by is crew or shipwright")
     port = in_port(changes, ship)
@@ -192,7 +201,18 @@ def mend(repair: Repair | None, changes: Changes, ship: str, block: JSON, params
     if by == "crew" and block.get("broken"):
         raise IntentError("the crew has broken and takes no orders")
     name, top = changes.name(ship), block["max_hp"]
-    if work == "hull":
+    if work == "sails":
+        if not port:
+            raise IntentError("new canvas is found only in port")
+        if not set(CANVAS) & set(block["harm"]):
+            raise IntentError(f"{name}'s sails are whole")
+        _set(changes, ship, harm=[h for h in block["harm"] if h not in CANVAS])
+        changes.tick(DAY)
+        changes.notes.append(
+            f"In a day {name} gets new canvas and her sails are whole. "
+            "What it costs is the GM's call."
+        )
+    elif work == "hull":
         rate, cost = (
             (repair.crew, repair.crew_cost)
             if by == "crew"

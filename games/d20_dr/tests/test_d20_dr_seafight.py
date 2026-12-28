@@ -1096,6 +1096,8 @@ def test_a_critical_broadside_breaks_something(rs, rolled, harm):
     sail = _sail(rs, state, _alongside(rs, state), Script(20, 1, 1, 1, rolled, rolled))
     sail.fire("gull", "broadsides", "raven", "ann")
     assert sail.block("raven")["harm"] == [harm]
+    if harm == "sails":
+        return  # a second hit destroys them, see below
     sail.break_something("raven", None)  # the same again does nothing more
     assert sail.block("raven")["harm"] == [harm]
     assert "nothing more breaks" in sail.changes.notes[-1]
@@ -1149,6 +1151,66 @@ def test_torn_sails_slow_a_ship_but_never_stop_it(windy):
     assert _windy_sail(windy, slow, 3).speed_now("gull") == (1, 2)
     skiff = _state(windy, mine={**torn, "type": "skiff"})  # oars 2
     assert _windy_sail(windy, skiff, 0).speed_now("gull") == (2, 2)
+
+
+def test_torn_sails_that_are_hit_again_are_destroyed(rs):
+    for before in ("sails", "torn_until_port"):
+        state = _state(rs, theirs={"harm": [before, "fire"]})
+        sail = _sail(rs, state, _alongside(rs, state), Script(3, 1, 6))
+        sail.break_something("raven", None)
+        assert sail.block("raven")["harm"] == ["fire", "destroyed"]
+        assert "destroyed sails, at most 1 speed" in sail.changes.notes[-1]
+        for _ in range(2):  # a third hit, or another fire, does nothing more
+            sail.break_something("raven", None)
+            assert sail.block("raven")["harm"] == ["fire", "destroyed"]
+            assert "nothing more breaks" in sail.changes.notes[-1]
+
+
+def test_destroyed_sails_let_a_ship_crawl(windy):
+    def speed(facing, fight=None, **mine):
+        sail = _windy_sail(windy, _state(windy, mine=mine), facing)
+        sail.fight |= fight or {}
+        return sail.speed_now("gull")
+
+    gone = {"harm": ["destroyed"]}
+    with_wind, close, irons = (3, 1, 0)
+    assert speed(with_wind)[0] > 2 and speed(with_wind, **gone) == (1, 2)
+    assert speed(close, **gone) == (1, 2)
+    assert speed(irons, **gone) == (0, 1)  # what stops a ship still stops it
+    assert speed(with_wind, {"weather": {"effect": "becalmed"}}, **gone) == (0, 1)
+    assert speed(irons, type="skiff", **gone) == (2, 2)  # her oars
+    assert speed(with_wind, harm=["torn_until_port"]) == speed(with_wind, harm=["sails"])
+
+
+def test_destroyed_sails_count_without_the_wind_rules_too(rs):
+    state = _state(rs, mine={"harm": ["destroyed"]})
+    assert _sail(rs, state, _alongside(rs, state), Dice(1)).speed_now("gull") == (1, 2)
+
+
+def test_destroyed_sails_get_no_better_than_torn_at_sea(rs):
+    state = _state(rs, mine={"harm": ["destroyed", "leak"]})
+    sail = _sail(rs, state, _alongside(rs, state), Script(18))
+    seafight._repair(sail, "gull", "ann", "sails")
+    assert sail.block("gull")["harm"] == ["leak", "torn_until_port"]
+    seafight._repair(sail, "gull", "ann", "sails")  # no die: nothing more to do at sea
+    assert sail.block("gull")["harm"] == ["leak", "torn_until_port"]
+    assert "new canvas in port" in sail.changes.notes[-1]
+    held = _state(rs, mine={"harm": ["torn_until_port"]})
+    held["fight"] = _alongside(rs, held)
+    dice = Dice(1)
+    with pytest.raises(IntentError, match="new canvas in port"):
+        _turn(rs, held, dice, moves=[], orders=[{"order": "repair", "mend": "sails"}])
+    assert not dice.log
+
+
+def test_destroyed_sails_stay_torn_after_the_battle(rs):
+    for before in ("destroyed", "torn_until_port"):
+        state = _state(rs, mine={"harm": [before, "fire"]}, theirs={"harm": [before], "hp": 0})
+        sail = _sail(rs, state, _alongside(rs, state), Script(1))
+        assert not seafight.end_round(sail)
+        assert sail.block("gull")["harm"] == sail.block("raven")["harm"] == ["torn_until_port"]
+        said = sum("stay torn until the ship gets" in n for n in sail.changes.notes)
+        assert said == (2 if before == "destroyed" else 0)  # once for each ship, never again
 
 
 def test_fire_and_water_eat_at_the_hull_until_nothing_is_left(rs):
@@ -1247,11 +1309,22 @@ def test_everyone_sees_what_is_the_matter_with_a_ship(rs):
     assert "The Raven (torn sails, on fire) at" in chart.board_text(at_sea)
     told = seafight.snapshot(_sail(rs, state, state["fight"], Dice(1)))
     assert "HP (torn sails) (on fire)" in told
+    for harm, words in (("destroyed", "destroyed sails"), ("torn_until_port", "torn sails")):
+        state["entities"]["raven"]["ship"]["harm"] = [harm]
+        at_sea = GameState.from_json(state)
+        assert {p.id: p.states for p in chart.board(at_sea).data.pieces}["raven"] == (words,)
+        assert f"The Raven ({words}) at" in chart.board_text(at_sea)
 
 
 def test_the_harm_of_a_ship_is_checked(rs):
     state = _state(rs)
-    for value, ok in ((["fire"], True), (["fire", "fire"], False), (["mast"], False)):
+    for value, ok in (
+        (["fire"], True),
+        (["fire", "fire"], False),
+        (["mast"], False),
+        (["sails", "torn_until_port"], False),
+        (["fire", "destroyed"], True),
+    ):
         assert rs.validate_delta(StateDelta("set", "gull", "ship.harm", value), state) is ok
 
 
@@ -1286,13 +1359,13 @@ def test_a_wreck_no_longer_burns_even_when_the_fight_goes_on(rs):
 
 
 def test_a_turn_with_damage_is_replayable(rs):
-    state = _state(rs, mine={"harm": ["fire", "leak"]}, theirs={"harm": ["fire"]})
+    state = _state(rs, mine={"harm": ["destroyed", "leak"]}, theirs={"harm": ["sails"]})
     state["fight"] = _alongside(rs, state)
     state["fight"]["ships"]["gull"]["anchored"] = True
-    orders = [{"order": "repair", "mend": "leak"}, {"order": "broadsides"}]
+    orders = [{"order": "repair", "mend": "sails"}, {"order": "broadsides"}]
     broken = False
     for seed in range(60):
         runs = [_turn(rs, state, Dice(seed), moves=[], orders=orders) for _ in range(2)]
         assert runs[0] == runs[1]
-        broken |= "Critical damage" in str(runs[0])
-    assert broken  # some of these turns had a critical hit
+        broken |= "destroyed sails" in str(runs[0])
+    assert broken  # some of these turns destroyed torn sails

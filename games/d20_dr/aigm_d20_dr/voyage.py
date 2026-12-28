@@ -100,6 +100,10 @@ def sail_day(sea: Sea, changes: Changes, ship: str, block: JSON, params: JSON, d
         speed = max(1, speed + foul)
         notes.append(f"A foul hull: speed {foul:+d} until careened.")
     speed += yard.boon(block, "speed", changes.clock)
+    slow = yard.under_canvas(block, speed)
+    if slow < speed:
+        notes.append(f"Torn sails: speed {slow - speed:+d} until the ship gets new canvas in port.")
+        speed = slow
     if trip["heading"] in sea.slow_headings and sea.slow:
         speed = max(1, speed - sea.slow)
     trip["done"] = min(trip["hexes"], trip["done"] + speed)

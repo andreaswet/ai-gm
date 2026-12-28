@@ -1181,13 +1181,13 @@ def test_the_crew_mends_what_the_player_picks(rs):
     seafight._repair(sail, "gull", "ann", "fire")
     assert len(sail.block("gull")["harm"]) == 3  # a failed test mends nothing
     with pytest.raises(IntentError, match="past half"):
-        seafight._repair(sail, "gull", "ann", "hull")
+        _turn(rs, state, Dice(1), moves=[], orders=[{"order": "repair", "mend": "hull"}])
     whole = _state(rs, mine={"hp": 10, "harm": ["fire"]})
     sail = _sail(rs, whole, _alongside(rs, whole), Script(18, 6))
     seafight._repair(sail, "gull", "ann", "hull")
     assert sail.block("gull")["hp"] == 16 and sail.block("gull")["harm"] == ["fire"]
-    with pytest.raises(IntentError, match="no such damage"):
-        seafight._repair(sail, "gull", "ann", "leak")
+    with pytest.raises(IntentError, match="isn't taking on water"):
+        _turn(rs, whole, Dice(1), moves=[], orders=[{"order": "repair", "mend": "leak"}])
     with pytest.raises(IntentError, match="repair mends one of"):
         seafight.check_turn({"orders": [{"order": "repair", "mend": "mast"}]}, ["ann"])
 
@@ -1253,3 +1253,46 @@ def test_the_harm_of_a_ship_is_checked(rs):
     state = _state(rs)
     for value, ok in ((["fire"], True), (["fire", "fire"], False), (["mast"], False)):
         assert rs.validate_delta(StateDelta("set", "gull", "ship.harm", value), state) is ok
+
+
+def test_a_needless_repair_never_costs_the_other_orders(rs):
+    # Refused before a die is rolled, also when the enemy would act first.
+    state = _state(rs, mine={"harm": ["fire"], "misfired": ["small_arms"]})
+    state["fight"] = _alongside(rs, state)
+    state["fight"]["ships"]["gull"]["anchored"] = True
+    dice = Dice(3)
+    for wrong, why in (("hull", "past half"), ("sails", "no torn sails")):
+        orders = [{"order": "repair", "mend": wrong}, {"order": "broadsides"}]
+        with pytest.raises(IntentError, match=why):
+            _turn(rs, state, dice, moves=[], orders=orders)
+    assert not dice.log
+    # Two repairs of one fire: the second does nothing, and the guns still fire.
+    sail = _sail(rs, state, state["fight"], Script(18, 2))
+    twice = [{"order": "repair", "mend": "fire"}] * 2 + [{"order": "broadsides"}]
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(seafight, "extra_orders", lambda *_: 2)
+        seafight.party_turn(sail, "ann", {"moves": [], "orders": twice}, ["ann"])
+    notes = " ".join(sail.changes.notes)
+    assert "isn't on fire: nothing to mend there." in notes and not sail.dice.values
+    assert any(n.startswith("broadsides") for n in sail.changes.notes)
+
+
+def test_a_wreck_no_longer_burns_even_when_the_fight_goes_on(rs):
+    state = _state(rs, mine={"harm": ["fire", "leak", "sails"], "hp": 2})
+    sail = _sail(rs, state, _alongside(rs, state), Script(4))
+    assert seafight.end_round(sail)  # the enemy is still there
+    assert sail.block("gull")["hp"] == 0 and sail.block("gull")["harm"] == ["sails"]
+    assert "The fire deals 4 to The Gull (0 HP left)." in sail.changes.notes
+
+
+def test_a_turn_with_damage_is_replayable(rs):
+    state = _state(rs, mine={"harm": ["fire", "leak"]}, theirs={"harm": ["fire"]})
+    state["fight"] = _alongside(rs, state)
+    state["fight"]["ships"]["gull"]["anchored"] = True
+    orders = [{"order": "repair", "mend": "leak"}, {"order": "broadsides"}]
+    broken = False
+    for seed in range(60):
+        runs = [_turn(rs, state, Dice(seed), moves=[], orders=orders) for _ in range(2)]
+        assert runs[0] == runs[1]
+        broken |= "Critical damage" in str(runs[0])
+    assert broken  # some of these turns had a critical hit

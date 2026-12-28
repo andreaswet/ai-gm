@@ -195,4 +195,4 @@ def _in_fight(
         if sail.board().is_open(to) and to not in sail.taken(target):
             spot["at"] = hexes.hex_name(to)
             notes.append(f"A wave drives {changes.name(target)} a hex {hexes.FACINGS[side]}.")
-        sail.hurt(target, rolled, "The wave")
+        sail.hurt(target, rolled, "The wave", one=True)

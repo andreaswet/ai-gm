@@ -611,7 +611,8 @@ class D20DR:
                     "crew's orders (D-124). Ram is the turn's only order. Board ends the sea "
                     "fight and lashes the ships together: the crews fight on as people, and "
                     "only a cast_off turn, once no one is fighting, frees the ship. "
-                    "For repair, `mend` is what the player wants mended, if they said. "
+                    "For repair, `mend` is what the player wants mended, if they said: "
+                    "hull only when they mean the hull itself, not a leak. "
                     "For something_else, say `what`; for turn_wind (a specialist, or a character "
                     "whose ritual commands the weather, named in `by`), the `side` the wind "
                     "blows from and its `speed` (-1, 0 or 1); with the ritual also "
@@ -1390,7 +1391,8 @@ class D20DR:
         if fight_now and not fight_now.get("sea"):
             return Resolution(False, f"{who} is in a fight on deck, not at the helm")
         crew = [pc for pc in pcs if self._cannot_act(pc, changes) is None]
-        seafight.check_turn(params, crew, seafight.extra_orders(sea, mine))
+        _, picked = seafight.check_turn(params, crew, seafight.extra_orders(sea, mine))
+        seafight.check_mend(picked, mine, changes.name(here))
         started = not fight_now
         if not fight_now:
             target = params.get("target")

@@ -68,6 +68,12 @@ BURNS = {"fire": (4, "The fire"), "leak": (2, "The leak")}
 """What eats at the hull as each round ends, first to last: the die, and its name."""
 MENDS = ("fire", "leak", "guns", "sails", "hull")
 """What the repair order can mend, in the order it does when the player doesn't say."""
+UNHARMED = {
+    "sails": "has no torn sails",
+    "leak": "isn't taking on water",
+    "fire": "isn't on fire",
+    "guns": "has no misfired guns",
+}
 BECALMED, CALM, HEAVY = 0.06, 0.11, 0.3
 """The climate's wind, from 0 to 1, below which ships are becalmed or slowed, and from which
 they sail faster: 1.2, 2.2 and 6 metres a second as an airport ashore measures it."""
@@ -305,7 +311,12 @@ class Sail:
             self.changes.notes.append(f"{words}: nothing more breaks on {name}.")
             return
         self.set_block(sid, harm=[*block["harm"], harm])
-        self.changes.notes.append(f"{words}: {name} now has this damage: {ships.HARMS[harm]}.")
+        told = {
+            "sails": "has torn sails, 1 less speed until they are mended",
+            "leak": "is taking on water, the leak costs hull points each round until it is stopped",
+            "fire": "is on fire, the fire costs hull points each round until it is out",
+        }
+        self.changes.notes.append(f"{words}: {name} {told[harm]}.")
 
     def burn(self, sid: str) -> None:
         """Fire and flooding eat at the hull, past its protection, until nothing is left."""
@@ -313,7 +324,7 @@ class Sail:
             block = self.block(sid)
             if self.afloat(sid) and harm in block["harm"] and block["hp"] > 0:
                 (lost,) = self.dice.roll(1, sides, label=f"{self.changes.name(sid)} {harm}")
-                self.hurt(sid, lost, what)
+                self.hurt(sid, lost, what, one=True)
 
     def mend(self, sid: str, harm: str) -> None:
         self.set_block(sid, harm=[h for h in self.block(sid)["harm"] if h != harm])
@@ -346,15 +357,16 @@ class Sail:
                     1, sides, label=f"{self.changes.name(other)} hull", by=self.hands.get(other)
                 )
                 damage = max(0, damage - soak)
-            self.hurt(other, damage, f"{name}'s ram")
+            self.hurt(other, damage, f"{name}'s ram", one=True)
 
-    def hurt(self, sid: str, damage: int, source: str) -> None:
+    def hurt(self, sid: str, damage: int, source: str, one: bool = False) -> None:
+        """Take the damage off the hull; ``one`` says the source is a single thing."""
         if not self.afloat(sid):
             return  # what has sunk can't sink again
         notes, name = self.changes.notes, self.changes.name(sid)
         block = self.block(sid)
         if damage <= 0:
-            notes.append(f"{source} do no harm to {name}.")
+            notes.append(f"{source} {'does' if one else 'do'} no harm to {name}.")
             return
         if block["hp"] > 0:
             left = max(0, block["hp"] - damage)
@@ -365,8 +377,12 @@ class Sail:
                 if d20 == 20 or (d20 != 1 and d20 + self.skill(sid) >= self.sea.dr):
                     left = 1
                     notes.append(f"{name}'s dead timbers hold: it stays at 1 HP.")
-            self.set_block(sid, hp=left)
-            notes.append(f"{source} deal {damage} to {name} ({left} HP left).")
+            # A wreck burns and floods no further (D-425), also when it's mended later.
+            harm = [h for h in block["harm"] if left or h not in BURNS]
+            self.set_block(sid, hp=left, harm=harm)
+            notes.append(
+                f"{source} {'deals' if one else 'deal'} {damage} to {name} ({left} HP left)."
+            )
             if left == 0 and "monster" in self.traits(sid):
                 self.spot(sid)["sunk"] = True
                 self.set_block(sid, sunk=True)
@@ -773,6 +789,26 @@ def check_turn(params: JSON, pcs: list[str], extra: int = 0) -> tuple[list[str],
     return moves, orders
 
 
+def check_mend(orders: list[JSON], block: JSON, name: str) -> None:
+    """Refuse a repair the ship doesn't need, before any die is rolled. The enemy's turn can
+    only add damage, so a pick that is right now still is when the crew gets to it."""
+    for order in orders:
+        what = order.get("mend") if order["order"] == "repair" else None
+        why = _needless(block, what)
+        if why:
+            raise IntentError(f"{name} {why}")
+
+
+def _needless(block: JSON, what: str | None) -> str | None:
+    """Why the ship has no use for this repair, or None when it has."""
+    if what == "hull":
+        half = block["hp"] >= block["max_hp"] // 2
+        return "can't have its hull mended past half at sea" if half else None
+    if what is None or what in block["harm"] or (what == "guns" and block["misfired"]):
+        return None
+    return UNHARMED[what]
+
+
 def party_turn(sail: Sail, actor: str, params: JSON, pcs: list[str]) -> None:
     party = sail.fight["party_ship"]
     extra = extra_orders(sail.sea, sail.block(party))
@@ -1025,11 +1061,11 @@ def _repair(sail: Sail, party: str, by: str | None, what: str | None = None) -> 
     """Mend one thing (D-425): what the player picked, or else the most pressing."""
     block = sail.block(party)
     broken = [m for m in MENDS if m in block["harm"] or (m == "guns" and block["misfired"])]
-    asked, what = what, what or (broken[0] if broken else "hull")
-    if what == "hull" and asked and block["hp"] >= block["max_hp"] // 2:
-        raise IntentError("at sea the hull can't be mended past half")
-    if what != "hull" and what not in broken:
-        raise IntentError(f"{sail.changes.name(party)} has no such damage to mend: {what}")
+    why = _needless(block, what)
+    if why:  # another repair this turn has seen to it
+        sail.changes.notes.append(f"{sail.changes.name(party)} {why}: nothing to mend there.")
+        return
+    what = what or (broken[0] if broken else "hull")
     rows: list[str] = []
     ok = sail.test(party, "repair", by, rows) not in (None, 1)
     sail.changes.notes.extend(rows)

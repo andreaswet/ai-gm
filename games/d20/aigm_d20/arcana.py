@@ -177,7 +177,9 @@ def identify(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     chance, skill = max(chances)
     banes = rules._condition_banes(char, rules._target(char, skill, who)[0], skill)
     boons = treasure.item_boons(char, skill, found)  # a held find's boon (D-137)
-    roll = roll_under(chance, boons, banes, dice, f"{skill} roll to identify {key}")
+    roll = roll_under(
+        chance, boons, banes, dice, f"{skill} roll to identify {key}", by=action.actor
+    )
     details: JSON = {
         "skill": skill,
         "target": chance,
@@ -232,7 +234,9 @@ def _examine(rules: D20, action: Action, state: JSON, dice: Dice, key: str) -> R
     skill = str(row.get("skill"))
     attribute, chance = rules._target(char, skill, who)
     banes = rules._condition_banes(char, attribute, skill)
-    roll = roll_under(chance, [], banes, dice, f"{skill} roll to tell what the {key} holds")
+    roll = roll_under(
+        chance, [], banes, dice, f"{skill} roll to tell what the {key} holds", by=action.actor
+    )
     details: JSON = {"skill": skill, "target": chance, "roll": roll.kept, "natural": roll.natural}
     if roll.success:
         true, deltas = reveal(state, actor, key)
@@ -352,7 +356,7 @@ def _resurrect(
     _lose_will(rules, changes, caster)
     lost = spell.amount
     if spell.loss_dice:  # one roll, taken from each skill in the group (#458)
-        lost = sum(dice.roll(*spell.loss_dice, label=f"{who} skill levels lost"))
+        lost = sum(dice.roll(*spell.loss_dice, label=f"{who} skill levels lost", by=caster))
     group = spell.loss_skills
     skills = {
         k: max(min(v, spell.loss_floor), v - lost)

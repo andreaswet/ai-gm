@@ -224,14 +224,14 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         attribute, chance = rules._target(char, skill, name)
         banes = [*banes, *rules._condition_banes(char, attribute, skill)]
         boons = [*boons, *treasure.item_boons(char, skill, changes.found)]  # D-137
-        result = roll_under(chance, boons, banes, dice, f"{name} {skill} {what}")
+        result = roll_under(chance, boons, banes, dice, f"{name} {skill} {what}", by=actor)
         slip.extend([["Boon", b] for b in boons] + [["Bane", b] for b in banes])
         slip.append([name, f"{skill} {result.kept} against {chance} {what}"])
         kept.append(result.kept)
         return result
 
     def got(item: str, sides: tuple[int, int], label: str) -> int:
-        count = sum(dice.roll(*sides, label=label))
+        count = sum(dice.roll(*sides, label=label, by=actor))
         gained[item] = gained.get(item, 0) + count
         return count
 
@@ -297,7 +297,7 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
             lines.append(f"{name}'s cooking fails: the food is still raw")
         time = SHIFT
     else:
-        lines, success = _hunt(rules, rule, char, name, items, roll, got, dice)
+        lines, success = _hunt(rules, rule, char, name, items, roll, got, dice, actor)
         time = SHIFT
     for item, count in gained.items():
         key = _key(items, item) or item
@@ -309,7 +309,7 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     return Resolution(success, ". ".join(lines), changes.deltas, details)
 
 
-def _hunt(rules, rule, char, name, items, roll, got, dice):  # noqa: ANN001, ANN202
+def _hunt(rules, rule, char, name, items, roll, got, dice, by):  # noqa: ANN001, ANN202
     weapons = [char.get("weapon"), *(char.get("at_hand") or []), *items]
     bow = next(
         (
@@ -326,7 +326,7 @@ def _hunt(rules, rule, char, name, items, roll, got, dice):  # noqa: ANN001, ANN
     track = roll(rule.skill_for("hunt"), [], [], "to track game")
     if not track.success:
         return [f"{name} finds no game"], False
-    (n,) = dice.roll(1, len(rule.animals), label="game animal")
+    (n,) = dice.roll(1, len(rule.animals), label="game animal", by=by)
     animal = rule.animals[n - 1]
     if bow is not None:  # a weapon if there is one, else the trap
         skill, tool = rules.pack.weapons[bow].skill, bow

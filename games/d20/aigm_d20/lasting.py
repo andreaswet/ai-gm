@@ -108,13 +108,15 @@ def boons(char: JSON, skill: str) -> list[str]:
     return [e["spell"] for e in running(char) if e.get("boost") == "boon" and skill in e["boosts"]]
 
 
-def unarmed(char: JSON, dice: Dice, name: str) -> int:
+def unarmed(char: JSON, dice: Dice, name: str, by: str | None = None) -> int:
     """Extra damage on an unarmed hit from a running spell."""
     total = 0
     for e in running(char):
         if e.get("boost") == "unarmed":
             count, sides = e["dice"]
-            total += sum(dice.roll(count + e["power"] - 1, sides, label=f"{name} {e['spell']}"))
+            total += sum(
+                dice.roll(count + e["power"] - 1, sides, label=f"{name} {e['spell']}", by=by)
+            )
     return total
 
 
@@ -211,7 +213,7 @@ def _resisted(
 ) -> JSON | None:
     """The target rolls the WP attribute against a sleep or control spell."""
     char, name = changes[eid], changes.name(eid)
-    roll = _roll(rules, char, name, rules.pack.wp_attribute, power, spell.name, dice, pc)
+    roll = _roll(rules, char, name, rules.pack.wp_attribute, power, spell.name, dice, pc, by=eid)
     row["test"] = {"skill": rules.pack.wp_attribute, "roll": roll.kept, "target": roll.target}
     if roll.success:
         row["resisted"] = True
@@ -252,13 +254,14 @@ def _roll(
     dice: Dice,
     party: bool,
     extra: list[str] | None = None,
+    by: str | None = None,
 ) -> D20Roll:
     from aigm_d20 import roll_under
 
     attribute, chance = rules._target(char, skill, name, npc=not party)
     boon, bane = level_reasons(power, spell)
     banes = rules._condition_banes(char, attribute, skill) + bane
-    return roll_under(chance, [*boon, *(extra or [])], banes, dice, f"{name} {skill} roll")
+    return roll_under(chance, [*boon, *(extra or [])], banes, dice, f"{name} {skill} roll", by=by)
 
 
 def _dispel(changes: _Changes, eid: str, power: int, spell: Spell) -> JSON:
@@ -355,8 +358,7 @@ def expire(
             if e["effect"] == "hold" and e.get("escape") == "turn" and rounds <= ROUND:
                 roll = _roll(
                     rules, char, name, e["skill"], e["power"], e["spell"], dice,
-                    eid in party,
-                )  # fmt: skip
+                    eid in party, by=eid)  # fmt: skip
                 if roll.success:
                     lines.append(f"{name} breaks free of {e['spell']}")
                     continue
@@ -381,8 +383,7 @@ def break_free(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolutio
         extra.append(f"help from {changes.name(helper)}")
     roll = _roll(
         rules, char, name, hold["skill"], hold["power"], hold["spell"], dice,
-        action.actor in (state.get("party") or []), extra,
-    )  # fmt: skip
+        action.actor in (state.get("party") or []), extra, by=action.actor)  # fmt: skip
     harm: list[JSON] = []
     hurt = ""
     if roll.success:
@@ -490,7 +491,7 @@ def react(
         attribute, chance = rules._target(char, school, who, npc=not pc)
         banes = rules._condition_banes(char, attribute, school)
         boons = treasure.item_boons(char, school, changes.found)
-        roll = roll_under(chance, boons, banes, dice, f"{who} {school} roll")
+        roll = roll_under(chance, boons, banes, dice, f"{who} {school} roll", by=eid)
         slip.append(["Roll", f"{school} {roll.kept} against {chance}"])
         if not roll.success:
             return {"cut": 0, "slip": slip, "failed": name}
@@ -499,7 +500,7 @@ def react(
         return {"cut": power, "slip": slip, "spell": name}
     assert spell.dice is not None
     count, sides = spell.dice
-    cut = sum(dice.roll(count + power - 1, sides, label=f"{name} softens the blow"))
+    cut = sum(dice.roll(count + power - 1, sides, label=f"{name} softens the blow", by=eid))
     slip.append(["Spell", f"{name} takes {cut} off the damage"])
     return {"cut": cut, "slip": slip, "spell": name}
 

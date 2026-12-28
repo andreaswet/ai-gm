@@ -2206,6 +2206,8 @@ details[open] > summary.group-head::after { content: "–"; }
 .undo-turn { margin-block-start: var(--space-2); color: var(--muted); font-size: .85rem; }
 .undo-turn summary { cursor: pointer; }
 .undo-turn form { margin-block-start: var(--space-2); }
+.single-play > .undo-turn + .composer-tools { align-self: start; }
+.single-play > .undo-turn > summary { min-block-size: 2.75rem; align-content: center; }
 /* On a phone Undo moves into the settings menu (#451); elsewhere it stays under the text box. */
 .settings-undo { display: none; }
 @media (max-width: 43rem) {

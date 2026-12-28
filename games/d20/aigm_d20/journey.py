@@ -403,14 +403,34 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     if trip.get("lost"):
         km = 0
         roll = guided = _guide_roll(
-            rules, gchar, gname, rule, terrain, dice, slip, roll_under, mapped, changes.found
+            rules,
+            gchar,
+            gname,
+            rule,
+            terrain,
+            dice,
+            slip,
+            roll_under,
+            mapped,
+            changes.found,
+            by=guide,
         )
         shown = len(slip)
         trip = {**trip, "lost": not roll.success}
         lines.append(f"Still lost: {gname} {'finds' if roll.success else 'does not find'} the way")
     elif not terrain.path:
         roll = guided = _guide_roll(
-            rules, gchar, gname, rule, terrain, dice, slip, roll_under, mapped, changes.found
+            rules,
+            gchar,
+            gname,
+            rule,
+            terrain,
+            dice,
+            slip,
+            roll_under,
+            mapped,
+            changes.found,
+            by=guide,
         )
         shown = len(slip)
         if roll.natural == 1:
@@ -480,7 +500,19 @@ def _why(params: JSON) -> str:
     return reason
 
 
-def _guide_roll(rules, char, name, rule, terrain, dice, slip, roll_under, mapped=False, found=None):  # noqa: ANN001, ANN202, E501
+def _guide_roll(
+    rules,
+    char,
+    name,
+    rule,
+    terrain,
+    dice,
+    slip,
+    roll_under,
+    mapped=False,
+    found=None,
+    by: str | None = None,
+):  # noqa: ANN001, ANN202, E501
     """The pathfinder's roll. ``mapped``: the setting's map counts as the party's (D-129)."""
     boons, banes = [], []
     if rule.map and not mapped and not has(char, rule.map):
@@ -492,7 +524,7 @@ def _guide_roll(rules, char, name, rule, terrain, dice, slip, roll_under, mapped
         banes.append("hard terrain")
     attribute, chance = rules._target(char, rule.skill, name)
     banes += rules._condition_banes(char, attribute, rule.skill)
-    roll = roll_under(chance, boons, banes, dice, f"{name} {rule.skill} to find the way")
+    roll = roll_under(chance, boons, banes, dice, f"{name} {rule.skill} to find the way", by=by)
     slip += [["Boon", b] for b in boons] + [["Bane", b] for b in banes]
     slip.append([name, f"{rule.skill} {roll.kept} against {chance}"])
     return roll
@@ -528,6 +560,7 @@ def _mishap_effects(  # noqa: PLR0912, PLR0913
             roll_under,
             mapped,
             changes.found,
+            by=guide,
         )
         if not roll.success:
             trip = {**trip, "lost": True}
@@ -612,7 +645,9 @@ def _rolls(
         banes = rules._condition_banes(changes[eid], attribute, skill)
         boons = ["help"] if helped else []
         boons += treasure.item_boons(changes[eid], skill, changes.found)  # D-137
-        result = roll_under(chance, boons, banes, dice, f"{name} {skill} against the mishap")
+        result = roll_under(
+            chance, boons, banes, dice, f"{name} {skill} against the mishap", by=eid
+        )
         slip.append([name, f"{skill} {result.kept} against {chance}"])
         return result.success
 

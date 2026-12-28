@@ -314,7 +314,9 @@ def _cold(rules: D20, changes: _Changes, eid: str, end: int, dice: Dice) -> list
         if cold.fur and _carried(changes, eid, (cold.fur,)):
             boons.append(cold.fur)
         boons += treasure.item_boons(char, cold.skill, changes.found)  # D-137
-        roll = roll_under(chance, boons, banes, dice, f"{name} {cold.skill} against the cold")
+        roll = roll_under(
+            chance, boons, banes, dice, f"{name} {cold.skill} against the cold", by=eid
+        )
         if roll.success:
             changes.set(eid, "cold", nxt)
             continue

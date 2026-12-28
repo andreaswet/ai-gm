@@ -127,7 +127,7 @@ def see_through(rules: D20, action: Action, state: JSON, dice: Dice) -> Resoluti
     attribute, chance = rules._target(watcher, skill, name, npc=True)
     banes = rules._condition_banes(watcher, attribute, skill)
     boons = treasure.item_boons(watcher, skill, records(state))  # D-137
-    roll = roll_under(chance, boons, banes, dice, f"{name} {skill} to see through")
+    roll = roll_under(chance, boons, banes, dice, f"{name} {skill} to see through", by=onlooker)
     slip = [["Why", reason], *(["Bane", b] for b in banes)]
     slip.append([name, f"{skill} {roll.kept} against {chance}"])
     deltas = [StateDelta("set", target, DISGUISE, None)] if roll.success else []

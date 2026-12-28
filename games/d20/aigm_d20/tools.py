@@ -105,7 +105,7 @@ def mend(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     attribute, chance = rules._target(char, skill, name)
     banes = rules._condition_banes(char, attribute, skill)
     boons = treasure.item_boons(char, skill, records(state))
-    roll = roll_under(chance, boons, banes, dice, f"{name} {skill} to mend")
+    roll = roll_under(chance, boons, banes, dice, f"{name} {skill} to mend", by=action.actor)
     details = rules._elapse(state, changes, STRETCH, dice, action.actor)
     details.update(skill=skill, roll=roll.kept, chance=chance)
     if not roll.success:

@@ -159,14 +159,19 @@ def action_specs(rules: D20) -> list[JSON]:
 
 
 def _open(
-    dice: Dice, mine: tuple[int, list[str], list[str]], theirs: int, label: str, them: str
+    dice: Dice,
+    mine: tuple[int, list[str], list[str]],
+    theirs: int,
+    label: str,
+    them: str,
+    by: str | None = None,
 ) -> tuple[D20Roll, D20Roll]:
     """An open opposed roll, again while it ties: (the character's roll, the hazard's)."""
     from aigm_d20 import _ties, roll_under
 
     target, boons, banes = mine
     while True:
-        roll = roll_under(target, boons, banes, dice, label)
+        roll = roll_under(target, boons, banes, dice, label, by=by)
         other = roll_under(theirs, [], [], dice, them)
         if not _ties(roll, other):
             return roll, other
@@ -269,7 +274,7 @@ def apply_poison(
     kind, potency = pack.poisons[poison]
     chance, banes = _resist(rules, changes, eid, pc)
     mine, theirs = _open(
-        dice, (chance, [], banes), potency, f"{name} resists {poison}", f"{poison} potency"
+        dice, (chance, [], banes), potency, f"{name} resists {poison}", f"{poison} potency", by=eid
     )
     resisted = mine.success and (not theirs.success or mine.kept <= theirs.kept)
     row["roll"] = f"{mine.kept} against {chance}; poison {theirs.kept} against {potency}"
@@ -314,7 +319,12 @@ def expose(
     attribute, chance = rules._target(char, rules.pack.hp_attribute, name, npc=True)
     banes = rules._condition_banes(char, attribute)
     mine, theirs = _open(
-        dice, (chance, [], banes), virulence, f"{name} resists {disease}", f"{disease} virulence"
+        dice,
+        (chance, [], banes),
+        virulence,
+        f"{name} resists {disease}",
+        f"{disease} virulence",
+        by=eid,
     )
     row["roll"] = f"{mine.kept} against {chance}; disease {theirs.kept} against {virulence}"
     if mine.success and (not theirs.success or mine.kept <= theirs.kept):
@@ -420,13 +430,15 @@ def _daily_roll(rules: D20, changes: _Changes, eid: str, sick: JSON, dice: Dice)
         if herbs and any(k.lower() == herbs.lower() for k in _items(carer)):
             boons.append(herbs)
         label = f"{changes.name(who)} tends against {sick['disease']}"
+        by = who
     else:
         attribute, chance = rules._target(
             changes[eid], rules.pack.hp_attribute, changes.name(eid), npc=True
         )
         banes = rules._condition_banes(changes[eid], attribute)
         label = f"{changes.name(eid)} fights the {sick['disease']}"
-    mine, theirs = _open(dice, (chance, boons, banes), virulence, label, "disease virulence")
+        by = eid
+    mine, theirs = _open(dice, (chance, boons, banes), virulence, label, "disease virulence", by=by)
     return mine.success and (not theirs.success or mine.kept <= theirs.kept)
 
 
@@ -456,7 +468,7 @@ def upkeep(rules: D20, state: JSON, changes: _Changes, dice: Dice, harm: list[JS
             continue
         attribute, chance = rules._target(char, rules.pack.hp_attribute, name, npc=True)
         banes = rules._condition_banes(char, attribute)
-        roll = roll_under(chance, [], banes, dice, f"{name} fights the poison")
+        roll = roll_under(chance, [], banes, dice, f"{name} fights the poison", by=eid)
         if poisoned["kind"] == "paralysing":
             changes.set(eid, "poisoned", {**poisoned, "stuck": not roll.success})
             if not roll.success:
@@ -505,7 +517,7 @@ def spring_trap(rules: D20, trap: JSON, victim: str, state: JSON, dice: Dice) ->
     skill = str(trap.get("skill"))
     attribute, chance = rules._target(char, skill, name)
     banes = rules._condition_banes(char, attribute, skill)
-    roll = roll_under(chance, [], banes, dice, f"{name} {skill} roll to avoid {what}")
+    roll = roll_under(chance, [], banes, dice, f"{name} {skill} roll to avoid {what}", by=victim)
     details: JSON = {"skill": skill, "target": chance, "roll": roll.kept, "natural": roll.natural}
     rolled = f"{skill} {roll.kept} against {chance}"
     if roll.success:

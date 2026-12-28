@@ -40,7 +40,7 @@ from aigm.core import (
 )
 from aigm.core.board import Board, board_for_place, describe, generic_board
 from aigm.core.names import entity_title
-from aigm.dice import BACKGROUND, Dice
+from aigm.dice import BACKGROUND, Dice, Throws
 from aigm.llm import (
     Completion,
     FakeProvider,
@@ -613,7 +613,7 @@ class _Plan:
 class Waiting:
     """A turn paused after the player's roll, until the player picks a choice or goes on.
 
-    Nothing is saved while a turn waits (D-038).
+    What went into it is saved by the session, never this half-played turn (D-412).
     """
 
     player_input: str
@@ -639,8 +639,6 @@ class Waiting:
     lead: tuple[Action, Resolution, GameState | None] | None = None
     """While another character in a grouped message settles their own roll (issue #167): the
     lead's action, settled result and the state it saw. ``action`` is then that character's."""
-    heroes: Collection[str] | None = None
-    """The player characters the sender may act for; ``None`` for all (D-410)."""
     done: tuple[tuple[Action, Resolution], ...] = ()
     """The other characters whose rolls are settled already, in written order (issue #167)."""
 
@@ -683,6 +681,8 @@ class TurnPipeline:
     """The setting's foes waiting at each place, made for this party (D-180)."""
     heroes: Collection[str] | None = None
     """The player characters the sender may act for; ``None`` for all of them (D-410)."""
+    throws: Throws | None = None
+    """The throws made so far, when the players throw for their heroes (D-412)."""
     background: str | None = None
     """The setting's hidden campaign background (D-127)."""
     lore: Sequence[LoreEntry] = ()
@@ -766,7 +766,7 @@ class TurnPipeline:
                 raise IntentError(f"it is {entity_title(state.entities[due].attrs) or due}'s turn")
             actor = due
         turn = state.turn + 1
-        dice = Dice(seed)
+        dice = Dice(seed, throws=self.throws)
         calls: list[LLMCall] = []
         scene_text = _render_scene(state, self._board_text(state), opening=turn == 1)
         recent = self.memory.recent_events(RECENT_TURNS)[::-1]
@@ -1002,7 +1002,7 @@ class TurnPipeline:
         if intent_error is not None or resolution_failed or story_only:
             action = None
             if pre is None:
-                dice = Dice(seed)
+                dice = Dice(seed, throws=self.throws)
             else:
                 del dice.log[kept:]  # keep the foes' rolls, drop the failed action's
         if pre is not None:

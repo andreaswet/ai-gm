@@ -20,7 +20,9 @@ class Script(Dice):
         super().__init__(0)
         self.values = list(values)
 
-    def roll(self, count: int, sides: int, label: str = "") -> tuple[int, ...]:
+    def roll(
+        self, count: int, sides: int, label: str = "", by: str | None = None
+    ) -> tuple[int, ...]:
         if self.values:
             out = tuple(self.values.pop(0) for _ in range(count))
             assert all(1 <= v <= sides for v in out), (label, out, sides)

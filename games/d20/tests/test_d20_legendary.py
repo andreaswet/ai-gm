@@ -60,7 +60,9 @@ class Scripted(Dice):
         self._results = list(results)
         self.rng = random.Random(7)
 
-    def roll(self, count: int, sides: int, label: str = "") -> tuple[int, ...]:
+    def roll(
+        self, count: int, sides: int, label: str = "", by: str | None = None
+    ) -> tuple[int, ...]:
         rolled = tuple(
             self._results.pop(0) if self._results else self.rng.randint(1, sides)
             for _ in range(count)

@@ -19,7 +19,7 @@ The pack's ``[sea]`` table is read by :mod:`aigm_d20_dr.sea`.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import product
 from typing import TYPE_CHECKING
 
@@ -119,6 +119,8 @@ class Sail:
     changes: Changes
     fight: JSON
     dice: Dice
+    hands: Mapping[str, str] = field(default_factory=dict)
+    """By ship, the player character whose player throws its dice: only the party's ship."""
 
     @property
     def types(self) -> Mapping[str, ships.ShipType]:
@@ -213,7 +215,9 @@ class Sail:
             dr += int((self.fight.get("guarded") or {}).get(target, 0)) if target else 0
         label = f"{self.changes.name(sid)} {order.replace('_', ' ')}"
         for again in (False, True):
-            (d20,) = self.dice.roll(1, 20, label=label + (" reroll" if again else ""))
+            (d20,) = self.dice.roll(
+                1, 20, label=label + (" reroll" if again else ""), by=by or self.hands.get(sid)
+            )
             total = d20 + bonus
             ok = d20 == 20 or (d20 != 1 and total >= dr)
             rows.append(f"{order.replace('_', ' ')}: d20 {d20} + {bonus} = {total} vs DR {dr}")
@@ -243,7 +247,9 @@ class Sail:
         if d20 is None:
             notes.append(f"{name}'s {order.replace('_', ' ')} miss {aim}.")
             return
-        damage = sheet.roll(self.dice, roll_of(block[order], order), f"{name} {order}")
+        damage = sheet.roll(
+            self.dice, roll_of(block[order], order), f"{name} {order}", by=by or self.hands.get(sid)
+        )
         target_block = self.block(target)
         if d20 == 20:
             damage *= 2
@@ -251,7 +257,7 @@ class Sail:
             notes.append(f"A crit: double damage, and {aim}'s hull drops a tier.")
         sides = fight.ARMOR_DIE[target_block["armor"]]
         if sides:
-            (soak,) = self.dice.roll(1, sides, label=f"{aim} hull")
+            (soak,) = self.dice.roll(1, sides, label=f"{aim} hull", by=self.hands.get(target))
             damage = max(0, damage - soak)
         self.hurt(target, damage, f"{name}'s {order.replace('_', ' ')}")
 
@@ -269,10 +275,17 @@ class Sail:
                 self.changes.notes.append(f"{name} has no ram and deals no ram damage.")
                 continue
             moved = int(self.spot(one).get("moved", 0))
-            damage = sheet.roll(self.dice, roll_of(block["ram"], "ram"), f"{name} ram") + moved
+            damage = (
+                sheet.roll(
+                    self.dice, roll_of(block["ram"], "ram"), f"{name} ram", by=self.hands.get(one)
+                )
+                + moved
+            )
             sides = fight.ARMOR_DIE[self.block(other)["armor"]]
             if sides:
-                (soak,) = self.dice.roll(1, sides, label=f"{self.changes.name(other)} hull")
+                (soak,) = self.dice.roll(
+                    1, sides, label=f"{self.changes.name(other)} hull", by=self.hands.get(other)
+                )
                 damage = max(0, damage - soak)
             self.hurt(other, damage, f"{name}'s ram")
 
@@ -287,7 +300,9 @@ class Sail:
         if block["hp"] > 0:
             left = max(0, block["hp"] - damage)
             if left == 0 and "undead_fortitude" in self.traits(sid):
-                (d20,) = self.dice.roll(1, 20, label=f"{name} undead fortitude")
+                (d20,) = self.dice.roll(
+                    1, 20, label=f"{name} undead fortitude", by=self.hands.get(sid)
+                )
                 if d20 == 20 or (d20 != 1 and d20 + self.skill(sid) >= self.sea.dr):
                     left = 1
                     notes.append(f"{name}'s dead timbers hold: it stays at 1 HP.")
@@ -305,7 +320,9 @@ class Sail:
     def sinking(self, sid: str) -> None:
         if not self.sea.sinking:
             return
-        (rolled,) = self.dice.roll(1, 8, label=f"{self.changes.name(sid)} sinking")
+        (rolled,) = self.dice.roll(
+            1, 8, label=f"{self.changes.name(sid)} sinking", by=self.hands.get(sid)
+        )
         row = next((r for r in self.sea.sinking if rolled <= r.up_to), self.sea.sinking[-1])
         name, notes = self.changes.name(sid), self.changes.notes
         notes.append(f"{name} takes more damage as a derelict: {row.text or row.effect}")
@@ -333,7 +350,7 @@ class Sail:
                 notes.append(f"{self.changes.name(pc)} dies in the blast.")
 
     def _agility(self, pc: str, dr: int) -> bool:
-        (d20,) = self.dice.roll(1, 20, label=f"{self.changes.name(pc)} agility")
+        (d20,) = self.dice.roll(1, 20, label=f"{self.changes.name(pc)} agility", by=pc)
         total = d20 + sheet.ability(self.changes[pc], "agility", self.changes.clock)
         return d20 == 20 or (d20 != 1 and total >= dr)
 
@@ -567,7 +584,10 @@ def storm(sail: Sail) -> None:
 
 def initiative(sail: Sail, party: str) -> bool:
     """Whether the party's ship acts before every enemy ship this round."""
-    mine = sail.dice.roll(1, 6, label="initiative")[0] + sail.block(party)["agility"]
+    mine = (
+        sail.dice.roll(1, 6, label="initiative", by=sail.hands.get(party))[0]
+        + sail.block(party)["agility"]
+    )
     theirs = [
         sail.dice.roll(1, 6, label="initiative")[0] + sail.block(sid)["agility"]
         for sid in sail.fight["foes"]
@@ -686,7 +706,11 @@ def _steady(sail: Sail, party: str) -> bool:
     """A morale test against a terrifying foe: 2d6 + crew skill, under 4 fails."""
     bonus = sum(s.morale for s in sail.sea.aboard(sail.block(party)))
     bonus += yard.boon(sail.block(party), "morale", sail.changes.clock)
-    total = sum(sail.dice.roll(2, 6, label="morale")) + sail.skill(party) + bonus
+    total = (
+        sum(sail.dice.roll(2, 6, label="morale", by=sail.hands.get(party)))
+        + sail.skill(party)
+        + bonus
+    )
     if total < sail.sea.morale:
         sail.changes.notes.append(f"Morale {total}: the crew is frozen with terror.")
         return False
@@ -809,7 +833,7 @@ def _repair(sail: Sail, party: str, by: str | None) -> None:
         sail.changes.notes.append("The misfired guns are fixed.")
         return
     cap = block["max_hp"] // 2
-    healed = sail.dice.roll(1, 6, label="repair")[0]
+    healed = sail.dice.roll(1, 6, label="repair", by=by or sail.hands.get(party))[0]
     hp_now = max(block["hp"], min(cap, block["hp"] + healed))
     sail.set_block(party, hp=hp_now)
     sail.changes.notes.append(f"Repairs bring the hull to {hp_now} HP (at most {cap} at sea).")

@@ -69,6 +69,7 @@ def sing(
     params: JSON,
     dice: Dice,
     sail: seafight.Sail | None,
+    by: str | None = None,
 ) -> bool:
     """The crew sings a shanty it knows; whether the song works."""
     song = find(sea, params.get("shanty"))
@@ -85,7 +86,7 @@ def sing(
         raise IntentError("the crew has sung all the songs it can today")
     target, side = _check(song, sail, params)
     skill = voyage.skill_now(sea, block, clock)[0]
-    (d20,) = dice.roll(1, 20, label=f"shanty {song.name}")
+    (d20,) = dice.roll(1, 20, label=f"shanty {song.name}", by=by)
     ok = d20 == 20 or (d20 != 1 and d20 + skill >= sea.dr)
     notes.append(f"{song.name}: d20 {d20} + {skill} = {d20 + skill} vs DR {sea.dr}")
     if not ok:
@@ -95,7 +96,7 @@ def sing(
         return False
     songs["sung"] = int(songs.get("sung", 0)) + 1
     _keep_songs(changes, ship, songs)
-    _effect(song, block, changes, ship, dice, sail, target, side)
+    _effect(song, block, changes, ship, dice, sail, target, side, by=by)
     if song.text:
         notes.append(song.text)
     if d20 in (1, 20):
@@ -138,9 +139,10 @@ def _effect(
     sail: seafight.Sail | None,
     target: str | None,
     side: int,
+    by: str | None = None,
 ) -> None:
     notes, clock, name = changes.notes, changes.clock, changes.name(ship)
-    rolled = sheet.roll(dice, song.roll, song.name) if song.roll is not None else 0
+    rolled = sheet.roll(dice, song.roll, song.name, by=by) if song.roll is not None else 0
     held = dict(changes[ship].get("ship") or {})
     if song.effect == "luck":
         changes.set(ship, "ship", {**held, "luck": int(held.get("luck", 0)) + rolled})

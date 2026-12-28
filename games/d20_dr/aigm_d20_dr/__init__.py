@@ -1056,7 +1056,7 @@ class D20DR:
 
     def _crew_morale(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         here, block = self._own_ship(action, state, changes)
-        ok = voyage.morale(self.pack.sea, changes, here, block, dice)
+        ok = voyage.morale(self.pack.sea, changes, here, block, dice, by=action.actor)
         summary = f"{changes.name(here)}'s crew {'holds' if ok else 'breaks'}"
         return Resolution(ok, summary, deltas=changes.deltas, details={"notes": changes.notes})
 
@@ -1298,11 +1298,13 @@ class D20DR:
         fight_now = state.get("fight")
         sail = None
         if isinstance(fight_now, dict) and fight_now.get("sea"):
-            sail = seafight.Sail(self.pack, sea, changes, copy.deepcopy(fight_now), dice)
+            sail = seafight.Sail(
+                self.pack, sea, changes, copy.deepcopy(fight_now), dice, {here: action.actor}
+            )
         elif fight_now:
             return Resolution(False, "no one sings shanties in a fight on deck")
         pcs = [pc for pc in panel.party_here(state, action.actor) if pc in changes]
-        ok = shanty.sing(sea, changes, here, block, pcs, action.params, dice, sail)
+        ok = shanty.sing(sea, changes, here, block, pcs, action.params, dice, sail, by=action.actor)
         if sail is not None:
             ended = seafight.over(sail)  # a song can end it; no round passes
             changes.deltas.append(StateDelta("set", "@fight", "", None if ended else sail.fight))
@@ -1401,7 +1403,9 @@ class D20DR:
                 sea, here, [enemy], pcs, env if isinstance(env, str) else None, dice
             )
             changes.notes.append(f"A sea fight with {changes.name(enemy)} begins.")
-        sail = seafight.Sail(self.pack, sea, changes, copy.deepcopy(fight_now), dice)
+        sail = seafight.Sail(
+            self.pack, sea, changes, copy.deepcopy(fight_now), dice, {here: action.actor}
+        )
         sail.fight["aboard"] = {here: pcs}
         if started and any("terrifying" in sail.traits(f) for f in sail.fight["foes"]):
             sail.fight["terrified"] = True  # until the crew passes a morale test
@@ -1492,7 +1496,9 @@ class D20DR:
                 if features.no_rest_heal(self.pack.features, changes[pc]):
                     lines.append(f"{changes.name(pc)} can't heal by resting")
                     continue
-                gained = sheet.heal(changes, pc, sheet.roll(dice, rest.short_heal, "short rest"))
+                gained = sheet.heal(
+                    changes, pc, sheet.roll(dice, rest.short_heal, "short rest", by=pc)
+                )
                 lines.append(f"{changes.name(pc)} heals {gained}")
         else:
             changes.tick(rest.long_hours * sheet.HOUR)
@@ -1537,12 +1543,14 @@ class D20DR:
         elif features.no_rest_heal(self.pack.features, char):
             line = f"{name} eats but can't heal by resting"
         else:
-            gained = sheet.heal(changes, pc, sheet.roll(dice, rest.long_heal, f"{name} rest"))
+            gained = sheet.heal(
+                changes, pc, sheet.roll(dice, rest.long_heal, f"{name} rest", by=pc)
+            )
             line = f"{name} eats and heals {gained}"
         if changes[pc].get("luck") == 0 and not sheet.is_dead(changes[pc]):
             die = changes[pc].get("luck_die")
             if type(die) is int and die > 0:
-                (luck,) = dice.roll(1, die, label=f"{name} luck")
+                (luck,) = dice.roll(1, die, label=f"{name} luck", by=pc)
                 changes.set(pc, "luck", luck)
                 line += f", and regains {luck} luck"
         return line
@@ -1581,7 +1589,9 @@ class D20DR:
         if features.no_rest_heal(self.pack.features, changes[target]):
             healed = f"{whom} can't heal this way"  # stopping bleeding and cures still work
         else:
-            gained = sheet.heal(changes, target, sheet.roll(dice, treatment.heal, "treatment"))
+            gained = sheet.heal(
+                changes, target, sheet.roll(dice, treatment.heal, "treatment", by=action.actor)
+            )
             healed = f"heals {gained}"
         return Resolution(
             True,
@@ -1649,7 +1659,7 @@ class D20DR:
             self._first_fight(changes, foe, dice)
         started = not fight_now and bool(foes)
         if started:
-            (side,) = dice.roll(1, 6, label="initiative")
+            (side,) = dice.roll(1, 6, label="initiative", by=action.actor)
             fight_now = {"first": "foes" if side <= 3 else "pcs", "round": 1, "foes": []}
             changes.deltas.append(StateDelta("set", "@fight", "", fight_now))
             for foe in foes:  # morale and fleeing last one fight, so a new fight starts afresh

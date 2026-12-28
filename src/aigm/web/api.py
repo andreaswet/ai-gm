@@ -19,13 +19,13 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel
 from starlette.responses import JSONResponse, StreamingResponse
 
-from aigm.session import CampaignSession, portrait_ids
+from aigm.session import CampaignSession, RollView, portrait_ids
 
 from .auth import Auth
 from .live import Live
 from .players import Player, Players
-from .screen_data import JSON, campaign_state, turn_data, turn_notice
-from .turns import lead_orders, press_button, settle_roll, undo_turn, write_turn
+from .screen_data import JSON, campaign_state, roll_data, turn_data, turn_notice
+from .turns import lead_orders, press_button, settle_roll, throw_dice, undo_turn, write_turn
 
 PREFIX = "/api"
 MAX_NAME = 40
@@ -79,16 +79,26 @@ class Order(BaseModel):
 
 
 class Words(BaseModel):
-    """A turn in the player's words: ``text`` for ``hero``, or one order per hero."""
+    """A turn in the player's words: ``text`` for ``hero``, or one order per hero. With
+    ``throws`` the turn stops for each throw of a player's hero (D-412)."""
 
     text: str = ""
     hero: str = ""
     orders: list[Order] = []
+    throws: bool = False
 
 
 class Press(BaseModel):
     button: str
     option: str = ""
+    hero: str = ""
+    throws: bool = False
+
+
+class Throw(BaseModel):
+    """``number`` is the waiting throw's own, so a second press throws nothing."""
+
+    number: int
     hero: str = ""
 
 
@@ -104,6 +114,7 @@ class Settle(BaseModel):
 
 class Undo(BaseModel):
     turn: int
+    waiting: bool = False
     hero: str = ""
 
 
@@ -343,7 +354,8 @@ def api_router(
                 if mine is not None and not {o.hero for o in body.orders} <= set(mine):
                     raise HTTPException(403, NOT_YOURS)
                 text, hero = lead_orders(session, [(o.hero, o.text) for o in body.orders])
-            return write_turn(session, text, acts_as(request, name, session, hero), mine)
+            hero = acts_as(request, name, session, hero)
+            return write_turn(session, text, hero, mine, body.throws)
 
         return play(request, name, body.hero, run)
 
@@ -359,13 +371,29 @@ def api_router(
                 body.option,
                 acts_as(request, name, session, body.hero),
                 request.state.reader.controls(name),
+                body.throws,
             ),
         )
+
+    @router.post("/v1/campaigns/{name}/throw")
+    def throw(request: Request, name: str, body: Throw) -> JSON:
+        """Any player at the table may throw, so the game goes on when someone has left: the
+        numbers are the same whoever does it."""
+        thrown: list[RollView] = []
+
+        def run(session: CampaignSession) -> object:
+            result, roll = throw_dice(session, body.number)
+            thrown.append(roll)
+            return result
+
+        return {**play(request, name, body.hero, run), "thrown": roll_data(thrown[0])}
 
     @router.post("/v1/campaigns/{name}/choose")
     def choose(request: Request, name: str, body: Settle) -> JSON:
         def run(session: CampaignSession) -> object:
             mine, waiting = request.state.reader.controls(name), session.waiting()
+            if waiting is not None and waiting.throw is not None:
+                raise HTTPException(409, "The dice must be thrown first.")
             if mine is not None and waiting is not None:
                 picked = [c for c in waiting.choices if c.id == body.choice]
                 if not body.choice:  # going on does what the default choice does, if any
@@ -383,7 +411,7 @@ def api_router(
     def undo(request: Request, name: str, body: Undo) -> JSON:
         owner_only(request)  # it takes back what others did too
         with open_campaign(path_of(request, name)) as session:
-            undo_turn(session, body.turn)
+            undo_turn(session, body.turn, body.waiting)
             return state(request, name, session, body.hero)
 
     return router

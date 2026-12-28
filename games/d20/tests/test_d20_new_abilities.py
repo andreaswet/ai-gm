@@ -132,7 +132,9 @@ class Scripted(Dice):
         super().__init__(0)
         self._results = list(results)
 
-    def roll(self, count: int, sides: int, label: str = "") -> tuple[int, ...]:
+    def roll(
+        self, count: int, sides: int, label: str = "", by: str | None = None
+    ) -> tuple[int, ...]:
         if not self._results:
             return super().roll(count, sides, label)
         rolled = tuple(self._results.pop(0) for _ in range(count))

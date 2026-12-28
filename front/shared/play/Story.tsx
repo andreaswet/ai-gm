@@ -196,6 +196,7 @@ export function Story({ game, state }: { game: Game; state: Playing }) {
   const goTo = (turn: number) => {
     log.current?.querySelector(`#turn-${turn}`)?.scrollIntoView({ block: "start" });
     placed.current = log.current?.scrollTop ?? 0;
+    scrolled();
     setBehind(false);
   };
   // What the player can do grows and shrinks below, which must not hide the newest turn.
@@ -244,11 +245,10 @@ export function Story({ game, state }: { game: Game; state: Playing }) {
   }
 
   function scrolled() {
-    const view = log.current!;
-    const last = view.querySelector(`#turn-${newest}`);
-    // At the end: the newest turn has come into view.
-    atEnd.current =
-      !last || last.getBoundingClientRect().top < view.getBoundingClientRect().bottom - 40;
+    const view = log.current;
+    if (!view) return;
+    // At the end: the last line of the newest turn is in view, so there is nothing left to read.
+    atEnd.current = view.scrollHeight - view.scrollTop - view.clientHeight < 40;
     if (atEnd.current) setBehind(false);
   }
 

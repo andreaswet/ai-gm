@@ -327,6 +327,62 @@ def test_a_lost_answer_is_looked_for_in_the_story(
     else:
         shown(page.get_by_text("Look in the story to see if your turn got through."))
     sync_api.expect(page.get_by_role("button", name="Send again")).to_have_count(0)
+    page.unroute_all(behavior="wait")  # a state on its way must not outlive the server
+
+
+@pytest.mark.parametrize("actor", ["Bo", None])
+def test_another_heros_same_words_are_not_this_turn(
+    page: sync_api.Page, server: Server, actor: str | None
+) -> None:
+    words = _in_the_campaign(page, server)
+
+    def theirs(route: sync_api.Route) -> None:
+        answer = route.fetch()
+        state = answer.json()
+        state["heroes"].append(state["heroes"][0] | {"id": "friend", "name": "Bo"})
+        state["yours"] = [state["heroes"][0]["id"]]
+        state["turns"].append(state["turns"][-1] | {"turn": 2, "actor": actor, "words": "I look."})
+        state["turn"] = 2
+        route.fulfill(response=answer, json=state)
+
+    page.route("**/turn", lambda route: route.abort())
+    page.route(re.compile(r"/campaigns/red-reef(\?.*)?$"), theirs)
+    words.fill("I look.")
+    page.keyboard.press("Enter")
+    if actor:
+        shown(page.get_by_role("button", name="Send again"))
+    else:  # it can't tell whose turn it was
+        shown(page.get_by_text("Look in the story to see if your turn got through."))
+    sync_api.expect(words).to_have_value("I look.")
+    page.unroute_all(behavior="wait")
+
+
+def test_another_players_turn_does_not_move_a_long_text(
+    page: sync_api.Page, server: Server
+) -> None:
+    long = {"runs": [{"text": "The sea is wide. " * 40, "bold": False, "italic": False}]}
+    more = False
+
+    def tell(route: sync_api.Route) -> None:
+        answer = route.fetch()
+        state = answer.json()
+        last = state["turns"][-1]
+        last["narration"] = [{"speaker": None, "manner": None} | long] * 6
+        if more:
+            state["turns"].append(last | {"turn": 2, "actor": "Bo"})
+            state["turn"] = 2
+        route.fulfill(response=answer, json=state)
+
+    page.route(re.compile(r"/campaigns/red-reef(\?.*)?$"), tell)
+    _in_the_campaign(page, server)
+    log = page.get_by_role("region", name="The story")
+    log.evaluate("(e) => { e.scrollTop = 150 }")
+    page.wait_for_timeout(100)
+    more = True
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    shown(page.get_by_role("button", name="New turn below"))
+    assert abs(log.evaluate("(e) => e.scrollTop") - 150) < 3
+    page.unroute_all(behavior="wait")
 
 
 def test_what_is_written_during_a_turn_stays(page: sync_api.Page, server: Server) -> None:
@@ -411,3 +467,4 @@ def test_a_choice_can_point_at_another_players_hero(page: sync_api.Page, server:
     page.get_by_role("button", name="Pass it on").click()
     page.wait_for_timeout(300)
     assert sent[0]["option"] == "friend"
+    page.unroute_all(behavior="wait")

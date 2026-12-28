@@ -74,8 +74,15 @@ export function useGame(name: string, onGone: (status: number) => void, onConnec
     if (request.what === "throw" || request.what === "choose") {
       return end(mark(next) !== from, failed, request);
     }
+    // Another player can have written the same words, and a turn doesn't always name its hero.
+    const others = next.heroes.filter((h) => !next.yours.includes(h.id)).map((h) => h.name);
+    const ours = next.heroes.filter((h) => next.yours.includes(h.id)).map((h) => h.name);
+    // A button's label may have more after it.
+    const same = (t: api.Turn) =>
+      t.turn > turn &&
+      (request.typed ? t.words.trim() === request.words : t.words.startsWith(request.words));
     const mine = (turns: api.Turn[]) =>
-      turns.some((t) => t.turn > turn && t.words.startsWith(request.words));
+      turns.some((t) => same(t) && (!others.length || ours.includes(t.actor ?? "")));
     const whole = (turns: api.Turn[]) =>
       next.turn <= turn || turns.some((t) => t.turn <= turn + 1);
     let turns = [...next.turns, ...(next.waiting ? [next.waiting.turn] : [])];
@@ -84,7 +91,8 @@ export function useGame(name: string, onGone: (status: number) => void, onConnec
       if (unsure.current !== asked) return;
       turns = older?.turns ?? [];
     }
-    if (mine(turns) || whole(turns)) end(mine(turns), failed, request);
+    const perhaps = turns.some((t) => same(t) && !others.includes(t.actor ?? ""));
+    if (mine(turns) || (whole(turns) && !perhaps)) end(mine(turns), failed, request);
     else end(false, "Look in the story to see if your turn got through. If it isn't there, send it again.", null);
   }, []);
 

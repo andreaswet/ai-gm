@@ -68,7 +68,10 @@ def test_the_play_page_draws_a_sea_fight_on_hexes(client: TestClient, tmp_path: 
     assert "The Gull at B4, facing north-east" in page.text
     assert "The Raven at F4, facing south-west" in page.text
     assert "Wind from the south (fog)." in page.text
-    board = state_of(client, "sea")["board"]
+    seen = state_of(client, "sea")
+    here = seen["weather"]["here"]  # the fight's own weather (D-413)
+    assert (here["kind"], here["wind_from"]) == ("mist", 180)
+    board = seen["board"]
     assert (board["title"], board["grid"], board["width"], board["height"]) == (
         "Sea fight",
         "hex",

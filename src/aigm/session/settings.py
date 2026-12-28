@@ -6,6 +6,7 @@ import re
 import tomllib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import date
 from pathlib import Path
 from threading import Lock
 
@@ -13,6 +14,7 @@ from aigm import registry
 from aigm.core.board import Board, BoardError, parse_board
 from aigm.core.delta import DeltaError, validate_place
 from aigm.core.state import PLACE_SCALES, Entity, GameState
+from aigm.core.weather import Climate, load_climates
 from aigm.pipeline.free_secrets import Secret
 from aigm.pipeline.intent import START_FOE
 from aigm.pipeline.items import NAME_LIMIT
@@ -209,6 +211,12 @@ class SettingPack:
     """The setting's own words for an adventure's kind, by list (D-195)."""
     secrets: tuple[Secret, ...] = ()
     """Free secrets, not tied to a place; code keeps which are found (D-195)."""
+    climates: dict[str, Climate] = field(default_factory=dict)
+    """The climates of the pack's ``climates.toml``, by climate ID (D-413)."""
+    place_climates: dict[str, str] = field(default_factory=dict)
+    """The climate of a place and of those inside it, by place ID (D-413)."""
+    first_day: int = 0
+    """The day of the year on which play begins, counted from 0 (D-413)."""
     warnings: tuple[str, ...] = ()
     """Load-time warnings: too few ways into a site, a start with no opening (D-195)."""
 
@@ -433,6 +441,8 @@ def load_setting_pack(folder: Path) -> SettingPack:
     threats: dict[str, Threat] = {}
     place_foes: dict[str, tuple[StartFoe, ...]] = {}
     waypoints: dict[str, Waypoint] = {}
+    climates = load_climates(folder, errors)
+    place_climates: dict[str, str] = {}
     rows = data.get("places")
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         errors.append("places must be a list of place tables")
@@ -470,6 +480,11 @@ def load_setting_pack(folder: Path) -> SettingPack:
             if place is not None and "path" in row:  # a mission waypoint (D-184)
                 if (point := _waypoint(row["path"], place.id, errors)) is not None:
                     waypoints[place.id] = point
+            if place is not None and "climate" in row:  # its weather (D-413)
+                if not isinstance(row["climate"], str) or row["climate"] not in climates:
+                    errors.append(f"{place.id}: climate must name one in climates.toml")
+                else:
+                    place_climates[place.id] = row["climate"]
             if place is not None and "notes" in row:
                 note = _limited(row, "notes", f"{place.id} notes", PLACE_NOTES_LIMIT, errors)
                 if note is not None:
@@ -538,6 +553,12 @@ def load_setting_pack(folder: Path) -> SettingPack:
     for chosen in starts:
         if unknown := [rid for rid in chosen.rumors if rid not in rumor_ids]:
             errors.append(f"{chosen.id}: rumors names no rumor {', '.join(unknown)}")
+    first_day = 0
+    if "first_day" in data:
+        try:
+            first_day = date.fromisoformat(f"2001-{data['first_day']}").timetuple().tm_yday - 1
+        except ValueError:
+            errors.append('first_day must be a month and a day, such as "06-01"')
     lore = load_lore(folder, errors)
     if errors:
         raise SettingPackError(f"Setting {folder.name!r}", tuple(errors))
@@ -575,6 +596,9 @@ def load_setting_pack(folder: Path) -> SettingPack:
         asks=asks,
         adventure_kinds=adventure_kinds,
         secrets=secrets,
+        climates=climates,
+        place_climates=place_climates,
+        first_day=first_day,
         warnings=_warnings(starts, rumors, plan, waypoints),
     )
 

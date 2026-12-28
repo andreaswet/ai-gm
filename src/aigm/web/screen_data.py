@@ -80,7 +80,9 @@ def campaign_state(
         "time": {
             "text": scene.clock,
             "part": scene.clock_part and {"now": scene.clock_part[0], "of": scene.clock_part[1]},
+            "hour": scene.hour,
         },
+        "weather": _weather(session),
         "place": scene.location and {**_place(scene.location), "danger": scene.threat},
         "inside": [_place(place) for place in scene.place_chain[1:]],
         "present": [_being(e, met.get(e.id), face) for e in scene.present if e.id not in heroes],
@@ -118,6 +120,21 @@ def campaign_state(
         ],
         "asks_for_detail": summary.open_question,
         "has_map": session.map_view() is not None,
+    }
+
+
+def _weather(session: CampaignSession) -> JSON:
+    """The weather where the party is, and in every region that has its own and a place on
+    the setting's map, in percent of the map from its top left corner (D-413)."""
+    here, everywhere = session.weather()
+    places = session.setting.places if session.setting else ()
+    return {
+        "here": here and asdict(here),
+        "regions": [
+            {"id": place.id, "at": [at["x"], at["y"]], **asdict(everywhere[place.id])}
+            for place in places
+            if place.id in everywhere and (at := place.attrs.get("position"))
+        ],
     }
 
 

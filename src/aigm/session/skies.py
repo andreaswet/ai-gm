@@ -1,0 +1,35 @@
+"""Which weather is where in a campaign (D-413)."""
+
+from __future__ import annotations
+
+from aigm.core import GameState
+from aigm.core.clock import clock_days
+from aigm.core.weather import Weather, weather_at
+from aigm.pipeline.own import own_systems
+from aigm.ruleset import Ruleset
+from aigm.session.settings import SettingPack
+
+
+def weather_in(
+    setting: SettingPack | None, ruleset: Ruleset, seed: int, state: GameState
+) -> dict[str, Weather]:
+    """The weather now of every place with a climate of its own, by place ID."""
+    day = clock_days(state.clock, ruleset.clock_units())
+    if setting is None or day is None:
+        return {}
+    return {
+        place: weather_at(setting.climates[climate], place, seed, day, setting.first_day)
+        for place, climate in setting.place_climates.items()
+    }
+
+
+def weather_here(
+    setting: SettingPack | None, ruleset: Ruleset, seed: int, state: GameState
+) -> Weather | None:
+    """The weather where the party is: what the game's rules have set, else that of the
+    nearest place around the party with a climate; ``None`` without one."""
+    if (ruled := own_systems(ruleset).weather(state)) is not None:
+        return ruled
+    known = weather_in(setting, ruleset, seed, state)
+    around = state.place_chain(state.scene.location)
+    return next((known[place.id] for place in around if place.id in known), None)

@@ -116,8 +116,8 @@ def _archive_files(
     archive: zipfile.ZipFile, manifest: str
 ) -> tuple[str, dict[str, zipfile.ZipInfo]]:
     """The pack's ID and its files by path inside the pack folder. A setting pack holds
-    ``setting.toml`` and pictures; a rules pack holds ``rules.toml`` and pictures in a
-    ``pictures`` folder (D-121)."""
+    ``setting.toml``, pictures and perhaps ``climates.toml``; a rules pack holds
+    ``rules.toml`` and pictures in a ``pictures`` folder (D-121)."""
     rules = manifest == "rules.toml"
     roots: set[str] = set()
     files: dict[str, zipfile.ZipInfo] = {}
@@ -158,7 +158,10 @@ def _archive_files(
                 if rules
                 else "Put setting.toml and pictures directly inside one pack folder."
             )
-        elif rest[0] != manifest and (rules or Path(rest[0]).suffix.lower() not in _PICTURE_TYPES):
+        elif rest[0] != manifest and (
+            rules
+            or (rest[0] != "climates.toml" and Path(rest[0]).suffix.lower() not in _PICTURE_TYPES)
+        ):
             raise SettingPackError(f"Unsupported file type in ZIP: {rest[0]!r}.")
         name = "/".join(rest)
         key = name.casefold()

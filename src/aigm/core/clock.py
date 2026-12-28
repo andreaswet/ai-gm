@@ -53,6 +53,12 @@ def clock_label(clock: int, units: tuple[ClockUnit, ...]) -> str | None:
     return text[:1].upper() + text[1:] if text else None
 
 
+def clock_days(clock: int, units: tuple[ClockUnit, ...]) -> float | None:
+    """Days since midnight on Day 1, or ``None`` with no units. In every game a day begins
+    in the morning, taken as 6:00, so a campaign starts at 0.25 (D-413)."""
+    return clock / units[-1].size + 0.25 if units else None
+
+
 def clock_part(clock: int, units: tuple[ClockUnit, ...]) -> tuple[int, int] | None:
     """The second-largest unit's count from 1 and how many make the largest, such as (3, 4)
     for the evening of a four-part day, when that unit has ``names``; else ``None`` (D-204)."""

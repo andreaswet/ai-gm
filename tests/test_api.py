@@ -47,14 +47,20 @@ def _under(path: str, rows: dict[str, str]) -> dict[str, str]:
     return {f"{path}.{key}".rstrip("."): names for key, names in rows.items()}
 
 
+WEATHER = "kind text cover storm rain mist dust wind wind_from wet"
+
 KEYS = {
     "": "campaign notice making game turn opening ended successors in_fight turn_of acting yours "
-    "time place inside present heroes turns waiting dropped panel board loot jobs rumors bonds "
+    "time weather place inside present heroes turns waiting dropped panel board loot jobs rumors "
+    "bonds "
     "bond_levels details asks_for_detail has_map",
     "game": "id name",
     "successors": "id name",
-    "time": "text part",
+    "time": "text part hour",
     "time.part": "now of",
+    "weather": "here regions",
+    "weather.here": WEATHER,
+    "weather.regions": f"id at {WEATHER}",
     "place": "id name description danger",
     "inside": "id name description",
     "present": "id name role description standing health foe companion dead portrait",

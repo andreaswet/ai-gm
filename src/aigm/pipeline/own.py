@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
 from aigm.core import GameState
+from aigm.core.weather import Weather
 from aigm.dice import Dice
 from aigm.ruleset import JSON, StateDelta
 
@@ -162,6 +163,11 @@ class OwnSystems:
 
     def card(self, state: GameState, key: str, hero: str) -> ItemCard | None:
         """The card of item ``key``, next to what ``hero`` has, or ``None`` without one."""
+        return None
+
+    def weather(self, state: GameState) -> Weather | None:
+        """The weather the game's own rules have set where the party is, such as in a sea
+        fight. It stands before the climate's (D-413)."""
         return None
 
     def board_text(self, state: GameState) -> str | None:

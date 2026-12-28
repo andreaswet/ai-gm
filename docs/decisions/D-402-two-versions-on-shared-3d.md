@@ -11,6 +11,7 @@
 - **A feature isn't finished until it works in both.**
 - **The server decides, the screens show.** Rules, saves, AI keys and dice stay on the server. It hands out data and words, never HTML, to the new screens. Each game brings its own look in a folder of its own.
 - **Technology:** three.js for the 3D, web technology for text and buttons, Electron for the app. Which of three.js's two drawing programs we use is settled by the speed test.
+- **A later move of the desktop app to Godot stays possible** (Andreas asked on 28 December). Models, textures, map data, rules, saves and the AI would carry over; the app's screens, water, light, cameras, dice and battle controls would be rebuilt, and new visuals made twice from then on. To keep such a move small, master artwork is kept as Blender files and ordinary glTF, which Godot imports, with packed copies made from it, and no rule or game state lives in the 3D code.
 - **Players throw their own dice.** The number is drawn by `aigm.dice.Dice` when the player throws. Foes' rolls are made by rules code. How a turn waits for a throw gets its own decision, because it changes D-038 and D-155; until then those two stand.
 - **Order:** speed test, then the foundation (data for screens, a login each, live changes, turns that wait, backups), then the screens. Pirate Borg first. Today's pages and `docs/ui-guide.md` stay in force until new screens replace them and Andreas agrees.
 

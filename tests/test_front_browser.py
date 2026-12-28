@@ -273,6 +273,24 @@ def test_a_turn_stops_for_a_throw_and_the_other_screen_follows(
     assert wide <= 0
 
 
+def test_the_result_is_read_before_the_next_step(page: sync_api.Page, server: Server) -> None:
+    words = _in_the_campaign(page, server)
+    waiting: list[dict[str, object]] = []
+
+    def keep(route: sync_api.Route) -> None:
+        answer = route.fetch()
+        waiting.append(answer.json())
+        route.fulfill(response=answer)
+
+    page.route("**/turn", keep)
+    page.route("**/throw", lambda route: route.fulfill(json=waiting[0]))  # one more to throw
+    words.fill(CLIMB)
+    page.keyboard.press("Enter")
+    page.get_by_role("button", name="Throw the dice").click()
+    sync_api.expect(page.locator("#turn-2")).to_be_focused()
+    shown(page.get_by_role("button", name="Throw the dice"))
+
+
 def _in_the_campaign(page: sync_api.Page, server: Server) -> sync_api.Locator:
     sign_in(page, server)
     page.get_by_role("link", name="red reef").click()

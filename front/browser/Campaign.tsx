@@ -91,13 +91,11 @@ function Plain({ game, state, owner, title }: PlainProps) {
   const [folded, setFolded] = useState(localStorage.getItem(FOLDED) === "yes");
   const [side, setSide] = useState(false);
 
-  // After the player's own step its button is gone, so the focus moves to what comes next.
+  // After the player's own step its button is gone. The result is read first, then what comes next.
   useEffect(() => {
     if (game.played === 0 || document.activeElement !== document.body) return;
     const newest = state.waiting?.turn.turn ?? state.turn;
-    (document.getElementById("next") ?? document.getElementById(`turn-${newest}`))?.focus({
-      preventScroll: true,
-    });
+    document.getElementById(`turn-${newest}`)?.focus({ preventScroll: true });
   }, [game.played]);
 
   function fold() {

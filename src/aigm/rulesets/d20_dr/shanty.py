@@ -23,10 +23,9 @@ of it. What a song does is its ``effect``, set in the pack:
 
 from __future__ import annotations
 
-from aigm.core import hexes
 from aigm.dice import Dice
 from aigm.ruleset import JSON, IntentError
-from aigm.rulesets.d20_dr import seafight, sheet, voyage, yard
+from aigm.rulesets.d20_dr import hexes, seafight, sheet, voyage, yard
 from aigm.rulesets.d20_dr.sea import Sea, Shanty
 from aigm.rulesets.d20_dr.sheet import DAY, HOUR, Changes
 

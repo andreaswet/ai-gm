@@ -8,10 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from aigm.core import hexes
 from aigm.dice import Dice, Roll
 from aigm.ruleset import Action, IntentError, RulesPackError, StateDelta
-from aigm.rulesets.d20_dr import D20DR, seafight, with_rules_pack
+from aigm.rulesets.d20_dr import D20DR, hexes, seafight, with_rules_pack
 from aigm.rulesets.d20_dr.sheet import Changes
 
 SAMPLE = Path(__file__).resolve().parents[2] / "playtests" / "rules" / "d20_dr-sample"
@@ -678,18 +677,26 @@ def test_a_failed_morale_roll_stands_when_it_spoils_the_plan(rs):
 
 def test_the_hex_board_for_the_ai_and_the_play_page(windy):
     from aigm.core import GameState
-    from aigm.pipeline.turn import _hex_text
+    from aigm.rulesets.d20_dr.chart import sea_of
 
+    chart = windy.own_systems()
     state = _state(windy)
-    assert windy.hex_board(state) is None
+    calm = GameState.from_json(state)
+    assert chart.board(calm) is None and chart.board_text(calm) is None
     state["fight"] = _alongside(windy, state)
     state["fight"]["wind"], state["fight"]["weather"] = 0, {"effect": "fair"}
-    view = windy.hex_board(state)
-    assert view["markers"]["gull"] == {"at": "E6", "facing": 0, "party": True}
-    assert view["markers"]["raven"]["party"] is False
-    assert view["note"] == "Wind from the north (fair)."
-    text = _hex_text(view, GameState.from_json(state))
+    state["entities"]["raven"]["name"] = "The <Raven>"
+    at_sea = GameState.from_json(state)
+    gull, raven = sea_of(at_sea).markers
+    assert (gull.id, gull.hex, gull.facing, gull.party) == ("gull", (4, 5), 0, True)
+    assert raven.party is False
+    text = chart.board_text(at_sea)
     assert "The Gull at E6 facing north" in text and text.endswith("Wind from the north (fair).")
+    board = chart.board(at_sea)
+    assert board.legend[-1] == ("", "Wind from the north (fair).")
+    assert "The &lt;Raven&gt;" in board.svg and "<Raven>" not in board.svg
+    state["fight"]["ships"]["raven"]["sunk"] = True
+    assert len(sea_of(GameState.from_json(state)).markers) == 1
 
 
 def test_a_broken_crew_takes_no_orders_in_a_fight(rs):

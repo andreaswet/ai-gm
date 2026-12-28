@@ -1,0 +1,143 @@
+"""A sea fight's hex board, as the AI reads it and the play page draws it (D-123, D-399).
+
+Colours come from the page's theme through CSS classes, so the light and dark themes both
+work.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from html import escape
+
+from aigm.core import GameState, entity_title
+from aigm.pipeline.own import OwnBoard, OwnSystems
+from aigm.rulesets.d20_dr.hexes import FACINGS, Hex, HexBoard, describe, hex_name, parse_hex
+
+EDGE = 24
+"""Room for the column letters above and the row numbers to the left."""
+HEX = 22
+"""A hex's centre-to-corner size on the play page."""
+
+
+@dataclass(frozen=True)
+class Ship:
+    id: str
+    name: str
+    party: bool
+    """Whether it is the player's side."""
+    hex: Hex
+    facing: int
+
+    @property
+    def mark(self) -> str:
+        return self.name[:1].upper()
+
+
+@dataclass(frozen=True)
+class Sea:
+    """The sea fight in progress: its board, the ships still on it, and the wind."""
+
+    board: HexBoard
+    markers: tuple[Ship, ...]
+    note: str
+
+
+def sea_of(state: GameState) -> Sea | None:
+    """The sea fight in progress, or ``None``."""
+    fight = state.fight
+    if not isinstance(fight, dict) or not fight.get("sea"):
+        return None
+    ships = []
+    for sid, spot in fight.get("ships", {}).items():
+        at = parse_hex(str(spot["at"]))
+        if at is None or spot.get("sunk") or spot.get("gone"):
+            continue
+        name = entity_title(state.entities[sid].attrs) if sid in state.entities else ""
+        ours = sid == fight.get("party_ship")
+        ships.append(Ship(sid, name or sid, ours, at, int(spot.get("facing", 0))))
+    note = ""
+    if "wind" in fight:
+        weather = (fight.get("weather") or {}).get("effect", "fair")
+        note = f"Wind from the {FACINGS[int(fight['wind']) % 6]} ({weather})."
+    return Sea(HexBoard.from_json(fight["board"]), tuple(ships), note)
+
+
+class SeaChart(OwnSystems):
+    def board_text(self, state: GameState) -> str | None:
+        sea = sea_of(state)
+        if sea is None:
+            return None
+        markers = {s.id: (s.hex, s.facing) for s in sea.markers}
+        text = describe(sea.board, markers, {s.id: s.name for s in sea.markers})
+        return text + (f"\n{sea.note}" if sea.note else "")
+
+    def board(self, state: GameState) -> OwnBoard | None:
+        sea = sea_of(state)
+        if sea is None:
+            return None
+        legend = [("party", "party"), ("foe", "foes"), ("wall", "rocks")]
+        legend += [("", "the line points to the bow"), *([("", sea.note)] if sea.note else [])]
+        return OwnBoard("Sea fight", _svg(sea), tuple(legend))
+
+
+def _hex_centre(col: int, row: int) -> tuple[float, float]:
+    tall = math.sqrt(3) * HEX
+    return EDGE + HEX + 1.5 * HEX * col, EDGE + tall * (row + 0.5 * (col & 1)) + tall / 2
+
+
+def _svg(sea: Sea) -> str:
+    """A hex-board fight (D-123): flat-topped hexes, each marker with a line to its bow."""
+    board = sea.board
+    tall = math.sqrt(3) * HEX
+    width = EDGE + HEX * (1.5 * board.width + 0.5) + 2
+    height = EDGE + tall * (board.height + 0.5) + 2
+    where = "; ".join(
+        f"{m.name} at {hex_name(m.hex)} facing {FACINGS[m.facing % 6]}" for m in sea.markers
+    )
+    parts = [
+        f'<svg class="board-svg" viewBox="0 0 {width:.0f} {height:.0f}" role="img" '
+        'aria-labelledby="hex-title hex-desc">',
+        '<title id="hex-title">Sea fight</title>',
+        f'<desc id="hex-desc">{escape(where)}. {escape(sea.note)}</desc>',
+    ]
+    for x in range(board.width):
+        cx, _ = _hex_centre(x, 0)
+        parts.append(
+            f'<text class="b-label" x="{cx:.1f}" y="{EDGE - 7}" text-anchor="middle">'
+            f"{chr(ord('A') + x)}</text>"
+        )
+    for y in range(board.height):
+        _, cy = _hex_centre(0, y)
+        parts.append(
+            f'<text class="b-label" x="{EDGE - 6}" y="{cy + 4:.1f}" '
+            f'text-anchor="end">{y + 1}</text>'
+        )
+    for y in range(board.height):
+        for x in range(board.width):
+            cx, cy = _hex_centre(x, y)
+            corners = " ".join(
+                f"{cx + HEX * math.cos(math.radians(a)):.1f},"
+                f"{cy + HEX * math.sin(math.radians(a)):.1f}"
+                for a in range(0, 360, 60)
+            )
+            cls = "b-open" if board.is_open((x, y)) else "b-wall"
+            parts.append(
+                f'<polygon class="{cls} b-hex" points="{corners}">'
+                f"<title>{hex_name((x, y))}</title></polygon>"
+            )
+    for m in sea.markers:
+        cx, cy = _hex_centre(*m.hex)
+        angle = math.radians(m.facing * 60)
+        bx, by = cx + (HEX - 3) * math.sin(angle), cy - (HEX - 3) * math.cos(angle)
+        cls = "b-party" if m.party else "b-foe"
+        parts.append(
+            f'<g class="b-marker"><title>{escape(m.name)} at {hex_name(m.hex)}, facing '
+            f"{FACINGS[m.facing % 6]}</title>"
+            f'<line class="b-bow" x1="{cx:.1f}" y1="{cy:.1f}" x2="{bx:.1f}" y2="{by:.1f}"/>'
+            f'<circle class="{cls}" cx="{cx:.1f}" cy="{cy:.1f}" r="{HEX * 0.55:.1f}"/>'
+            f'<text class="b-mark" x="{cx:.1f}" y="{cy + 5:.1f}" text-anchor="middle">'
+            f"{escape(m.mark)}</text></g>"
+        )
+    parts.append("</svg>")
+    return "".join(parts)

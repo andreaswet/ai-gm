@@ -40,14 +40,12 @@ from aigm.core import (
     entity_label,
     entity_name,
     entity_title,
-    hexes,
     initial,
 )
 from aigm.core.board import Board
 from aigm.core.board import reach as board_reach
 from aigm.core.clock import clock_label, clock_part
 from aigm.core.delta import apply_recorded_delta, apply_recorded_in_place
-from aigm.core.hexes import HexBoard
 from aigm.dice import BACKGROUND, Dice
 from aigm.llm import load_prompt
 from aigm.memory import MemoryStore
@@ -68,7 +66,7 @@ from aigm.pipeline.extraction import LAST_PLACE, matters, shortened
 from aigm.pipeline.intent import START_FOE, place_foe_deltas
 from aigm.pipeline.items import ITEMS, carried
 from aigm.pipeline.jobs import OPEN, STATUSES, jobs, next_step
-from aigm.pipeline.own import NO_SYSTEMS, ItemCard, OwnSystems, own_systems
+from aigm.pipeline.own import NO_SYSTEMS, ItemCard, OwnBoard, OwnSystems, own_systems
 from aigm.pipeline.prepared import heard_rumors, start_goal, start_rumors
 from aigm.pipeline.relations import relationship, step
 from aigm.pipeline.threats import threat_line
@@ -87,7 +85,6 @@ from aigm.ruleset import (
     FightBoards,
     GearSlots,
     GearView,
-    HexBoards,
     ItemHints,
     Panel,
     Pick,
@@ -388,25 +385,6 @@ class BoardMarker:
     party: bool
     square: tuple[int, int]
     current: bool = False
-
-
-@dataclass(frozen=True)
-class HexMarker:
-    id: str
-    name: str
-    mark: str
-    party: bool
-    hex: tuple[int, int]
-    facing: int
-
-
-@dataclass(frozen=True)
-class HexView:
-    """A hex-board fight as the play page shows it (D-123)."""
-
-    board: HexBoard
-    markers: tuple[HexMarker, ...]
-    note: str
 
 
 @dataclass(frozen=True)
@@ -1538,26 +1516,10 @@ class CampaignSession:
             threat=threat_line(state, self.setting.threats) if self.setting else None,
         )
 
-    def hex_view(self) -> HexView | None:
-        """The hex board of the fight in progress and where each marker is, if any."""
-        if not isinstance(self.ruleset, HexBoards):
-            return None
+    def own_board(self) -> OwnBoard | None:
+        """The board of the fight in progress when it is of the game's own kind."""
         with self._open():
-            state = self._state
-            data = self.ruleset.hex_board(state.to_json())
-        if data is None:
-            return None
-        markers = []
-        for eid, m in data["markers"].items():
-            at = hexes.parse_hex(str(m.get("at", "")))
-            if at is None:
-                continue
-            name = entity_title(state.entities[eid].attrs) if eid in state.entities else ""
-            name = name or eid
-            party = bool(m.get("party"))
-            markers.append(HexMarker(eid, name, name[:1].upper(), party, at, int(m["facing"])))
-        board = HexBoard.from_json(data["board"])
-        return HexView(board, tuple(markers), str(data.get("note") or ""))
+            return own_systems(self.ruleset).board(self._state)
 
     def board_view(self) -> BoardView | None:
         """The fight board and who stands where, when the fight in progress is on one."""

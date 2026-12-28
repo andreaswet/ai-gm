@@ -78,7 +78,7 @@ from aigm.session import (
     rules_pictures,
     save_portrait,
 )
-from aigm.web.board import board_svg, board_tags, hex_svg, plain_svg
+from aigm.web.board import board_svg, board_tags, plain_svg
 
 from .auth import COOKIE_NAME, SESSION_SECONDS, Auth
 from .devnotes import (
@@ -572,7 +572,6 @@ def create_app(
             notice = session.refusal(intent_turn) or INTENT_ERROR_MESSAGE
         scene = session.scene_snapshot()
         board = session.board_view()
-        sea = session.hex_view()
         art = (
             request.url_for("board_picture", name=name, board=board.board.id).path
             if board is not None and board.picture
@@ -593,8 +592,7 @@ def create_app(
             "play.html",
             board=board,
             board_svg=board_svg(board, art, faces) if board is not None else None,
-            hex_svg=hex_svg(sea) if sea is not None else None,
-            hex_note=sea.note if sea is not None else "",
+            own_board=session.own_board(),
             board_tags=board_tags(board.board) if board is not None else [],
             name=name,
             summary=summary,

@@ -159,6 +159,8 @@ def _foe_hp(page: object) -> str:
 
 def _read_on(page: object) -> None:
     """Close the roll card (D-155) when a sent turn opened it."""
+    # The page opens the card in a timer it sets on load; one set now runs after that one.
+    page.evaluate("() => new Promise((done) => setTimeout(done))")
     if page.locator("#roll-show[open]").count():
         page.keyboard.press("Escape")
 

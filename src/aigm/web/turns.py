@@ -1,5 +1,5 @@
 """Playing a turn for a web request: the same checks and words for the pages and the data
-interface (D-407). A refusal is an ``HTTPException`` whose detail is a line for the player."""
+interface (D-408). A refusal is an ``HTTPException`` whose detail is a line for the player."""
 
 import logging
 from collections.abc import Iterator, Sequence

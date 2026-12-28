@@ -1,4 +1,4 @@
-# D-407 · The new screens get plain data from the server
+# D-408 · The new screens get plain data from the server
 
 **Date:** 2026-12-28
 

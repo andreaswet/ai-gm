@@ -51,7 +51,7 @@ def _paragraphs(text: str) -> Iterator[tuple[str | None, str | None, str]]:
 
 
 def narration_data(text: str) -> list[dict[str, object]]:
-    """The narration as data (D-407): paragraphs with who speaks, and runs of plain text
+    """The narration as data (D-408): paragraphs with who speaks, and runs of plain text
     with whether they are bold or italic."""
     return [
         {"speaker": speaker, "manner": manner, "runs": _runs(words)}

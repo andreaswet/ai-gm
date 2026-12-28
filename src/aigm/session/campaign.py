@@ -1575,7 +1575,7 @@ class CampaignSession:
         return BoardView(board, tuple(markers), reach_squares, int(data.get("size", 2)), picture)
 
     def board_data(self) -> BoardData | None:
-        """The board of the fight in progress as plain data, whichever kind it is (D-407)."""
+        """The board of the fight in progress as plain data, whichever kind it is (D-408)."""
         if (own := self.own_board()) is not None:
             return own.data
         view = self.board_view()

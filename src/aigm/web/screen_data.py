@@ -1,4 +1,4 @@
-"""What a screen needs to draw a campaign, as plain JSON data (D-407).
+"""What a screen needs to draw a campaign, as plain JSON data (D-408).
 
 Every name here is part of version 1 of the interface: apps already out read it. Adding a
 name is fine; renaming or removing one, or changing what it means, needs a new version.

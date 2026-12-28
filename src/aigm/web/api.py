@@ -1,4 +1,4 @@
-"""The data interface that the browser and desktop screens use (D-402, D-407).
+"""The data interface that the browser and desktop screens use (D-402, D-408).
 
 JSON in and out. A refusal has a status code and ``{"detail": "a line for the player"}``.
 Signing in sets the same cookie as the pages. A request that changes something must say it

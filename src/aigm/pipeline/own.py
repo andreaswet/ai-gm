@@ -58,7 +58,7 @@ class BoardPiece:
 
 @dataclass(frozen=True)
 class BoardData:
-    """A board as plain data, for a screen that draws it itself (D-407)."""
+    """A board as plain data, for a screen that draws it itself (D-408)."""
 
     title: str
     grid: str

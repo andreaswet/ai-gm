@@ -7,7 +7,7 @@ import re
 import secrets
 import sqlite3
 from collections.abc import Awaitable, Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime
 from hashlib import sha256
 from math import ceil
@@ -641,10 +641,14 @@ def create_app(
         return RedirectResponse(request.url_for("campaigns").path, status_code=303)
 
     @contextmanager
-    def open_campaign(path: Path, *, timeout: float = -1) -> Iterator[CampaignSession]:
-        with campaign_access(path, timeout=timeout):
+    def open_campaign(
+        path: Path, *, timeout: float = -1, reading: bool = False
+    ) -> Iterator[CampaignSession]:
+        with nullcontext() if reading else campaign_access(path, timeout=timeout):
             try:
-                session = CampaignSession.open(path, providers_factory=factory, data_dir=data_dir)
+                session = CampaignSession.open(
+                    path, providers_factory=factory, data_dir=data_dir, reading=reading
+                )
             except (SettingPackError, RulesPackError) as exc:
                 raise HTTPException(409, str(exc)) from exc
             except FileNotFoundError as exc:

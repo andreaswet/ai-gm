@@ -101,17 +101,24 @@ function Rolls({ turn, open }: { turn: Turn; open: boolean }) {
   );
 }
 
-function label({ actor, turn, pressed, words }: Turn): string {
+export function label({ actor, turn, pressed, words }: Turn): string {
   return [actor, `Turn ${turn}`, pressed && words].filter(Boolean).join(" · ");
 }
 
+interface EntryProps {
+  turn: Turn;
+  waiting?: boolean;
+  apart?: boolean;
+}
 
-/** One turn. A `waiting` one keeps its rolls open, since they are all there is to read. */
-function Entry({ turn, waiting = false }: { turn: Turn; waiting?: boolean }) {
+/** One turn. A `waiting` one keeps its rolls open, since they are all there is to read.
+    One that stands `apart` from the story, under a line that names it, is nobody's place in it. */
+export function Entry({ turn, waiting = false, apart = false }: EntryProps) {
   const happened = results(turn);
+  const place = apart ? {} : { id: `turn-${turn.turn}`, tabIndex: -1 };
   return (
-    <article id={`turn-${turn.turn}`} tabIndex={-1} aria-label={`Turn ${turn.turn}`}>
-      <p class="muted">{label(turn)}</p>
+    <article {...place} aria-label={`Turn ${turn.turn}`}>
+      {!apart && <p class="muted">{label(turn)}</p>}
       {!turn.pressed && <blockquote>{turn.words}</blockquote>}
       {happened.length > 0 && (
         <ul class="plain result">
@@ -165,22 +172,34 @@ export function Latest({ state }: { state: Playing }) {
 }
 
 /** The turns this device has read, with no gap between them. */
-function useTurns(state: Playing) {
+function useTurns(state: Playing, more: Turn[] = []) {
   const kept = useRef(new Map<number, Turn>());
   for (const turn of kept.current.keys()) if (turn > state.turn) kept.current.delete(turn);
   // Turns that were taken back and played anew while this device was away: read them all again.
   const replayed = ({ turn, words }: Turn) => (kept.current.get(turn)?.words ?? words) !== words;
   if (state.turns.some(replayed)) kept.current.clear();
-  for (const turn of state.turns) kept.current.set(turn.turn, turn);
+  for (const turn of [...more, ...state.turns]) kept.current.set(turn.turn, turn);
   const turns: Turn[] = [];
   for (let n = state.turn; kept.current.has(n); n--) turns.unshift(kept.current.get(n)!);
   return { turns, keep: (more: Turn[]) => more.forEach((t) => kept.current.set(t.turn, t)) };
 }
 
+/** A turn to show, with every turn from there to the newest. */
+export interface Place {
+  turn: number;
+  turns: Turn[];
+}
+interface StoryProps {
+  game: Game;
+  state: Playing;
+  place: Place | null;
+  onShown(): void;
+}
+
 /** The story, newest turn last. It scrolls on its own. */
-export function Story({ game, state }: { game: Game; state: Playing }) {
+export function Story({ game, state, place: asked, onShown }: StoryProps) {
   const log = useRef<HTMLDivElement>(null);
-  const { turns, keep } = useTurns(state);
+  const { turns, keep } = useTurns(state, asked?.turns);
   const [asking, setAsking] = useState(false);
   const [failed, setFailed] = useState("");
   const [behind, setBehind] = useState(false);
@@ -219,8 +238,10 @@ export function Story({ game, state }: { game: Game; state: Playing }) {
     if (atEnd.current) goTo(newest);
     else setBehind(true);
   }, [newest]);
+  const played = useRef(game.played); // steps from before the story was unfolded don't count
   useEffect(() => {
-    if (game.played > 0) goTo(newest);
+    if (game.played > played.current) goTo(newest);
+    played.current = game.played;
   }, [game.played]);
   useEffect(() => {
     if (sending?.words) log.current?.scrollTo(0, log.current.scrollHeight);
@@ -233,6 +254,12 @@ export function Story({ game, state }: { game: Game; state: Playing }) {
     log.current.scrollTop = log.current.scrollHeight - fromEnd.current;
     fromEnd.current = null;
   }, [first]);
+  useLayoutEffect(() => {
+    if (!asked) return;
+    goTo(asked.turn);
+    log.current?.querySelector<HTMLElement>(`#turn-${asked.turn}`)?.focus({ preventScroll: true });
+    onShown();
+  }, [asked]);
 
   async function earlier() {
     if (asking) return;

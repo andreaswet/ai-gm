@@ -510,6 +510,9 @@ def test_a_phone_lying_down_shows_whole_buttons(
         state["panel"] = {"heading": "Round 2 · Wren's turn", "buttons": buttons}
         blow = {"attacker": "Imp", "target": "Wren", "hit": True, "damage": 1}
         state["turns"][-1]["attacks"] = [blow] * 9
+        state["heroes"] = [
+            state["heroes"][0] | {"id": hero} for hero in state["yours"] + [*"abcde"]
+        ]
         route.fulfill(response=answer, json=state)
 
     _in_the_campaign(page, server)
@@ -529,6 +532,10 @@ def test_a_phone_lying_down_shows_whole_buttons(
     page.set_viewport_size({"width": 390, "height": 480})  # upright, with the keyboard up
     words = page.get_by_label("What do you do?")
     assert words.evaluate("box => box.clientWidth") > 250
+    for width, height in ((390, 480), (390, 400), (412, 540), (360, 300), (559, 320)):
+        page.set_viewport_size({"width": width, "height": height})
+        assert page.locator(".dock").evaluate("box => box.clientHeight") >= 44
+        sync_api.expect(page.locator(".say")).to_be_in_viewport(ratio=1)
     page.set_viewport_size({"width": 844, "height": 390})
     server.stop()
     page.evaluate("dispatchEvent(new Event('online'))")

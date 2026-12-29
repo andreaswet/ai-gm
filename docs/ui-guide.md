@@ -87,7 +87,7 @@ breaks between words unless one word is wider than the column.
 | What | Limit |
 |---|---|
 | Buttons shown at once in one panel | 6. More go into groups or a "More actions (N)" fold. |
-| Inner scrolling | None for 8 items or fewer, except in a low, narrow window (section 10). Never two scroll areas stacked on a phone. |
+| Inner scrolling | None for 8 items or fewer, except in a low, narrow window (section 10). Never two scroll areas stacked on a phone, except a folded result above the buttons (section 10). |
 | Panel open by default on a phone | At most 40% of the screen height. |
 | One line of a list row | Name, one number, one state word. Details open on tap. An ally's row in a fight starts with the order they follow. |
 | Choice explanation | One line per choice. |
@@ -213,9 +213,10 @@ hold for them too. This is how the plain layout shows a campaign:
 - **In a low, narrow window the story gives way** to what the player can do, not the other way
   round. On a phone lying down (from 35rem wide) the place, the portraits and the story stand on
   the left, with the way to the current version under them. What the player can do stands on the
-  right, with the text box at its foot. What still outgrows its column scrolls, and a line at its
-  foot shows while more lies below. When hardly any height is left, as with the keyboard up, only
-  the story, the buttons and the text box stay. An upright phone with its keyboard up keeps one column.
+  right, with the text box at its foot. An upright phone with its keyboard up keeps one column.
+  When hardly any height is left, only the story, the buttons and the text box stay.
+- **On a phone, buttons or a folded result that outgrow their place scroll,** and a line at their
+  foot shows while more lies below. The open story scrolls without that line.
 - **The app has one screen of its own so far:** the server's address or an invitation link, with
   what is wrong said under the field. Where the browser says "in the current version", the app
   says "in the browser", since today's pages open there (D-428).

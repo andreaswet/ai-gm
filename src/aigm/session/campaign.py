@@ -738,6 +738,9 @@ def _initialize_campaign(
         if chosen is not None:  # a ready-made start sets the place, people and pace (#233)
             scene.location = chosen.place
             scene.present += [p for p in chosen.people if p not in scene.present]
+            for person, lines in chosen.companions.items():  # already with the party (D-434)
+                bond = {"agreed_by": player.id, **lines, "step": 0}
+                state.entities[person].attrs |= {COMPANION: True, BOND: bond}
             scene.summary = chosen.summary
             for foe in start_foes(chosen, len(members)):
                 state.add(foe)

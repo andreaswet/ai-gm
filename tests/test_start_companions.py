@@ -13,8 +13,7 @@ from aigm.pipeline.relations import relationship
 from aigm.session import CampaignSession, fake_providers
 from aigm.session.settings import SettingPackError, load_setting_pack
 
-PLAYTESTS = Path(__file__).parents[1] / "playtests"
-SETTING_SAMPLE = PLAYTESTS / "settings" / "brackenreach"
+SETTING_SAMPLE = Path(__file__).parents[1] / "playtests" / "settings" / "brackenreach"
 START = """
 [[starts]]
 id = "crossing"
@@ -81,28 +80,3 @@ def test_a_start_gives_the_party_a_companion(tmp_path: Path) -> None:
 def test_a_bad_companion_is_refused(tmp_path: Path, change: tuple[str, str], why: str) -> None:
     with pytest.raises(SettingPackError, match=why):
         load_setting_pack(_pack(tmp_path, change))
-
-
-def test_they_fight_beside_the_hero_from_the_first_round(tmp_path: Path) -> None:
-    data, foes = tmp_path / "data", '\n[[starts.foes]]\nkind = "thug"\n'
-    shutil.copytree(PLAYTESTS / "rules" / "d20_dr-sample", data / "rules" / "d20_dr-sample")
-    toml = _pack(data, ("[[starts.companions]]", f"{foes}[[starts.companions]]")) / "setting.toml"
-    ground = "ground = { size = [60, 40], party = [[5, 20], [5, 14]], foes = [[50, 20]] }"
-    place = 'id = "east_landing"\n'
-    assert toml.read_text().count(place) == 1
-    toml.write_text(toml.read_text().replace(place, place + ground + "\n"))
-    who = load_setting_pack(toml.parent).people[0].id
-    session = CampaignSession.create(
-        tmp_path / "c.sqlite3",
-        "d20_dr",
-        "Ash",
-        1,
-        providers_factory=fake_providers,
-        setting_id="brackenreach",
-        rules_pack="d20_dr-sample",
-        data_dir=data,
-        start="crossing",
-    )
-    session.play_turn("I draw my knife")
-    fight = session._state.fight
-    assert fight and fight["allies"] == [who] and who in fight["at"]

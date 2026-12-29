@@ -35,7 +35,10 @@ def _texts(turn: JSON) -> Iterator[str]:
         yield f"{card['title']}: {card['outcome']}"
     if not cards and (test := turn["test"]) and test["success"] is not None:
         yield f"{test['text']}: {'Success' if test['success'] else 'Failure'}"
+    costs = [card["title"] for card in cards if card["health"]]  # shown in place of the damage
     for blow in turn["attacks"]:
+        if any(title.startswith(f"{blow['attacker']} → {blow['target']}") for title in costs):
+            continue
         end = f"Hit, {blow['damage'] or 'no'} damage" if blow["hit"] else "" if cards else "Miss"
         yield f"{blow['attacker']} → {blow['target']}: {end}"
     for item in turn["items"]:

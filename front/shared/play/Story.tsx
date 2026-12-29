@@ -238,8 +238,10 @@ export function Story({ game, state, place: asked, onShown }: StoryProps) {
     if (atEnd.current) goTo(newest);
     else setBehind(true);
   }, [newest]);
+  const played = useRef(game.played); // steps from before the story was unfolded don't count
   useEffect(() => {
-    if (game.played > 0) goTo(newest);
+    if (game.played > played.current) goTo(newest);
+    played.current = game.played;
   }, [game.played]);
   useEffect(() => {
     if (sending?.words) log.current?.scrollTo(0, log.current.scrollHeight);

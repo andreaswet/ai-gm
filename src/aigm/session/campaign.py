@@ -2138,7 +2138,7 @@ class CampaignSession:
     def _catch_up(self, store: MemoryStore) -> None:
         """Apply turns committed since this session last looked, in order."""
         state = None  # one copy for all the new turns, so a bad record leaves ours as it was
-        for event in store.iter_events(after_turn=self._state.turn):
+        for event in list(store.iter_events(after_turn=self._state.turn)):  # frees the file
             if state is None:
                 state = self._state.copy()
             party = state.party or [self._player_id]

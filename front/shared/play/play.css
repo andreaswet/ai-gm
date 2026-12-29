@@ -90,7 +90,7 @@ select { min-inline-size: 0; max-inline-size: 100%; min-block-size: 2.75rem; pad
 .sheet .find { display: flex; flex-wrap: wrap; align-items: end; }
 .find .field { flex: 1 1 12rem; min-inline-size: 0; }
 .find input { inline-size: 100%; min-inline-size: 0; }
-.found details > button { margin-block-end: var(--s3); }
+.found details > :is(button, .error) { margin-block-end: var(--s3); }
 .find ~ * { margin-block-start: var(--s3); }
 .sheet h3 { margin-block-end: 0; font: 600 1.0625rem/1.4 var(--body); overflow-wrap: anywhere; }
 .sheet h3:focus { outline: none; box-shadow: none; } /* moved there by the page */

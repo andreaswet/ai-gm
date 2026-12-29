@@ -40,6 +40,9 @@ export function Journal({ campaign, empty, onClose, onPlace }: Props) {
     else list.current?.children[from]?.querySelector("summary")?.focus();
   }, [found]);
 
+  const alert = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => alert.current?.scrollIntoView({ block: "nearest" }), [failed]);
+
   async function look(find: string, page: number) {
     if (asking) return;
     setFailed(null);
@@ -66,6 +69,7 @@ export function Journal({ campaign, empty, onClose, onPlace }: Props) {
     try {
       // A few turns before it too, to see what led to it.
       const { turns } = await storySince(campaign, Math.max(turn - 5, 1));
+      if (!turns.some((t) => t.turn === turn)) throw new Error("That turn was taken back.");
       onPlace({ turn, turns });
     } catch (error) {
       setFailed({ line: (error as Error).message, at: turn });
@@ -75,7 +79,7 @@ export function Journal({ campaign, empty, onClose, onPlace }: Props) {
 
   const wrong = (at: number) =>
     failed?.at === at && (
-      <p class="error" role="alert">
+      <p class="error" role="alert" ref={alert}>
         {failed.line}
       </p>
     );

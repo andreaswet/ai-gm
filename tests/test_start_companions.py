@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 
 from aigm.pipeline.companions import bond
+from aigm.pipeline.minds import knows_player
+from aigm.pipeline.relations import relationship
 from aigm.session import CampaignSession, fake_providers
 from aigm.session.settings import SettingPackError, load_setting_pack
 
@@ -58,6 +60,8 @@ def test_a_start_gives_the_party_a_companion(tmp_path: Path) -> None:
         "goal": "a new boat",
         "step": 0,
     }
+    assert knows_player(session._state, who) == "name"
+    assert (relationship(session._state, who) or {})["score"] > 0
     assert "companion" not in pack.people[0].attrs  # the pack itself stays as it was
 
 

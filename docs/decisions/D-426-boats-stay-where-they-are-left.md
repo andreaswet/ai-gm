@@ -7,11 +7,11 @@
 **Andreas asked (2026-12-29):** "I'd make towed boats, launched boats and abandoned boats persistent physical objects in the world."
 
 **Follows from that** (easy to change):
-- **A boat is a small ship:** a place with a `ship` block, like any other ship (D-123). It is in one of five states: with its ship (towed or on deck), launched, left, adrift or sunk. What lies in it stays in it.
+- **A boat is a small ship:** a place with a `ship` block, like any other ship (D-123). It is in one of five states: with its ship (towed or on deck), launched, left, adrift or sunk. What lies in it stays in it, but when it sinks, what floats is left on the water. A sunk boat is kept in the saved game as sunk, not removed.
 - **The people in a boat are its crew,** and an empty boat has none. The party's ship stays their own ship while they are in a boat.
 - **Code keeps it** (golden rule 7). It is never removed because the story has moved on, and undoing a turn puts it back.
 - **House rules for Pirate Borg,** not from the book. Which ships have which boats, and all numbers, go in the private pack:
-  - Pulled up on a beach, a boat is safe from the sea. Tied in the water, it may go adrift on a day with a thunderstorm there. Left loose, it goes adrift the first time the wind blows off the land.
+  - Pulled up on a beach, a boat is safe from the sea. Tied in the water, it may go adrift on a day with a thunderstorm there. Left loose at the shore, it goes adrift the first time the wind blows off the land; left loose at sea, it is adrift at once.
   - An empty boat adrift moves with the wind, a hex a day, until the wind drives it ashore. Without wind it lies still. Off the map's edge it is marked lost, not removed. The book's rule that wind doesn't affect some boats is taken to hold while they are rowed.
   - A ship that fails its test in a thunderstorm (D-417) loses the boat it tows, which goes adrift.
   - When a ship sinks, its boats float free, and survivors in them can carry the news.

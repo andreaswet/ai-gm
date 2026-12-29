@@ -102,3 +102,16 @@ The `Dockerfile` works on other container hosts too. Mount a persistent volume a
 | `AIGM_SECRET_KEY` | A separate long random value that signs login sessions. Set it as a secret. |
 | `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` | The key for each provider your config uses. Set them as secrets. |
 | `PORT` | The port your host assigns, if it assigns one. The default is `8000`. |
+
+## The desktop app for Windows (D-428)
+
+Make it on any computer with Node 22.12 or newer, then zip the folder it names:
+
+```bash
+(cd front && npm ci && cd app && npm ci && npx install-electron && npm run pack)
+```
+
+Send players the zip and their invitation link. They unpack the whole folder, open **AI Game
+Master** in it and paste the link. Windows warns the first time, since the app isn't signed:
+**More info**, then **Run anyway**. A newer version replaces the folder; the server, the sign-in
+and the window's size are kept elsewhere.

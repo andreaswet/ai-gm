@@ -14,6 +14,7 @@ rulesets_private/
 node_modules/
 src/aigm/web/front/
 front/app/built/
+front/app/out/
 
 # In-game developer notes stay out of the repo (D-188)
 .devnotes/

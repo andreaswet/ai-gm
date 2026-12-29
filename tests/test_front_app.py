@@ -34,7 +34,9 @@ from aigm.web import api  # noqa: E402
 from aigm.web.players import Players  # noqa: E402
 
 APP = Path(__file__).parents[1] / "front/app"
-ELECTRON = APP / "node_modules/electron/dist/electron"
+# The packed app (``npm run pack linux``), which has its own files in it, or Electron on APP.
+PACKED = os.environ.get("AIGM_PACKED_APP")
+ELECTRON = Path(PACKED or APP / "node_modules/electron/dist/electron")
 if not (ELECTRON.is_file() and (APP / "built/index.html").is_file()):
     pytest.skip("the desktop app isn't built", allow_module_level=True)
 
@@ -77,7 +79,7 @@ class Desktop:
         self.process = subprocess.Popen(
             [
                 str(ELECTRON),
-                str(APP),
+                *([] if PACKED else [str(APP)]),
                 f"--user-data-dir={self.folder / 'profile'}",
                 f"--remote-debugging-port={port}",
                 f"--proxy-server=127.0.0.1:{self.outside.server_port}",

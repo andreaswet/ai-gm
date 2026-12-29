@@ -6,9 +6,12 @@
   "type": "module",
   "main": "main.mjs",
   "scripts": {
-    "start": "npm --prefix .. run build:app && electron ."
+    "start": "npm --prefix .. run build:app && electron .",
+    "pack": "npm --prefix .. run build:app && node pack.mjs"
   },
   "devDependencies": {
+    "@electron/fuses": "2.1.3",
+    "@electron/packager": "20.3.1",
     "electron": "45.8.2"
   }
 }

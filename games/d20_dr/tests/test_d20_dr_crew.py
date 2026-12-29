@@ -161,6 +161,26 @@ def test_attack_goes_for_the_one_named(rs):
     assert _end(rs, state)[1].details["blows"][0]["target"] == "Tom"
 
 
+def test_attack_passes_by_a_nearer_foe(rs):
+    tom = {"kind": "character", "name": "Tom", "hp": 20, "max_hp": 20, "armor": 0}
+    state = _with(_state(rs, (0, 0), (14, 10)), {"tom": (tom, (90, 10))}, brin=(BRIN, (10, 10)))
+    state, _ = _press(rs, state, "order_brin", "attack:tom")
+    before = _far(state, "brin", "tom")
+    state, told = _end(rs, state)
+    assert not [b for b in told.details.get("blows") or () if b["by"] == "Brin"]
+    assert _far(state, "brin", "tom") < before - 15
+
+
+def test_a_condition_that_gives_two_attacks_gives_an_ally_both(rs):
+    frantic = {**BRIN, "conditions": ["frantic"]}
+    state = _with(_state(rs, (0, 0), (14, 10)), brin=(frantic, (10, 10)))
+    told = _end(rs, state, Script(19, 2, 18, 3))[1]
+    ours = [b for b in told.details["blows"] if b["side"] == "ours"]
+    assert [(b["hit"], b["hp"][:2]) for b in ours] == [(True, [20, 18]), (True, [18, 15])]
+    fumbled = _end(rs, state, Script(1, 1, 1, 1, 1, 1))[1].details["blows"]
+    assert len([b for b in fumbled if b["side"] == "ours"]) == 1
+
+
 def test_an_attack_order_ends_with_its_foe(rs):
     tom = {"kind": "character", "name": "Tom", "hp": 1, "max_hp": 20, "armor": 0}
     state = _with(_state(rs, (0, 0), (70, 4)), {"tom": (tom, (24, 10))}, brin=(BRIN, (18, 10)))

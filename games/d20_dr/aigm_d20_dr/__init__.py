@@ -10,7 +10,7 @@ the book's own words (D-122); no book text is in this repo.
 from __future__ import annotations
 
 import copy
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -976,7 +976,10 @@ class D20DR:
             over=over,
             ground=shifts,
         )
-        more = self._more_attacks(state, changes, action, target, dice, strike, close, shifts)
+        is_pc = target in self._pcs(state, action.actor)
+        more = list(
+            self._more_attacks(changes, action.actor, target, dice, strike, is_pc, close, shifts)
+        )
         told = [  # the roll card shows the first attack and tells the others below it
             f"Next attack: d20 {s.d20} {s.modifier:+d} vs DR {s.dr}, {_struck(s)}." for s in more
         ]
@@ -1006,21 +1009,20 @@ class D20DR:
 
     def _more_attacks(
         self,
-        state: JSON,
         changes: Changes,
-        action: Action,
+        actor: str,
         target: str,
         dice: Dice,
-        first: fight.Strike,
+        last: fight.Strike,
+        is_pc: bool,
         close: bool,
         shifts: Shifts,
-    ) -> list[fight.Strike]:
+    ) -> Iterator[fight.Strike]:
         """The extra attacks a condition gives in a turn, at the same target while it
-        stands and the weapon is ready; a fumble ends the turn."""
-        out: list[fight.Strike] = []
-        actor = action.actor
+        stands and the weapon is ready; a fumble ends the turn. Each is made as it is asked
+        for."""
         for n in range(2, fight.attacks_a_turn(self.pack, changes[actor], changes.clock) + 1):
-            if (out[-1] if out else first).fumble:
+            if last.fumble:
                 break
             weapon = fight.weapon_in_hand(self.pack, changes[actor])
             if weapon is not None and weapon.gun:
@@ -1028,19 +1030,17 @@ class D20DR:
                     break
             if not all(sheet.can_fight(changes[e], changes.clock) for e in (actor, target)):
                 break
-            out.append(
-                fight.player_attack(
-                    self.pack,
-                    changes,
-                    actor,
-                    target,
-                    fight.Labelled(dice, f"(attack {n})"),
-                    target_is_pc=target in self._pcs(state, actor),
-                    close=close,
-                    ground=shifts,
-                )
+            last = fight.player_attack(
+                self.pack,
+                changes,
+                actor,
+                target,
+                fight.Labelled(dice, f"(attack {n})"),
+                target_is_pc=is_pc,
+                close=close,
+                ground=shifts,
             )
-        return out
+            yield last
 
     # --- moving in a fight (D-432) ----------------------------------------------------
 
@@ -2127,9 +2127,11 @@ class D20DR:
                 row = {"aim": aims.RUN}
             near = row.get("ward") or ally
             up = [f for f in foes if f in ground.at and self._standing(changes, f)]
-            up.sort(key=lambda f, near=near: (f != row.get("on"), ground.feet(near, f)))
+            up.sort(key=lambda f, near=near: ground.feet(near, f))
             if not up:
                 return
+            if row.get("on") in up:  # nobody else, however near
+                up = [row["on"]]
             armed = self._arm(changes, ally, dice)
             if row["aim"] == aims.ATTACK:
                 row["aim"] = aims.usual(self.pack, ground, changes[ally], False)
@@ -2143,6 +2145,8 @@ class D20DR:
                 fight.weapon_in_hand(self.pack, changes[ally]),
                 sheet.hp(changes[target]),
             )
+            close = self._up_close(ground, weapon, ally, target)
+            shifts = self._hand_shifts(changes, ground, ally, target)
             strike = fight.player_attack(
                 self.pack,
                 changes,
@@ -2150,10 +2154,15 @@ class D20DR:
                 target,
                 dice,
                 target_is_pc=False,
-                close=self._up_close(ground, weapon, ally, target),
-                ground=self._hand_shifts(changes, ground, ally, target),
+                close=close,
+                ground=shifts,
             )
             self._blow(changes, "ours", ally, target, strike, strike.damage, before)
+            before = sheet.hp(changes[target])
+            more = self._more_attacks(changes, ally, target, dice, strike, False, close, shifts)
+            for strike in more:
+                self._blow(changes, "ours", ally, target, strike, strike.damage, before)
+                before = sheet.hp(changes[target])
 
     def _arm(self, changes: Changes, ally: str, dice: Dice) -> bool:
         """Whether an ally's weapon is ready. An empty gun takes the turn: they reload it, or

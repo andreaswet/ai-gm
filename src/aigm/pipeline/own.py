@@ -60,13 +60,26 @@ class BoardPiece:
 
 
 @dataclass(frozen=True)
+class BoardArea:
+    """A shape on a board without cells, its corners in the board's units from the top left."""
+
+    name: str
+    kind: str
+    """``wall`` (nobody can enter or shoot past), ``low`` (cover, and can be climbed),
+    ``slow``, or ``reach``: a loop round where the piece whose turn it is can still go; a
+    loop inside another is a hole."""
+    shape: tuple[tuple[float, float], ...]
+
+
+@dataclass(frozen=True)
 class BoardData:
     """A board as plain data, for a screen that draws it itself (D-408)."""
 
     title: str
     grid: str
     """``square``, or ``hex``: flat-topped, with every other column, from the second, half
-    a hex further down."""
+    a hex further down. ``free`` has no cells: its size, and where the pieces are, count in
+    the game's own unit, and ``areas`` say what is there (D-432)."""
     width: int
     height: int
     cells: tuple[BoardCell, ...]
@@ -78,6 +91,15 @@ class BoardData:
     """One line about the whole board, such as the wind."""
     picture: str | None = None
     """The ID of the board's artwork, if it has any."""
+    areas: tuple[BoardArea, ...] = ()
+    labels: tuple[tuple[str, tuple[float, float]], ...] = ()
+    """The names of the areas, each once, and the middle of where to write it."""
+    view: tuple[int, int, int] | None = None
+    """The left, top and side of the square part to show first; ``None`` is all of it."""
+    scale: tuple[int, str] | None = None
+    """How long a scale bar is, and its words."""
+    legend: tuple[tuple[str, str], ...] = ()
+    """What each kind of piece and area on the board means, in the game's words."""
 
 
 @dataclass(frozen=True)

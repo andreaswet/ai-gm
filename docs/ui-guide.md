@@ -127,6 +127,10 @@ characters.
   moves under the buttons so the actions stay in view. Below 80rem the order is a one-line
   strip at the top of the panel (D-200).
 - Maps and boards open full-screen on a tap on a phone.
+- A land fight without cells (D-432) shows the part of the place where the action is, with
+  a scale bar; full-screen shows all of it. Pieces and words keep their size on screen, the
+  party is round and foes are square, and the legend says what each kind of ground does. The
+  area a hero can walk to shows only while they choose.
 - A campaign's pages show the tabs Play, Sheet and Map (when there is a map) and a
   cogwheel in the top bar, not the campaign's name. The cogwheel opens the settings
   menu: "All campaigns", then People and Story, then the settings (D-175).

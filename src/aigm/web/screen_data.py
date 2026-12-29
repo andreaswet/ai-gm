@@ -437,4 +437,12 @@ def _board(board: BoardData, face: Address, art: Address) -> JSON:
         "reach": [list(cell) for cell in board.reach],
         "note": board.note,
         "picture": board.picture and art(board.picture),
+        "areas": [
+            {"name": a.name, "kind": a.kind, "shape": [list(p) for p in a.shape]}
+            for a in board.areas
+        ],
+        "labels": [{"name": name, "at": list(at)} for name, at in board.labels],
+        "view": board.view and list(board.view),
+        "scale": board.scale and list(board.scale),
+        "legend": [list(row) for row in board.legend],
     }

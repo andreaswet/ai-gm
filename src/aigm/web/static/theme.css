@@ -1538,13 +1538,30 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .board-svg .b-party.b-outline { stroke: var(--marker-party); }
 .board-svg .b-foe.b-outline { stroke: var(--marker-foe); }
 .board-svg .b-edge { fill: none; stroke: var(--ink); stroke-width: 1.5; }
+.board-svg.free { max-inline-size: 32rem; font-family: var(--serif); }
+.board-svg.free :is(path, circle, rect) { vector-effect: non-scaling-stroke; }
+.board-svg.free .b-mark { font: inherit; font-weight: 700; }
+.board-svg .b-low { fill: var(--facing-paper); stroke: var(--ink); stroke-width: 1.5; }
+.board-svg.free .b-wall { fill: var(--muted); stroke: var(--ink); stroke-width: 1.5; }
+.board-svg.free .b-hatch { stroke: var(--muted); }
+.board-svg .b-slow { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.board-svg.free .b-reach { stroke: var(--gold); stroke-width: 2; }
+.waits :is(.b-reach, span:has(> .key.reach)) { display: none; }
+.board-svg .b-now { stroke: var(--gold); stroke-width: 4; }
+.board-svg .b-bar { stroke: var(--ink); stroke-width: 3; }
+.board-svg .b-name { fill: var(--ink); stroke: var(--card); stroke-width: .25em; paint-order: stroke; }
 .board-legend { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin-block-start: var(--space-2); color: var(--muted); font-size: .86rem; }
 .board-legend .key { display: inline-block; inline-size: .9rem; block-size: .9rem; margin-inline-end: .35rem; vertical-align: -.1rem; border: 1px solid var(--rule); }
 .board-legend .key.party { border-radius: 50%; background: var(--marker-party); }
 .board-legend .key.foe { border-radius: 3px; background: var(--marker-foe); }
 .board-legend .key.wall { background: var(--binding); }
 .board-legend .key.tag { background: var(--facing-paper); }
-.board-legend .key.rough { background: repeating-linear-gradient(45deg, var(--card) 0 3px, var(--rule) 3px 4px); }
+.board-svg.free .b-name { stroke-width: .3em; }
+.fight-board:has(.free) .key.wall { border: 1.5px solid var(--ink); background: var(--muted); }
+.fight-board:has(.free) .key.foe { border-radius: 0; }
+.fight-board:has(.free) .key.reach { border: 2px solid var(--gold); }
+.board-legend .key.low { border: 1.5px solid var(--ink); background: var(--facing-paper); }
+.board-legend .key:is(.rough, .slow) { background: repeating-linear-gradient(45deg, var(--card) 0 3px, var(--rule) 3px 4px); }
 .board-legend .key.reach { background: color-mix(in srgb, var(--gold) 30%, var(--card)); }
 
 /* The fight panel (D-035, D-040): docked above the composer on narrow screens, where it folds
@@ -1625,6 +1642,8 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   margin-block-start: var(--space-1);
 }
 .fight-targets .button { font-size: .9rem; }
+.fight-targets.long { grid-template-columns: 1fr; }
+.fight-targets.long .button { text-wrap: wrap; }
 
 .fight-locked > summary, .fight-status > summary {
   display: flex;

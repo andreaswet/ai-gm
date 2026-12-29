@@ -99,7 +99,8 @@ KEYS = {
     "panel.order.health": "now most",
     "panel.buttons": BUTTON,
     "panel.buttons.options": "value label roll why",
-    "board": "title grid width height cell_meters cells pieces reach note picture",
+    "board": "title grid width height cell_meters cells pieces reach note picture "
+    "areas labels view scale legend",
     "board.cells": "at kind name",
     "board.pieces": "id name mark party at facing current states portrait",
     "loot": "lines things take_all specials",

@@ -231,8 +231,10 @@ function listen(name, run) {
 function start() {
   recall();
   Menu.setApplicationMenu(null);
-  // A spell checker would fetch its word lists from Google.
-  for (const each of [game(), session.defaultSession]) each.setSpellCheckerEnabled(false);
+  for (const each of [game(), session.defaultSession]) {
+    each.setSpellCheckerLanguages([]); // or it fetches word lists from Google, even when it is off
+    each.setSpellCheckerEnabled(false);
+  }
   game().setPermissionRequestHandler((_page, _what, reply) => reply(false));
   game().setPermissionCheckHandler(() => false);
   game().protocol.handle("aigm", answer);

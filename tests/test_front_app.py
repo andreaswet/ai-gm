@@ -39,12 +39,30 @@ if not (ELECTRON.is_file() and (APP / "built/index.html").is_file()):
     pytest.skip("the desktop app isn't built", allow_module_level=True)
 
 
+class Outside(BaseHTTPRequestHandler):
+    """Notes who the app tries to reach on the internet."""
+
+    def do_CONNECT(self) -> None:
+        self.server.asked.append(self.path)  # type: ignore[attr-defined]
+        self.send_error(502)
+
+    do_GET = do_CONNECT
+
+    def log_message(self, *_: object) -> None:
+        pass
+
+
 class Desktop:
     """The app, which can be closed and opened again with what it remembers."""
 
     def __init__(self, folder: Path, playwright: sync_api.Playwright) -> None:
         self.folder, self.playwright = folder, playwright
         self.problems: list[str] = []
+        # Whatever isn't on this computer goes through here, and gets no answer.
+        self.outside = HTTPServer(("127.0.0.1", 0), Outside)
+        self.asked: list[str] = []
+        self.outside.asked = self.asked  # type: ignore[attr-defined]
+        threading.Thread(target=self.outside.serve_forever, daemon=True).start()
         self.opened = folder / "opened"  # the addresses it opened in the player's own browser
         # A stand-in for the system's way of opening a link.
         stand_in = folder / "bin/xdg-open"
@@ -62,6 +80,7 @@ class Desktop:
                 str(APP),
                 f"--user-data-dir={self.folder / 'profile'}",
                 f"--remote-debugging-port={port}",
+                f"--proxy-server=127.0.0.1:{self.outside.server_port}",
                 "--ozone-platform=headless",
                 "--ozone-override-screen-size=1920,1080",
                 "--no-sandbox",  # a test machine may not let Chromium make its sandbox
@@ -113,7 +132,9 @@ def desktop(
     desktop = Desktop(tmp_path_factory.mktemp("app"), playwright)
     yield desktop
     desktop.close()
+    desktop.outside.shutdown()
     assert desktop.problems == []
+    assert desktop.asked == []  # the app talks to nobody but the player's server
 
 
 def connect(page: sync_api.Page, text: str) -> None:
@@ -208,7 +229,7 @@ def test_a_wrong_address_says_what_is_wrong(
         "two words": "That doesn't look like an address or an invitation link.",
         "file:///etc/passwd": "That doesn't look like an address or an invitation link.",
         "http://game.example": "Use the https address.",
-        "localhost.example:1": "No answer from localhost.example:1.",
+        "localhost.example:8443": "No answer from localhost.example:8443.",
         "127.0.0.1:1": "No answer from 127.0.0.1:1.",
         f"127.0.0.1:{stranger.server_port}/play": "isn't an AI Game Master server.",
     }.items():
@@ -216,6 +237,8 @@ def test_a_wrong_address_says_what_is_wrong(
         shown(page.get_by_role("alert").filter(has_text=line))
         sync_api.expect(field).to_be_focused()
         assert field.input_value() == text
+    assert set(desktop.asked) == {"localhost.example:8443"}
+    desktop.asked.clear()
     Stranger.game = server.url
     connect(page, f"127.0.0.1:{stranger.server_port}")
     shown(page.get_by_role("alert").filter(has_text="No answer from"))

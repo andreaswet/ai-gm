@@ -37,7 +37,7 @@ APP = Path(__file__).parents[1] / "front/app"
 # The packed app (``npm run pack linux``), which has its own files in it, or Electron on APP.
 PACKED = os.environ.get("AIGM_PACKED_APP")
 ELECTRON = Path(PACKED or APP / "node_modules/electron/dist/electron")
-if not (ELECTRON.is_file() and (APP / "built/index.html").is_file()):
+if not PACKED and not (ELECTRON.is_file() and (APP / "built/index.html").is_file()):
     pytest.skip("the desktop app isn't built", allow_module_level=True)
 
 

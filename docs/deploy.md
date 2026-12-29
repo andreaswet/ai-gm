@@ -108,10 +108,13 @@ The `Dockerfile` works on other container hosts too. Mount a persistent volume a
 Make it on any computer with Node 22.12 or newer, then zip the folder it names:
 
 ```bash
-(cd front && npm ci && cd app && npm ci && npx install-electron && npm run pack)
+(cd front && npm ci && cd app && npm ci && npm run pack)
 ```
 
 Send players the zip and their invitation link. They unpack the whole folder, open **AI Game
 Master** in it and paste the link. Windows warns the first time, since the app isn't signed:
-**More info**, then **Run anyway**. A newer version replaces the folder; the server, the sign-in
+**More info**, then **Run anyway**. On some computers with Windows 11 there is no **Run anyway**:
+Smart App Control blocks every app it doesn't know, and can't make an exception for one. Those
+players use the browser version until the app is signed. For a newer version they close the app
+and replace the folder; the server, the sign-in
 and the window's size are kept elsewhere.

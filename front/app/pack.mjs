@@ -16,9 +16,14 @@ const [folder] = await packager({
   arch: "x64",
   asar: true,
   ignore: (file) => !NEEDED.test(file.replaceAll("\\", "/")),
-  win32metadata: { ProductName: "AI Game Master", FileDescription: "AI Game Master" },
+  appCopyright: "AI Game Master",
+  win32metadata: {
+    CompanyName: "AI Game Master",
+    ProductName: "AI Game Master",
+    FileDescription: "AI Game Master",
+  },
 });
-// Nobody can use the app to run other code with its name on it.
+// Closes Electron's own ways of running other code through the app.
 await flipFuses(path.join(folder, `AI Game Master${platform === "win32" ? ".exe" : ""}`), {
   version: FuseVersion.V1,
   [FuseV1Options.RunAsNode]: false,

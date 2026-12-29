@@ -4,7 +4,7 @@ import logging
 import os
 import re
 import tomllib
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
@@ -15,6 +15,7 @@ from aigm.core.board import Board, BoardError, parse_board
 from aigm.core.delta import DeltaError, validate_place
 from aigm.core.state import PLACE_SCALES, Entity, GameState
 from aigm.core.weather import Climate, load_climates
+from aigm.pipeline.companions import BOND_LINES, LINE_LIMIT
 from aigm.pipeline.free_secrets import Secret
 from aigm.pipeline.intent import START_FOE
 from aigm.pipeline.items import NAME_LIMIT
@@ -139,6 +140,9 @@ class Start:
     """False: no goal of pieces and no omens in a campaign begun here (D-161)."""
     opening: str | None = None
     """What happens as play begins, pulling the party in (D-195)."""
+    companions: Mapping[str, JSON] = field(default_factory=dict)
+    """Those of ``people`` who travel with the party already: what each ``approves`` of,
+    ``disapproves`` of, and their ``goal`` (D-434)."""
 
     @property
     def own_story(self) -> bool:
@@ -1061,7 +1065,7 @@ def _starts(rows: object, state: GameState, errors: list[str]) -> tuple[Start, .
     for index, row in enumerate(rows, 1):
         label = str(row.get("id") or f"start {index}")
         keys = {"id", "title", "situation", "place", "people", "pace", "foes", "solo"}
-        keys |= {"background", "rumors", "goal", "opening"}
+        keys |= {"companions", "background", "rumors", "goal", "opening"}
         unknown = row.keys() - keys
         if unknown:
             errors.append(f"{label}: unknown fields {', '.join(sorted(unknown))}")
@@ -1079,6 +1083,7 @@ def _starts(rows: object, state: GameState, errors: list[str]) -> tuple[Start, .
         if row.get("pace") not in PACES:
             errors.append(f"{label}: pace must be one of {', '.join(PACES)}")
         foes = _start_foes(row.get("foes", []), label, errors)
+        friends = _start_companions(row.get("companions", []), label, people, errors)
         solo = row.get("solo", False)
         if not isinstance(solo, bool):
             errors.append(f"{label}: solo must be true or false")
@@ -1110,6 +1115,7 @@ def _starts(rows: object, state: GameState, errors: list[str]) -> tuple[Start, .
                     tuple(rumors),
                     goal is not False,
                     opening,
+                    friends,
                 )
             )
     return tuple(starts)
@@ -1186,6 +1192,31 @@ def _start_foes(rows: object, label: str, errors: list[str]) -> tuple[StartFoe, 
         if kind is not None and name is not None:
             foes.append(StartFoe(kind, count, name, distance, " ".join(purpose.split()), breaks))
     return tuple(foes)
+
+
+def _start_companions(
+    rows: object, label: str, people: Collection[str], errors: list[str]
+) -> dict[str, JSON]:
+    """A start's ``companions``: each a ``person`` from its ``people``, and one line each on
+    what they approve of, what they disapprove of and their goal (D-434)."""
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        errors.append(f"{label}: companions must be a list of tables")
+        return {}
+    out: dict[str, JSON] = {}
+    for row in rows:
+        person, lines = row.get("person"), {k: row.get(k) for k in BOND_LINES}
+        if row.keys() - {"person", *BOND_LINES}:
+            errors.append(f"{label}: a companion has unknown fields")
+        elif person not in people or person in out:
+            errors.append(f"{label}: a companion's person must be one of its people, once")
+        elif not all(
+            isinstance(v, str) and v.strip() and len(v.split()) <= LINE_LIMIT
+            for v in lines.values()
+        ):
+            errors.append(f"{label}: {', '.join(BOND_LINES)} need 1 to {LINE_LIMIT} words")
+        else:
+            out[person] = lines
+    return out
 
 
 def _names(table: object, errors: list[str]) -> dict[str, tuple[str, ...]]:

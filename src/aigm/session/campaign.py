@@ -69,6 +69,7 @@ from aigm.pipeline.extraction import LAST_PLACE, matters, shortened
 from aigm.pipeline.intent import START_FOE, place_foe_deltas
 from aigm.pipeline.items import ITEMS, carried
 from aigm.pipeline.jobs import OPEN, STATUSES, jobs, next_step
+from aigm.pipeline.minds import KNOWS_PLAYER
 from aigm.pipeline.own import (
     NO_SYSTEMS,
     BoardCell,
@@ -80,7 +81,8 @@ from aigm.pipeline.own import (
     own_systems,
 )
 from aigm.pipeline.prepared import heard_rumors, start_goal, start_rumors
-from aigm.pipeline.relations import relationship, step
+from aigm.pipeline.relations import RELATIONSHIP, relationship, step
+from aigm.pipeline.relations import start as met
 from aigm.pipeline.threats import threat_line
 from aigm.ruleset import (
     JSON,
@@ -738,6 +740,14 @@ def _initialize_campaign(
         if chosen is not None:  # a ready-made start sets the place, people and pace (#233)
             scene.location = chosen.place
             scene.present += [p for p in chosen.people if p not in scene.present]
+            for person, lines in chosen.companions.items():  # already with the party (D-434)
+                bond = {"agreed_by": player.id, **lines, "step": 0}
+                state.entities[person].attrs |= {
+                    COMPANION: True,
+                    BOND: bond,
+                    KNOWS_PLAYER: "name",
+                    RELATIONSHIP: met("welcoming"),
+                }
             scene.summary = chosen.summary
             for foe in start_foes(chosen, len(members)):
                 state.add(foe)

@@ -24,6 +24,7 @@ BOND = "companionship"
 ``goal`` and their ``step`` on the ladder."""
 LADDER = ("content", "argues", "goes quiet", "refuses to take part", "leaves")
 """How a companion reacts to acts they disapprove of, one step per act; the last ends it."""
+BOND_LINES = ("approves", "disapproves", "goal")
 LINE_LIMIT = 20
 """Most words in an approves, disapproves or goal line."""
 
@@ -135,7 +136,7 @@ def companion_deltas(
             done.add(eid)
     for row in _rows(data, "joins", bad):
         eid = row.get("id") if isinstance(row, dict) else None
-        lines = {k: row.get(k) for k in ("approves", "disapproves", "goal")} if eid else {}
+        lines = {k: row.get(k) for k in BOND_LINES} if eid else {}
         if dead(state, eid):
             bad.append((row, "the dead can't join"))
         elif not person(eid) or eid not in state.scene.present:

@@ -382,6 +382,9 @@ job_examples = ["clear a lair", "hunt a beast", "lay a ghost to rest"]
   first turn and get their sheet from the rules pack then. An optional
   `distance` (0 to 100 meters) puts them that far away when the fight begins,
   such as archers on a ledge; without it they start in melee.
+- A start may also list **companions** who travel with the party when play begins (D-434): a
+  `person` from the start's `people`, and up to 20 words each on what they `approves` of, what
+  they `disapproves` of and their `goal`. From then on they are like anyone who joined in play.
 - A start may say **`solo = true`** when it is written for one hero (D-156).
   The new-campaign form marks it "One hero only", and a campaign with more
   than one character name can't use it.
@@ -397,6 +400,12 @@ job_examples = ["clear a lair", "hunt a beast", "lay a ghost to rest"]
 kind = "cutpurse"
 count = "party"
 name = "River thief"
+
+[[starts.companions]]
+person = "osk_ferryman"
+approves = "keeping your word"
+disapproves = "harming the river folk"
+goal = "a new boat before winter"
 ```
 
 ```toml

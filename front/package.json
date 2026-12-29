@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build"
+    "build": "tsc --noEmit && vite build",
+    "build:app": "tsc --noEmit && vite build --mode app"
   },
   "dependencies": {
     "preact": "11.3.0"

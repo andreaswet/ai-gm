@@ -47,9 +47,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: npm ci && npm run build
+      - run: npm ci && npm run build && npm run build:app
         working-directory: front
-      - run: pytest -q games/d20/tests/test_browser.py tests/test_front_browser.py -rs
+      - run: npm ci && npx install-electron
+        working-directory: front/app
+      - run: pytest -q games/d20/tests/test_browser.py tests/test_front_browser.py tests/test_front_app.py -rs
         env:
           AIGM_SCREENSHOTS: screenshots
       - uses: actions/upload-artifact@v4

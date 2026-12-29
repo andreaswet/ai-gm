@@ -9,10 +9,11 @@ interface Props {
   /** How many buttons to show at once; the rest wait behind "More actions". */
   most: number;
   owner: boolean;
+  elsewhere: string;
 }
 
 /** What the player can do now: exactly one thing at a time. */
-export function Dock({ game, state, most, owner }: Props) {
+export function Dock({ game, state, most, owner, elsewhere }: Props) {
   const { problem, writing } = game;
   return (
     <section class="dock" aria-label="What you can do">
@@ -39,7 +40,7 @@ export function Dock({ game, state, most, owner }: Props) {
         )}
       </div>
       <Writing on={writing} lost={game.lost} />
-      {!writing && <Now game={game} state={state} most={most} owner={owner} />}
+      {!writing && <Now game={game} state={state} most={most} owner={owner} elsewhere={elsewhere} />}
     </section>
   );
 }
@@ -67,14 +68,14 @@ const named = (state: Playing, id: string) =>
 const nameless = (label: string, name: string) =>
   label.startsWith(name) ? label.slice(name.length).replace(/^:? /, "") : label;
 
-function Now({ game, state, most, owner }: Props) {
+function Now({ game, state, most, owner, elsewhere }: Props) {
   if (state.ended) {
     return (
       <>
         <p>This campaign has ended.</p>
         {owner && (
           <a class="action" href={`/campaigns/${encodeURIComponent(state.campaign)}`}>
-            Play on in the current version
+            Play on {elsewhere}
           </a>
         )}
       </>
@@ -309,7 +310,7 @@ const GROUPS = [
   ["", "Other"],
 ];
 
-function Actions({ game, state, most }: Omit<Props, "owner">) {
+function Actions({ game, state, most }: Omit<Props, "owner" | "elsewhere">) {
   const [asked, setAsked] = useState<Button | null>(null);
   const [more, setMore] = useState(false);
   const panel = state.panel!;

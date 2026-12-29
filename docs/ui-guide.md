@@ -201,3 +201,8 @@ hold for them too. This is how the plain layout shows a campaign:
   A line says that there is something new below.
 - **Everything can be lost for a moment.** While the connection is gone the screen keeps what it
   has and says so. A turn that didn't reach the server stays in the text box.
+- **In a low, narrow window the story gives way** to what the player can do, not the other way
+  round.
+- **The app has one screen of its own so far:** the server's address or an invitation link, with
+  what is wrong said under the field. Where the browser says "in the current version", the app
+  says "in the browser", since today's pages open there (D-428).

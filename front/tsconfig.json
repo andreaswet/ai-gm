@@ -13,5 +13,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["browser", "shared"]
+  "include": ["app/screens", "browser", "shared"]
 }

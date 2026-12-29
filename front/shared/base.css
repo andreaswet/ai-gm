@@ -80,6 +80,9 @@ button.main { inline-size: 100%; border-color: transparent; background: var(--ac
 .card { max-inline-size: 26rem; margin-inline: auto; padding: 12vh var(--s4) var(--s5); }
 .card form { display: grid; gap: var(--s3); margin-block-start: var(--s4); }
 
+.server { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); margin-block-start: var(--s5); overflow-wrap: anywhere; }
+.server span { min-inline-size: 0; }
+
 .field { display: grid; gap: var(--s1); }
 .field input {
   min-block-size: 3rem;

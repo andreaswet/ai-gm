@@ -1275,6 +1275,9 @@ class TurnPipeline:
                 else:
                     result = ruleset.resolve(action, before, dice)
                 result = self._gated(result, scratch, state)
+                if action.actor not in state.pcs(self.player_id):  # so that code can see it acted
+                    marks = order_marks(state, [action.actor])
+                    result = replace(result, deltas=[*result.deltas, *marks])
                 if test:
                     result = replace(result, details={**result.details, PERSUADED: True})
                 scratch, _ = self._apply_resolution(scratch, result.deltas, turn)
@@ -2002,7 +2005,6 @@ class TurnPipeline:
         brief += signs
         brief += foe_signs(new_state, self.place_foes, self.prompts.foes_near)
         took_part = {acting, *(a.actor for a, _ in also)}
-        pcs_then = state.pcs(self.player_id)
         for done in (resolution, *parts):  # others the ruleset says took part (issue #201)
             if done is not None:
                 took_part.update(str(e) for e in done.details.get("acting", []))
@@ -2011,9 +2013,6 @@ class TurnPipeline:
         # Last turn's habits that pulled the scene off the player (D-148).
         ignored = isinstance(intent_out, dict) and intent_out.get("ignored") is True
         brief += focus_brief(state, new_state, player_input, ignored)
-        # The round the orders were given in, not the one the foes' attacks moved on to.
-        marks = order_marks(state, [a.actor for a, _ in also if a.actor not in pcs_then])
-        new_state = _apply_scene(self.ruleset, new_state, marks, turn, laid, dropped)
         brief += player_factions(new_state) + groups_brief(new_state) + crimes_brief(new_state)
         coins = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else {}
         brief += law_brief(new_state, self.ruleset, self.ruleset.clock_units(), coins)

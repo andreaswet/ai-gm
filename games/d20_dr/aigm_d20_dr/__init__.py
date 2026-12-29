@@ -10,12 +10,13 @@ the book's own words (D-122); no book text is in this repo.
 from __future__ import annotations
 
 import copy
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import replace
 from pathlib import Path
 
 from aigm.core import CLOCK_TARGET
 from aigm.dice import Dice
+from aigm.pipeline.orders import ORDERED
 from aigm.ruleset import (
     DANGER_WORDS,
     JSON,
@@ -23,6 +24,7 @@ from aigm.ruleset import (
     AttackRecord,
     Bar,
     CardDie,
+    CardHealth,
     CardPart,
     CardVersus,
     Choice,
@@ -41,8 +43,10 @@ from aigm.ruleset import (
     UnknownTargetError,
 )
 from aigm_d20_dr import (
+    aims,
     casting,
     creation,
+    crew,
     effects,
     features,
     fight,
@@ -57,7 +61,7 @@ from aigm_d20_dr import (
     voyage,
     yard,
 )
-from aigm_d20_dr.gear import FoeAttack, Weapon
+from aigm_d20_dr.gear import Weapon
 from aigm_d20_dr.ground import (
     FIELD,
     UNIT,
@@ -97,6 +101,44 @@ MOVE_SCHEMA: JSON = {
                     "description": "What to climb onto, named as in fight_board.",
                 },
             },
+        },
+    },
+}
+ORDER_SCHEMA: JSON = {
+    "description": "A standing order in a fight to companions or crew who fight beside the party "
+    "(allies in fight_board). The actor is the character who gives it, never the one who gets "
+    "it, and it is not listed in `also`. They follow it on their own turn until a new one. It "
+    "costs the actor nothing. Anything else asked of a companion is no order of this kind.",
+    "properties": {
+        "kind": {"const": "order"},
+        "params": {
+            "required": ["order", "to"],
+            "properties": {
+                "order": {
+                    "enum": list(aims.ORDERS),
+                    "description": "attack someone, hold the spot where they stand, protect "
+                    "the actor, keep_distance from the foes, or fall_back from the fight.",
+                },
+                "to": {"type": "string", "description": "everyone, crew, or one's exact ID."},
+                "target": {"type": "string", "description": "For attack: the foe's exact ID."},
+            },
+        },
+    },
+}
+LANDING_SCHEMA: JSON = {
+    "description": "Aboard their own ship: some of the crew go ashore with the party and will "
+    "fight beside it, or with count 0 go back aboard. Not in a fight.",
+    "properties": {
+        "kind": {"const": "landing_party"},
+        "params": {
+            "properties": {
+                "count": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": ships.MOST_ASHORE,
+                    "description": "How many, if the player said.",
+                }
+            }
         },
     },
 }
@@ -153,6 +195,7 @@ CODE_ONLY = (
     "coins",
     "own_ship",
     "captain",
+    crew.HAND_OF,
 )
 """Sheet entries a model may not create; the rules set them (issue #315)."""
 NOT_FIGHTERS = ("place", "item")
@@ -436,7 +479,11 @@ class D20DR:
                         },
                     },
                 },
-                *([MOVE_SCHEMA] if self.pack.movement is not None else []),
+                *(
+                    [MOVE_SCHEMA, ORDER_SCHEMA, LANDING_SCHEMA]
+                    if self.pack.movement is not None
+                    else []
+                ),
                 {
                     "description": "Reload the gun in hand: one step of its reloading. Uses "
                     "no shot until it is fired.",
@@ -790,6 +837,8 @@ class D20DR:
             "escape": self._escape,
             "move": self._move,
             "end_turn": self._end_turn,
+            "order": self._order,
+            "landing_party": self._landing_party,
         }.get(action.kind)
         if handler is None:
             raise ValueError(f"unknown action kind {action.kind!r}")
@@ -927,7 +976,10 @@ class D20DR:
             over=over,
             ground=shifts,
         )
-        more = self._more_attacks(state, changes, action, target, dice, strike, close, shifts)
+        is_pc = target in self._pcs(state, action.actor)
+        more = list(
+            self._more_attacks(changes, action.actor, target, dice, strike, is_pc, close, shifts)
+        )
         told = [  # the roll card shows the first attack and tells the others below it
             f"Next attack: d20 {s.d20} {s.modifier:+d} vs DR {s.dr}, {_struck(s)}." for s in more
         ]
@@ -957,21 +1009,20 @@ class D20DR:
 
     def _more_attacks(
         self,
-        state: JSON,
         changes: Changes,
-        action: Action,
+        actor: str,
         target: str,
         dice: Dice,
-        first: fight.Strike,
+        last: fight.Strike,
+        is_pc: bool,
         close: bool,
         shifts: Shifts,
-    ) -> list[fight.Strike]:
+    ) -> Iterator[fight.Strike]:
         """The extra attacks a condition gives in a turn, at the same target while it
-        stands and the weapon is ready; a fumble ends the turn."""
-        out: list[fight.Strike] = []
-        actor = action.actor
+        stands and the weapon is ready; a fumble ends the turn. Each is made as it is asked
+        for."""
         for n in range(2, fight.attacks_a_turn(self.pack, changes[actor], changes.clock) + 1):
-            if (out[-1] if out else first).fumble:
+            if last.fumble:
                 break
             weapon = fight.weapon_in_hand(self.pack, changes[actor])
             if weapon is not None and weapon.gun:
@@ -979,19 +1030,17 @@ class D20DR:
                     break
             if not all(sheet.can_fight(changes[e], changes.clock) for e in (actor, target)):
                 break
-            out.append(
-                fight.player_attack(
-                    self.pack,
-                    changes,
-                    actor,
-                    target,
-                    fight.Labelled(dice, f"(attack {n})"),
-                    target_is_pc=target in self._pcs(state, actor),
-                    close=close,
-                    ground=shifts,
-                )
+            last = fight.player_attack(
+                self.pack,
+                changes,
+                actor,
+                target,
+                fight.Labelled(dice, f"(attack {n})"),
+                target_is_pc=is_pc,
+                close=close,
+                ground=shifts,
             )
-        return out
+            yield last
 
     # --- moving in a fight (D-432) ----------------------------------------------------
 
@@ -1003,10 +1052,12 @@ class D20DR:
         if move is None or not fight_now or shapes is None:
             return None
 
+        heroes, party = party, [*party, *(fight_now.get("allies") or ())]
+
         def up(eid: str) -> bool:
             if eid not in changes:
                 return False
-            if eid in party:
+            if eid in heroes:
                 return sheet.awake(changes[eid], changes.clock)
             return self._standing(changes, eid)
 
@@ -1125,6 +1176,70 @@ class D20DR:
             raise StoryOnly("there is no turn to end outside a fight")
         return Resolution(True, f"{changes.name(action.actor)} ends the turn", changes.deltas)
 
+    def _order(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+        """Give companions and crew a standing order (D-432). It rolls nothing and costs
+        nothing, and a hero gives at most one a round."""
+        fight_now = state.get("fight")
+        if not fight_now:
+            raise StoryOnly("companions need no standing orders outside a fight")
+        params, actor = action.params, action.actor
+        allies = list(fight_now.get("allies") or ())
+        to, given = params.get("to"), {}
+        if actor in allies:  # the one who got the order was named as who gives it
+            to, actor = actor, self._pcs(state, actor)[0]
+            given = {"round": fight_now.get("round")}
+        ground = self.ground(changes, fight_now, panel.party_here(state, actor))
+        if ground is None:
+            raise IntentError("companions and crew take these orders only in a place with a layout")
+        who, order, target = changes.name(actor), params.get("order"), params.get("target")
+        if order not in aims.ORDERS:
+            raise IntentError(f"unknown order {order!r}")
+        if actor in (fight_now.get("ordered") or ()):
+            raise IntentError(panel.ordered(who))
+        standing = ground.standing()
+        if to in ("everyone", "crew"):
+            hands = crew.deckhands(changes)
+            told = [a for a in allies if a in standing and (to == "everyone" or a in hands)]
+        else:
+            if to in changes and to not in allies and crew.refuses(changes[to]):
+                raise IntentError(
+                    f"{changes.name(to)} refuses to fight: {crew.why_not(changes[to])}"
+                )
+            told = [a for a in allies if a in standing and a == to]
+        if not told:
+            raise IntentError("nobody there can take that order now")
+        if order == aims.ATTACK and (target not in standing or target in ground.party):
+            raise UnknownTargetError(str(target))
+        orders = dict(fight_now.get("orders") or {})
+        for ally in told:
+            orders[ally] = {"aim": order, "by": actor, **given}
+            if order == aims.ATTACK:
+                orders[ally]["on"] = target
+            elif order == aims.HOLD:
+                orders[ally]["post"] = list(ground.at[ally])
+            elif order == aims.PROTECT:
+                orders[ally]["ward"] = actor
+        whom = changes.name(str(target)) if order == aims.ATTACK else who
+        does = panel.order_words(order, whom, many=len(told) > 1)
+        text = f"{_listed([changes.name(a) for a in told])} {does}"
+        given_by = [*(fight_now.get("ordered") or ()), actor]
+        fight_now = {**fight_now, "orders": orders, "ordered": given_by}
+        delta = StateDelta("set", "@fight", "", fight_now)
+        card = {"title": "Order", "outcome": f"{text}. {who} can still act."}
+        details = {"moving": True, "cards": [card]}
+        return Resolution(True, f"{who} orders: {text}", [*changes.deltas, delta], details)
+
+    def _landing_party(
+        self, action: Action, state: JSON, changes: Changes, dice: Dice
+    ) -> Resolution:
+        here, block = self._own_ship(action, state, changes)
+        if self.pack.movement is None or state.get("fight"):
+            raise IntentError("none of the crew can go ashore now")
+        count = crew.land(changes, here, block, action.params.get("count"))
+        crowd = f"{count} of {changes.name(here)}'s crew"
+        done = f"{crowd} go ashore with the party" if count else "The crew stay aboard"
+        return Resolution(True, done, deltas=changes.deltas)
+
     def _escape(
         self,
         action: Action,
@@ -1241,6 +1356,7 @@ class D20DR:
         if block.get("broken"):
             why = f"{changes.name(here)}'s crew has broken and takes no orders"
             return Resolution(False, why)
+        crew.back(changes, here)
         voyage.sail_day(self.pack.sea, changes, here, block, action.params, dice)
         summary = f"{changes.name(here)} sails for a day"
         return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
@@ -1563,6 +1679,7 @@ class D20DR:
         here = ships.ship_place(state, (state.get("scene") or {}).get("location"))
         if here is None or changes[action.actor].get("own_ship") != here:
             return Resolution(False, f"{who} is not aboard the party's ship")
+        crew.back(changes, here)
         mine = ships.block(changes[here], self.pack.ships) or {}
         if mine.get("sunk"):
             return Resolution(False, f"{changes.name(here)} lies on the sea bed")
@@ -1574,8 +1691,8 @@ class D20DR:
         pcs = [pc for pc in panel.party_here(state, action.actor) if pc in changes]
         if fight_now and not fight_now.get("sea"):
             return Resolution(False, f"{who} is in a fight on deck, not at the helm")
-        crew = [pc for pc in pcs if self._cannot_act(pc, changes) is None]
-        _, picked = seafight.check_turn(params, crew, seafight.extra_orders(sea, mine))
+        able = [pc for pc in pcs if self._cannot_act(pc, changes) is None]
+        _, picked = seafight.check_turn(params, able, seafight.extra_orders(sea, mine))
         seafight.check_mend(picked, mine, changes.name(here))
         started = not fight_now
         if not fight_now:
@@ -1627,7 +1744,7 @@ class D20DR:
         elif party_first and not weathered:
             rolled = len(dice.log)
             try:
-                seafight.party_turn(sail, action.actor, params, crew)
+                seafight.party_turn(sail, action.actor, params, able)
             except IntentError as exc:
                 if len(dice.log) == rolled:
                     raise  # nothing rolled yet: the player can fix the turn
@@ -1636,7 +1753,7 @@ class D20DR:
             changes.notes.append(f"{changes.name(here)} is a derelict: the turn is lost.")
         else:
             try:  # the enemy's shots stand even when they spoil the party's plan
-                seafight.party_turn(sail, action.actor, params, crew)
+                seafight.party_turn(sail, action.actor, params, able)
             except IntentError as exc:
                 changes.notes.append(f"The crew can't carry out the orders: {exc}.")
         if party_first:
@@ -1837,6 +1954,8 @@ class D20DR:
             details["notes"] = notes
         if changes.cards:
             details["cards"] = [*details.get("cards", []), *changes.cards]
+        if changes.blows:
+            details["blows"] = [*details.get("blows", []), *changes.blows]
         return Resolution(base.success, base.summary, [*base.deltas, *changes.deltas], details)
 
     def _round(
@@ -1855,7 +1974,26 @@ class D20DR:
         fight_now = state.get("fight")
         if isinstance(fight_now, dict) and fight_now.get("sea"):
             return changes, [], []  # a sea fight runs in its ship turns (D-124)
-        foes = [f for f in action.foes if f.id in changes]
+        struck = action.params.get("target") if action.kind == "attack" else None
+        friends = {*((fight_now or {}).get("allies") or ())}
+        foes = [
+            f for f in action.foes if f.id in changes and (f.id not in friends or f.id == struck)
+        ]
+        if fight_now and "place" in fight_now:  # who is in it stays in it, named or not
+            named = {f.id for f in foes}
+            scene = state.get("scene") or {}
+            here = scene.get("present") or ()
+            still = scene.get("location") == fight_now["place"]
+            both = dict.fromkeys(fight_now.get("foes") or ())
+            both |= {struck: None} if struck in friends else {}
+            foes += [
+                Foe(eid)
+                for eid in both
+                if eid not in named
+                and eid in changes
+                and (eid in here or (still and changes[eid].get(crew.HAND_OF)))
+                and self._standing(changes, eid)
+            ]
         for foe in foes:
             self._first_fight(changes, foe, dice)
         started = not fight_now and bool(foes)
@@ -1877,10 +2015,14 @@ class D20DR:
             )
         attacks: list[JSON] = []
         here = panel.party_here(state, action.actor)
+        if fight_now and "place" in fight_now:
+            fight_now = self._muster(changes, state, fight_now, foes, here, started, dice)
         ground = self.ground(changes, fight_now, here)
         going = False  # in a place the hero's turn goes on after a move or a refusal
         if ground is not None:
-            ground.enter([f.id for f in _roster(fight_now, foes, changes)])
+            roster = [f.id for f in _roster(fight_now, foes, changes)]
+            ground.enter(roster)
+            fight_now = aims.settle(self.pack, changes, fight_now, ground, roster)
             going = phase == "after" and any(base.details.get(k) for k in ("refused", "moving"))
         if fight_now and foes:
             # A fight first seen after the action (no "before" call) lets the foes act now.
@@ -1889,14 +2031,19 @@ class D20DR:
             )
             if going or fight_now.get("foes_done"):
                 foes_act = False
+            allies = [] if ground is None else list(fight_now.get("allies") or ())
             if phase == "after" and not going:
-                self._morale(changes, _roster(fight_now, foes, changes), dice)
+                if ground is not None:
+                    self._allies_act(changes, fight_now, ground, [f.id for f in foes], here, dice)
+                fallen = _roster(fight_now, foes, changes)
+                self._morale(changes, fallen, dice, ground, fight_now)
             if foes_act:
                 picks = _defence_picks(base, phase)
                 # The foes acting now, and after the action the party too, have had their turn.
-                changes.acted = {f.id for f in foes} | (set(here) if phase == "after" else set())
+                ours = {*here, *allies} if phase == "after" else set()
+                changes.acted = {f.id for f in foes} | ours
                 attacks, pending = self._foes_attack(
-                    changes, action, foes, dice, picks, ask, here, ground
+                    changes, action, foes, dice, picks, ask, here, ground, fight_now
                 )
                 if pending:
                     return changes, attacks, pending
@@ -1911,6 +2058,7 @@ class D20DR:
                 changes.notes.append("The fight is over.")
                 fight.end_fight_conditions(self.pack, changes, changes.ids())
                 seafight.dealt_with(changes, changes.ids())
+                crew.leave(changes, self.pack)
             elif not going:
                 changes.tick(1)
                 fight_now = next_round(fight_now)
@@ -1922,6 +2070,188 @@ class D20DR:
         elif phase == "before" and ground is not None and fight_now != state.get("fight"):
             changes.deltas.append(StateDelta("set", "@fight", "", fight_now))
         return changes, attacks, []
+
+    def _muster(
+        self,
+        changes: Changes,
+        state: JSON,
+        fight_now: JSON,
+        foes: list[Foe],
+        heroes: list[str],
+        started: bool,
+        dice: Dice,
+    ) -> JSON:
+        """The fight with everyone who stands by the party now, each with fight numbers.
+        With ``started`` the crew ashore join."""
+        if started:
+            crew.leave(changes, self.pack)  # of a fight that something else ended, such as the law
+            for eid, kind in crew.join(changes, heroes, self.pack):
+                self._first_fight(changes, Foe(eid, "weak", kind=kind or None), dice)
+            for eid in crew.companions(changes, state):
+                if ORDERED in changes[eid]:  # a round of an earlier fight
+                    changes.set(eid, ORDERED, None)
+                if crew.refuses(changes[eid]):
+                    title = f"{changes.name(eid)} refuses to fight"
+                    changes.cards.append({"title": title, "outcome": crew.why_not(changes[eid])})
+        against = {f.id for f in _roster(fight_now, foes, changes)}
+        allies = crew.beside(changes, state, against)
+        for eid in allies:
+            self._first_fight(changes, Foe(eid), dice)
+            crew.equip(changes, eid)
+        rest = {k: v for k, v in fight_now.items() if k != "allies"}
+        return {**rest, "allies": allies} if allies else rest
+
+    def _allies_act(
+        self,
+        changes: Changes,
+        fight_now: JSON,
+        ground: Ground,
+        foes: list[str],
+        heroes: list[str],
+        dice: Dice,
+    ) -> None:
+        """Companions and crew walk and strike once each, as their order says or as their
+        weapon suits. The crew fall back while every hero is down. Who carried out another
+        order this round (D-146) has had their turn."""
+        led = any(sheet.awake(changes[pc], changes.clock) for pc in heroes)
+        orders, round_ = fight_now.get("orders") or {}, fight_now.get("round")
+        for ally in fight_now.get("allies") or ():
+            char, row = changes[ally], dict(orders.get(ally) or {"aim": aims.ATTACK})
+            if char.get(ORDERED) == round_ and row.get("round") != round_:
+                continue
+            if ally not in ground.at or not self._standing(changes, ally):
+                continue
+            if self._skipping(char, changes.clock):
+                continue
+            if char.get(crew.HAND_OF) and not led:
+                row = {"aim": aims.RUN}
+            near = row.get("ward") or ally
+            up = [f for f in foes if f in ground.at and self._standing(changes, f)]
+            up.sort(key=lambda f, near=near: ground.feet(near, f))
+            if not up:
+                return
+            if row.get("on") in up:  # nobody else, however near
+                up = [row["on"]]
+            armed = self._arm(changes, ally, dice)
+            if row["aim"] == aims.ATTACK:
+                row["aim"] = aims.usual(self.pack, ground, changes[ally], False)
+            said = len(changes.notes)  # the view shows where they went
+            feet = [fight.hand_feet(self.pack, ground.move, changes[ally])]
+            target = self._walks(changes, ground, row, ally, up, feet)
+            del changes.notes[said:]
+            if not target or not armed or not ground.in_range(ally, target, feet[0]):
+                continue
+            weapon, before = (
+                fight.weapon_in_hand(self.pack, changes[ally]),
+                sheet.hp(changes[target]),
+            )
+            close = self._up_close(ground, weapon, ally, target)
+            shifts = self._hand_shifts(changes, ground, ally, target)
+            strike = fight.player_attack(
+                self.pack,
+                changes,
+                ally,
+                target,
+                dice,
+                target_is_pc=False,
+                close=close,
+                ground=shifts,
+            )
+            self._blow(changes, "ours", ally, target, strike, strike.damage, before)
+            before = sheet.hp(changes[target])
+            more = self._more_attacks(changes, ally, target, dice, strike, False, close, shifts)
+            for strike in more:
+                self._blow(changes, "ours", ally, target, strike, strike.damage, before)
+                before = sheet.hp(changes[target])
+
+    def _arm(self, changes: Changes, ally: str, dice: Dice) -> bool:
+        """Whether an ally's weapon is ready. An empty gun takes the turn: they reload it, or
+        without shot take something else in hand."""
+        char = changes[ally]
+        weapon = fight.weapon_in_hand(self.pack, char)
+        if weapon is None or not weapon.gun or weapon.name in (char.get("loaded") or ()):
+            return True
+        action = Action("reload", ally)
+        if not sheet.carries(char, self.pack.gear.shot):
+            known = {n.lower(): w for n, w in self.pack.gear.weapons.items()}
+            other = next(
+                (k for k in char.get("items") or {} if (w := known.get(k.lower())) and not w.gun),
+                None,
+            )
+            if other is None:
+                changes.set(ally, "weapon", None)
+                items = dict(char.get("items") or {})
+                changes.set(ally, "items", {**items, weapon.name: items.get(weapon.name, 0) + 1})
+                changes.notes.append(f"{changes.name(ally)} puts the empty {weapon.name} away.")
+                return False
+            action = Action("wield", ally, {"weapon": other})
+        done = (self._reload if action.kind == "reload" else self._wield)(action, {}, changes, dice)
+        changes.notes.append(f"{done.summary}.")
+        return False
+
+    def _blow(
+        self,
+        changes: Changes,
+        side: str,
+        by: str,
+        target: str,
+        strike: fight.Strike,
+        damage: int,
+        before: int | None,
+    ) -> None:
+        """Keep a blow by one of ``ours`` or on one of them by one of ``theirs``, as the
+        turn's result shows it. An ally's defence that holds is a miss."""
+        hit = strike.hit if side == "ours" else not strike.hit
+        ability = "Defence" if side == "theirs" else "Roll"
+        changes.blows.append(
+            {
+                "side": side,
+                "by": changes.name(by),
+                "target": changes.name(target),
+                "hit": hit,
+                "damage": damage,
+                "test": _test_record(ability, strike),
+                "hp": [before, sheet.hp(changes[target]), sheet.max_hp(changes[target])],
+                "down": not self._standing(changes, target),
+            }
+        )
+
+    def _walks(
+        self,
+        changes: Changes,
+        ground: Ground,
+        row: JSON,
+        eid: str,
+        wanted: list[str],
+        feet: list[int | None],
+    ) -> str:
+        """Walk someone whom code moves as their aim says (:mod:`aims`), or else to where one
+        of their attacks gets at the first of ``wanted`` it can. Returns whom they strike;
+        ``""`` when nobody is near enough, and they have come as near as they could."""
+        if eid not in ground.at:
+            return wanted[0]
+        steps, name = self.steps_left(changes, ground, eid), changes.name(eid)
+        target = aims.move(changes, ground, row, eid, wanted, feet, steps)
+        if target is not None:
+            return target
+        before = ground.at[eid]
+        for target in wanted:
+            if ground.close_in(eid, target, feet, steps):
+                if ground.at[eid] != before:
+                    away = ground.feet(eid, target)
+                    changes.notes.append(
+                        f"{name} moves into range of {changes.name(target)}, {away} {UNIT} away."
+                        if away
+                        else f"{name} closes in on {changes.name(target)}."
+                    )
+                return target
+        spot = ground.toward(eid, wanted[0], steps)
+        if spot is not None and ground.go(eid, spot, steps):
+            away = ground.feet(eid, wanted[0])
+            changes.notes.append(
+                f"{name} moves closer to {changes.name(wanted[0])}, now {away} {UNIT} away."
+            )
+        return ""
 
     def _terrify(self, changes: Changes, foes: list[Foe], here: list[str], dice: Dice) -> None:
         """Foes that terrify make every player character present test as the fight starts."""
@@ -1975,10 +2305,20 @@ class D20DR:
             and char.get("surrendered") is not True
         )
 
-    def _morale(self, changes: Changes, foes: list[Foe], dice: Dice) -> None:
+    def _morale(
+        self,
+        changes: Changes,
+        foes: list[Foe],
+        dice: Dice,
+        ground: Ground | None,
+        fight_now: JSON,
+    ) -> None:
         """Foes test morale when half their group is down, their leader falls, or a lone foe
         is down to a third of its HP. A foe tests once a fight. ``foes`` is everyone who has
-        fought the party in this fight, so earlier casualties still count."""
+        fought the party in this fight, so earlier casualties still count. In a place with
+        shapes those who flee run first (:func:`aims.get_away`)."""
+        if ground is not None:
+            aims.get_away(changes, ground, fight_now)
         down = [f for f in foes if not sheet.can_fight(changes[f.id], changes.clock)]
         standing = [f for f in foes if self._standing(changes, f.id)]
         leader_down = any(changes[f.id].get("leader") is True for f in down)
@@ -1998,9 +2338,14 @@ class D20DR:
                 continue
             (way,) = dice.roll(1, 6, label=f"{changes.name(foe.id)} breaks")
             fled = way <= self.pack.flee_up_to
-            changes.set(foe.id, "fled" if fled else "surrendered", True)
+            if fled and ground is not None and foe.id in ground.at:
+                fight_now["aims"][foe.id] = {"aim": aims.RUN}
+            else:
+                changes.set(foe.id, "fled" if fled else "surrendered", True)
             word = "flees" if fled else "surrenders"
             changes.notes.append(f"{changes.name(foe.id)} loses heart and {word}.")
+        if ground is not None:
+            aims.all_gone(changes, ground, fight_now)
 
     def _foes_attack(
         self,
@@ -2012,12 +2357,24 @@ class D20DR:
         ask: bool,
         here: list[str],
         ground: Ground | None,
+        fight_now: JSON,
     ) -> tuple[list[JSON], list[Choice]]:
         """Each standing foe makes its attacks on the actor, who rolls to defend each; an
-        area attack strikes every player character ``here``. A hit on the actor uses up
+        area attack strikes everyone on the party's side. A hit on the actor uses up
         the next defence pick; with ``ask`` a hit with none left pauses. Where the place has
-        shapes a foe first walks to where it can strike (:meth:`_foe_closes_in`)."""
+        shapes a foe first walks as its aim says (:meth:`_walks`), and goes for the nearest of
+        the actor, companions and crew, or else for another hero."""
         actor = action.actor
+        allies = [] if ground is None else list(fight_now.get("allies") or ())
+        ours = [*here, *allies]
+        if ground is not None:  # who guards a leader walks after them
+            foes = sorted(foes, key=lambda f: changes[f.id].get("leader") is not True)
+
+        def stands(eid: str) -> bool:
+            if eid in allies:
+                return self._standing(changes, eid)
+            return eid in changes and sheet.awake(changes[eid], changes.clock)
+
         rows: list[JSON] = []
         for foe in foes:
             options = fight.foe_attacks(changes[foe.id], self.pack)
@@ -2028,7 +2385,24 @@ class D20DR:
                     break
                 face, able = actor, options
                 if ground is not None:
-                    face, able = self._foe_closes_in(changes, ground, foe.id, actor, here, options)
+                    wanted = sorted(
+                        (p for p in ours if p in ground.at and stands(p)),
+                        key=lambda p: (
+                            p != actor and p in here,
+                            ground.feet(foe.id, p),
+                            p != actor,
+                        ),
+                    )
+                    if not wanted:
+                        break
+                    feet = [fight.attack_feet(self.pack, ground.move, o) for o in options]
+                    row = fight_now["aims"].get(foe.id) or {"aim": aims.CLOSE_IN}
+                    face = self._walks(changes, ground, row, foe.id, wanted, feet)
+                    able = [
+                        o
+                        for o, limit in zip(options, feet, strict=True)
+                        if face and ground.in_range(foe.id, face, limit)
+                    ]
                     if not able:
                         break
                 attack = able[0]
@@ -2039,9 +2413,9 @@ class D20DR:
                 if attack.area:
                     targets += [
                         p
-                        for p in here
+                        for p in ours
                         if p != face
-                        and p in changes
+                        and stands(p)
                         and (
                             ground is None
                             or ground.in_range(
@@ -2049,12 +2423,12 @@ class D20DR:
                             )
                         )
                     ]
-                if not any(sheet.awake(changes[t], changes.clock) for t in targets):
+                if not any(stands(t) for t in targets):
                     if not any(o.area for o in options):
                         break  # no one left this foe can reach
                     continue
                 for defender in targets:
-                    if not sheet.awake(changes[defender], changes.clock):
+                    if not stands(defender):
                         continue
                     shifts: Shifts = ()
                     if ground is not None:
@@ -2074,59 +2448,28 @@ class D20DR:
                                 )
                             elif ask:
                                 return rows, offered
+                    before, hand = sheet.hp(changes[defender]), crew.HAND_OF in changes[defender]
                     row, strike = fight.defend(
-                        self.pack, changes, defender, foe.id, attack, dice, spend, shifts
+                        self.pack,
+                        changes,
+                        defender,
+                        foe.id,
+                        attack,
+                        dice,
+                        spend,
+                        shifts,
+                        pc=not hand,
                     )
-                    if defender != actor:
-                        row["target"] = changes.name(defender)
-                    rows.append(row)
+                    if defender in allies:
+                        damage = row["damage"]
+                        self._blow(changes, "theirs", foe.id, defender, strike, damage, before)
+                    else:
+                        if defender != actor:
+                            row["target"] = changes.name(defender)
+                        rows.append(row)
                     if strike.crit:
                         self._strike_back(changes, defender, foe.id, dice, ground)
         return rows, []
-
-    def _foe_closes_in(
-        self,
-        changes: Changes,
-        ground: Ground,
-        foe: str,
-        actor: str,
-        here: list[str],
-        options: list[FoeAttack],
-    ) -> tuple[str, list[FoeAttack]]:
-        """Walk a foe to where it can strike: at the acting character if it gets to them this
-        round, else at the nearest other it can get to. Returns whom it faces and which of
-        its attacks get there; with none, it has come as near the first as it could."""
-        others = sorted(
-            (p for p in here if p != actor and p in changes), key=lambda p: ground.feet(foe, p)
-        )
-        targets = [
-            p for p in (actor, *others) if p in ground.at and sheet.awake(changes[p], changes.clock)
-        ]
-        steps, name = self.steps_left(changes, ground, foe), changes.name(foe)
-        before = ground.at.get(foe)
-        feet = [fight.attack_feet(self.pack, ground.move, o) for o in options]
-        for target in targets:
-            if ground.close_in(foe, target, feet, steps):
-                if ground.at.get(foe) != before:
-                    away = ground.feet(foe, target)
-                    changes.notes.append(
-                        f"{name} moves into range of {changes.name(target)}, {away} {UNIT} away."
-                        if away
-                        else f"{name} closes in on {changes.name(target)}."
-                    )
-                able = [
-                    o
-                    for o, limit in zip(options, feet, strict=True)
-                    if ground.in_range(foe, target, limit)
-                ]
-                return target, able
-        spot = ground.toward(foe, targets[0], steps) if targets else None
-        if spot is not None and ground.go(foe, spot, steps):
-            away = ground.feet(foe, targets[0])
-            changes.notes.append(
-                f"{name} moves closer to {changes.name(targets[0])}, now {away} {UNIT} away."
-            )
-        return actor, []
 
     def _would_defend(
         self, changes: Changes, defender: str, foe: str, dice: Dice, ground: Shifts = ()
@@ -2352,6 +2695,7 @@ class D20DR:
         growth.rise_again(self.pack, changes, _heroes(state), dice)
         if not state.get("fight"):  # however the fight ended, its conditions end with it
             fight.end_fight_conditions(self.pack, changes, changes.ids())
+            crew.leave(changes, self.pack)
         if not changes.deltas:
             return None
         return Resolution(True, " ".join(changes.notes), changes.deltas, {"notes": changes.notes})
@@ -2412,6 +2756,9 @@ class D20DR:
         for attack in resolution.foe_attacks:
             outcome = f"hits for {attack.damage}" if attack.hit else "is fended off"
             lines.append(f"{attack.attacker} attacks {attack.target} and {outcome}.")
+        for blow in details.get("blows") or ():
+            verb = f"hits for {blow['damage']}" if blow["hit"] else "misses"
+            lines.append(f"{blow['by']} attacks {blow['target']} and {verb}.")
         lines += [n for n in details.get("notes", []) if isinstance(n, str)]
         return " ".join(lines)
 
@@ -2420,7 +2767,9 @@ class D20DR:
         cards: list[RollCard] = []
         test = details.get("test")
         for extra in details.get("cards") or ():
-            if isinstance(extra, dict) and isinstance(extra.get("test"), dict):
+            if isinstance(extra, dict) and "test" not in extra:
+                cards.append(RollCard(str(extra["title"]), str(extra["outcome"]), line=True))
+            elif isinstance(extra, dict) and isinstance(extra.get("test"), dict):
                 good = extra.get("good") is True
                 card = _test_card(
                     str(extra.get("title")), str(extra.get("outcome")), good, extra["test"]
@@ -2453,7 +2802,42 @@ class D20DR:
                 cards.append(_defence_card(attack, defence))
             else:
                 cards.append(RollCard(f"{attack.attacker} → {attack.target}", "Attack"))
+        blows = details.get("blows") or []
+        for side, title in (("ours", "Your side"), ("theirs", "Foes against your side")):
+            if rows := [b for b in blows if b["side"] == side]:
+                cards.append(_side_card(title, rows, side == "ours"))
         return cards
+
+
+def _side_card(title: str, blows: list[JSON], ours: bool) -> RollCard:
+    """One line for all the blows code threw for on one side, with each throw inside it."""
+    hits = sum(b["hit"] for b in blows)
+    of = f"{hits} of {len(blows)} blows hit"
+    if len(blows) == 1:
+        of = "1 blow, a hit" if hits else "1 blow, a miss" if ours else "1 blow, fended off"
+    downed = list(dict.fromkeys(b["target"] for b in blows if b["down"]))
+    fell = f". {_listed(downed)} {'is' if len(downed) == 1 else 'are'} down" if downed else ""
+    parts, health = [], {}
+    for b in blows:
+        test = b["test"]
+        done = f"Hit, {b['damage'] or 'no'} damage" if b["hit"] else "Miss" if ours else "Defended"
+        lines = (
+            ("d20", str(test["d20"])),
+            ("Ability" if ours else "Defence", f"{test['modifier']:+d}"),
+            ("needed", f"DR {test['dr']}"),
+        )
+        parts.append(CardPart(f"{b['by']} → {b['target']}", done, lines))
+        before, after, most = b["hp"]
+        if before is not None and before != after:
+            first = health[b["target"]].before if b["target"] in health else before
+            health[b["target"]] = CardHealth(b["target"], first, after, most or first)
+    good = (hits > 0) == ours
+    told = tuple(health.values())
+    return RollCard(title, of + fell, good, parts=tuple(parts), health=told, line=True)
+
+
+def _listed(names: list[str]) -> str:
+    return " and ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
 
 
 def _test_card(title: str, outcome: str, good: bool, test: JSON) -> RollCard:

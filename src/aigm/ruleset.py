@@ -380,6 +380,9 @@ class RollCard:
     health: tuple[CardHealth, ...] = ()
     notes: tuple[str, ...] = ()
     dice: tuple[CardDie, ...] = ()
+    line: bool = False
+    """It tells what happened besides the player's own roll, such as an order given or the
+    blows of several helpers, and belongs in the turn's result even when nothing was rolled."""
 
 
 @dataclass(frozen=True)

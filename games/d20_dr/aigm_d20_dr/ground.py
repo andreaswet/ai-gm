@@ -12,7 +12,8 @@ fight replays the same from its save, and walk the shortest way round what is in
 A setting pack gives a place its shapes in the field ``ground`` (:data:`FIELD`). A fight there
 keeps ``place`` (that place's ID), ``at`` (where each fighter stands), ``moved`` (the feet each
 has walked this round) and ``foes_done`` (the foes have had their part of the round, while the
-hero's still goes on). Stepping away from a melee costs nothing.
+hero's still goes on). Who fights beside the party is in :mod:`aigm_d20_dr.crew`. Stepping
+away from a melee costs nothing.
 """
 
 from __future__ import annotations
@@ -63,6 +64,8 @@ class Movement:
     melee: int
     reach: int
     slow: int
+    crew: tuple[str, ...] = ()
+    """The foe kinds whose sheets the crew ashore fight with, in turn."""
 
 
 def read(data: dict[str, Any]) -> Movement | None:
@@ -72,7 +75,10 @@ def read(data: dict[str, Any]) -> Movement | None:
     for key in ("round", "melee", "reach", "slow"):
         if type(row.get(key)) is not int or row[key] < 1:
             raise ValueError(f"movement.{key} must be a whole number >= 1")
-    return Movement(row["round"], row["melee"], row["reach"], row["slow"])
+    crew = row.get("crew") or []
+    if not isinstance(crew, list) or any(kind not in (data.get("foes") or {}) for kind in crew):
+        raise ValueError("movement.crew must be a list of kinds from [foes]")
+    return Movement(row["round"], row["melee"], row["reach"], row["slow"], tuple(crew))
 
 
 # -- shapes -----------------------------------------------------------------------------------
@@ -189,6 +195,17 @@ class Place:
         over = {p for t in self.things if not t.wall for p in self._under(t.shape, 0.75)}
         return frozenset(over) | {p for _, s in self.slow for p in self._under(s)}
 
+    @cached_property
+    def rough(self) -> frozenset[Point]:
+        """Where a straight walk is stopped or slowed."""
+        return self.shut | self.hard
+
+    @cached_property
+    def by_cover(self) -> frozenset[Point]:
+        """Near enough to something low to have cover from it."""
+        low = [t for t in self.things if t.low]
+        return frozenset(p for t in low for p in self._under(t.shape, BESIDE + 0.1))
+
     def open(self, spot: Point) -> bool:
         (x, y), (wide, deep) = spot, self.size
         return 0 <= x <= wide and 0 <= y <= deep and spot not in self.shut
@@ -258,8 +275,8 @@ def begin(fight: JSON, place: str, foes: list[str]) -> JSON:
 
 
 def next_round(fight: JSON) -> JSON:
-    """The fight with everyone's movement back and the foes yet to act."""
-    return {k: v for k, v in fight.items() if k not in ("moved", "foes_done")}
+    """The fight with everyone's movement back, the foes yet to act and orders free to give."""
+    return {k: v for k, v in fight.items() if k not in ("moved", "foes_done", "ordered")}
 
 
 class Ground:
@@ -353,7 +370,7 @@ class Ground:
         if (thing := self.on(self.at[eid])) is not None:
             return f"on the {thing}"
         same = eid == viewer or (eid in self.party) == (viewer in self.party)
-        eyes = self._facing(eid) if same else [self.at[viewer]] if viewer in self.at else []
+        eyes = self.facing(eid) if same else [self.at[viewer]] if viewer in self.at else []
         here = self.at[eid]
         if any(self.place.sees(here, eye) and self.place.cover(here, eye) for eye in eyes):
             return "in cover"
@@ -468,17 +485,20 @@ class Ground:
     def away(self, eid: str, feet: int) -> Point | None:
         """The spot within ``feet`` farthest from every foe; ``None`` when no spot is a foot
         farther than this one."""
-        foes, near = self._facing(eid), self.spots(eid, feet)
+        foes, near = self.facing(eid), self.spots(eid, feet)
         if not foes or not near:
             return None
 
-        def gap(spot: Point) -> float:
-            return min(apart(spot, foe) for foe in foes)
+        best = max(near, key=lambda s: (self.gap(s, eid, foes), -near[s]))
+        farther = self.gap(best, eid, foes) - self.gap(self.at[eid], eid, foes)
+        return best if farther >= 1 else None
 
-        best = max(near, key=lambda s: (gap(s), -near[s]))
-        return best if gap(best) >= gap(self.at[eid]) + 1 else None
+    def gap(self, spot: Point, eid: str, foes: Sequence[Point] | None = None) -> float:
+        """Feet from ``spot`` to the nearest of those against ``eid``."""
+        against = self.facing(eid) if foes is None else foes
+        return min((apart(spot, foe) for foe in against), default=math.inf)
 
-    def _facing(self, eid: str) -> list[Point]:
+    def facing(self, eid: str) -> list[Point]:
         """Where the other side stands."""
         side = eid in self.party
         return [s for e, s in self.standing().items() if (e in self.party) != side]
@@ -486,11 +506,10 @@ class Ground:
     def covers(self, eid: str, feet: int) -> dict[str, Point]:
         """What ``eid`` can get behind within ``feet``, by name, and the spot that has cover
         from the most foes there: the nearest of the best."""
-        foes = self._facing(eid)
+        foes = self.facing(eid)
         best: dict[str, tuple[int, Point]] = {}
-        low = [t for t in self.place.things if t.low]
         for spot in self.spots(eid, feet):
-            if not any(_off_edge(*spot, t.shape) <= BESIDE for t in low):
+            if spot not in self.place.by_cover:
                 continue
             behind = [
                 name
@@ -537,7 +556,8 @@ def _search(
     within 3 percent of the shortest way."""
     found: Found = {}
     queue: list[tuple[float, float, Point, Point]] = [(0.0, 0.0, start, start)]
-    shut, hard, (wide, deep) = place.shut, place.hard, place.size
+    shut, hard, rough = place.shut, place.hard, place.rough
+    wide, deep = place.size
     best = {start: 0.0}
     while queue:
         _, cost, here, came = heapq.heappop(queue)
@@ -562,7 +582,7 @@ def _search(
                 straight = found[came][0] + apart(came, to)
                 if straight >= known:
                     continue  # and one step on from here is no shorter
-                if straight <= total and _clear(came, to, shut, hard, barred):
+                if straight <= total and _clear(came, to, rough, barred):
                     last, total = came, straight
             if (limit is None or total <= limit) and total < known:
                 best[to] = total
@@ -580,16 +600,24 @@ def _cut(x: int, y: int, dx: int, dy: int) -> tuple[Point, Point]:
     return (x, y + dy // 2), (x + dx, y + dy // 2)
 
 
-def _clear(
-    a: Point, b: Point, shut: Collection[Point], hard: Collection[Point], barred: Collection[Point]
-) -> bool:
-    """Whether a straight walk from ``a`` to ``b`` crosses only open, easy ground."""
-    count = max(abs(b[0] - a[0]), abs(b[1] - a[1]))
+@lru_cache(maxsize=20_000)
+def _line(dx: int, dy: int) -> tuple[Point, ...]:
+    """The whole feet a straight walk of ``dx`` and ``dy`` touches, counted from its start."""
+    count = max(abs(dx), abs(dy))
+    spots: dict[Point, None] = {}
     for n in range(count + 1):
-        x, y = a[0] + (b[0] - a[0]) * n / count, a[1] + (b[1] - a[1]) * n / count
-        for spot in {(math.floor(x), math.floor(y)), (math.ceil(x), math.ceil(y))}:
-            if spot in shut or spot in hard or spot in barred:
-                return False
+        x, y = dx * n / count, dy * n / count
+        spots[math.floor(x), math.floor(y)] = spots[math.ceil(x), math.ceil(y)] = None
+    return tuple(spots)
+
+
+def _clear(a: Point, b: Point, rough: Collection[Point], barred: Collection[Point]) -> bool:
+    """Whether a straight walk from ``a`` to ``b`` crosses only open, easy ground."""
+    x, y = a
+    for dx, dy in _line(b[0] - x, b[1] - y):
+        spot = (x + dx, y + dy)
+        if spot in rough or spot in barred:
+            return False
     return True
 
 

@@ -49,6 +49,9 @@ COUNTS = (
 )
 """Ship entries that are whole numbers of zero or more."""
 MODIFIERS = ("agility", "skill")
+ASHORE = "ashore"
+"""How many of the crew walk with the party. They still count as crew."""
+MOST_ASHORE = 4
 TIERS = ("armor", "armor_max")
 KEYS = frozenset(
     (
@@ -74,6 +77,7 @@ KEYS = frozenset(
         "songs",
         "boons",
         "luck",
+        ASHORE,
     )
 )
 MODIFIER_RANGE = (-6, 6)
@@ -257,6 +261,8 @@ def _value_ok(key: str, value: object, types: Mapping[str, ShipType]) -> bool:
         return value is None or type(value) is int
     if key in ("sunk", "broken"):
         return type(value) is bool
+    if key == ASHORE:
+        return type(value) is int and 0 <= value <= MOST_ASHORE
     if key == "boarded":
         return value is None or isinstance(value, str)
     if key == "voyage":

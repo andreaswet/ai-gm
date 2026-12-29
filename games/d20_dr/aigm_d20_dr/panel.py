@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 from aigm.core.names import entity_title
 from aigm.ruleset import JSON, Action, Bar, Button, Foe, IntentError, Panel, PanelRow
-from aigm_d20_dr import effects, fight, sheet
+from aigm_d20_dr import aims, crew, effects, fight, sheet
 from aigm_d20_dr.ground import UNIT, Ground
 from aigm_d20_dr.sheet import Changes
 
@@ -21,6 +21,25 @@ if TYPE_CHECKING:
 Options = tuple[tuple[str, str], ...]
 MOVES = {"move_in": ("toward",), "cover": ("behind",), "climb": ("onto",), "move_away": ()}
 """The buttons that move a character, and the field of the action their option fills."""
+
+
+DOES = {
+    aims.ATTACK: ("attacks {}", "attack {}"),
+    aims.HOLD: ("holds here", "hold here"),
+    aims.PROTECT: ("protects {}", "protect {}"),
+    aims.KEEP_DISTANCE: ("keeps a distance", "keep a distance"),
+    aims.RUN: ("falls back", "fall back"),
+}
+"""What one, or more, who follow an order do."""
+
+
+def order_words(order: str, whom: str, many: bool = False) -> str:
+    return DOES[order][many].format(whom)
+
+
+def ordered(who: str) -> str:
+    """Why a hero can give no more orders."""
+    return f"{who} has given this round's order. The next can be given next round."
 
 
 def luck_bar(char: JSON) -> tuple[Bar, ...]:
@@ -77,9 +96,10 @@ def party_here(state: JSON, actor: str) -> list[str]:
 
 def _treat_button(rules: D20DR, actor: str, state: JSON) -> Button | None:
     chars = state["entities"]
+    allies = (state.get("fight") or {}).get("allies") or ()
     hurt = [
         (eid, entity_title(chars[eid]) or eid)
-        for eid in party_here(state, actor)
+        for eid in (*party_here(state, actor), *allies)
         if isinstance(chars.get(eid), dict)
         and not sheet.is_dead(chars[eid])
         and (sheet.hp(chars[eid]) or 0) < (sheet.max_hp(chars[eid]) or 0)
@@ -169,6 +189,45 @@ def _move_buttons(
     )
 
 
+def _order_buttons(ground: Ground, actor: str, state: JSON, foes: Options) -> list[Button]:
+    """One button for everyone, one for the crew and one for each ally who listens; the
+    options are the five orders. A hero gives one order a round."""
+    changes, fight_now = Changes(state), state["fight"]
+    who, up = changes.name(actor), ground.standing()
+    allies = list(fight_now.get("allies") or ())
+    out = [
+        Button(
+            f"order_{eid}",
+            f"Order {changes.name(eid)}",
+            False,
+            f"{changes.name(eid)} refuses to fight: {crew.why_not(changes[eid])}",
+            group="order",
+        )
+        for eid in crew.unwilling(changes, state)
+    ]
+    if not allies:
+        return out
+    here = [a for a in allies if a in up]
+    if not here or actor in (fight_now.get("ordered") or ()):
+        reason = ordered(who) if here else "Nobody with you can take orders now."
+        return [Button("order_none", "Give an order", False, reason, group="order"), *out]
+    options = (
+        *((f"{aims.ATTACK}:{foe}", f"Attack {name}") for foe, name in foes),
+        (aims.HOLD, "Hold here: fight whoever comes near"),
+        (aims.PROTECT, f"Protect {who}: stay close and fight"),
+        (aims.KEEP_DISTANCE, "Keep your distance: stay out of reach"),
+        (aims.RUN, "Fall back: get away from the foes"),
+    )
+    hands = [a for a in here if changes[a].get(crew.HAND_OF)]
+    to = [("everyone", "everyone")] if len(here) > 1 else []
+    if len(hands) > 1 and len(hands) < len(here):
+        to.append(("crew", "the crew"))
+    to += [(a, changes.name(a)) for a in here]
+    return [
+        Button(f"order_{key}", f"Order {name}", options=options, group="order") for key, name in to
+    ] + out
+
+
 def _reload_button(rules: D20DR, char: JSON, weapon: str) -> Button:
     shot = rules.pack.gear.shot
     loaded = bool(sheet.carries(char, shot))
@@ -209,7 +268,10 @@ def buttons(
             if unloaded and weapon is not None:
                 out.append(_reload_button(rules, char, weapon.name))
             move_in, cover, climb, away = _move_buttons(rules, ground, actor, state, up)
-            out += [move_in, cover, Button("end_turn", "End turn"), climb, away]
+            orders = _order_buttons(ground, actor, state, up)
+            first = 1 if orders and orders[0].enabled else 0
+            out += [move_in, cover, Button("end_turn", "End turn"), *orders[:first], climb, away]
+            out += orders[first:]
         elif weapon is not None and weapon.close is not None and not unloaded:
             out.append(
                 Button(
@@ -233,6 +295,14 @@ def buttons(
     return tuple(out)
 
 
+def follows(changes: Changes, fight_now: JSON, ally: str) -> str:
+    """What a companion or one of the crew does: the order they follow, or as they like."""
+    row = (fight_now.get("orders") or {}).get(ally)
+    if row is None:
+        return "fights freely"
+    return order_words(row["aim"], changes.name(row.get("on") or row.get("ward") or ally))
+
+
 def panel(rules: D20DR, actor: str, state: JSON) -> Panel | None:
     chars = state["entities"]
     if not isinstance(chars.get(actor), dict):
@@ -243,7 +313,11 @@ def panel(rules: D20DR, actor: str, state: JSON) -> Panel | None:
     fight_now = person_fight(state)
     party = party_here(state, actor)
     ground = rules.ground(Changes(state), fight_now, party)
-    ids = [*party, *((fight_now or {}).get("foes") or ())]
+    changes = Changes(state)
+    fighters = fight_now or {}
+    allies = list(fighters.get("allies") or ()) if ground is not None else []
+    unwilling = crew.unwilling(changes, state) if ground is not None else []
+    ids = [*party, *allies, *unwilling, *(fighters.get("foes") or ())]
 
     up = ground.standing() if ground is not None else {}
 
@@ -251,10 +325,17 @@ def panel(rules: D20DR, actor: str, state: JSON) -> Panel | None:
         """How they are; in a place with shapes also what they stand on or behind, how far
         each is from the actor, and what the actor can still walk."""
         word = state_word(rules, chars[eid], clock)
+        if ground is not None and eid in unwilling:
+            return "refuses to fight" if word == "standing" else word
         if ground is None or eid not in up:
             return word
         if word == "standing":
-            word = ground.posture(eid, actor) or word
+            if eid in allies:
+                word = follows(changes, fighters, eid)
+            elif aims.running(fighters, eid):
+                word = "running away"
+            else:
+                word = ground.posture(eid, actor) or word
         word = word.removeprefix("standing, ")  # a condition says enough, and rows are short
         if eid != actor:
             away = ground.feet(actor, eid)
@@ -297,6 +378,10 @@ def press(rules: D20DR, actor: str, button: str, option: str | None, state: JSON
     if button in ("attack", "attack_close"):
         params: JSON = {"target": option, "close": button == "attack_close"}
         return Action("attack", actor, params, foes)
+    if button.startswith("order_"):
+        order, _, foe = str(option).partition(":")
+        told: JSON = {"to": button.removeprefix("order_"), "order": order}
+        return Action("order", actor, {**told, **({"target": foe} if foe else {})}, foes)
     if button in MOVES:
         return Action("move", actor, {key: option for key in MOVES[button]}, foes)
     if button.startswith("rest_"):

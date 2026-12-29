@@ -118,6 +118,8 @@ export interface Board {
     name: string;
     mark: string;
     party: boolean;
+    /** With the party, but not a player's own. */
+    helper: boolean;
     at: [number, number];
     facing: number | null;
     current: boolean;

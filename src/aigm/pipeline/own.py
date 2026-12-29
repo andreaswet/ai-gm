@@ -57,6 +57,8 @@ class BoardPiece:
     """It is this piece's turn."""
     states: tuple[str, ...] = ()
     """What anyone can see is the matter with it, in the game's words."""
+    helper: bool = False
+    """With the party, but not a player's own."""
 
 
 @dataclass(frozen=True)

@@ -72,6 +72,7 @@ select { min-inline-size: 0; max-inline-size: 100%; min-block-size: 2.75rem; pad
 .legend { display: flex; flex-wrap: wrap; gap: .25rem 1rem; padding: 0; list-style: none; font-size: .8125rem; }
 .key { display: inline-block; inline-size: .8rem; block-size: .8rem; border: 1.5px solid var(--ink); vertical-align: -.1rem; }
 .key.party { border-radius: 50%; }
+.key.helper { transform: rotate(45deg) scale(.85); }
 .key.wall { background: var(--line); }
 .key.low { background: var(--inset); }
 .key.slow { border: 1px dashed var(--line); background: repeating-linear-gradient(45deg, transparent 0 3px, var(--line) 3px 4px); }

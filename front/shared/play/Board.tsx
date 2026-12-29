@@ -148,7 +148,7 @@ function Ground({ board, view }: { board: Data; view: [number, number, number] }
             class={`piece ${piece.party ? "party" : "foe"} ${piece.current ? "current" : ""}`}
             transform={`translate(${piece.at.join(" ")}) scale(${unit})`}
           >
-            {piece.party ? <circle r="10" /> : <rect x="-10" y="-10" width="20" height="20" />}
+            {piece.helper ? <path d="M0-16L16 0 0 16-16 0z" /> : piece.party ? <circle r="10" /> : <rect x="-10" y="-10" width="20" height="20" />}
             <text y="4.5">{piece.mark}</text>
           </g>
         ))}

@@ -36,6 +36,9 @@ Each panel, card and sheet uses the same order, top to bottom:
 2. **What I can do now:** the actions open to this player at this moment.
 3. **Reference:** order of turns, past rolls, rules details, full lists.
 
+Blows that code throws for companions and crew show as one line for each side a turn; each
+throw is in the turn's rolls (D-432).
+
 Within a sheet, the fixed order is: health (HP, WP, conditions), attributes in
 one row, skills, abilities, weapons, then anything else. Settings and
 uploads go last. Items and coins are the sheet's Items tab (D-175). Where the ruleset
@@ -56,6 +59,8 @@ sections, Bonds and Portrait sit behind tabs, one at a time (D-168).
   how much is inside: "More actions (7)", "Not possible now (12)".
 - Actions that are not possible now are plain text with a short reason, inside
   their own fold. They are not disabled buttons.
+- In a fight, orders to companions and crew are a group of their own, "Orders", folded on
+  the old page. Once this round's order is given, one line says so.
 - A fold remembers nothing between turns unless the player would be annoyed to
   reopen it every turn. Say which in the PR.
 - One thing in one place. Show a value once per screen: one target picker that
@@ -84,7 +89,7 @@ breaks between words unless one word is wider than the column.
 | Buttons shown at once in one panel | 6. More go into groups or a "More actions (N)" fold. |
 | Inner scrolling | None for 8 items or fewer. Never two scroll areas stacked on a phone. |
 | Panel open by default on a phone | At most 40% of the screen height. |
-| One line of a list row | Name, one number, one state word. Details open on tap. |
+| One line of a list row | Name, one number, one state word. Details open on tap. An ally's row in a fight starts with the order they follow. |
 | Choice explanation | One line per choice. |
 | Button sub-line | One line; reasons go in a fold (D-165). |
 | Cut-off content | Never. If something can overflow, it scrolls with a visible edge, or it folds. |
@@ -129,7 +134,7 @@ characters.
 - Maps and boards open full-screen on a tap on a phone.
 - A land fight without cells (D-432) shows the part of the place where the action is, with
   a scale bar; full-screen shows all of it. Pieces and words keep their size on screen, the
-  party is round and foes are square, and the legend says what each kind of ground does. The
+  party is round, companions and crew are diamonds and foes are square, and the legend says what each kind of ground does. The
   area a hero can walk to shows only while they choose.
 - A campaign's pages show the tabs Play, Sheet and Map (when there is a map) and a
   cogwheel in the top bar, not the campaign's name. The cogwheel opens the settings

@@ -677,3 +677,27 @@ def test_the_text_size_and_the_storys_width_are_remembered(
         assert telling.bounding_box()["width"] == usual
     else:
         assert letters() == pytest.approx(before * 1.15, rel=0.01)
+
+
+def test_the_newest_turn_is_in_place_when_the_look_comes_late(
+    page: sync_api.Page, server: Server
+) -> None:
+    """A game's look and lettering change the text's size after the story was placed."""
+
+    def late(route: sync_api.Route) -> None:
+        time.sleep(0.5)
+        route.fulfill(content_type="text/css", body=":root { --read: 2rem }")
+
+    def longer(route: sync_api.Route) -> None:
+        answer = route.fetch()
+        state = answer.json()
+        state["opening"] = "The long pier reaches out over the water. " * 40
+        route.fulfill(response=answer, json=state)
+
+    page.route("**/look.css", late)
+    page.route(re.compile(r"/campaigns/red-reef(\?.*)?$"), longer)
+    _in_the_campaign(page, server)
+    sync_api.expect(page.locator(".opening")).to_have_css("font-size", "32px")
+    page.wait_for_timeout(200)
+    left = "e => e.scrollHeight - e.scrollTop - e.clientHeight"
+    assert page.locator(".log").evaluate(left) <= 1  # turn 1 is short, so all of it shows

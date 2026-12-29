@@ -227,7 +227,8 @@ hold for them too. This is how the plain layout shows a campaign:
 - **The story's width is the player's.** On a wide screen its right edge can be dragged, or moved
   with the arrow keys, between 28 and 64rem. The device remembers it.
 - **A rolled number stands on a seal** beside its result when one die decided it. Two equal dice
-  show no number, since the screen can't know which one counts.
+  show no number, since the card doesn't say which one counts.
+- **A long place name** takes two lines at most over the story. The side panel gives it whole.
 - **A large first letter marks a new place** and the story's start, and nothing else.
 - **A name on a plate is the hero who acts.** A hero's health turns red at a third or less. Foes'
   never does, since red means danger to the player.

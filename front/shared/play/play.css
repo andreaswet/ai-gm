@@ -1,6 +1,6 @@
 /* The parts of the play screen that both versions draw. */
 .story { min-block-size: 0; display: flex; flex-direction: column; }
-.log { position: relative; flex: 1 1 0; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--s3) var(--s3) var(--s3) 0; mask: linear-gradient(transparent, #000 var(--s3) calc(100% - var(--s3)), transparent); }
+.log { position: relative; flex: 1 1 0; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; padding: var(--s3) var(--s3) var(--s3) 0; mask: linear-gradient(transparent, #000 var(--s3) calc(100% - var(--s3)), transparent); }
 .log:focus-visible { mask: none; } /* or the ring fades with it */
 .log article { padding-block: var(--s3); scroll-margin-block-start: var(--s2); }
 .log article + article { border-block-start: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
@@ -16,13 +16,13 @@ blockquote, .speech { padding-inline-start: var(--s3); border-inline-start: 2px 
 .seal { flex: none; display: grid; place-items: center; inline-size: 2.625rem; block-size: 2.9375rem; border-radius: 50%; clip-path: var(--seal); background: var(--accent) var(--sheen); color: var(--on-accent); font: 600 1.375rem/1 var(--body); font-feature-settings: "lnum"; }
 .seal.none { visibility: hidden; }
 .cap { display: flow-root; }
-.cap::first-letter { float: left; padding: .07em .1em 0 0; color: var(--mark); font: 400 2.75em/.78 var(--heading); }
-.rule { block-size: var(--rule-size); margin: 0; border: 0; background: var(--rule) center / auto 100% no-repeat; }
+.cap::first-letter { float: left; padding: .02em .21em .12em 0; color: var(--mark); font: 400 2.75em/.88 var(--heading); }
+.rule { flex: none; block-size: var(--rule-size); margin: 0; border: 0; background: var(--rule) center / auto 100% no-repeat; }
 .behind { flex: none; inline-size: 100%; border-color: var(--edge); }
 
 .fold summary, .beings summary { min-block-size: 2.75rem; cursor: pointer; }
 .fold summary { padding-block: var(--s2); }
-.dock { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
+.dock { --gap: var(--s2); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); }
 .dock > :empty { display: none; }
 .problem { padding: var(--s2) var(--s3); border-inline-start: 3px solid var(--error); background: var(--inset); }
 .buttons { display: flex; flex-wrap: wrap; gap: var(--s2); }
@@ -46,7 +46,7 @@ select { min-inline-size: 0; max-inline-size: 100%; min-block-size: 2.75rem; pad
 .being { display: grid; grid-template-columns: 2.75rem 1fr auto; align-items: center; gap: 0 var(--s2); min-block-size: 3rem; padding-block: var(--s1); }
 .being .name { min-inline-size: 0; overflow-wrap: anywhere; }
 .being .health { grid-column: 2 / -1; }
-.being .plate { justify-self: start; max-inline-size: 100%; padding: .125rem .625rem .25rem; border-radius: 2px; background: var(--accent) var(--sheen); color: var(--on-accent); font-family: var(--heading); }
+.being .plate { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; justify-self: start; max-inline-size: 100%; padding: .125rem .625rem .25rem; border-radius: 2px; background: var(--accent) var(--sheen); color: var(--on-accent); font-family: var(--heading); }
 .face { grid-row: span 2; inline-size: 2.75rem; block-size: 3.375rem; display: grid; align-items: end; justify-items: center; overflow: hidden; border: 1px solid var(--edge); border-radius: 50%; object-fit: cover; background: var(--paper); }
 .face.none::before { content: ""; inline-size: 86%; block-size: 88%; background: var(--on-paper); mask: var(--silhouette); }
 .health { display: block; block-size: .375rem; border-radius: 2px; background: var(--inset); }
@@ -98,6 +98,7 @@ select { min-inline-size: 0; max-inline-size: 100%; min-block-size: 2.75rem; pad
 }
 .sheet::backdrop { background: rgb(0 0 0 / .55); }
 .sheet > header { position: sticky; inset-block-start: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; gap: var(--s3); padding-block: var(--s4) var(--s3); background: inherit; }
+.sheet > section + section { margin-block-start: var(--s4); }
 .sheet form { display: grid; gap: var(--s3); }
 
 .sheet .find { display: flex; flex-wrap: wrap; align-items: end; }

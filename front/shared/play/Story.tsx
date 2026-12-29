@@ -273,6 +273,8 @@ export function Story({ game, state, place: asked, onShown }: StoryProps) {
   useEffect(() => {
     const watch = new ResizeObserver(() => place.current());
     watch.observe(log.current!);
+    // Its text too: the lettering comes late, and the player can change its size.
+    watch.observe(log.current!.firstElementChild!);
     return () => watch.disconnect();
   }, []);
 
@@ -338,30 +340,33 @@ export function Story({ game, state, place: asked, onShown }: StoryProps) {
         aria-busy={game.writing}
         tabIndex={0}
         onScroll={scrolled}
+        onClick={() => (placed.current.top = -1)} // what the player opens grows where it is
       >
-        {first > 1 && (
-          <p>
-            <button type="button" onClick={earlier} aria-disabled={asking}>
-              {asking ? "Getting earlier turns…" : "Show earlier turns"}
-            </button>
+        <div>
+          {first > 1 && (
+            <p>
+              <button type="button" onClick={earlier} aria-disabled={asking}>
+                {asking ? "Getting earlier turns…" : "Show earlier turns"}
+              </button>
+            </p>
+          )}
+          <p class="error" role="alert">
+            {failed}
           </p>
-        )}
-        <p class="error" role="alert">
-          {failed}
-        </p>
-        {first === 1 && state.opening && <p class="opening cap">{state.opening}</p>}
-        {turns.length === 0 && !waiting && !sending && (
-          <p class="muted">The story starts with your first turn.</p>
-        )}
-        {turns.map((turn) => (
-          <Entry key={turn.turn} turn={turn} />
-        ))}
-        {waiting && <Entry key={waiting.turn.turn} turn={waiting.turn} waiting />}
-        {sending?.words && (
-          <article aria-label="Your turn">
-            {sending.typed ? <blockquote>{sending.words}</blockquote> : <p class="muted">{sending.words}</p>}
-          </article>
-        )}
+          {first === 1 && state.opening && <p class="opening cap">{state.opening}</p>}
+          {turns.length === 0 && !waiting && !sending && (
+            <p class="muted">The story starts with your first turn.</p>
+          )}
+          {turns.map((turn) => (
+            <Entry key={turn.turn} turn={turn} />
+          ))}
+          {waiting && <Entry key={waiting.turn.turn} turn={waiting.turn} waiting />}
+          {sending?.words && (
+            <article aria-label="Your turn">
+              {sending.typed ? <blockquote>{sending.words}</blockquote> : <p class="muted">{sending.words}</p>}
+            </article>
+          )}
+        </div>
       </div>
       {behind && (
         <button type="button" class="behind" onClick={() => goTo(newest)}>

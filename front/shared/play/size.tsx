@@ -1,4 +1,4 @@
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 
 const SIZE = "aigm-text-size";
 const WIDTH = "aigm-story-width";
@@ -52,9 +52,18 @@ const LEAST = 28;
 const MOST = 64;
 const USUAL = 48;
 
+const rem = () => parseFloat(getComputedStyle(document.documentElement).fontSize);
+
 /** The story's edge, to drag or move with the arrow keys. A double click brings the usual width back. */
 export function Grip({ width, onWidth }: { width: number; onWidth(rem: number): void }) {
-  const now = width || USUAL;
+  const self = useRef<HTMLDivElement>(null);
+  const [now, setNow] = useState(width || USUAL); // as wide as it stands, which can be less than was asked
+  useLayoutEffect(() => {
+    const story = self.current!.parentElement!;
+    const watch = new ResizeObserver(() => setNow(story.offsetWidth / rem()));
+    watch.observe(story);
+    return () => watch.disconnect();
+  }, []);
   const put = (rem: number) => onWidth(Math.min(Math.max(Math.round(rem * 4) / 4, LEAST), MOST));
   function drag(event: PointerEvent) {
     const grip = event.currentTarget as HTMLElement;
@@ -62,7 +71,7 @@ export function Grip({ width, onWidth }: { width: number; onWidth(rem: number): 
     const column = grip.closest("main")!.getBoundingClientRect();
     const aside = grip.closest("main")!.querySelector("aside")!.getBoundingClientRect();
     const middle = (column.left + aside.left) / 2; // the story stays in the middle of its column
-    put((2 * (event.clientX - middle)) / parseFloat(getComputedStyle(document.documentElement).fontSize));
+    put((2 * (event.clientX - middle)) / rem());
   }
   function key(event: KeyboardEvent) {
     const to = { ArrowLeft: now - 1, ArrowRight: now + 1, Home: LEAST, End: MOST }[event.key];
@@ -72,6 +81,7 @@ export function Grip({ width, onWidth }: { width: number; onWidth(rem: number): 
   }
   return (
     <div
+      ref={self}
       class="grip"
       role="separator"
       aria-orientation="vertical"

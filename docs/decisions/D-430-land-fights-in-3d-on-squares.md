@@ -27,4 +27,4 @@
 
 **Why:** squares show at a glance how far someone can go and who is in reach, are easy to tap, and are how the rulebook counts movement. Turning the grid fits it to streets that don't run straight north. Free movement measured in feet was considered: it looks more natural, but makes reach hard to judge. Commanding only one's own party keeps large fights quick. This rules out a grid that is always drawn, one fixed grid for a whole town, and players moving companions and crew step by step.
 
-**Status:** accepted
+**Status:** superseded by D-432

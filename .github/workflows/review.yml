@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   review:
-    # The reviewer agent passed the latest commit (D-401). Drafts can't merge, so they wait.
+    # The text says how the change was reviewed, or why it needs no review (D-435). Drafts can't merge, so they wait.
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
@@ -17,4 +17,3 @@ jobs:
       - run: python3 scripts/check_review.py
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}

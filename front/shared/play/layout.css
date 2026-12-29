@@ -40,3 +40,31 @@
 @media (max-width: 59.99rem) and (max-height: 32rem) {
   .telling > .story { min-block-size: 5rem; } /* what the player can do goes before what was told */
 }
+/* A phone lying down: the story on the left, and all the height on the right for what the player can do.
+   An upright phone with its keyboard up is as low, but too narrow for this. */
+@media (min-width: 35rem) and (max-width: 59.99rem) and (max-height: 32rem) {
+  .telling { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) minmax(0, 1fr); gap: var(--s1) var(--s4); }
+  .telling > header { grid-area: 1 / 1; }
+  .telling > :is(.story, .latest) { grid-area: 2 / 1 / 4; min-block-size: 0; }
+  .telling:has(> .action) > :is(.story, .latest) { grid-row: 2; }
+  .telling > .latest { margin-block-start: 0; }
+  .telling > .action { grid-area: 3 / 1; align-self: end; }
+  .telling > :is(.say, p.muted) { grid-area: 3 / 2; align-self: end; }
+  .telling > .dock { grid-area: 1 / 2 / 3; align-self: end; max-block-size: 100%; }
+  .telling > :is(.dock, .latest) { display: flex; flex-direction: column; overflow-y: auto; }
+  .telling > :is(.dock, .latest) > * { flex: none; }
+  /* A line at the foot while more lies below: ::after covers it at the end. */
+  .telling > :is(.dock, .latest)::before, .telling > :is(.dock, .latest)::after { content: ""; flex: none; block-size: var(--s1); }
+  .telling > :is(.dock, .latest)::before { order: 1; position: sticky; inset-block-end: 0; z-index: 1; margin-block-start: calc(-1 * var(--s1)); background: linear-gradient(transparent, var(--edge)); pointer-events: none; }
+  .telling > :is(.dock, .latest)::after { order: 2; position: relative; z-index: 2; block-size: calc(var(--s1) + 1px); margin-block-start: calc(-2 * var(--s1)); background: var(--panel); }
+  .telling > .latest::before { margin-block-start: 0; } /* no gap between its lines */
+  .telling > .latest::after { margin-block-start: calc(-1 * var(--s1)); }
+  .say textarea { flex-basis: 6rem; max-block-size: 5rem; }
+  .telling > header .strip-party { padding-inline: 0; }
+  .telling > header > button:last-child { padding-inline: var(--s2); font-size: .9375rem; }
+}
+/* Lying down with the keyboard up, there is only room for the story's end, the buttons and the text box. */
+@media (min-width: 35rem) and (max-width: 59.99rem) and (max-height: 15rem) {
+  .telling > :is(header, .action) { display: none; }
+  .telling > :is(.story, .latest), .telling:has(> .action) > :is(.story, .latest) { grid-row: 1 / 4; }
+}

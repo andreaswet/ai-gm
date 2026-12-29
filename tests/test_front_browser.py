@@ -491,3 +491,46 @@ def test_a_choice_can_point_at_another_players_hero(page: sync_api.Page, server:
     page.wait_for_timeout(300)
     assert sent[0]["option"] == "friend"
     page.unroute_all(behavior="wait")
+
+
+@pytest.mark.parametrize("page", ["phone"], indirect=True)
+@pytest.mark.parametrize("folded", ["no", "yes"])
+def test_a_phone_lying_down_shows_whole_buttons(
+    page: sync_api.Page, server: Server, folded: str
+) -> None:
+    """A fight's buttons fit beside a long result, also under the line about a lost connection."""
+    button = {"id": "", "label": "", "group": "attack", "enabled": True, "reason": ""}
+    button |= {"options": [], "roll": "Strength against 12"}
+    names = ["Attack with the cutlass", "Fire the pistol", "Throw a grenade", "Run", "Hide"]
+    buttons = [button | {"id": name, "label": name} for name in names]
+
+    def fight(route: sync_api.Route) -> None:
+        answer = route.fetch()
+        state = answer.json()
+        state["panel"] = {"heading": "Round 2 · Wren's turn", "buttons": buttons}
+        blow = {"attacker": "Imp", "target": "Wren", "hit": True, "damage": 1}
+        state["turns"][-1]["attacks"] = [blow] * 9
+        route.fulfill(response=answer, json=state)
+
+    _in_the_campaign(page, server)
+    page.evaluate("folded => localStorage.setItem('aigm-story-folded', folded)", folded)
+    page.route(re.compile(r"/campaigns/red-reef(\?.*)?$"), fight)
+    page.set_viewport_size({"width": 844, "height": 390})
+    page.reload()
+    shown(page.get_by_role("button", name="More actions (2)"))
+
+    def whole() -> None:
+        dock = page.locator(".dock")
+        assert dock.evaluate("box => box.scrollHeight <= box.clientHeight")
+        for box in (dock, page.locator(".say")):
+            sync_api.expect(box).to_be_in_viewport(ratio=1)
+
+    whole()
+    page.set_viewport_size({"width": 390, "height": 480})  # upright, with the keyboard up
+    words = page.get_by_label("What do you do?")
+    assert words.evaluate("box => box.clientWidth") > 250
+    page.set_viewport_size({"width": 844, "height": 390})
+    server.stop()
+    page.evaluate("dispatchEvent(new Event('online'))")
+    shown(page.locator(".strip:not(.strip-party)").first)
+    whole()

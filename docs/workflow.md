@@ -50,7 +50,7 @@ The `reviewer` agent (`.claude/agents/reviewer.md`) is there for work where a fr
 
 | Work | Who checks it |
 |---|---|
-| New models, places, rules and code | One full review, before Andreas sees it as finished |
+| New models, places, rules and code. Finished pictures, videos and maps of them count too | One full review, before Andreas sees it as finished |
 | Fixes after that review | The reviewer, once, and only what was wrong |
 | Small fixes Andreas asked for, document updates, saved versions, drafts marked as drafts | Whoever made it |
 
@@ -63,7 +63,7 @@ A plan or research result gets a review when Andreas asks for one.
 5. **There is no third round.** Fix what you can of what is left, check it yourself, and list for Andreas what the second check found and what is still wrong. A PR with a known bug, a broken golden rule or a difference from the rulebook still doesn't merge.
 6. **Say it.** On a PR, fill in the `Reviewer:` line with one of these. Elsewhere, say in one line whether the work was reviewed and what the reviewer couldn't check.
    - `Reviewer: PASS at <commit>`
-   - `Reviewer: checked twice at <commit>, left: <what the second check found>`
+   - `Reviewer: checked twice at <commit>, left: <what is still wrong>`. If you fixed it all since, write `left: nothing, I fixed <what the second check found>`.
    - `Reviewer: not needed: <why>`
 
 The `review` check on a PR is red until that line is filled in. The commit is the one the reviewer saw. Fixes for Codex and merges from `main` after it need no new review. New work added to the PR after it does.

@@ -51,6 +51,8 @@ def test_a_filled_in_line_goes_through(line: str) -> None:
         (f"Reviewer: checked twice at {HEAD}, left:", "must say"),
         ("Reviewer: not needed", "must say"),
         ("Reviewer: not needed:", "must say"),
+        ("Reviewer: not needed: <why>", "must say"),
+        (f"Reviewer: checked twice at {HEAD}, left: <what>", "must say"),
     ],
 )
 def test_anything_else_is_stopped(body: str, why: str) -> None:

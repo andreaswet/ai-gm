@@ -14,7 +14,7 @@ Closes #
 ## Review
 <!-- One of these after "Reviewer:" (D-435, docs/workflow.md):
 PASS at <commit>
-checked twice at <commit>, left: <what is still wrong>
+checked twice at <commit>, left: <what is still wrong, or "nothing, I fixed ...">
 not needed: <why> -->
 Reviewer:
 

@@ -6,7 +6,9 @@ import sys
 
 LINE = re.compile(r"^[-* ]*Reviewer:[* ]*(.*?)\s*$", re.MULTILINE)
 COMMIT = r"`?[0-9a-f]{12,40}`?"
-ANSWER = re.compile(rf"PASS at {COMMIT}|checked twice at {COMMIT}, left: .+|not needed: .+")
+ANSWER = re.compile(
+    rf"PASS at {COMMIT}|checked twice at {COMMIT}, left: [^<\s].*|not needed: [^<\s].*"
+)
 
 
 def problem(body: str) -> str | None:

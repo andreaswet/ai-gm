@@ -240,6 +240,10 @@ def test_a_turn_its_roll_the_story_and_an_undo(
     story = client.get(f"{first}/story", params={"page": 9}).json()
     assert (story["page"], story["pages"], story["total_turns"]) == (1, 1, 1)
     assert story["turns"] == played["turns"]
+    found = client.get(f"{first}/story", params={"find": ACTION.upper()}).json()
+    assert (found["page"], found["pages"], found["total_turns"]) == (1, 1, 1)
+    assert found["turns"][0].pop("excerpt")["match"] and found["turns"] == played["turns"]
+    assert client.get(f"{first}/story", params={"find": "zeppelin"}).json()["turns"] == []
     back = client.post(f"{first}/undo", json={"turn": 1})
     assert back.status_code == 200 and back.json()["turns"] == []
     again = client.post(f"{first}/undo", json={"turn": 1})

@@ -229,6 +229,16 @@ export const campaign = (name: string, hero: string) =>
   get<State>(`${campaignPath(name)}?hero=${encodeURIComponent(hero)}`);
 export const story = (name: string, page: number) =>
   get<{ page: number; pages: number; turns: Turn[] }>(`${campaignPath(name)}/story?page=${page}`);
+/** Where a turn was found: a piece of it, with the match in the middle. */
+export interface Excerpt {
+  before: string;
+  match: string;
+  after: string;
+}
+export const search = (name: string, find: string, page: number) =>
+  get<{ pages: number; total_turns: number; turns: (Turn & { excerpt: Excerpt })[] }>(
+    `${campaignPath(name)}/story?find=${encodeURIComponent(find)}&page=${page}`,
+  );
 /** Plays a turn or a part of one. It has no time limit, since telling can take a minute. */
 export const play = (name: string, what: string, body: object) =>
   post<Playing>(`${campaignPath(name)}/${what}`, body);

@@ -86,3 +86,15 @@ select { min-inline-size: 0; max-inline-size: 100%; min-block-size: 2.75rem; pad
 .sheet::backdrop { background: rgb(0 0 0 / .55); }
 .sheet > header { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); margin-block-end: var(--s3); }
 .sheet form { display: grid; gap: var(--s3); }
+
+.find { grid-template-columns: 1fr auto; align-items: end; }
+.find ~ * { margin-block-start: var(--s3); }
+.sheet h3 { margin-block-end: 0; font: 600 1.0625rem/1.4 var(--body); overflow-wrap: anywhere; }
+.sheet h3:focus { outline: none; box-shadow: none; } /* moved there by the page */
+.found li + li { border-block-start: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
+.found summary { overflow-wrap: anywhere; }
+.found summary .muted { display: block; }
+.found article { padding-block-end: var(--s3); }
+.found article > * + * { margin-block-start: var(--s2); }
+mark { background: none; color: inherit; font-weight: 700; text-decoration: underline; }
+.sheet > header { position: sticky; inset-block-start: 0; z-index: 1; margin-block-start: calc(-1 * var(--s4)); padding-block: var(--s3); background: var(--panel); }

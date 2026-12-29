@@ -541,3 +541,37 @@ def test_a_phone_lying_down_shows_whole_buttons(
     page.evaluate("dispatchEvent(new Event('online'))")
     shown(page.locator(".strip:not(.strip-party)").first)
     whole()
+
+
+def test_the_journal_finds_an_earlier_turn(page: sync_api.Page, server: Server, data: Path) -> None:
+    played = CampaignSession.open(data / "red-reef.sqlite3", providers_factory=fake_providers)
+    played.play_turn("I ask Señora Ruiz for rum")
+    for _ in range(51):
+        played.play_turn("I wait for a ship")
+    sign_in(page, server)
+    page.get_by_role("link", name="red reef").click()
+    shown(page.get_by_role("article", name="Turn 53"))
+    page.keyboard.press("j")
+    journal = page.get_by_role("dialog", name="Journal")
+    field = journal.get_by_role("searchbox", name="Find in the story")
+    sync_api.expect(field).to_be_focused()
+    assert field.input_value() == ""
+    field.fill("senora RUM")
+    page.keyboard.press("Enter")
+    sync_api.expect(journal.get_by_role("heading", name="1 turn with")).to_be_focused()
+    journal.locator("summary", has_text="Turn 2").click()
+    shown(
+        journal.get_by_role("article", name="Turn 2").get_by_text("I ask Señora Ruiz for rum").first
+    )
+    field.fill("ship")
+    page.keyboard.press("Enter")
+    shown(journal.get_by_role("heading", name="51 turns with “ship”, newest first."))
+    journal.get_by_role("button", name="Show more results").click()
+    sync_api.expect(journal.locator("summary", has_text="Turn 3").last).to_be_focused()
+    field.fill("zeppelin")
+    page.keyboard.press("Enter")
+    shown(journal.get_by_role("heading", name="Nothing found for “zeppelin”"))
+    page.keyboard.press("Escape")
+    sync_api.expect(journal).to_have_count(0)
+    page.get_by_role("button", name="Journal").click()
+    shown(journal.get_by_text("Type a name or a word."))

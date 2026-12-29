@@ -101,17 +101,25 @@ function Rolls({ turn, open }: { turn: Turn; open: boolean }) {
   );
 }
 
-function label({ actor, turn, pressed, words }: Turn): string {
+export function label({ actor, turn, pressed, words }: Turn): string {
   return [actor, `Turn ${turn}`, pressed && words].filter(Boolean).join(" · ");
 }
 
 
-/** One turn. A `waiting` one keeps its rolls open, since they are all there is to read. */
-function Entry({ turn, waiting = false }: { turn: Turn; waiting?: boolean }) {
+interface EntryProps {
+  turn: Turn;
+  waiting?: boolean;
+  apart?: boolean;
+}
+
+/** One turn. A `waiting` one keeps its rolls open, since they are all there is to read.
+    One that stands `apart` from the story, under a line that names it, is nobody's place in it. */
+export function Entry({ turn, waiting = false, apart = false }: EntryProps) {
   const happened = results(turn);
+  const place = apart ? {} : { id: `turn-${turn.turn}`, tabIndex: -1 };
   return (
-    <article id={`turn-${turn.turn}`} tabIndex={-1} aria-label={`Turn ${turn.turn}`}>
-      <p class="muted">{label(turn)}</p>
+    <article {...place} aria-label={`Turn ${turn.turn}`}>
+      {!apart && <p class="muted">{label(turn)}</p>}
       {!turn.pressed && <blockquote>{turn.words}</blockquote>}
       {happened.length > 0 && (
         <ul class="plain result">

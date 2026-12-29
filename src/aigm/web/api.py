@@ -12,8 +12,9 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel
@@ -22,6 +23,7 @@ from starlette.responses import JSONResponse, StreamingResponse
 from aigm.session import CampaignSession, RollView, portrait_ids
 
 from .auth import Auth
+from .journal import find_turns
 from .live import Live
 from .players import Player, Players
 from .screen_data import JSON, campaign_state, roll_data, turn_data, turn_notice
@@ -332,10 +334,25 @@ def api_router(
         return StreamingResponse(live.events(name, may_watch), media_type="text/event-stream")
 
     @router.get("/v1/campaigns/{name}/story")
-    def story(request: Request, name: str, page: int = 1) -> JSON:
-        """The whole story, newest turn first; page 1 is the newest."""
+    def story(
+        request: Request,
+        name: str,
+        page: int = 1,
+        find: Annotated[str, Query(max_length=80)] = "",
+    ) -> JSON:
+        """The whole story, newest turn first; page 1 is the newest. With ``find``, only the
+        turns that hold every word of it, each with an ``excerpt``."""
         with open_campaign(path_of(request, name)) as session:
-            found = session.story(max(page, 1), STORY_PAGE)
+            page = max(page, 1)
+            if find.strip():
+                turns = find_turns(map(turn_data, reversed(session.history())), find)
+                return {
+                    "page": page,
+                    "pages": max(1, -(-len(turns) // STORY_PAGE)),
+                    "total_turns": len(turns),
+                    "turns": turns[(page - 1) * STORY_PAGE : page * STORY_PAGE],
+                }
+            found = session.story(page, STORY_PAGE)
             if found.page > found.pages:
                 found = session.story(found.pages, STORY_PAGE)
             return {

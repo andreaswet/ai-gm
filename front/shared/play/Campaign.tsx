@@ -6,6 +6,7 @@ import { Heading } from "../Heading";
 import { wear } from "../look";
 import { Dock } from "./Dock";
 import { type Game, useGame } from "./game";
+import { Journal } from "./Journal";
 import { Sheet } from "./Sheet";
 import { Side, Strip } from "./Side";
 import { Latest, Story } from "./Story";
@@ -94,6 +95,20 @@ function Plain({ game, state, owner, title, elsewhere }: PlainProps) {
   const wide = useWide();
   const [folded, setFolded] = useState(localStorage.getItem(FOLDED) === "yes");
   const [side, setSide] = useState(false);
+  const [journal, setJournal] = useState(false);
+
+  useEffect(() => {
+    const pressed = (event: KeyboardEvent) => {
+      const at = event.target as HTMLElement;
+      if (event.key.toLowerCase() !== "j" || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (at.closest("input, textarea, select, dialog") || document.querySelector("dialog[open]"))
+        return;
+      event.preventDefault(); // or the letter lands in the field that opens
+      setJournal(true);
+    };
+    addEventListener("keydown", pressed);
+    return () => removeEventListener("keydown", pressed);
+  }, []);
 
   // After the player's own step its button is gone. The result is read first, then what comes next.
   useEffect(() => {
@@ -116,8 +131,13 @@ function Plain({ game, state, owner, title, elsewhere }: PlainProps) {
             {place && <p class="muted">{place}</p>}
           </div>
           {!wide && <Strip heroes={state.heroes} onOpen={() => setSide(true)} />}
+          <button type="button" aria-keyshortcuts="j" onClick={() => setJournal(true)}>
+            {wide && <kbd aria-hidden="true">J</kbd>}
+            Journal
+          </button>
           <button type="button" aria-expanded={!folded} onClick={fold}>
-            {folded ? "Show the story" : "Fold the story"}
+            {folded ? "Show" : "Fold"}
+            <span class={wide ? undefined : "hidden"}> the story</span>
           </button>
         </header>
         {folded ? <Latest state={state} /> : <Story game={game} state={state} />}
@@ -128,6 +148,9 @@ function Plain({ game, state, owner, title, elsewhere }: PlainProps) {
         <TextBox game={game} state={state} />
         {owner && <Current name={state.campaign}>Open it {elsewhere}</Current>}
       </div>
+      {journal && (
+        <Journal campaign={state.campaign} empty={state.turn === 0} onClose={() => setJournal(false)} />
+      )}
       {wide ? (
         <aside aria-label="The party and the place">
           <Side state={state} wide />

@@ -13,4 +13,4 @@
 
 **Why:** work was corrected after Andreas saw it. A reader who didn't make the work finds faults its maker overlooks, and plans, pictures and models had no reviewer at all. The cost is one or more extra agent runs, and some minutes, for each piece of work. The check proves that a verdict was written for that commit, not that the review was good; it stops a forgotten review, not a false one.
 
-**Status:** accepted
+**Status:** superseded by D-435

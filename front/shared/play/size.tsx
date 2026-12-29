@@ -57,11 +57,12 @@ const rem = () => parseFloat(getComputedStyle(document.documentElement).fontSize
 /** The story's edge, to drag or move with the arrow keys. A double click brings the usual width back. */
 export function Grip({ width, onWidth }: { width: number; onWidth(rem: number): void }) {
   const self = useRef<HTMLDivElement>(null);
-  const [now, setNow] = useState(width || USUAL); // as wide as it stands, which can be less than was asked
+  // As wide as the story stands, which can be less than was asked.
+  const measured = () => self.current!.parentElement!.offsetWidth / rem();
+  const [now, setNow] = useState(width || USUAL);
   useLayoutEffect(() => {
-    const story = self.current!.parentElement!;
-    const watch = new ResizeObserver(() => setNow(story.offsetWidth / rem()));
-    watch.observe(story);
+    const watch = new ResizeObserver(() => setNow(measured()));
+    watch.observe(self.current!.parentElement!);
     return () => watch.disconnect();
   }, []);
   const put = (rem: number) => onWidth(Math.min(Math.max(Math.round(rem * 4) / 4, LEAST), MOST));
@@ -74,7 +75,8 @@ export function Grip({ width, onWidth }: { width: number; onWidth(rem: number): 
     put((2 * (event.clientX - middle)) / rem());
   }
   function key(event: KeyboardEvent) {
-    const to = { ArrowLeft: now - 1, ArrowRight: now + 1, Home: LEAST, End: MOST }[event.key];
+    const from = measured();
+    const to = { ArrowLeft: from - 1, ArrowRight: from + 1, Home: LEAST, End: MOST }[event.key];
     if (to === undefined) return;
     event.preventDefault();
     put(to);

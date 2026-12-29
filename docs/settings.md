@@ -317,6 +317,13 @@ failed = "The wheel cracks; the curse holds for good."
   `specials = [{ card = "legend-grimjaw" }]`, to lay that card with all its
   powers, name and history (D-142). A card is laid once a game; a card ID the
   rules pack doesn't have stops the campaign from being created.
+- **Ground for land fights** (only `d20_dr` reads it, with a `[movement]` table in its rules
+  pack) is optional on a place (D-432). `ground` gives the real shapes there, in feet from the
+  lower left corner: `size`; `things`, each with a `name`, a `shape` of corners and a
+  `height` in feet (2.5 to 4 gives cover and high ground, more is a wall); `slow`, named
+  shapes of hard ground; and where the `party` and the `foes` start. A fight at that very
+  place then has free movement. Without it, fights there keep no positions. A small one:
+  `ground = { size = [40, 30], things = [{ name = "logs", height = 3, shape = [[20, 10], [24, 10], [24, 18]] }], party = [[5, 15]], foes = [[35, 15]] }`
 - **Personalities** are optional. Each `[[personalities]]` block has a `name`,
   what they `wants`, what `wins_over` them, and a `rarity` of `common`,
   `less common` or `rare`. A pack that lists any replaces the built-in types

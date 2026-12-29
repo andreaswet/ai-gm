@@ -57,6 +57,25 @@ select { min-inline-size: 0; max-inline-size: 100%; min-block-size: 2.75rem; pad
 .board .reach:is(.door, .ascent) { stroke: var(--on-accent); transform-box: fill-box; transform-origin: center; transform: scale(.8); }
 .piece { fill: var(--panel); stroke: var(--ink); stroke-width: 1.5; }
 .piece.current { stroke: var(--mark); stroke-width: 3; }
+.map .board.free { min-inline-size: 0; }
+.board.free { background: var(--panel); outline: 1px solid var(--line); }
+.area, .bar, .hatch { vector-effect: non-scaling-stroke; }
+.area { stroke: var(--ink); stroke-width: 1.5; }
+.area.wall { fill: var(--line); }
+.area.low { fill: var(--inset); }
+.area.slow { stroke: var(--line); stroke-dasharray: 4 3; }
+.area.reach { fill: var(--mark); fill-opacity: .16; stroke: var(--mark); stroke-width: 2; }
+.waits :is(.area.reach, li:has(> .key.reach)) { display: none; }
+.hatch { stroke: var(--line); }
+.bar { stroke: var(--ink); stroke-width: 3; }
+.board .name { fill: var(--ink); stroke: var(--panel); stroke-width: .25em; paint-order: stroke; }
+.legend { display: flex; flex-wrap: wrap; gap: .25rem 1rem; padding: 0; list-style: none; font-size: .8125rem; }
+.key { display: inline-block; inline-size: .8rem; block-size: .8rem; border: 1.5px solid var(--ink); vertical-align: -.1rem; }
+.key.party { border-radius: 50%; }
+.key.wall { background: var(--line); }
+.key.low { background: var(--inset); }
+.key.slow { border: 1px dashed var(--line); background: repeating-linear-gradient(45deg, transparent 0 3px, var(--line) 3px 4px); }
+.key.reach { border-color: var(--mark); background: color-mix(in srgb, var(--mark) 16%, transparent); }
 .piece text { fill: var(--ink); stroke: none; font-size: 15px; text-anchor: middle; }
 
 .sheet { inline-size: min(36rem, calc(100vw - 2 * var(--s4))); max-block-size: calc(100dvh - 2 * var(--s4)); overflow-y: auto; padding: var(--s4); border: 1px solid var(--edge); border-radius: var(--corner); background: var(--panel); color: var(--ink); }

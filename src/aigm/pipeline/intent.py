@@ -73,12 +73,14 @@ def loose_id(name: object, state: GameState, ids: Sequence[str]) -> str | None:
 
 
 def with_loose_target(action: Action, state: GameState) -> Action:
-    """``action`` with a loosely named ``target`` swapped for the present character's ID.
+    """``action`` with a loosely named ``target``, or who it goes
+    ``toward``, swapped for the present character's ID.
 
     The intent model sometimes writes "goblin" for ``goblin_archer``; the ruleset needs the
     exact ID (issue #532). A target no present character fits is left for the ruleset.
     """
-    target = action.params.get("target")
+    key = "target" if "target" in action.params else "toward"
+    target = action.params.get(key)
     if not isinstance(target, str) or target in state.entities:
         return action
     present = [e for e in state.scene.present if e != action.actor]
@@ -86,7 +88,7 @@ def with_loose_target(action: Action, state: GameState) -> Action:
     if found is None:
         return action
     log.info("intent target %r read as %r", target, found)
-    return replace(action, params={**action.params, "target": found})
+    return replace(action, params={**action.params, key: found})
 
 
 def _intent_schema(

@@ -93,6 +93,8 @@ def test_an_attack_on_the_goblin_targets_the_goblin_archer() -> None:
     assert action.params == {"target": "goblin_archer"}
     unknown = Action("attack", "pc", {"target": "troll"})
     assert with_loose_target(unknown, _state()) is unknown
+    walk = with_loose_target(Action("move", "pc", {"toward": "goblin"}), _state())
+    assert walk.params["toward"] == action.params["target"]
 
 
 def test_start_foes_join_the_first_turn_with_their_kind() -> None:

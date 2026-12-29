@@ -122,7 +122,7 @@ export function Side({ state, wide }: { state: Playing; wide: boolean }) {
           </ol>
         </details>
       )}
-      {state.board && <Board key={state.board.title} board={state.board} open={wide} />}
+      {state.board && <Board key={state.board.title} board={state.board} open={wide} waiting={!!state.waiting} />}
     </>
   );
 }

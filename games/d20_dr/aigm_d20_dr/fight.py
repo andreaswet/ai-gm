@@ -18,6 +18,7 @@ from aigm.ruleset import JSON
 from aigm_d20_dr import effects, features, sheet
 from aigm_d20_dr.effects import Condition, OnHit
 from aigm_d20_dr.gear import Armor, FoeAttack, FoeSheet, Hat, Weapon
+from aigm_d20_dr.ground import Movement, Shifts
 from aigm_d20_dr.pack import RulesPack
 from aigm_d20_dr.rolls import Roll, roll_of
 from aigm_d20_dr.sheet import Changes, break_fragile
@@ -221,6 +222,94 @@ def skipping(pack: RulesPack, char: JSON, clock: int) -> str | None:
     return None
 
 
+def held(pack: RulesPack, char: JSON, clock: int) -> str | None:
+    """The active condition that keeps the character from walking, if any."""
+    return next((c.name for c in _now(pack, char, clock) if c.no_move), None)
+
+
+def weapon_feet(move: Movement, weapon: Weapon | None) -> int | None:
+    """How many feet a weapon (or a bare hand) goes in a fight; ``None`` is any."""
+    if weapon is not None and weapon.ranged:
+        return weapon.range or None
+    return move.reach if weapon is not None and weapon.reach else move.melee
+
+
+def attack_feet(pack: RulesPack, move: Movement, attack: FoeAttack) -> int | None:
+    """The same for a row of a foe's sheet: its own range, else that of the weapon it names."""
+    weapon = pack.gear.weapons.get(attack.name)
+    if attack.range or weapon is not None:
+        return attack.range or weapon_feet(move, weapon)
+    return None if attack.gun or attack.area else move.melee
+
+
+def shoots(pack: RulesPack, move: Movement, attack: FoeAttack) -> bool:
+    """Whether a row of a foe's sheet is a shot or a throw, not a blow."""
+    feet = attack_feet(pack, move, attack)
+    return attack.gun or feet is None or feet > move.reach
+
+
+def hand_shoots(pack: RulesPack, char: JSON) -> bool:
+    """The same for what a character has in hand."""
+    weapon = weapon_in_hand(pack, char)
+    if weapon is None and char.get("attacks"):
+        return foe_attacks(char, pack)[0].gun
+    return weapon is not None and weapon.ranged
+
+
+def hand_feet(pack: RulesPack, move: Movement, char: JSON) -> int | None:
+    """The same for what a character has in hand; a creature uses its sheet's first attack."""
+    weapon = weapon_in_hand(pack, char)
+    if weapon is None and char.get("attacks"):
+        return attack_feet(pack, move, foe_attacks(char, pack)[0])
+    return weapon_feet(move, weapon)
+
+
+def final_dr(
+    pack: RulesPack,
+    changes: Changes,
+    eid: str,
+    ability: str,
+    dr: int,
+    rows: list[list[str]],
+    situation: str = "",
+    other: str = "",
+    ground: Shifts = (),
+) -> int:
+    """The DR when everything counts, with the reasons added to ``rows``. Against ``other``
+    conditions on both count, and the ``ground``; a condition's fixed DR (such as being
+    unseen) replaces the rest."""
+    fixed = _fixed(pack, changes, eid) if other else None
+    if fixed is not None:
+        rows.append([fixed[0], f"DR {fixed[1]}"])
+        dr = fixed[1]
+    else:
+        start = len(rows)
+        dr = dr_for(pack, changes[eid], ability, dr, changes.clock, rows, situation)
+        if other:
+            shifts = _fight_shifts(pack, changes, eid, other, ability != "defence")
+            for name, shift in (*shifts, *ground):
+                if shift:
+                    dr += shift
+                    rows.append([name, f"DR {shift:+d}"])
+        rows[start:] = _merge(rows[start:])
+    return dr
+
+
+def _dr_to_hit(pack: RulesPack, char: JSON) -> int:
+    dr = char.get("dr_to_hit")
+    return dr if type(dr) is int else pack.normal_dr
+
+
+def to_hit(
+    pack: RulesPack, changes: Changes, actor: str, target: str, shot: bool, ground: Shifts
+) -> int:
+    """What the attacker must show on the d20, for the attack buttons."""
+    ability, kind = ("presence", "ranged") if shot else ("strength", "melee")
+    dr = _dr_to_hit(pack, changes[target])
+    dr = final_dr(pack, changes, actor, ability, dr, [], kind, target, ground)
+    return min(20, max(2, dr - sheet.ability(changes[actor], ability, changes.clock)))
+
+
 def test(
     pack: RulesPack,
     changes: Changes,
@@ -232,27 +321,15 @@ def test(
     over: Overrides | None = None,
     situation: str = "",
     other: str = "",
+    ground: Shifts = (),
 ) -> Strike:
     """d20 plus the ability against the DR. ``defence`` tests Agility with armor's
-    defence DR. ``other`` is who they attack or defend against: conditions on both
-    count, and a condition's fixed DR (such as being unseen) replaces the rest."""
+    defence DR. ``other`` is who they attack or defend against, and ``ground`` what the
+    place adds: see :func:`final_dr`."""
     over = over or Overrides()
-    char = changes[eid]
     base = "agility" if ability == "defence" else ability
-    modifier = sheet.ability(char, base, changes.clock)
-    fixed = _fixed(pack, changes, eid) if other else None
-    if fixed is not None:
-        rows.append([fixed[0], f"DR {fixed[1]}"])
-        dr = fixed[1]
-    else:
-        start = len(rows)
-        dr = dr_for(pack, char, ability, dr, changes.clock, rows, situation)
-        if other:
-            for name, shift in _fight_shifts(pack, changes, eid, other, ability != "defence"):
-                if shift:
-                    dr += shift
-                    rows.append([name, f"DR {shift:+d}"])
-        rows[start:] = _merge(rows[start:])
+    modifier = sheet.ability(changes[eid], base, changes.clock)
+    dr = final_dr(pack, changes, eid, ability, dr, rows, situation, other, ground)
     if over.dr_shift:
         dr -= over.dr_shift
         rows.append(["Luck", f"DR -{over.dr_shift}"])
@@ -281,6 +358,7 @@ def player_attack(
     target_is_pc: bool,
     close: bool = False,
     over: Overrides | None = None,
+    ground: Shifts = (),
 ) -> Strike:
     """A player character attacks with the weapon in hand, or bare-handed. A creature with
     no weapon, such as a summoned one, uses its sheet's first attack."""
@@ -292,10 +370,9 @@ def player_attack(
     ranged = weapon.ranged if weapon is not None else gun
     ability = "presence" if ranged else "strength"
     rows = [["Weapon", weapon.name if weapon else own[0].name if own else "bare hands"]]
-    dr = changes[target].get("dr_to_hit")
-    dr = dr if type(dr) is int else pack.normal_dr
+    dr = _dr_to_hit(pack, changes[target])
     kind = "ranged" if ranged else "melee"
-    strike = test(pack, changes, actor, ability, dr, dice, rows, over, kind, target)
+    strike = test(pack, changes, actor, ability, dr, dice, rows, over, kind, target, ground)
     bonus = boost(pack, char, changes.clock, "damage")  # before a fragile one ends
     break_fragile(pack, changes, actor)
     if weapon is not None and weapon.gun:
@@ -450,6 +527,7 @@ def foe_attacks(foe: JSON, pack: RulesPack | None = None) -> list[FoeAttack]:
                     row.get("gun") is True,
                     area=row.get("area") is True,
                     on_hit=effects.on_hit_from(row.get("on_hit"), conditions),
+                    range=row.get("range") if type(row.get("range")) is int else 0,
                 )
             )
         except (AttributeError, ValueError):
@@ -484,12 +562,13 @@ def defend(
     attack: FoeAttack,
     dice: Dice,
     spend: Defence | None,
+    ground: Shifts = (),
 ) -> tuple[JSON, Strike]:
     """The defender rolls Agility against the foe's DR. A failure lets the attack hit."""
     rows: list[list[str]] = []
     dr = changes[foe].get("dr_to_defend")
     dr = dr if type(dr) is int else pack.normal_dr
-    strike = test(pack, changes, defender, "defence", dr, dice, rows, other=foe)
+    strike = test(pack, changes, defender, "defence", dr, dice, rows, other=foe, ground=ground)
     bonus = boost(pack, changes[foe], changes.clock, "damage")  # before a fragile one ends
     break_fragile(pack, changes, foe)  # attacking ends it, hit or miss
     row: JSON = {
@@ -627,6 +706,8 @@ def attack_json(attack: FoeAttack) -> JSON:
         row["gun"] = True
     if attack.area:
         row["area"] = True
+    if attack.range:
+        row["range"] = attack.range
     if attack.on_hit is not None:
         row["on_hit"] = effects.on_hit_json(attack.on_hit)
     return row

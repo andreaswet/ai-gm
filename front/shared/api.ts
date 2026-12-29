@@ -127,6 +127,16 @@ export interface Board {
   reach: [number, number][];
   note: string;
   picture: string | null;
+  /** Shapes on a board without cells (`grid` is "free"), corners from the top left. */
+  areas: { name: string; kind: string; shape: [number, number][] }[];
+  /** The names of the areas, and the middle of where to write each. */
+  labels: { name: string; at: [number, number] }[];
+  /** The left, top and side of the square part to show first. */
+  view: [number, number, number] | null;
+  /** How long the scale bar is, and its words. */
+  scale: [number, string] | null;
+  /** What each kind of piece and area means: [kind, words]. */
+  legend: [string, string][];
 }
 /** A campaign whose heroes are still being made has only `making`. */
 export interface Making {

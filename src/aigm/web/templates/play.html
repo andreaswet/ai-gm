@@ -295,7 +295,7 @@
           {% if scene and scene.threat %}<p class="threat-line">{{ scene.threat }}</p>{% endif %}
         </header>
         {% if own_board %}
-        <details class="fight-board" open>
+        <details class="fight-board{{ ' waits' if waiting }}" open>
           <summary>{{ own_board.title }}</summary>
           <figure class="board-figure">
             <div class="board-scroll">{{ own_board.svg|safe }}</div>
@@ -612,7 +612,7 @@
         {% if button.options|length > 1 %}
         <details class="fight-pick" name="fight-pick">
           <summary class="button secondary"><span>{{ button.label }}{% if button.roll %}<span class="fight-roll">{{ button.roll }}</span>{% endif %}</span></summary>
-          <div class="fight-targets" role="group" aria-label="{{ button.label }}: pick one">
+          <div class="fight-targets{{ ' long' if button.options|map(attribute=1)|map('length')|max > 22 }}" role="group" aria-label="{{ button.label }}: pick one">
           {% for value, label in button.options %}
           {% call press_form(button, value) %}{{ label }}{% if button.option_rolls[loop.index0] %}<span class="fight-roll">{{ button.option_rolls[loop.index0] }}</span>{% endif %}{% endcall %}
           {% endfor %}

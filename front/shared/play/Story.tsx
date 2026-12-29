@@ -248,8 +248,9 @@ export function Story({ game, state, place: asked, onShown }: StoryProps) {
   const [behind, setBehind] = useState(false);
   const atEnd = useRef(true);
   const fromEnd = useRef<number | null>(null);
-  /** Where the page itself scrolled to last. */
-  const placed = useRef({ top: -1, turn: 0 });
+  /** The turn that the page itself put in view, until the player moves away from it. */
+  const placed = useRef({ turn: 0, top: 0, size: "" });
+  const size = () => `${log.current?.scrollHeight} ${log.current?.clientHeight}`;
   const { waiting } = state;
   const { sending } = game;
   const newest = waiting ? waiting.turn.turn : state.turn;
@@ -257,7 +258,7 @@ export function Story({ game, state, place: asked, onShown }: StoryProps) {
 
   const put = (turn: number) => {
     log.current?.querySelector(`#turn-${turn}`)?.scrollIntoView({ block: "start" });
-    placed.current = { top: log.current?.scrollTop ?? 0, turn };
+    placed.current = { turn, top: log.current?.scrollTop ?? 0, size: size() };
     scrolled();
   };
   const goTo = (turn: number) => {
@@ -267,8 +268,7 @@ export function Story({ game, state, place: asked, onShown }: StoryProps) {
   // What the player can do grows and shrinks below, which must not hide the turn being read.
   const place = useRef(() => {});
   place.current = () => {
-    const { top, turn } = placed.current;
-    if (Math.abs((log.current?.scrollTop ?? 0) - top) < 2) put(turn);
+    if (placed.current.turn) put(placed.current.turn);
   };
   useEffect(() => {
     const watch = new ResizeObserver(() => place.current());
@@ -289,7 +289,9 @@ export function Story({ game, state, place: asked, onShown }: StoryProps) {
     played.current = game.played;
   }, [game.played]);
   useEffect(() => {
-    if (sending?.words) log.current?.scrollTo(0, log.current.scrollHeight);
+    if (!sending?.words) return;
+    placed.current.turn = 0;
+    log.current?.scrollTo(0, log.current.scrollHeight);
   }, [sending]);
   // The same turn can get more text.
   useEffect(scrolled, [state]);
@@ -325,6 +327,9 @@ export function Story({ game, state, place: asked, onShown }: StoryProps) {
   function scrolled() {
     const view = log.current;
     if (!view) return;
+    // With the same text in the same room it was the player who scrolled.
+    const { top, size: then } = placed.current;
+    if (Math.abs(view.scrollTop - top) > 2 && size() === then) placed.current.turn = 0;
     // At the end: the last line of the newest turn is in view, so there is nothing left to read.
     atEnd.current = view.scrollHeight - view.scrollTop - view.clientHeight < 40;
     if (atEnd.current) setBehind(false);
@@ -340,7 +345,7 @@ export function Story({ game, state, place: asked, onShown }: StoryProps) {
         aria-busy={game.writing}
         tabIndex={0}
         onScroll={scrolled}
-        onClick={() => (placed.current.top = -1)} // what the player opens grows where it is
+        onClick={() => (placed.current.turn = 0)} // what the player opens grows where it is
       >
         <div>
           {first > 1 && (

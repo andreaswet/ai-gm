@@ -16,7 +16,7 @@ blockquote, .speech { padding-inline-start: var(--s3); border-inline-start: 2px 
 .seal { flex: none; display: grid; place-items: center; inline-size: 2.625rem; block-size: 2.9375rem; border-radius: 50%; clip-path: var(--seal); background: var(--accent) var(--sheen); color: var(--on-accent); font: 600 1.375rem/1 var(--body); font-feature-settings: "lnum"; }
 .seal.none { visibility: hidden; }
 .cap { display: flow-root; }
-.cap::first-letter { float: left; padding: .02em .21em .12em 0; color: var(--mark); font: 400 2.75em/.88 var(--heading); }
+.cap::first-letter { float: left; padding: .02em .3em .12em 0; color: var(--mark); font: 400 2.75em/.88 var(--heading); }
 .rule { flex: none; block-size: var(--rule-size); margin: 0; border: 0; background: var(--rule) center / auto 100% no-repeat; }
 .behind { flex: none; inline-size: 100%; border-color: var(--edge); }
 
@@ -46,7 +46,7 @@ select { min-inline-size: 0; max-inline-size: 100%; min-block-size: 2.75rem; pad
 .being { display: grid; grid-template-columns: 2.75rem 1fr auto; align-items: center; gap: 0 var(--s2); min-block-size: 3rem; padding-block: var(--s1); }
 .being .name { min-inline-size: 0; overflow-wrap: anywhere; }
 .being .health { grid-column: 2 / -1; }
-.being .plate { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; justify-self: start; max-inline-size: 100%; padding: .125rem .625rem .25rem; border-radius: 2px; background: var(--accent) var(--sheen); color: var(--on-accent); font-family: var(--heading); }
+.being .plate { justify-self: start; max-inline-size: 100%; padding: .125rem .625rem .25rem; border-radius: 2px; background: var(--accent) var(--sheen); color: var(--on-accent); font-family: var(--heading); }
 .face { grid-row: span 2; inline-size: 2.75rem; block-size: 3.375rem; display: grid; align-items: end; justify-items: center; overflow: hidden; border: 1px solid var(--edge); border-radius: 50%; object-fit: cover; background: var(--paper); }
 .face.none::before { content: ""; inline-size: 86%; block-size: 88%; background: var(--on-paper); mask: var(--silhouette); }
 .health { display: block; block-size: .375rem; border-radius: 2px; background: var(--inset); }

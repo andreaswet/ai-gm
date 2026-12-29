@@ -509,6 +509,21 @@ def test_one_of_the_crew_the_hero_attacks_turns_on_them(rs):
     held.entities["deckhand-1"].attrs |= {"hp": 90, "max_hp": 90}
     held = engine.run("I hit the deckhand", held, 2, pressed=strike).state
     assert held.fight["allies"] == ["deckhand-2"] and "deckhand-1" in held.fight["foes"]
+    held.scene.location, held.scene.present = "sloop", ["pc"]  # the hero leaves them behind
+    end = Action("end_turn", "pc", {})
+    held = engine.run("I am aboard", held, 3, pressed=end).state
+    assert not held.fight and not [e for e in held.entities if e.startswith("deckhand")]
+
+
+def test_crew_of_a_fight_the_law_ended_do_not_join_the_next_twice(rs):
+    engine, held = _engine(rs, _ashore(rs, 2), CHARGE, CHARGE)
+    held = engine.run("The thug charges!", held, 4).state
+    held.fight = None  # as giving up to the law does
+    held.entities["deckhand-1"].attrs |= {"dead": True, "hp": 0}
+    held = engine.run("The thug charges again!", held, 4).state
+    crew = [e for e in held.entities if e.startswith("deckhand")]
+    assert len(crew) == 1 and held.fight["allies"] == crew
+    assert held.entities["sloop"].attrs["ship"]["crew"] == 3
 
 
 def test_a_typed_order_without_foes_named_does_not_end_the_fight(rs):

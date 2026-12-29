@@ -66,7 +66,9 @@ def settle(
     orders = {
         eid: dict(row)
         for eid, row in (fight_now.get("orders") or {}).items()
-        if row.get("on", eid) in standing and row.get("ward", eid) in standing
+        if eid in (fight_now.get("allies") or ())
+        and row.get("on", eid) in standing
+        and row.get("ward", eid) in standing
     }
     out = {k: v for k, v in fight_now.items() if k != "orders"}
     return {**out, "aims": aims, **({"orders": orders} if orders else {})}

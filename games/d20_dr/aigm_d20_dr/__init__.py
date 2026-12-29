@@ -1981,7 +1981,9 @@ class D20DR:
         ]
         if fight_now and "place" in fight_now:  # who is in it stays in it, named or not
             named = {f.id for f in foes}
-            here = (state.get("scene") or {}).get("present") or ()
+            scene = state.get("scene") or {}
+            here = scene.get("present") or ()
+            still = scene.get("location") == fight_now["place"]
             both = dict.fromkeys(fight_now.get("foes") or ())
             both |= {struck: None} if struck in friends else {}
             foes += [
@@ -1989,7 +1991,7 @@ class D20DR:
                 for eid in both
                 if eid not in named
                 and eid in changes
-                and (eid in here or changes[eid].get(crew.HAND_OF))
+                and (eid in here or (still and changes[eid].get(crew.HAND_OF)))
                 and self._standing(changes, eid)
             ]
         for foe in foes:
@@ -2082,6 +2084,7 @@ class D20DR:
         """The fight with everyone who stands by the party now, each with fight numbers.
         With ``started`` the crew ashore join."""
         if started:
+            crew.leave(changes, self.pack)  # of a fight that something else ended, such as the law
             for eid, kind in crew.join(changes, heroes, self.pack):
                 self._first_fight(changes, Foe(eid, "weak", kind=kind or None), dice)
             for eid in crew.companions(changes, state):

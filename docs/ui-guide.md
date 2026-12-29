@@ -218,7 +218,7 @@ hold for them too. This is how the plain layout shows a campaign:
 - **On a phone, buttons or a folded result that outgrow their place scroll,** and a line at their
   foot shows while more lies below. The open story scrolls without that line.
 - **The journal finds what was said.** Its button, or J, opens a sheet that searches every turn for
-  all the words asked for, newest first. It opens empty each time. Below 60rem the button beside it
+  all the words asked for, newest first, and leads to each one's place in the story. It opens empty each time. Below 60rem the button beside it
   is called "Fold" or "Show", so that the header keeps its height.
 - **The app has one screen of its own so far:** the server's address or an invitation link, with
   what is wrong said under the field. Where the browser says "in the current version", the app

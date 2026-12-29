@@ -105,7 +105,6 @@ export function label({ actor, turn, pressed, words }: Turn): string {
   return [actor, `Turn ${turn}`, pressed && words].filter(Boolean).join(" · ");
 }
 
-
 interface EntryProps {
   turn: Turn;
   waiting?: boolean;
@@ -173,22 +172,34 @@ export function Latest({ state }: { state: Playing }) {
 }
 
 /** The turns this device has read, with no gap between them. */
-function useTurns(state: Playing) {
+function useTurns(state: Playing, more: Turn[] = []) {
   const kept = useRef(new Map<number, Turn>());
   for (const turn of kept.current.keys()) if (turn > state.turn) kept.current.delete(turn);
   // Turns that were taken back and played anew while this device was away: read them all again.
   const replayed = ({ turn, words }: Turn) => (kept.current.get(turn)?.words ?? words) !== words;
   if (state.turns.some(replayed)) kept.current.clear();
-  for (const turn of state.turns) kept.current.set(turn.turn, turn);
+  for (const turn of [...more, ...state.turns]) kept.current.set(turn.turn, turn);
   const turns: Turn[] = [];
   for (let n = state.turn; kept.current.has(n); n--) turns.unshift(kept.current.get(n)!);
   return { turns, keep: (more: Turn[]) => more.forEach((t) => kept.current.set(t.turn, t)) };
 }
 
+/** A turn to show, with every turn from there to the newest. */
+export interface Place {
+  turn: number;
+  turns: Turn[];
+}
+interface StoryProps {
+  game: Game;
+  state: Playing;
+  place: Place | null;
+  onShown(): void;
+}
+
 /** The story, newest turn last. It scrolls on its own. */
-export function Story({ game, state }: { game: Game; state: Playing }) {
+export function Story({ game, state, place: asked, onShown }: StoryProps) {
   const log = useRef<HTMLDivElement>(null);
-  const { turns, keep } = useTurns(state);
+  const { turns, keep } = useTurns(state, asked?.turns);
   const [asking, setAsking] = useState(false);
   const [failed, setFailed] = useState("");
   const [behind, setBehind] = useState(false);
@@ -241,6 +252,12 @@ export function Story({ game, state }: { game: Game; state: Playing }) {
     log.current.scrollTop = log.current.scrollHeight - fromEnd.current;
     fromEnd.current = null;
   }, [first]);
+  useLayoutEffect(() => {
+    if (!asked) return;
+    goTo(asked.turn);
+    log.current?.querySelector<HTMLElement>(`#turn-${asked.turn}`)?.focus({ preventScroll: true });
+    onShown();
+  }, [asked]);
 
   async function earlier() {
     if (asking) return;

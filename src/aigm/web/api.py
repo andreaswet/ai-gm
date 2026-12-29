@@ -174,7 +174,7 @@ def api_router(
     data_dir: Path,
     saved_campaigns: Callable[[], list[tuple[str, str]]],
     campaign_path: Callable[[str], Path],
-    open_campaign: Callable[[Path], AbstractContextManager[CampaignSession]],
+    open_campaign: Callable[..., AbstractContextManager[CampaignSession]],
     no_room: Callable[[], HTTPException | None],
 ) -> APIRouter:
     router = APIRouter(prefix=PREFIX)
@@ -339,11 +339,16 @@ def api_router(
         name: str,
         page: int = 1,
         find: Annotated[str, Query(max_length=80)] = "",
+        since: int = 0,
     ) -> JSON:
         """The whole story, newest turn first; page 1 is the newest. With ``find``, only the
-        turns that hold every word of it, each with an ``excerpt``."""
-        with open_campaign(path_of(request, name)) as session:
+        turns that hold every word of it, each with an ``excerpt``. With ``since``, every turn
+        from that one on, in one page. It never waits for a turn that is being played."""
+        with open_campaign(path_of(request, name), reading=True) as session:
             page = max(page, 1)
+            if since > 0:
+                turns = [turn_data(t) for t in reversed(session.history()) if t.turn >= since]
+                return {"page": 1, "pages": 1, "total_turns": len(turns), "turns": turns}
             if find.strip():
                 turns = find_turns(map(turn_data, reversed(session.history())), find)
                 return {

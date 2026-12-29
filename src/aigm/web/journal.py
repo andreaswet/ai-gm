@@ -5,10 +5,13 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Iterable, Iterator
+from functools import cache
 from typing import Any
 
 JSON = dict[str, Any]
 BEFORE, LONGEST = 30, 80
+# Signs that a keyboard writes in another way, and that don't come apart into letter and accent.
+ALIKE = {"’": "'", "‘": "'", "“": '"', "”": '"', "ø": "o", "Ø": "o", "æ": "ae", "Æ": "ae"}
 
 
 def find_turns(turns: Iterable[JSON], find: str) -> list[JSON]:
@@ -25,27 +28,38 @@ def find_turns(turns: Iterable[JSON], find: str) -> list[JSON]:
 
 
 def _texts(turn: JSON) -> Iterator[str]:
-    """What the player could read of a turn, the most telling first."""
+    """What the play screen shows of a turn, the most telling first."""
+    cards = turn["cards"]
     yield turn["words"]
-    for card in turn["cards"]:
+    for card in cards:
         yield f"{card['title']}: {card['outcome']}"
-    if test := turn["test"]:
-        told = {True: ": Success", False: ": Failure"}.get(test["success"], "")
-        yield test["text"] + told
+    if not cards and (test := turn["test"]) and test["success"] is not None:
+        yield f"{test['text']}: {'Success' if test['success'] else 'Failure'}"
     for blow in turn["attacks"]:
-        yield f"{blow['attacker']} → {blow['target']}: {'Hit' if blow['hit'] else 'Miss'}"
+        end = f"Hit, {blow['damage'] or 'no'} damage" if blow["hit"] else "" if cards else "Miss"
+        yield f"{blow['attacker']} → {blow['target']}: {end}"
     for item in turn["items"]:
-        yield f"{item['who']}: {item['item']}"
-    if place := turn["entered"]:
+        sign = "+" if item["count"] > 0 else "−"
+        yield f"{item['who']}: {sign}{abs(item['count'])} {item['item']}"
+    if (place := turn["entered"]) and place["description"]:
         yield place["name"]
-        yield place["description"] or ""
+        yield place["description"]
     for part in turn["narration"]:
+        speaker = " – ".join(filter(None, (part["speaker"], part["manner"])))
         said = "".join(run["text"] for run in part["runs"])
-        yield f"{part['speaker']}: {said}" if part["speaker"] else said
+        yield f"{speaker}: {said}" if speaker else said
+    for card in cards:
+        yield card["subtitle"]
+        for part in card["parts"]:
+            lines = ", ".join(f"{row['label']} {row['value']}" for row in part["lines"])
+            yield f"{part['label']} {part['total']}" + (f" ({lines})" if lines else "")
+        if versus := card["versus"]:
+            yield f"{versus['roll']} against {versus['target']}, {versus['margin']}"
+        for health in card["health"]:
+            yield f"{health['name']}: {health['before']} → {health['after']}"
+        yield from card["notes"]
     for roll in turn["rolls"]:
-        yield roll["label"]
-    for card in turn["cards"]:
-        yield from (card["subtitle"], *card["notes"], *(part["label"] for part in card["parts"]))
+        yield f"{roll['label']}: {', '.join(map(str, roll['results']))}"
     yield turn["actor"] or ""
 
 
@@ -53,8 +67,9 @@ def _plain(text: str) -> str:
     return "".join(_letter(letter) for letter in text)
 
 
+@cache
 def _letter(letter: str) -> str:
-    parts = unicodedata.normalize("NFD", letter)
+    parts = unicodedata.normalize("NFD", ALIKE.get(letter, letter))
     return "".join(part for part in parts if not unicodedata.combining(part)).casefold()
 
 

@@ -79,15 +79,18 @@ select { min-inline-size: 0; max-inline-size: 100%; min-block-size: 2.75rem; pad
 .key.reach { border-color: var(--mark); background: color-mix(in srgb, var(--mark) 16%, transparent); }
 .piece text { fill: var(--ink); stroke: none; font-size: 15px; text-anchor: middle; }
 
-.sheet { inline-size: min(36rem, calc(100vw - 2 * var(--s4))); max-block-size: calc(100dvh - 2 * var(--s4)); overflow-y: auto; padding: var(--s4); border: 1px solid var(--edge); border-radius: var(--corner); background: var(--panel); color: var(--ink); }
+.sheet { inline-size: min(36rem, calc(100vw - 2 * var(--s4))); max-block-size: calc(100dvh - 2 * var(--s4)); overflow-y: auto; scroll-padding-block-start: 5.5rem; padding: 0 var(--s4) var(--s4); border: 1px solid var(--edge); border-radius: var(--corner); background: var(--panel); color: var(--ink); }
 @media (max-width: 40rem) {
   .sheet.full { inline-size: 100vw; max-inline-size: none; block-size: 100dvh; max-block-size: none; border: 0; border-radius: 0; }
 }
 .sheet::backdrop { background: rgb(0 0 0 / .55); }
-.sheet > header { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); margin-block-end: var(--s3); }
+.sheet > header { position: sticky; inset-block-start: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; gap: var(--s3); padding-block: var(--s4) var(--s3); background: var(--panel); }
 .sheet form { display: grid; gap: var(--s3); }
 
-.find { grid-template-columns: 1fr auto; align-items: end; }
+.sheet .find { display: flex; flex-wrap: wrap; align-items: end; }
+.find .field { flex: 1 1 12rem; min-inline-size: 0; }
+.find input { inline-size: 100%; min-inline-size: 0; }
+.found details > button { margin-block-end: var(--s3); }
 .find ~ * { margin-block-start: var(--s3); }
 .sheet h3 { margin-block-end: 0; font: 600 1.0625rem/1.4 var(--body); overflow-wrap: anywhere; }
 .sheet h3:focus { outline: none; box-shadow: none; } /* moved there by the page */
@@ -97,4 +100,3 @@ select { min-inline-size: 0; max-inline-size: 100%; min-block-size: 2.75rem; pad
 .found article { padding-block-end: var(--s3); }
 .found article > * + * { margin-block-start: var(--s2); }
 mark { background: none; color: inherit; font-weight: 700; text-decoration: underline; }
-.sheet > header { position: sticky; inset-block-start: 0; z-index: 1; margin-block-start: calc(-1 * var(--s4)); padding-block: var(--s3); background: var(--panel); }

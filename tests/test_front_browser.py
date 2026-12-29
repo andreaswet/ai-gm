@@ -563,11 +563,29 @@ def test_the_journal_finds_an_earlier_turn(page: sync_api.Page, server: Server, 
     shown(
         journal.get_by_role("article", name="Turn 2").get_by_text("I ask Señora Ruiz for rum").first
     )
+    there = journal.get_by_role("button", name="Show it in the story")
+    page.route("**/story?since=*", lambda route: route.fulfill(status=500, json={}))
+    there.click()
+    sync_api.expect(journal.locator("details").get_by_role("alert")).to_be_in_viewport()
+    page.unroute("**/story?since=*")
+    there.click()
+    sync_api.expect(journal).to_have_count(0)
+    there = page.locator("#turn-2")
+    sync_api.expect(there).to_be_focused()
+    sync_api.expect(there).to_be_in_viewport()
+    shown(page.locator("#turn-1"))
+    page.keyboard.press("j")
     field.fill("ship")
     page.keyboard.press("Enter")
     shown(journal.get_by_role("heading", name="51 turns with “ship”, newest first."))
     journal.get_by_role("button", name="Show more results").click()
     sync_api.expect(journal.locator("summary", has_text="Turn 3").last).to_be_focused()
+    for _ in range(12):  # no result hides under the heading on the way up
+        page.keyboard.press("Shift+Tab")
+        top = "(e) => e.getBoundingClientRect().top"
+        foot = "(e) => e.getBoundingClientRect().bottom"
+        heading = journal.locator("header").evaluate(foot)
+        assert page.locator(":focus").evaluate(top) >= heading - 1
     field.fill("zeppelin")
     page.keyboard.press("Enter")
     shown(journal.get_by_role("heading", name="Nothing found for “zeppelin”"))

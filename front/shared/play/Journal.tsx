@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { type Excerpt, search, type Turn } from "../api";
+import { type Excerpt, search, storySince, type Turn } from "../api";
 import { Sheet } from "./Sheet";
-import { Entry, label } from "./Story";
+import { Entry, label, type Place } from "./Story";
 
 interface Found {
   words: string;
@@ -11,12 +11,25 @@ interface Found {
   turns: (Turn & { excerpt: Excerpt })[];
 }
 
+const SEARCH = 0;
+const MORE = -1;
+
+interface Props {
+  campaign: string;
+  empty: boolean;
+  onClose(): void;
+  /** Close, and show a turn in the story. */
+  onPlace(place: Place): void;
+}
+
 /** Looks up earlier turns by the words in them. It opens empty each time. */
-export function Journal({ campaign, empty, onClose }: { campaign: string; empty: boolean; onClose(): void }) {
+export function Journal({ campaign, empty, onClose, onPlace }: Props) {
   const [words, setWords] = useState("");
   const [found, setFound] = useState<Found | null>(null);
   const [asking, setAsking] = useState(false);
-  const [failed, setFailed] = useState("");
+  const [going, setGoing] = useState(0);
+  /** What went wrong, and `at` which button: a turn's, or one of the two below. */
+  const [failed, setFailed] = useState<{ line: string; at: number } | null>(null);
   const said = useRef<HTMLHeadingElement>(null);
   const list = useRef<HTMLOListElement>(null);
   /** The first result that came last, which gets the focus. */
@@ -29,9 +42,9 @@ export function Journal({ campaign, empty, onClose }: { campaign: string; empty:
 
   async function look(find: string, page: number) {
     if (asking) return;
+    setFailed(null);
     if (!find) return setFound(null);
     setAsking(true);
-    setFailed("");
     try {
       const got = await search(campaign, find, page);
       // A turn played since the first page moves the others down, so one can come twice.
@@ -40,10 +53,32 @@ export function Journal({ campaign, empty, onClose }: { campaign: string; empty:
       setFrom(kept.length);
       setFound({ words: find, page, pages: got.pages, total: got.total_turns, turns: [...kept, ...fresh] });
     } catch (error) {
-      setFailed((error as Error).message);
+      setFailed({ line: (error as Error).message, at: page === 1 ? SEARCH : MORE });
+      if (page === 1) setFound(null); // or the old results stand under the new words
     }
     setAsking(false);
   }
+
+  async function go(turn: number) {
+    if (going) return;
+    setGoing(turn);
+    setFailed(null);
+    try {
+      // A few turns before it too, to see what led to it.
+      const { turns } = await storySince(campaign, Math.max(turn - 5, 1));
+      onPlace({ turn, turns });
+    } catch (error) {
+      setFailed({ line: (error as Error).message, at: turn });
+      setGoing(0);
+    }
+  }
+
+  const wrong = (at: number) =>
+    failed?.at === at && (
+      <p class="error" role="alert">
+        {failed.line}
+      </p>
+    );
 
   if (empty)
     return (
@@ -74,9 +109,7 @@ export function Journal({ campaign, empty, onClose }: { campaign: string; empty:
         </label>
         <button aria-disabled={asking}>{asking ? "Searching…" : "Search"}</button>
       </form>
-      <p class="error" role="alert">
-        {failed}
-      </p>
+      {wrong(SEARCH)}
       {!found && (
         <p class="muted">
           Type a name or a word. What was said, what you wrote, results and throws are searched.
@@ -104,6 +137,10 @@ export function Journal({ campaign, empty, onClose }: { campaign: string; empty:
                 </span>
               </summary>
               <Entry turn={turn} apart />
+              <button type="button" aria-disabled={going > 0} onClick={() => go(turn.turn)}>
+                {going === turn.turn ? "Getting the story…" : "Show it in the story"}
+              </button>
+              {wrong(turn.turn)}
             </details>
           </li>
         ))}
@@ -113,6 +150,7 @@ export function Journal({ campaign, empty, onClose }: { campaign: string; empty:
           {asking ? "Getting more results…" : "Show more results"}
         </button>
       )}
+      {wrong(MORE)}
       {found && found.page > 1 && found.page >= found.pages && <p class="muted">No more results.</p>}
     </Sheet>
   );

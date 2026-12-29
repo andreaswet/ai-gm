@@ -9,7 +9,7 @@ import { type Game, useGame } from "./game";
 import { Journal } from "./Journal";
 import { Sheet } from "./Sheet";
 import { Side, Strip } from "./Side";
-import { Latest, Story } from "./Story";
+import { Latest, type Place, Story } from "./Story";
 import { TextBox } from "./TextBox";
 
 interface Props {
@@ -96,6 +96,7 @@ function Plain({ game, state, owner, title, elsewhere }: PlainProps) {
   const [folded, setFolded] = useState(localStorage.getItem(FOLDED) === "yes");
   const [side, setSide] = useState(false);
   const [journal, setJournal] = useState(false);
+  const [found, setFound] = useState<Place | null>(null);
 
   useEffect(() => {
     const pressed = (event: KeyboardEvent) => {
@@ -140,7 +141,11 @@ function Plain({ game, state, owner, title, elsewhere }: PlainProps) {
             <span class={wide ? undefined : "hidden"}> the story</span>
           </button>
         </header>
-        {folded ? <Latest state={state} /> : <Story game={game} state={state} />}
+        {folded ? (
+          <Latest state={state} />
+        ) : (
+          <Story game={game} state={state} place={found} onShown={() => setFound(null)} />
+        )}
         <p class="hidden" role="status">
           {game.news}
         </p>
@@ -149,7 +154,16 @@ function Plain({ game, state, owner, title, elsewhere }: PlainProps) {
         {owner && <Current name={state.campaign}>Open it {elsewhere}</Current>}
       </div>
       {journal && (
-        <Journal campaign={state.campaign} empty={state.turn === 0} onClose={() => setJournal(false)} />
+        <Journal
+          campaign={state.campaign}
+          empty={state.turn === 0}
+          onClose={() => setJournal(false)}
+          onPlace={(place) => {
+            setJournal(false);
+            if (folded) fold();
+            setFound(place);
+          }}
+        />
       )}
       {wide ? (
         <aside aria-label="The party and the place">

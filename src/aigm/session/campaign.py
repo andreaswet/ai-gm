@@ -23,7 +23,7 @@ import tempfile
 import threading
 import tomllib
 from collections.abc import Callable, Collection, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
@@ -930,6 +930,7 @@ class CampaignSession:
         providers_factory: ProvidersFactory,
         *,
         setting: SettingPack | None = None,
+        reading: bool = False,
     ) -> None:
         self.path = path
         self.ruleset = ruleset
@@ -961,17 +962,29 @@ class CampaignSession:
         self._item_changes: dict[int, tuple[ItemChange, ...]] = {}
         self._providers_factory = providers_factory
         self._prompts = TurnPrompts.load()
-        self._lock = _campaign_lock(path)
+        self._reading = reading
+        self._lock: AbstractContextManager[object] = (
+            nullcontext() if reading else _campaign_lock(path)
+        )
         self._undos = _undos.get(path.resolve(), 0)
 
     @classmethod
     def open(
-        cls, path: Path, *, providers_factory: ProvidersFactory, data_dir: Path | None = None
+        cls,
+        path: Path,
+        *,
+        providers_factory: ProvidersFactory,
+        data_dir: Path | None = None,
+        reading: bool = False,
     ) -> CampaignSession:
-        """Load a campaign and replay its logged turns without calling any model."""
+        """Load a campaign and replay its logged turns without calling any model.
+
+        ``reading`` is for looking back in the story: the session can't write, and it never
+        waits for a turn that is being played (#1403)."""
         if not path.is_file():
             raise FileNotFoundError(f"Campaign not found: {path}")
-        with _campaign_lock(path), MemoryStore(path, require_campaign=True) as store:
+        lock = nullcontext() if reading else _campaign_lock(path)
+        with lock, MemoryStore(path, require_campaign=True, read_only=reading) as store:
             ruleset_id, campaign_seed, player_id, state = store.load_campaign()
             if ruleset_id not in registry.available():
                 raise ValueError(f"Campaign ruleset is unavailable: {ruleset_id}")
@@ -980,11 +993,19 @@ class CampaignSession:
             setting = load_setting(setting_id, data_dir) if setting_id is not None else None
             state.has_map = setting is not None and setting.picture is not None
             if setting is not None and (added := new_pack_entities(setting, store.entity_ids())):
-                store.add_to_initial_state(added)  # the pack grew since (D-141)
+                if not reading:
+                    store.add_to_initial_state(added)  # the pack grew since (D-141)
                 for entity in added:
                     state.add(copy.deepcopy(entity))
             session = cls(
-                path, ruleset, campaign_seed, player_id, state, providers_factory, setting=setting
+                path,
+                ruleset,
+                campaign_seed,
+                player_id,
+                state,
+                providers_factory,
+                setting=setting,
+                reading=reading,
             )
             session._catch_up(store)
         return session
@@ -2053,7 +2074,10 @@ class CampaignSession:
     @contextmanager
     def _open(self) -> Iterator[MemoryStore]:
         """Hold the campaign lock with the store open and the state up to date."""
-        with self._lock, MemoryStore(self.path, require_campaign=True) as store:
+        with (
+            self._lock,
+            MemoryStore(self.path, require_campaign=True, read_only=self._reading) as store,
+        ):
             if self._undos != _undos.get(self.path.resolve(), 0):
                 self._restart(store)  # another session undid a turn
             self._catch_up(store)

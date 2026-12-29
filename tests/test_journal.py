@@ -24,14 +24,21 @@ def test_every_word_must_be_in_the_turn_and_capitals_and_accents_do_not_count() 
     assert [t["turn"] for t in find_turns(turns, "senor ake rum")] == [2]
     assert [t["turn"] for t in find_turns(turns, "rum behind")] == [2]  # across bold words
     assert find_turns(turns, "rum gold") == []
+    assert find_turns([turn(words="The captain’s Søren")], "captain's soren")
 
 
 def test_throws_results_and_places_are_searched_but_not_what_the_player_never_sees() -> None:
     card = {"title": "Wren → Imp", "outcome": "Critical", "subtitle": "Cutlass", "notes": []}
-    card |= {"parts": [], "tags": ["hidden_tag"]}
+    card |= {"parts": [{"label": "Bite", "total": "Defended", "lines": []}], "tags": ["hidden_tag"]}
+    card |= {"versus": {"roll": "20", "target": "12", "margin": "a natural 20"}}
+    card |= {"health": [{"name": "Bosun", "before": 8, "after": 3}]}
+    blow = {"attacker": "Imp", "target": "Wren", "hit": True, "damage": 4}
     place = {"id": "secret_cove", "name": "The Cove", "description": "Smells of tar."}
-    turns = [turn(cards=[card], rolls=[{"label": "Clear the pier"}], entered=place)]
-    for words in ("imp critical", "cutlass", "clear pier", "cove tar"):
+    turns = [turn(cards=[card], rolls=[], entered=place, attacks=[blow])]
+    turns[0]["rolls"] = [{"label": "Clear the pier", "results": [17]}]
+    for words in ("imp critical", "cutlass", "clear pier 17", "cove tar", "natural against"):
+        assert find_turns(turns, words), words
+    for words in ("bosun", "bite defended", "4 damage"):
         assert find_turns(turns, words), words
     assert find_turns(turns, "secret_cove") == find_turns(turns, "hidden_tag") == []
 

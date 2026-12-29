@@ -5,6 +5,7 @@ import json
 import re
 import shutil
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 
@@ -15,7 +16,7 @@ from test_web import ACTION, PNG, csrf
 
 from aigm import registry
 from aigm.rulesets.simple_d6 import SimpleD6
-from aigm.session import CampaignSession, fake_providers, save_portrait
+from aigm.session import CampaignSession, campaign_access, fake_providers, save_portrait
 from aigm.session import campaign as campaign_module
 from aigm.web.markup import narration_data
 from conftest import PASSWORD
@@ -244,6 +245,11 @@ def test_a_turn_its_roll_the_story_and_an_undo(
     assert (found["page"], found["pages"], found["total_turns"]) == (1, 1, 1)
     assert found["turns"][0].pop("excerpt")["match"] and found["turns"] == played["turns"]
     assert client.get(f"{first}/story", params={"find": "zeppelin"}).json()["turns"] == []
+    with ThreadPoolExecutor() as pool, campaign_access(path):  # as while a turn is being told
+        for asked in ({}, {"find": "look"}, {"since": 1}):
+            answer = pool.submit(client.get, f"{first}/story", params=asked).result(timeout=10)
+            assert answer.status_code == 200 and answer.json()["total_turns"] in (0, 1)
+    assert client.get(f"{first}/story", params={"since": 1}).json()["turns"] == played["turns"]
     back = client.post(f"{first}/undo", json={"turn": 1})
     assert back.status_code == 200 and back.json()["turns"] == []
     again = client.post(f"{first}/undo", json={"turn": 1})

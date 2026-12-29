@@ -598,15 +598,16 @@
            The ruleset sorts them into attacks, defence and the rest (D-200). #}
         {% set live = panel.buttons|selectattr("enabled")|list %}
         {% set grouped = live|rejectattr("group", "equalto", "")|list %}
-        {% for gid, gname in (("attack", "Attacks"), ("defend", "Defence"), ("", "Other moves")) %}
+        {% for gid, gname in (("attack", "Attacks"), ("defend", "Defence"), ("order", "Orders"), ("", "Other moves")) %}
         {% set group_buttons = live|selectattr("group", "equalto", gid)|list %}
         {% if group_buttons %}
         {# When every button in the group aims at the same one target, it is named once (D-200). #}
         {% set ns = namespace(target=none, same=group_buttons|length > 1) %}
         {% for b in group_buttons %}{% if b.options|length != 1 or (ns.target is not none and ns.target != b.options[0][1]) %}{% set ns.same = false %}{% elif ns.target is none %}{% set ns.target = b.options[0][1] %}{% endif %}{% endfor %}
         {% set shared = ns.target if ns.same else none %}
-        <div class="fight-group fight-group-{{ gid or 'other' }}"{% if grouped or shared %} role="group" aria-labelledby="fight-group-{{ gid or 'other' }}"{% endif %}>
-        {% if grouped or shared %}<h3 class="fight-group-name" id="fight-group-{{ gid or 'other' }}">{% if grouped %}{{ gname }}{% if shared %} on {{ shared }}{% endif %}{% else %}Target: {{ shared }}{% endif %}</h3>{% endif %}
+        {% if gid == "order" %}<details class="fight-locked"><summary>Orders ({{ group_buttons|length }})</summary>{% endif %}
+        <div class="fight-group fight-group-{{ gid or 'other' }}"{% if gid == "order" %} role="group" aria-label="Orders"{% elif grouped or shared %} role="group" aria-labelledby="fight-group-{{ gid or 'other' }}"{% endif %}>
+        {% if gid != "order" and (grouped or shared) %}<h3 class="fight-group-name" id="fight-group-{{ gid or 'other' }}">{% if grouped %}{{ gname }}{% if shared %} on {{ shared }}{% endif %}{% else %}Target: {{ shared }}{% endif %}</h3>{% endif %}
         <div class="fight-actions">
         {% for button in group_buttons %}
         {% if button.options|length > 1 %}
@@ -626,6 +627,7 @@
         {% endfor %}
         </div>
         </div>
+        {% if gid == "order" %}</details>{% endif %}
         {% endif %}
         {% endfor %}
         {# Why each roll has its boons and banes: one row per distinct reason list (D-165). #}

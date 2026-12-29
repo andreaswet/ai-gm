@@ -17,6 +17,7 @@ from aigm.pipeline.own import BoardArea, BoardData, BoardPiece, OwnBoard
 from aigm.ruleset import Action
 from aigm_d20_dr import panel
 from aigm_d20_dr.chart import SeaChart
+from aigm_d20_dr.crew import deckhands
 from aigm_d20_dr.ground import UNIT, Ground, Point, Shape
 from aigm_d20_dr.sheet import Changes
 
@@ -49,6 +50,14 @@ class Scene:
     """Feet the actor can still walk."""
     details: dict[str, str]
     """How each one is and how far off, as the fight panel says it."""
+    allies: tuple[str, ...] = ()
+    """The companions and crew."""
+    crew: tuple[str, ...] = ()
+
+    def states(self, eid: str) -> tuple[str, ...]:
+        """For an ally, whose detail tells the order, also what they stand on or behind."""
+        posture = self.ground.posture(eid, eid) if eid in self.allies else ""
+        return tuple(filter(None, (self.details.get(eid), posture)))
 
 
 class Charts(SeaChart):
@@ -94,12 +103,18 @@ def scene_of(rules: D20DR, state: GameState) -> Scene | None:
         actor,
         rules.steps_left(changes, ground, actor) if actor else 0,
         {row.id: row.detail for row in seen.rows} if seen else {},
+        tuple(e for e in fight_now.get("allies") or () if e in names),
+        tuple(e for e in deckhands(changes) if e in names),
     )
 
 
 def text(scene: Scene) -> str:
     """The place in words for the AI: who is where, and what stands there."""
-    who = "; ".join(f"{name} ({eid}): {scene.details.get(eid, '')}" for eid, name in _named(scene))
+
+    def told(eid: str) -> str:
+        return ("an ally, " if eid in scene.allies else "") + ", ".join(scene.states(eid))
+
+    who = "; ".join(f"{name} ({eid}): {told(eid)}" for eid, name in _named(scene))
     things = "; ".join(f"{name}: {KINDS[kind]}" for name, kind in _things(scene).items())
     return f"{scene.title}, distances in {UNIT}. {who}." + (f" There: {things}." if things else "")
 
@@ -145,7 +160,8 @@ def _data(scene: Scene) -> BoardData:
             eid in ground.party,
             (ground.at[eid][0], deep - ground.at[eid][1]),
             current=eid == scene.actor,
-            states=(scene.details[eid],) if eid in scene.details else (),
+            states=scene.states(eid),
+            helper=eid in scene.allies,
         )
         for eid, name in scene.names.items()
     )
@@ -163,7 +179,9 @@ def _data(scene: Scene) -> BoardData:
     )
     view = _view([p.at for p in pieces] + [(x, deep - y) for x, y in walk], wide, deep)
     seen = {a.kind for a in areas}
-    legend = [("party", "party"), ("foe", "foes")]
+    kinds_of = {"crew" if e in scene.crew else "companions" for e in scene.allies}
+    helpers = [("helper", " and ".join(sorted(kinds_of)))] if kinds_of else []
+    legend = [("party", "party"), *helpers, ("foe", "foes")]
     legend += [(kind, words) for kind, words in KINDS.items() if kind in seen]
     if reach and scene.actor is not None:
         legend.append(("reach", f"{scene.names[scene.actor]} can walk here this turn"))
@@ -293,7 +311,10 @@ def _svg(data: BoardData) -> str:
         cls = ("b-party" if p.party else "b-foe") + (" b-now" if p.current else "")
         (px, py), r = (round(at[0], 2), round(at[1], 2)), size
         body = (
-            f'<circle class="{cls}" cx="{px}" cy="{py}" r="{r:.2f}"/>'
+            f'<path class="{cls}" d="M{px} {py - 1.4 * r:.2f}l{1.4 * r:.2f} {1.4 * r:.2f}'
+            f'-{1.4 * r:.2f} {1.4 * r:.2f}-{1.4 * r:.2f}-{1.4 * r:.2f}z"/>'
+            if p.helper
+            else f'<circle class="{cls}" cx="{px}" cy="{py}" r="{r:.2f}"/>'
             if p.party
             else f'<rect class="{cls}" x="{px - r:.2f}" y="{py - r:.2f}" width="{2 * r:.2f}" '
             f'height="{2 * r:.2f}"/>'

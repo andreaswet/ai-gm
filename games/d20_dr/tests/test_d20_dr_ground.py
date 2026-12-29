@@ -91,6 +91,12 @@ def _apply(state: dict, resolution: Resolution) -> dict:
             state["fight"] = delta.value
         elif delta.target == "@clock":
             state["clock"] += delta.value
+        elif delta.op == "remove":
+            *way, last = delta.path.split(".")
+            held = state["entities"][delta.target]
+            for key in way:
+                held = held[key]
+            del held[last]
         else:
             assert delta.op == "set"
             state["entities"][delta.target][delta.path] = delta.value

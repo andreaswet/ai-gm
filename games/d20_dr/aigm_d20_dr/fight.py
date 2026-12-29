@@ -563,8 +563,11 @@ def defend(
     dice: Dice,
     spend: Defence | None,
     ground: Shifts = (),
+    *,
+    pc: bool = True,
 ) -> tuple[JSON, Strike]:
-    """The defender rolls Agility against the foe's DR. A failure lets the attack hit."""
+    """The defender rolls Agility against the foe's DR. A failure lets the attack hit. One of
+    the crew (``pc`` false) is simply down at 0 HP."""
     rows: list[list[str]] = []
     dr = changes[foe].get("dr_to_defend")
     dr = dr if type(dr) is int else pack.normal_dr
@@ -607,9 +610,9 @@ def defend(
         drop_tier(changes, defender)
     row["damage"] = damage
     row["soak"] = taken_off
-    sheet.take_damage(changes, defender, damage, dice, pack, pc=True, spec=attack.damage)
+    sheet.take_damage(changes, defender, damage, dice, pack, pc=pc, spec=attack.damage)
     if attack.on_hit is not None and not ignored:  # a hat that takes the blow takes it all
-        befall(pack, changes, defender, attack.on_hit, dice, pc=True)
+        befall(pack, changes, defender, attack.on_hit, dice, pc=pc)
     return row, strike
 
 

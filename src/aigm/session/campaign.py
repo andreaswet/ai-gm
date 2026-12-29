@@ -2130,6 +2130,8 @@ class CampaignSession:
         slip: tuple[tuple[str, str], ...] = ()
         # The foes who went first rolled before the action (initiative cards included):
         # the action's own test comes after them (#565).
+        cards = self.ruleset.roll_cards(resolution) if resolution else []
+        cards = [card for card in cards if event.rolls or card.line]
         own = event.rolls[resolution.details.get("pre_rolls", 0) :] if resolution else []
         if (
             own
@@ -2147,7 +2149,8 @@ class CampaignSession:
                 combat_test = own[0].label
             if isinstance(test := resolution.details.get("test_label"), str):
                 combat_test = test  # the ruleset names its main roll, which may not be first
-            if combat_test is None and not (player_attack or foe_attacks):
+            told = player_attack or foe_attacks or any(card.line for card in cards)
+            if combat_test is None and not told:
                 combat_test = own[0].label  # the action's own roll, after the foes' (#565)
         chain = self._locations.get(event.turn, ())
         before = self._locations.get(event.turn - 1)
@@ -2177,7 +2180,7 @@ class CampaignSession:
             attacks=(player_attack, *foe_attacks) if player_attack else foe_attacks,
             combat_test=combat_test,
             slip=slip,
-            cards=tuple(self.ruleset.roll_cards(resolution)) if resolution and event.rolls else (),
+            cards=tuple(cards),
             item_changes=self._item_changes.get(event.turn, ()),
             pressed=event.action is not None
             and not any(call.role == "intent" for call in event.llm_calls),

@@ -12,7 +12,8 @@ fight replays the same from its save, and walk the shortest way round what is in
 A setting pack gives a place its shapes in the field ``ground`` (:data:`FIELD`). A fight there
 keeps ``place`` (that place's ID), ``at`` (where each fighter stands), ``moved`` (the feet each
 has walked this round) and ``foes_done`` (the foes have had their part of the round, while the
-hero's still goes on). Stepping away from a melee costs nothing.
+hero's still goes on). Who fights beside the party is in :mod:`aigm_d20_dr.crew`. Stepping
+away from a melee costs nothing.
 """
 
 from __future__ import annotations
@@ -63,6 +64,8 @@ class Movement:
     melee: int
     reach: int
     slow: int
+    crew: tuple[str, ...] = ()
+    """The foe kinds whose sheets the crew ashore fight with, in turn."""
 
 
 def read(data: dict[str, Any]) -> Movement | None:
@@ -72,7 +75,10 @@ def read(data: dict[str, Any]) -> Movement | None:
     for key in ("round", "melee", "reach", "slow"):
         if type(row.get(key)) is not int or row[key] < 1:
             raise ValueError(f"movement.{key} must be a whole number >= 1")
-    return Movement(row["round"], row["melee"], row["reach"], row["slow"])
+    crew = row.get("crew") or []
+    if not isinstance(crew, list) or any(kind not in (data.get("foes") or {}) for kind in crew):
+        raise ValueError("movement.crew must be a list of kinds from [foes]")
+    return Movement(row["round"], row["melee"], row["reach"], row["slow"], tuple(crew))
 
 
 # -- shapes -----------------------------------------------------------------------------------
@@ -258,8 +264,8 @@ def begin(fight: JSON, place: str, foes: list[str]) -> JSON:
 
 
 def next_round(fight: JSON) -> JSON:
-    """The fight with everyone's movement back and the foes yet to act."""
-    return {k: v for k, v in fight.items() if k not in ("moved", "foes_done")}
+    """The fight with everyone's movement back, the foes yet to act and orders free to give."""
+    return {k: v for k, v in fight.items() if k not in ("moved", "foes_done", "ordered")}
 
 
 class Ground:
@@ -353,7 +359,7 @@ class Ground:
         if (thing := self.on(self.at[eid])) is not None:
             return f"on the {thing}"
         same = eid == viewer or (eid in self.party) == (viewer in self.party)
-        eyes = self._facing(eid) if same else [self.at[viewer]] if viewer in self.at else []
+        eyes = self.facing(eid) if same else [self.at[viewer]] if viewer in self.at else []
         here = self.at[eid]
         if any(self.place.sees(here, eye) and self.place.cover(here, eye) for eye in eyes):
             return "in cover"
@@ -468,17 +474,20 @@ class Ground:
     def away(self, eid: str, feet: int) -> Point | None:
         """The spot within ``feet`` farthest from every foe; ``None`` when no spot is a foot
         farther than this one."""
-        foes, near = self._facing(eid), self.spots(eid, feet)
+        foes, near = self.facing(eid), self.spots(eid, feet)
         if not foes or not near:
             return None
 
-        def gap(spot: Point) -> float:
-            return min(apart(spot, foe) for foe in foes)
+        best = max(near, key=lambda s: (self.gap(s, eid, foes), -near[s]))
+        farther = self.gap(best, eid, foes) - self.gap(self.at[eid], eid, foes)
+        return best if farther >= 1 else None
 
-        best = max(near, key=lambda s: (gap(s), -near[s]))
-        return best if gap(best) >= gap(self.at[eid]) + 1 else None
+    def gap(self, spot: Point, eid: str, foes: Sequence[Point] | None = None) -> float:
+        """Feet from ``spot`` to the nearest of those against ``eid``."""
+        against = self.facing(eid) if foes is None else foes
+        return min((apart(spot, foe) for foe in against), default=math.inf)
 
-    def _facing(self, eid: str) -> list[Point]:
+    def facing(self, eid: str) -> list[Point]:
         """Where the other side stands."""
         side = eid in self.party
         return [s for e, s in self.standing().items() if (e in self.party) != side]
@@ -486,7 +495,7 @@ class Ground:
     def covers(self, eid: str, feet: int) -> dict[str, Point]:
         """What ``eid`` can get behind within ``feet``, by name, and the spot that has cover
         from the most foes there: the nearest of the best."""
-        foes = self._facing(eid)
+        foes = self.facing(eid)
         best: dict[str, tuple[int, Point]] = {}
         low = [t for t in self.place.things if t.low]
         for spot in self.spots(eid, feet):

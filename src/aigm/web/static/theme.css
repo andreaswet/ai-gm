@@ -1553,6 +1553,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .board-legend { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin-block-start: var(--space-2); color: var(--muted); font-size: .86rem; }
 .board-legend .key { display: inline-block; inline-size: .9rem; block-size: .9rem; margin-inline-end: .35rem; vertical-align: -.1rem; border: 1px solid var(--rule); }
 .board-legend .key.party { border-radius: 50%; background: var(--marker-party); }
+.board-legend .key.helper { background: var(--marker-party); transform: rotate(45deg) scale(.85); }
 .board-legend .key.foe { border-radius: 3px; background: var(--marker-foe); }
 .board-legend .key.wall { background: var(--binding); }
 .board-legend .key.tag { background: var(--facing-paper); }

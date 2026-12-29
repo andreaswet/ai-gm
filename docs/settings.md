@@ -322,7 +322,9 @@ failed = "The wheel cracks; the curse holds for good."
   lower left corner: `size`; `things`, each with a `name`, a `shape` of corners and a
   `height` in feet (2.5 to 4 gives cover and high ground, more is a wall); `slow`, named
   shapes of hard ground; and where the `party` and the `foes` start. A fight at that very
-  place then has free movement. Without it, fights there keep no positions. A small one:
+  place then has free movement. Without it, fights there keep no positions. In the rules
+  pack, `movement.crew` may list foe kinds whose sheets the crew ashore fight with, in turn.
+  A small one:
   `ground = { size = [40, 30], things = [{ name = "logs", height = 3, shape = [[20, 10], [24, 10], [24, 18]] }], party = [[5, 15]], foes = [[35, 15]] }`
 - **Personalities** are optional. Each `[[personalities]]` block has a `name`,
   what they `wants`, what `wins_over` them, and a `rarity` of `common`,

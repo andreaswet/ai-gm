@@ -307,6 +307,7 @@ function Choices({ game, state }: { game: Game; state: Playing }) {
 const GROUPS = [
   ["attack", "Attack"],
   ["defend", "Defend"],
+  ["order", "Orders"],
   ["", "Other"],
 ];
 

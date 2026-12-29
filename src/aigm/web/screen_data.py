@@ -426,6 +426,7 @@ def _board(board: BoardData, face: Address, art: Address) -> JSON:
                 "name": p.name,
                 "mark": p.mark,
                 "party": p.party,
+                "helper": p.helper,
                 "at": list(p.at),
                 "facing": p.facing,
                 "current": p.current,

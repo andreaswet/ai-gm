@@ -102,7 +102,7 @@ KEYS = {
     "board": "title grid width height cell_meters cells pieces reach note picture "
     "areas labels view scale legend",
     "board.cells": "at kind name",
-    "board.pieces": "id name mark party at facing current states portrait",
+    "board.pieces": "id name mark party helper at facing current states portrait",
     "loot": "lines things take_all specials",
     "loot.lines": "where things",
     "loot.things": "name take",

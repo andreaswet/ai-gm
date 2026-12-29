@@ -27,17 +27,21 @@ class Changes:
         self._entities: dict[str, JSON] = state["entities"]
         self.clock: int = int(state.get("clock", 0))
         self._copies: dict[str, JSON] = {}
+        self._gone: set[str] = set()
         self.deltas: list[StateDelta] = []
         self.notes: list[str] = []
         """Facts for the narrator, in order, such as the 0-HP roll's result."""
         self.acted: set[str] = set()
         """Who has had their turn this round already: a condition timed in rounds given
         to them lasts one round more, so it still costs them a turn."""
+        self.blows: list[JSON] = []
+        """Blows by and on companions and crew, which code throws for (D-432)."""
         self.cards: list[JSON] = []
         """Rolls made on the way, such as a test as a fight starts, for the dice panel."""
 
     def __contains__(self, entity_id: str) -> bool:
-        return entity_id in self._entities
+        known = entity_id in self._entities or entity_id in self._copies
+        return known and entity_id not in self._gone
 
     def __getitem__(self, entity_id: str) -> JSON:
         if entity_id not in self._copies:
@@ -49,12 +53,17 @@ class Changes:
         self.deltas.append(StateDelta("create", entity_id, "", value))
         self._copies[entity_id] = dict(value)
 
+    def remove(self, entity_id: str) -> None:
+        self.deltas.append(StateDelta("remove", entity_id, "", None))
+        self._gone.add(entity_id)
+
     def taken(self, entity_id: str) -> bool:
         """The ID is in use, or was made this turn."""
         return entity_id in self._entities or entity_id in self._copies
 
     def ids(self) -> list[str]:
-        return [eid for eid, value in self._entities.items() if isinstance(value, dict)]
+        known = {**self._entities, **self._copies}
+        return [e for e, value in known.items() if isinstance(value, dict) and e in self]
 
     def name(self, entity_id: str) -> str:
         return entity_title(self[entity_id]) or entity_id

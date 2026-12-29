@@ -712,7 +712,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .roll-part { margin: var(--space-2) 0 0; }
 .roll-part div { display: flex; justify-content: space-between; gap: var(--space-3); }
 .roll-part div:not(.roll-part-head) { padding-inline-start: var(--space-3); color: var(--muted); }
-.roll-part dd { margin: 0; }
+.roll-part dd { margin: 0; flex: none; max-inline-size: 60%; }
 .roll-part-head { font-weight: 700; }
 
 .roll-versus {

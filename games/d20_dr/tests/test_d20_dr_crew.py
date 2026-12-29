@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import time
+from dataclasses import replace
 
 import pytest
 from aigm_d20_dr import D20DR, with_rules_pack
@@ -21,6 +22,7 @@ from test_d20_dr_ground import (
     _buttons,
     _press,
     _state,
+    _turn,
     house,
     logs,
 )
@@ -392,7 +394,7 @@ def test_the_blows_of_a_side_are_one_card_with_each_throw_in_it(rs):
         ("Odo → Thug", "Miss"),
     ]
     assert [(h.name, h.before, h.after) for h in ours.health] == [("Thug", 20, 17)]
-    assert cards["Foes on your side"].outcome.startswith("1 blow, ")
+    assert cards["Foes against your side"].outcome.startswith("1 blow, ")
 
 
 def test_allies_are_diamonds_in_the_view(rs):
@@ -404,27 +406,116 @@ def test_allies_are_diamonds_in_the_view(rs):
     assert "Brin (brin): an ally, fights freely" in charts.board_text(held)
 
 
-def _big(rs) -> dict:
-    tom = {"kind": "character", "name": "Tom", "hp": 9, "max_hp": 9, "armor": 0, "morale": 7}
-    foes = {f"t{n}": (tom, (60, 2 + 5 * n)) for n in range(3)}
-    crew = {f"h{n}": (HAND | {"name": f"Hand {n}"}, (6, 2 + 5 * n)) for n in range(3)}
-    return _with(_state(rs, (2, 10), (62, 18), logs(30, 5, 32, 15)), foes, **crew)
+def _big(rs) -> tuple[D20DR, dict]:
+    """Four against four, most with guns, and a book's walk of 30 feet on a wide place."""
+    move = replace(rs.pack.movement, round=30, reach=10)
+    wide = D20DR(replace(rs.pack, movement=move))
+    foes = {
+        f"t{n}": (
+            {"kind": "character", "name": f"Tom {n}", "hp": 20, "max_hp": 20, "armor": 0}
+            | (PISTOLEER if n else {}),
+            (70, 12 + 14 * n),
+        )
+        for n in range(3)
+    }
+    crew = {
+        f"h{n}": (HAND | {"name": f"Hand {n}"} | (PISTOLEER if n else {}), (40, 12 + 14 * n))
+        for n in range(3)
+    }
+    things = [logs(20 + 9 * n, 8 * n, 24 + 9 * n, 8 * n + 5) for n in range(7)]
+    things += [house(8, 60, 30, 75), house(80, 40, 95, 60)]
+    state = _state(wide, (36, 30), (74, 36), *things)
+    state["entities"]["field"]["ground"] |= {"size": [100, 80], "foes": [[99, 79]]}
+    return wide, _with(state, foes, **crew)
 
 
 def test_a_fight_with_crew_replays_the_same_and_is_quick(rs):
+    slowest = []
+
     def play() -> tuple:
-        state, dice, told = _big(rs), Dice(7), []
+        (rules, state), dice, told = _big(rs), Dice(7), []
         for _ in range(5):
             if not state["fight"]:
                 break
-            state, done = _end(rs, state, dice)
+            start = time.process_time()
+            state, done = _end(rules, state, dice)
+            slowest.append(time.process_time() - start)
             told.append(done.details.get("blows"))
         return state, told
 
-    start = time.perf_counter()
-    first = play()
-    assert (time.perf_counter() - start) / 5 < 2  # under a second here; slower machines too
-    assert first == play()
+    assert play() == play()
+    assert max(slowest) < 1.5  # about half a second here; a build machine may be slower
+
+
+def _engine(rs, state: dict, *intents: str) -> tuple[TurnPipeline, GameState]:
+    held = GameState(scene=Scene(state["scene"]["location"], state["scene"]["present"]))
+    for eid, entity in state["entities"].items():
+        held.add(Entity(eid, entity["kind"], {k: v for k, v in entity.items() if k != "kind"}))
+    held.party = ["pc"]
+    usage = Usage(0, 0, 0.0)
+    providers = Providers(
+        FakeProvider([Completion(text, usage) for text in intents]),
+        FakeProvider([Completion("Steel rings.", usage)] * 60),
+        FakeProvider([Completion('{"deltas":[]}', usage)] * 60),
+    )
+    memory = MemoryStore(":memory:")
+    return TurnPipeline(rs, providers, memory, TurnPrompts.load(), "pc"), held
+
+
+CHARGE = '{"kind": "freeform", "foes": [{"id": "foe"}]}'
+
+
+def test_a_landing_a_dead_deckhand_and_sailing_in_the_engine(rs):
+    state = _ashore(rs, 0)
+    state["scene"]["location"] = "sloop"
+    land = '{"kind": "landing_party", "actor": "pc", "params": {"count": 2}, "foes": []}'
+    engine, held = _engine(rs, state, land, CHARGE)
+    held = engine.run("Two of you, with me", held, 1).state
+    assert held.entities["sloop"].attrs["ship"]["ashore"] == 2
+    held.scene.location = "field"
+    held = engine.run("The thug charges!", held, 4).state
+    assert held.fight["allies"] == ["deckhand-1", "deckhand-2"]
+    held.entities["deckhand-1"].attrs |= {"dead": True, "hp": 0}
+    held.entities["foe"].attrs |= {"hp": 1, "armor": 0}
+    held.entities["pc"].attrs |= {"strength": 6, "weapon": "Club"}
+    for seed in range(20):
+        if not held.fight:
+            break
+        x, y = held.fight["at"]["foe"]
+        held.fight["at"]["pc"] = [max(0, x - 4), y]
+        blow = rs.press("pc", "attack", "foe", held.to_json())
+        held = engine.run("I strike", held, seed, pressed=blow).state
+    ship = held.entities["sloop"].attrs["ship"]
+    assert not held.fight and ship["crew"] <= 3 and ship["ashore"] == ship["crew"] - 2
+    assert not [e for e in held.entities if e.startswith("deckhand")]
+
+
+def test_an_order_of_an_earlier_fight_costs_no_turn(rs):
+    state = _state(rs, (0, 0), (0, 0)) | {"fight": None}
+    state["entities"]["brin"] = BRIN | {"order_round": 1}
+    state["scene"]["present"] = ["pc", "foe", "brin"]
+    engine, held = _engine(rs, state, CHARGE)
+    held = engine.run("The thug charges!", held, 4).state
+    assert held.entities["brin"].attrs.get("order_round") is None
+
+
+def test_one_of_the_crew_the_hero_attacks_turns_on_them(rs):
+    engine, held = _engine(rs, _ashore(rs, 2), CHARGE, *["{}"] * 3)
+    held = engine.run("The thug charges!", held, 4).state
+    x, y = held.fight["at"]["deckhand-1"]
+    held.fight["at"]["pc"] = [x + 3, y]
+    foes = (Foe("foe"),)
+    strike = Action("attack", "pc", {"target": "deckhand-1"}, foes)
+    held.entities["deckhand-1"].attrs |= {"hp": 90, "max_hp": 90}
+    held = engine.run("I hit the deckhand", held, 2, pressed=strike).state
+    assert held.fight["allies"] == ["deckhand-2"] and "deckhand-1" in held.fight["foes"]
+
+
+def test_a_typed_order_without_foes_named_does_not_end_the_fight(rs):
+    state = _with(_state(rs, (0, 0), (40, 10)), brin=(BRIN, (6, 10)))
+    given = Action("order", "pc", {"to": "brin", "order": "hold"})
+    state, told = _turn(rs, state, given, Dice(1))
+    assert state["fight"]["foes"] == ["foe"] and told.details["attacks"] == []
 
 
 def test_the_pipeline_plays_a_fight_with_an_order_and_crew(rs):

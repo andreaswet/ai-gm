@@ -19,12 +19,10 @@ from aigm.ruleset import JSON, IntentError
 from aigm_d20_dr import sheet, ships
 from aigm_d20_dr.pack import RulesPack
 from aigm_d20_dr.sheet import Changes
+from aigm_d20_dr.ships import ASHORE, MOST_ASHORE
 
 HAND_OF = "hand_of"
 """The ship a deckhand sails on."""
-ASHORE = "ashore"
-"""On a ship's block: how many of her crew walk with the party. They still count as crew."""
-MOST = 4
 
 
 def refuses(char: JSON) -> bool:
@@ -101,7 +99,7 @@ def _free_id(changes: Changes) -> str:
 def land(changes: Changes, ship: str, block: JSON, count: object) -> int:
     """``count`` of the crew go ashore with the party, as many as may when ``None``, or with
     0 go back aboard."""
-    most = min(MOST, block["crew"])
+    most = min(MOST_ASHORE, block["crew"])
     if count is None:
         count = most
     if type(count) is not int or not 0 <= count <= most:

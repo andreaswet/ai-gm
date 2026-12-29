@@ -14,6 +14,7 @@
 - **A companion who refuses to take part** stays out of the fight. They aren't on the map, and foes leave them alone.
 - **A companion who carried out another order this round** (D-146) has had their turn.
 - **The crew fall back while every hero is down**, so they can't win a fight the players have lost.
+- **A companion or deckhand the hero attacks** becomes a foe.
 - **Whom foes strike:** the nearest of the acting hero, companions and crew. The player's other heroes come after them, since only the acting one can choose how to defend.
 - **Foes' aims:** the same code as the orders. Who shoots keeps a distance. When there is a leader, one foe stays by them. Who loses heart and flees runs instead of vanishing, and is gone after one more turn unless someone stands next to them. When every foe left is running, the fight is over.
 - **On screen:** companions and crew are diamonds, and their blows are one line for each side a turn.

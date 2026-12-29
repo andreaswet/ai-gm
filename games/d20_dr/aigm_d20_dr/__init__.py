@@ -135,7 +135,7 @@ LANDING_SCHEMA: JSON = {
                 "count": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": crew.MOST,
+                    "maximum": ships.MOST_ASHORE,
                     "description": "How many, if the player said.",
                 }
             }
@@ -195,6 +195,7 @@ CODE_ONLY = (
     "coins",
     "own_ship",
     "captain",
+    crew.HAND_OF,
 )
 """Sheet entries a model may not create; the rules set them (issue #315)."""
 NOT_FIGHTERS = ("place", "item")
@@ -1974,8 +1975,23 @@ class D20DR:
         if isinstance(fight_now, dict) and fight_now.get("sea"):
             return changes, [], []  # a sea fight runs in its ship turns (D-124)
         struck = action.params.get("target") if action.kind == "attack" else None
-        friends = {*((fight_now or {}).get("allies") or ())} - {struck}
-        foes = [f for f in action.foes if f.id in changes and f.id not in friends]
+        friends = {*((fight_now or {}).get("allies") or ())}
+        foes = [
+            f for f in action.foes if f.id in changes and (f.id not in friends or f.id == struck)
+        ]
+        if fight_now and "place" in fight_now:  # who is in it stays in it, named or not
+            named = {f.id for f in foes}
+            here = (state.get("scene") or {}).get("present") or ()
+            both = dict.fromkeys(fight_now.get("foes") or ())
+            both |= {struck: None} if struck in friends else {}
+            foes += [
+                Foe(eid)
+                for eid in both
+                if eid not in named
+                and eid in changes
+                and (eid in here or changes[eid].get(crew.HAND_OF))
+                and self._standing(changes, eid)
+            ]
         for foe in foes:
             self._first_fight(changes, foe, dice)
         started = not fight_now and bool(foes)
@@ -2069,6 +2085,8 @@ class D20DR:
             for eid, kind in crew.join(changes, heroes, self.pack):
                 self._first_fight(changes, Foe(eid, "weak", kind=kind or None), dice)
             for eid in crew.companions(changes, state):
+                if ORDERED in changes[eid]:  # a round of an earlier fight
+                    changes.set(eid, ORDERED, None)
                 if crew.refuses(changes[eid]):
                     title = f"{changes.name(eid)} refuses to fight"
                     changes.cards.append({"title": title, "outcome": crew.why_not(changes[eid])})
@@ -2773,7 +2791,7 @@ class D20DR:
             else:
                 cards.append(RollCard(f"{attack.attacker} → {attack.target}", "Attack"))
         blows = details.get("blows") or []
-        for side, title in (("ours", "Your side"), ("theirs", "Foes on your side")):
+        for side, title in (("ours", "Your side"), ("theirs", "Foes against your side")):
             if rows := [b for b in blows if b["side"] == side]:
                 cards.append(_side_card(title, rows, side == "ours"))
         return cards

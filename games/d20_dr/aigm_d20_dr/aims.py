@@ -150,7 +150,8 @@ def _shoot(
     cover when that is as far from them. Who can't shoot only gets that far away."""
     enough = ground.move.round / 2
     spots = ground.spots(eid, steps)
-    far = {s: min(enough, ground.gap(s, eid)) for s in spots}
+    against = ground.facing(eid)
+    far = {s: min(enough, ground.gap(s, eid, against)) for s in spots}
     best_first = sorted(spots, key=lambda s: (-far[s], spots[s]))
     if not feet:
         ground.go(eid, best_first[0], steps)

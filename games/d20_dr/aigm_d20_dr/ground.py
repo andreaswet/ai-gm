@@ -195,6 +195,17 @@ class Place:
         over = {p for t in self.things if not t.wall for p in self._under(t.shape, 0.75)}
         return frozenset(over) | {p for _, s in self.slow for p in self._under(s)}
 
+    @cached_property
+    def rough(self) -> frozenset[Point]:
+        """Where a straight walk is stopped or slowed."""
+        return self.shut | self.hard
+
+    @cached_property
+    def by_cover(self) -> frozenset[Point]:
+        """Near enough to something low to have cover from it."""
+        low = [t for t in self.things if t.low]
+        return frozenset(p for t in low for p in self._under(t.shape, BESIDE + 0.1))
+
     def open(self, spot: Point) -> bool:
         (x, y), (wide, deep) = spot, self.size
         return 0 <= x <= wide and 0 <= y <= deep and spot not in self.shut
@@ -497,9 +508,8 @@ class Ground:
         from the most foes there: the nearest of the best."""
         foes = self.facing(eid)
         best: dict[str, tuple[int, Point]] = {}
-        low = [t for t in self.place.things if t.low]
         for spot in self.spots(eid, feet):
-            if not any(_off_edge(*spot, t.shape) <= BESIDE for t in low):
+            if spot not in self.place.by_cover:
                 continue
             behind = [
                 name
@@ -546,7 +556,8 @@ def _search(
     within 3 percent of the shortest way."""
     found: Found = {}
     queue: list[tuple[float, float, Point, Point]] = [(0.0, 0.0, start, start)]
-    shut, hard, (wide, deep) = place.shut, place.hard, place.size
+    shut, hard, rough = place.shut, place.hard, place.rough
+    wide, deep = place.size
     best = {start: 0.0}
     while queue:
         _, cost, here, came = heapq.heappop(queue)
@@ -571,7 +582,7 @@ def _search(
                 straight = found[came][0] + apart(came, to)
                 if straight >= known:
                     continue  # and one step on from here is no shorter
-                if straight <= total and _clear(came, to, shut, hard, barred):
+                if straight <= total and _clear(came, to, rough, barred):
                     last, total = came, straight
             if (limit is None or total <= limit) and total < known:
                 best[to] = total
@@ -589,16 +600,24 @@ def _cut(x: int, y: int, dx: int, dy: int) -> tuple[Point, Point]:
     return (x, y + dy // 2), (x + dx, y + dy // 2)
 
 
-def _clear(
-    a: Point, b: Point, shut: Collection[Point], hard: Collection[Point], barred: Collection[Point]
-) -> bool:
-    """Whether a straight walk from ``a`` to ``b`` crosses only open, easy ground."""
-    count = max(abs(b[0] - a[0]), abs(b[1] - a[1]))
+@lru_cache(maxsize=20_000)
+def _line(dx: int, dy: int) -> tuple[Point, ...]:
+    """The whole feet a straight walk of ``dx`` and ``dy`` touches, counted from its start."""
+    count = max(abs(dx), abs(dy))
+    spots: dict[Point, None] = {}
     for n in range(count + 1):
-        x, y = a[0] + (b[0] - a[0]) * n / count, a[1] + (b[1] - a[1]) * n / count
-        for spot in {(math.floor(x), math.floor(y)), (math.ceil(x), math.ceil(y))}:
-            if spot in shut or spot in hard or spot in barred:
-                return False
+        x, y = dx * n / count, dy * n / count
+        spots[math.floor(x), math.floor(y)] = spots[math.ceil(x), math.ceil(y)] = None
+    return tuple(spots)
+
+
+def _clear(a: Point, b: Point, rough: Collection[Point], barred: Collection[Point]) -> bool:
+    """Whether a straight walk from ``a`` to ``b`` crosses only open, easy ground."""
+    x, y = a
+    for dx, dy in _line(b[0] - x, b[1] - y):
+        spot = (x + dx, y + dy)
+        if spot in rough or spot in barred:
+            return False
     return True
 
 

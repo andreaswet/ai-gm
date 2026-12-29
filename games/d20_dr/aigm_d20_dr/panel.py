@@ -213,9 +213,9 @@ def _order_buttons(ground: Ground, actor: str, state: JSON, foes: Options) -> li
         return [Button("order_none", "Give an order", False, reason, group="order"), *out]
     options = (
         *((f"{aims.ATTACK}:{foe}", f"Attack {name}") for foe, name in foes),
-        (aims.HOLD, "Hold here: stay put and fight whoever comes near"),
-        (aims.PROTECT, f"Protect {who}: stay close and fight off attackers"),
-        (aims.KEEP_DISTANCE, "Keep your distance: shoot, and stay out of reach"),
+        (aims.HOLD, "Hold here: fight whoever comes near"),
+        (aims.PROTECT, f"Protect {who}: stay close and fight"),
+        (aims.KEEP_DISTANCE, "Keep your distance: stay out of reach"),
         (aims.RUN, "Fall back: get away from the foes"),
     )
     hands = [a for a in here if changes[a].get(crew.HAND_OF)]

@@ -4,9 +4,10 @@ import { Heading } from "./Heading";
 interface Props {
   rows: CampaignRow[];
   owner: boolean;
+  elsewhere: string;
 }
 
-export function CampaignList({ rows, owner }: Props) {
+export function CampaignList({ rows, owner, elsewhere }: Props) {
   return (
     <main class="page">
       <Heading>Your campaigns</Heading>
@@ -26,7 +27,7 @@ export function CampaignList({ rows, owner }: Props) {
           <p>There are no campaigns yet.</p>
           <p>
             <a class="action" href="/">
-              Start one in the current version
+              Start one {elsewhere}
             </a>
           </p>
         </>

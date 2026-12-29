@@ -13,9 +13,11 @@ interface Props {
   /** Why the player is here again, such as an invitation that no longer works. */
   reason: string;
   onSignedIn(): void;
+  /** The server to sign in to, where the player can change it. */
+  server?: { host: string; change(): void };
 }
 
-export function SignIn({ reason, onSignedIn }: Props) {
+export function SignIn({ reason, onSignedIn, server }: Props) {
   const [way, setWay] = useState<Way>("key");
   const [secret, setSecret] = useState("");
   const [error, setError] = useState(reason);
@@ -90,6 +92,14 @@ export function SignIn({ reason, onSignedIn }: Props) {
           {busy ? "Signing you in…" : "Sign in"}
         </button>
       </form>
+      {server && (
+        <p class="server muted">
+          <span>Server: {server.host}</span>
+          <button type="button" onClick={server.change}>
+            Change server
+          </button>
+        </p>
+      )}
     </main>
   );
 }

@@ -1,17 +1,20 @@
+import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import type { Playing } from "../shared/api";
-import { Connection } from "../shared/Connection";
-import { Heading } from "../shared/Heading";
-import { wear } from "../shared/look";
-import { Dock } from "../shared/play/Dock";
-import { type Game, useGame } from "../shared/play/game";
-import { Sheet } from "../shared/play/Sheet";
-import { Side, Strip } from "../shared/play/Side";
-import { Latest, Story } from "../shared/play/Story";
-import { TextBox } from "../shared/play/TextBox";
+import type { Playing } from "../api";
+import { Connection } from "../Connection";
+import { Heading } from "../Heading";
+import { wear } from "../look";
+import { Dock } from "./Dock";
+import { type Game, useGame } from "./game";
+import { Sheet } from "./Sheet";
+import { Side, Strip } from "./Side";
+import { Latest, Story } from "./Story";
+import { TextBox } from "./TextBox";
 
 interface Props {
   name: string;
+  /** Where today's pages open, as in "in the browser". */
+  elsewhere: string;
   owner: boolean;
   onGone(status: number): void;
   /** Connected, perhaps to a newer server than before. */
@@ -32,7 +35,7 @@ function useWide(): boolean {
 }
 
 /** An open campaign. */
-export function Campaign({ name, owner, onGone, onConnected }: Props) {
+export function Campaign({ name, elsewhere, owner, onGone, onConnected }: Props) {
   const game = useGame(name, onGone, onConnected);
   const { state } = game;
   const title = name.replaceAll("-", " ");
@@ -59,18 +62,18 @@ export function Campaign({ name, owner, onGone, onConnected }: Props) {
                   ? "A hero is still being made."
                   : "The heroes are still being made. You can play when the owner has finished."}
               </p>
-              {owner && <Current name={name}>Finish it in the current version</Current>}
+              {owner && <Current name={name}>Finish it {elsewhere}</Current>}
             </>
           )}
         </main>
       ) : (
-        <Plain game={game} state={state} owner={owner} title={title} />
+        <Plain game={game} state={state} owner={owner} title={title} elsewhere={elsewhere} />
       )}
     </>
   );
 }
 
-function Current({ name, children }: { name: string; children: string }) {
+function Current({ name, children }: { name: string; children: ComponentChildren }) {
   return (
     <a class="action" href={`/campaigns/${encodeURIComponent(name)}`}>
       {children}
@@ -83,10 +86,11 @@ interface PlainProps {
   state: Playing;
   owner: boolean;
   title: string;
+  elsewhere: string;
 }
 
 /** The campaign without a 3D table: the story, what to do now, and who is here. */
-function Plain({ game, state, owner, title }: PlainProps) {
+function Plain({ game, state, owner, title, elsewhere }: PlainProps) {
   const wide = useWide();
   const [folded, setFolded] = useState(localStorage.getItem(FOLDED) === "yes");
   const [side, setSide] = useState(false);
@@ -120,9 +124,9 @@ function Plain({ game, state, owner, title }: PlainProps) {
         <p class="hidden" role="status">
           {game.news}
         </p>
-        <Dock game={game} state={state} most={wide ? 6 : 4} owner={owner} />
+        <Dock game={game} state={state} most={wide ? 6 : 4} owner={owner} elsewhere={elsewhere} />
         <TextBox game={game} state={state} />
-        {owner && <Current name={state.campaign}>Open it in the current version</Current>}
+        {owner && <Current name={state.campaign}>Open it {elsewhere}</Current>}
       </div>
       {wide ? (
         <aside aria-label="The party and the place">

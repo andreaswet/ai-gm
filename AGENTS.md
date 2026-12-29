@@ -54,4 +54,5 @@ pip install -e ".[dev]" -e games/d20 -e games/d20_dr
 ruff format . && ruff check .
 pytest
 (cd front && npm ci && npm run build)   # the new screens (D-419): checks the types, then builds
+(cd front && npm run build:app && cd app && npm ci && npx install-electron)   # the desktop app (D-428)
 ```

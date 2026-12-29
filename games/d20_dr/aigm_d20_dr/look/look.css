@@ -1,23 +1,43 @@
-/* Dark glass and thin brass lines. Dark on every device. It changes only the names in
-   front/shared/base.css. A draft until the ship's wheel concept is built (#1299). */
-@font-face { font-family: Bellefair; src: url("Bellefair.woff2") format("woff2"); font-display: swap; }
+/* Dark teal, old paper and one worn brass (D-436). Dark on every device. It changes only the
+   names in front/shared/base.css. The grain is Poly Haven's brown_leather (CC0), the frame our own. */
+@font-face { font-family: Canon; src: url("FellFrenchCanon.woff2") format("woff2"); font-display: swap; }
 @font-face { font-family: Spectral; src: url("Spectral.woff2") format("woff2"); font-display: swap; }
 @font-face { font-family: Spectral; src: url("Spectral-SemiBold.woff2") format("woff2"); font-weight: 600; font-display: swap; }
 @font-face { font-family: Spectral; src: url("Spectral-Italic.woff2") format("woff2"); font-style: italic; font-display: swap; }
 
 :root {
   color-scheme: dark;
-  --panel: #11171c;
-  --inset: #1b242b;
-  --ink: #efe6d0;
-  --muted: #b8ad95;
-  --line: #74858d;
-  --accent: #c2382d;
-  --on-accent: #fff5e4;
-  --mark: #e3b84f;
-  --edge: #c9b27a;
-  --error: #ff9480;
+  --ground: #0c1418;
+  --panel: #0a1e25;
+  --inset: #143640;
+  --ink: #eee4cb;
+  --muted: #d3c7a6;
+  --line: #a68a55;
+  --accent: #a68a55;
+  --on-accent: #1b1104;
+  --mark: #d9c391;
+  --edge: #a68a55;
+  --error: #e0664a;
   --corner: 3px;
-  --heading: Bellefair, serif;
+  --heading: Canon, serif;
+  --command: Canon, serif;
   --body: Spectral, serif;
+  --read: 1.125rem;
+  --leading: 1.45;
+  --place: 1.9125rem;
+  --head: 1.3rem;
+  --small: .95rem;
+  --grain: url("/play/look/d20_dr/grain.webp");
+  --frame: url("/play/look/d20_dr/frame.webp") 64;
+  --frame-width: 1.75rem;
+  --rule: url("/play/look/d20_dr/rule.svg");
+  --rule-size: 1.125rem;
+  --sheen: linear-gradient(150deg, #fff6, #fff0);
+  --seal: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  --silhouette: url("/play/look/d20_dr/silhouette.svg") center bottom / contain no-repeat;
+  --paper: radial-gradient(ellipse at 45% 38%, #f0dfb6 20%, #dcc391 62%, #a98853);
+  --on-paper: #1d1712;
+}
+@media (min-width: 1700px) {
+  :root { --read: 1.25rem; --place: 2.125rem; --head: 1.4375rem; --small: 1.0625rem; --rule-size: 1.375rem; }
 }

@@ -58,6 +58,6 @@ def test_a_games_look_holds_only_files_anyone_may_have(visitor: TestClient) -> N
             continue
         names = {path.name for path in folder.iterdir()}
         assert "look.css" in names
-        assert {Path(name).suffix for name in names} <= {".css", ".woff2", ".txt"}
+        assert {Path(name).suffix for name in names} <= {".css", ".woff2", ".txt", ".webp", ".svg"}
         for name in names:
             assert visitor.get(f"/play/look/{game}/{name}").status_code == 200

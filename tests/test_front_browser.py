@@ -443,7 +443,7 @@ def test_a_connection_lost_during_a_turn_is_tried_again_calmly(
 def test_a_free_attack_tells_its_damage(page: sync_api.Page, server: Server) -> None:
     """A second blow is only in the cards, and its card has no health."""
     words = _in_the_campaign(page, server)
-    rest = {"good": True, "subtitle": "", "versus": None, "notes": []}
+    rest = {"good": True, "subtitle": "", "versus": None, "notes": [], "dice": []}
     second = rest | {
         "title": "Wren → Imp",
         "outcome": "Hit",
@@ -610,3 +610,70 @@ def test_the_journal_finds_an_earlier_turn(page: sync_api.Page, server: Server, 
     sync_api.expect(journal).to_have_count(0)
     page.get_by_role("button", name="Journal").click()
     shown(journal.get_by_text("Type a name or a word."))
+
+
+def test_a_rolled_number_stands_on_a_seal(page: sync_api.Page, server: Server) -> None:
+    """One deciding die shows its number. Two equal dice show none, since either may count."""
+    empty = {"good": None, "subtitle": "", "parts": [], "versus": None, "health": [], "notes": []}
+    d20, d6 = {"sides": 20, "face": 15}, {"sides": 6, "face": 4}
+    cards = [
+        {"title": "A shot", "outcome": "Hit", "dice": [d20, d6], **empty},
+        {"title": "A leap", "outcome": "Success", "dice": [d20, d20 | {"face": 3}], **empty},
+        {"title": "Morale", "outcome": "They hold", "dice": [], **empty},
+    ]
+
+    def dealt(route: sync_api.Route) -> None:
+        answer = route.fetch()
+        state = answer.json()
+        state["turns"][-1]["cards"] = cards
+        state["turns"][-1]["entered"] = {"name": "The pier", "description": "Gulls quarrel."}
+        route.fulfill(response=answer, json=state)
+
+    page.route(re.compile(r"/campaigns/red-reef(\?.*)?$"), dealt)
+    _in_the_campaign(page, server)
+    rows = page.locator("#turn-1 .result li")
+    sync_api.expect(rows).to_have_text(
+        ["Rolled 15A shot: Hit", "A leap: Success", "Morale: They hold"]
+    )
+    sync_api.expect(page.locator("#turn-1 .cap")).to_have_text("Gulls quarrel.")
+
+
+def test_the_text_size_and_the_storys_width_are_remembered(
+    page: sync_api.Page, server: Server
+) -> None:
+    _in_the_campaign(page, server)
+    wide = page.viewport_size["width"] > 960
+    telling = page.locator(".telling")
+
+    def letters() -> float:
+        return page.locator(".say textarea").evaluate(
+            "e => parseFloat(getComputedStyle(e).fontSize)"
+        )
+
+    before = letters()
+    if not wide:
+        page.get_by_role("button", name="The party and the place").click()
+    page.get_by_text("Text size").click()
+    page.get_by_text("Largest" if wide else "Larger", exact=True).click()
+    assert letters() == pytest.approx(before * (1.3 if wide else 1.15), rel=0.01)
+    if wide:
+        page.get_by_text("Normal", exact=True).click()
+        grip = page.get_by_role("separator", name="Width of the story")
+        usual = telling.bounding_box()["width"]
+        grip.press("ArrowLeft")
+        assert telling.bounding_box()["width"] == pytest.approx(usual - 16, abs=1)
+        box = grip.bounding_box()
+        page.mouse.move(box["x"] + 6, box["y"] + 60)
+        page.mouse.down()
+        page.mouse.move(box["x"] - 44, box["y"] + 60)
+        page.mouse.up()
+        width = telling.bounding_box()["width"]
+        assert width == pytest.approx(usual - 16 - 100, abs=14)
+    page.reload()
+    shown(page.get_by_role("article", name="Turn 1"))
+    if wide:
+        assert telling.bounding_box()["width"] == width
+        page.get_by_role("separator", name="Width of the story").dblclick()
+        assert telling.bounding_box()["width"] == usual
+    else:
+        assert letters() == pytest.approx(before * 1.15, rel=0.01)

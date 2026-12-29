@@ -4,29 +4,75 @@ import type { Game } from "./game";
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
+interface Result {
+  title: string;
+  text: string;
+  /** The number that was rolled, when one die decided it. */
+  rolled?: number;
+}
+
+/** The deciding die: the first one, unless another like it was thrown beside it. */
+function decided([first, ...others]: RollCard["dice"]): number | undefined {
+  return others.some((die) => die.sides === first.sides) ? undefined : first?.face;
+}
+
 /** What the rules made of a turn, one line each: in the game's own words when it gives cards. */
-function results({ test, attacks, cards, items }: Turn): string[] {
+function results({ test, attacks, cards, items }: Turn): Result[] {
   const blow = (a: Turn["attacks"][number], otherwise: string) =>
-    `${a.attacker} → ${a.target}: ${a.hit ? `Hit, ${a.damage || "no"} damage` : otherwise}`;
+    ({ title: `${a.attacker} → ${a.target}`, text: a.hit ? `Hit, ${a.damage || "no"} damage` : otherwise });
   const left = [...attacks]; // two foes can share a name, so each blow is told once
-  const lines = cards.map(({ title, outcome, health, parts }) => {
+  const lines: Result[] = cards.map(({ title, outcome, health, parts, dice }) => {
     const at = left.findIndex((a) => title.startsWith(`${a.attacker} → ${a.target}`));
     const [attack] = at < 0 ? [] : left.splice(at, 1);
-    if (attack && health.length === 0) return blow(attack, outcome);
+    const rolled = decided(dice);
+    if (attack && health.length === 0) return { ...blow(attack, outcome), rolled };
     const cost = health.map((h) => `${h.name} ${h.before} → ${h.after}`);
     const damage = parts.find((part) => part.label === "Damage")?.total;
     if (damage && cost.length === 0) cost.push(`${damage === "0" ? "no" : damage} damage`);
-    return [`${title}: ${outcome}`, ...cost].join(", ");
+    return { title, text: [outcome, ...cost].join(", "), rolled };
   });
   if (lines.length === 0) {
     if (test && test.success !== null)
-      lines.push(`${capital(test.text)}: ${test.success ? "Success" : "Failure"}`);
+      lines.push({ title: capital(test.text), text: test.success ? "Success" : "Failure" });
     lines.push(...attacks.map((a) => blow(a, "Miss")));
   }
   return [
     ...lines,
-    ...items.map((i) => `${i.who}: ${i.count > 0 ? "+" : "−"}${Math.abs(i.count)} ${i.item}`),
+    ...items.map((i) => ({
+      title: i.who,
+      text: `${i.count > 0 ? "+" : "−"}${Math.abs(i.count)} ${i.item}`,
+    })),
   ];
+}
+
+function Results({ rows }: { rows: Result[] }) {
+  if (rows.length === 0) return null;
+  const sealed = rows.some((row) => row.rolled !== undefined);
+  return (
+    <ul class="plain result">
+      {rows.map(({ title, text, rolled }) => (
+        <li>
+          {sealed && (
+            <span class={rolled === undefined ? "seal none" : "seal"}>
+              {rolled !== undefined && (
+                <span>
+                  <span class="hidden">Rolled </span>
+                  {rolled}
+                </span>
+              )}
+            </span>
+          )}
+          <span>
+            <strong>
+              {title}
+              <span class="hidden">:</span>
+            </strong>{" "}
+            {text}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 function Card({ card }: { card: RollCard }) {
@@ -114,28 +160,26 @@ interface EntryProps {
 /** One turn. A `waiting` one keeps its rolls open, since they are all there is to read.
     One that stands `apart` from the story, under a line that names it, is nobody's place in it. */
 export function Entry({ turn, waiting = false, apart = false }: EntryProps) {
-  const happened = results(turn);
+  // A large first letter where the party comes to a new place, on its description if it has one.
+  const cap =
+    apart || !turn.entered || turn.entered.description
+      ? -1
+      : turn.narration.findIndex((part) => !part.speaker);
   const place = apart ? {} : { id: `turn-${turn.turn}`, tabIndex: -1 };
   return (
     <article {...place} aria-label={`Turn ${turn.turn}`}>
       {!apart && <p class="muted">{label(turn)}</p>}
       {!turn.pressed && <blockquote>{turn.words}</blockquote>}
-      {happened.length > 0 && (
-        <ul class="plain result">
-          {happened.map((line) => (
-            <li>{line}</li>
-          ))}
-        </ul>
-      )}
+      <Results rows={results(turn)} />
       <Rolls turn={turn} open={waiting} />
       {turn.entered?.description && (
         <div class="arrival">
           <h2>{turn.entered.name}</h2>
-          <p>{turn.entered.description}</p>
+          <p class={apart ? undefined : "cap"}>{turn.entered.description}</p>
         </div>
       )}
-      {turn.narration.map(({ speaker, manner, runs }) => (
-        <p class={speaker ? "speech" : undefined}>
+      {turn.narration.map(({ speaker, manner, runs }, at) => (
+        <p class={speaker ? "speech" : at === cap ? "cap" : undefined}>
           {speaker && (
             <span class="speaker">
               {speaker}
@@ -159,14 +203,13 @@ export function Latest({ state }: { state: Playing }) {
   return (
     <div class="latest" id={`turn-${turn.turn}`} tabIndex={-1}>
       <p class="muted">{label(turn)}</p>
-      <ul class="plain result">
-        {(state.waiting
-          ? turn.rolls.map((roll) => `${roll.label}: ${roll.results.join(", ")}`)
-          : results(turn)
-        ).map((line) => (
-          <li>{line}</li>
-        ))}
-      </ul>
+      <Results
+        rows={
+          state.waiting
+            ? turn.rolls.map((roll) => ({ title: roll.label, text: roll.results.join(", ") }))
+            : results(turn)
+        }
+      />
     </div>
   );
 }
@@ -306,7 +349,7 @@ export function Story({ game, state, place: asked, onShown }: StoryProps) {
         <p class="error" role="alert">
           {failed}
         </p>
-        {first === 1 && state.opening && <p class="opening">{state.opening}</p>}
+        {first === 1 && state.opening && <p class="opening cap">{state.opening}</p>}
         {turns.length === 0 && !waiting && !sending && (
           <p class="muted">The story starts with your first turn.</p>
         )}

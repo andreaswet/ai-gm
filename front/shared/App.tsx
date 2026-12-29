@@ -6,7 +6,10 @@ import "./play/layout.css";
 import * as api from "./api";
 import { CampaignList } from "./CampaignList";
 import { Campaign } from "./play/Campaign";
+import { wearSize } from "./play/size";
 import { keyIn, SignIn } from "./SignIn";
+
+wearSize();
 
 /** The campaign that the address names, as in `#/c/red-reef`. */
 function named(): string | null {

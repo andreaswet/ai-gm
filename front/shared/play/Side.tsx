@@ -1,29 +1,29 @@
 import type { Hero, Person, Playing, Pool } from "../api";
 import { Board } from "./Board";
+import { TextSize } from "./size";
 
 function Face({ who }: { who: Hero | Person }) {
   return who.portrait ? (
     <img class="face" src={who.portrait} alt="" />
   ) : (
-    <span class="face" aria-hidden="true">
-      {who.name.charAt(0)}
-    </span>
+    <span class="face none" aria-hidden="true" />
   );
 }
 
-function Health({ name, pool }: { name: string; pool: Pool }) {
+function Health({ name, pool, ours }: { name: string; pool: Pool; ours: boolean }) {
+  const low = ours && 3 * pool.now <= pool.most;
   return (
-    <span class="health" role="img" aria-label={`${name}: ${pool.now} of ${pool.most}`}>
+    <span class={low ? "health low" : "health"} role="img" aria-label={`${name}: ${pool.now} of ${pool.most}`}>
       <span style={{ width: `${(100 * Math.max(pool.now, 0)) / Math.max(pool.most, 1)}%` }} />
     </span>
   );
 }
 
-function Being({ who, more }: { who: Hero | Person; more: string[] }) {
+function Being({ who, more, acts }: { who: Hero | Person; more: string[]; acts?: boolean }) {
   const line = (
     <>
       <Face who={who} />
-      <span class="name">{who.name}</span>
+      <span class={acts ? "name plate" : "name"}>{who.name}</span>
       {who.dead ? (
         <span class="muted">Dead</span>
       ) : (
@@ -32,7 +32,7 @@ function Being({ who, more }: { who: Hero | Person; more: string[] }) {
             <span class="count">
               {who.health.now} of {who.health.most}
             </span>
-            <Health name={who.name} pool={who.health} />
+            <Health name={who.name} pool={who.health} ours={"sheet" in who} />
           </>
         )
       )}
@@ -59,6 +59,7 @@ const about = (person: Person) => [
 export function Side({ state, wide }: { state: Playing; wide: boolean }) {
   const foes = state.present.filter((person) => person.foe);
   const others = state.present.filter((person) => !person.foe);
+  const acting = state.turn_of ?? state.acting;
   const order = state.panel && state.in_fight ? state.panel.order : [];
   return (
     <>
@@ -72,9 +73,10 @@ export function Side({ state, wide }: { state: Playing; wide: boolean }) {
         <h2>The party</h2>
         <ul class="beings">
           {state.heroes.map((hero) => (
-            <li key={hero.id} aria-current={state.turn_of === hero.id || undefined}>
+            <li key={hero.id} aria-current={acting === hero.id || undefined}>
               <Being
                 who={hero}
+                acts={acting === hero.id}
                 more={[
                   hero.sheet.line,
                   hero.bars.map((bar) => `${bar.label} ${bar.now} of ${bar.most}`).join(", "),
@@ -123,18 +125,19 @@ export function Side({ state, wide }: { state: Playing; wide: boolean }) {
         </details>
       )}
       {state.board && <Board key={state.board.title} board={state.board} open={wide} waiting={!!state.waiting} />}
+      <TextSize wide={wide} />
     </>
   );
 }
 
 /** The party in one line of small faces, for a phone. */
-export function Strip({ heroes, onOpen }: { heroes: Hero[]; onOpen(): void }) {
+export function Strip({ state, onOpen }: { state: Playing; onOpen(): void }) {
   return (
     <button type="button" class="strip-party" aria-label="The party and the place" onClick={onOpen}>
-      {heroes.map((hero) => (
-        <span key={hero.id}>
+      {state.heroes.map((hero) => (
+        <span key={hero.id} class={hero.id === (state.turn_of ?? state.acting) ? "acts" : undefined}>
           <Face who={hero} />
-          {hero.health && <Health name={hero.name} pool={hero.health} />}
+          {hero.health && <Health name={hero.name} pool={hero.health} ours />}
         </span>
       ))}
     </button>

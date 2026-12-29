@@ -9,6 +9,7 @@ import { type Game, useGame } from "./game";
 import { Journal } from "./Journal";
 import { Sheet } from "./Sheet";
 import { Side, Strip } from "./Side";
+import { Grip, useStoryWidth } from "./size";
 import { Latest, type Place, Story } from "./Story";
 import { TextBox } from "./TextBox";
 
@@ -97,6 +98,7 @@ function Plain({ game, state, owner, title, elsewhere }: PlainProps) {
   const [side, setSide] = useState(false);
   const [journal, setJournal] = useState(false);
   const [found, setFound] = useState<Place | null>(null);
+  const [width, setWidth] = useStoryWidth();
 
   useEffect(() => {
     const pressed = (event: KeyboardEvent) => {
@@ -125,13 +127,13 @@ function Plain({ game, state, owner, title, elsewhere }: PlainProps) {
   const place = [state.place?.name && title, state.time.text].filter(Boolean).join(" · ");
   return (
     <main class="play">
-      <div class="telling">
+      <div class="telling" style={{ "--story": width ? `${width}rem` : undefined }}>
         <header>
           <div>
             <Heading>{state.place?.name || title}</Heading>
             {place && <p class="muted">{place}</p>}
           </div>
-          {!wide && <Strip heroes={state.heroes} onOpen={() => setSide(true)} />}
+          {!wide && <Strip state={state} onOpen={() => setSide(true)} />}
           <button type="button" aria-keyshortcuts="j" onClick={() => setJournal(true)}>
             {wide && <kbd aria-hidden="true">J</kbd>}
             Journal
@@ -141,6 +143,7 @@ function Plain({ game, state, owner, title, elsewhere }: PlainProps) {
             <span class={wide ? undefined : "hidden"}> the story</span>
           </button>
         </header>
+        {!folded && <hr class="rule" aria-hidden="true" />}
         {folded ? (
           <Latest state={state} />
         ) : (
@@ -151,7 +154,8 @@ function Plain({ game, state, owner, title, elsewhere }: PlainProps) {
         </p>
         <Dock game={game} state={state} most={wide ? 6 : 4} owner={owner} elsewhere={elsewhere} />
         <TextBox game={game} state={state} />
-        {owner && <Current name={state.campaign}>Open it {elsewhere}</Current>}
+        {owner && !wide && <Current name={state.campaign}>Open it {elsewhere}</Current>}
+        {wide && <Grip width={width} onWidth={setWidth} />}
       </div>
       {journal && (
         <Journal
@@ -167,7 +171,10 @@ function Plain({ game, state, owner, title, elsewhere }: PlainProps) {
       )}
       {wide ? (
         <aside aria-label="The party and the place">
-          <Side state={state} wide />
+          <div>
+            <Side state={state} wide />
+            {owner && <Current name={state.campaign}>Open it {elsewhere}</Current>}
+          </div>
         </aside>
       ) : (
         side && (

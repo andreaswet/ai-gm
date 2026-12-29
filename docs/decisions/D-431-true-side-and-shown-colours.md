@@ -1,4 +1,4 @@
-# D-430 · A ship has a true side and the colours it shows
+# D-431 · A ship has a true side and the colours it shows
 
 **Date:** 2026-12-29
 

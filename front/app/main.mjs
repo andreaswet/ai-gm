@@ -11,7 +11,12 @@ const BUILT = path.join(import.meta.dirname, "built");
 const RULES =
   "default-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; " +
   "form-action 'self'; frame-ancestors 'none'";
-const KINDS = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
+const KINDS = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".woff2": "font/woff2",
+};
 const THE_GAMES = /^\/(api|static|play\/look)\/|^\/campaigns\/[^/]+\/(portrait\/[^/]+|board\/[^/]+\/picture)$/;
 const PASSED_ON = ["accept", "content-type", "range"];
 const THIS_COMPUTER = ["localhost", "127.0.0.1", "[::1]"];
@@ -32,6 +37,10 @@ function recall() {
   } catch {
     settings = {}; // the first start, or a damaged file
   }
+  if (addressIn(String(settings.server)).url?.origin !== settings.server) delete settings.server;
+  if (typeof settings.zoom !== "number") delete settings.zoom;
+  const { x, y, width, height } = settings.window ?? {};
+  if (![x, y, width, height].every(Number.isInteger)) delete settings.window;
 }
 
 function remember(news) {
@@ -100,6 +109,8 @@ async function connect(text) {
 async function answer(request) {
   const url = new URL(request.url);
   if (`${url.protocol}//${url.host}` !== HOME) return new Response(null, { status: 404 });
+  const own = await ours(url.pathname);
+  if (own) return own;
   if (THE_GAMES.test(url.pathname)) {
     if (!settings.server) return Response.error();
     const headers = PASSED_ON.filter((name) => request.headers.has(name)).map((name) => [
@@ -115,13 +126,19 @@ async function answer(request) {
       signal: request.signal,
     }).catch(() => Response.error());
   }
-  const wanted = path.join(BUILT, url.pathname === "/" ? "index.html" : decodeURIComponent(url.pathname));
+  return new Response(null, { status: 404 });
+}
+
+/** One of the app's own files. */
+async function ours(asked) {
+  const wanted = path.join(BUILT, asked === "/" ? "index.html" : asked);
   const kind = KINDS[path.extname(wanted)];
-  const body = kind && wanted.startsWith(BUILT + path.sep) && (await readFile(wanted).catch(() => null));
-  if (!body) return new Response(null, { status: 404 });
+  if (!kind || !wanted.startsWith(BUILT + path.sep)) return null;
+  const body = await readFile(wanted).catch(() => null);
+  if (!body) return null;
   return new Response(body, {
     headers: {
-      "Content-Type": `${kind}; charset=utf-8`,
+      "Content-Type": kind,
       "Content-Security-Policy": RULES,
       "X-Content-Type-Options": "nosniff",
     },
@@ -157,7 +174,10 @@ function openWindow() {
     title: "AI Game Master",
     show: false,
     fullscreen: settings.full === true,
-    webPreferences: { session: game(), preload: path.join(import.meta.dirname, "preload.cjs") },
+    webPreferences: {
+      session: game(),
+      preload: path.join(import.meta.dirname, "preload.cjs"),
+    },
   });
   if (settings.maximised) window.maximize();
   window.once("ready-to-show", () => window.show());
@@ -177,6 +197,10 @@ function openWindow() {
   page.setWindowOpenHandler(({ url }) => {
     outside(url);
     return { action: "deny" };
+  });
+  page.on("context-menu", (_event, { isEditable, selectionText }) => {
+    const roles = isEditable ? ["cut", "copy", "paste", "selectAll"] : selectionText ? ["copy"] : [];
+    if (roles.length) Menu.buildFromTemplate(roles.map((role) => ({ role }))).popup({ window });
   });
   const zoom = () => page.setZoomLevel(settings.zoom ?? 0);
   page.on("did-finish-load", zoom);
@@ -207,6 +231,8 @@ function listen(name, run) {
 function start() {
   recall();
   Menu.setApplicationMenu(null);
+  // A spell checker would fetch its word lists from Google.
+  for (const each of [game(), session.defaultSession]) each.setSpellCheckerEnabled(false);
   game().setPermissionRequestHandler((_page, _what, reply) => reply(false));
   game().setPermissionCheckHandler(() => false);
   game().protocol.handle("aigm", answer);

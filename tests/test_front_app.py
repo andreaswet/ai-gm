@@ -44,6 +44,7 @@ class Desktop:
 
     def __init__(self, folder: Path, playwright: sync_api.Playwright) -> None:
         self.folder, self.playwright = folder, playwright
+        self.problems: list[str] = []
         self.opened = folder / "opened"  # the addresses it opened in the player's own browser
         # A stand-in for the system's way of opening a link.
         stand_in = folder / "bin/xdg-open"
@@ -73,6 +74,11 @@ class Desktop:
         until(lambda: browser.contexts[0].pages)
         page = browser.contexts[0].pages[0]
         page.set_default_timeout(10_000)
+        page.on("pageerror", lambda error: self.problems.append(str(error)))
+        page.on(
+            "console",
+            lambda line: "Content Security" in line.text and self.problems.append(line.text),
+        )
         return page
 
     def close(self) -> None:
@@ -107,6 +113,7 @@ def desktop(
     desktop = Desktop(tmp_path_factory.mktemp("app"), playwright)
     yield desktop
     desktop.close()
+    assert desktop.problems == []
 
 
 def connect(page: sync_api.Page, text: str) -> None:
@@ -170,9 +177,16 @@ def test_an_invitation_link_finds_the_server_and_signs_in(
 
 
 class Stranger(BaseHTTPRequestHandler):
-    """A server that isn't the game's."""
+    """A server that isn't the game's, or that sends the app on to the game's."""
+
+    game = ""
 
     def do_GET(self) -> None:
+        if self.game:
+            self.send_response(302)
+            self.send_header("Location", self.game + self.path)
+            self.end_headers()
+            return
         self.send_response(200)
         self.end_headers()
         self.wfile.write(b"<h1>Fresh bread</h1>")
@@ -202,6 +216,10 @@ def test_a_wrong_address_says_what_is_wrong(
         shown(page.get_by_role("alert").filter(has_text=line))
         sync_api.expect(field).to_be_focused()
         assert field.input_value() == text
+    Stranger.game = server.url
+    connect(page, f"127.0.0.1:{stranger.server_port}")
+    shown(page.get_by_role("alert").filter(has_text="No answer from"))
+    Stranger.game = ""
     stranger.shutdown()
     connect(page, f"127.0.0.1:{server.port}")
     shown(heading(page, "Sign in"))
@@ -224,6 +242,19 @@ def test_a_player_can_leave_a_server_that_is_gone(
     server.start()
     page.get_by_role("button", name="Try again").click()
     shown(heading(page, "Sign in"))  # signed out here, although the server never heard of it
+
+
+def test_a_new_server_never_gets_the_old_sign_in(
+    desktop: Desktop,
+    server: Server,  # noqa: F811
+) -> None:
+    page = desktop.open()
+    as_owner(page, server)
+    other = Server()  # the same game at another port, which cookies don't tell apart
+    page.evaluate("text => aigm.connect(text)", other.url)
+    page.reload()
+    shown(heading(page, "Sign in"))
+    other.stop()
 
 
 def test_links_open_in_the_players_browser_and_an_old_app_says_so(
@@ -266,6 +297,8 @@ def test_the_page_reaches_only_the_games_own_part_of_the_server(
         server.url,
     )
     assert found == [200, 404, 404, 404, 404, 200, "out"]
+    assert desktop.problems and all(server.url in line for line in desktop.problems)
+    desktop.problems.clear()  # the page's own rules stopped the last try
 
 
 def test_the_window_is_as_it_was_left(desktop: Desktop) -> None:
@@ -277,11 +310,16 @@ def test_the_window_is_as_it_was_left(desktop: Desktop) -> None:
         (json.dumps({"window": place, "zoom": 2}), [1200, 800]),
         (json.dumps({"window": {**place, "x": 9000}}), [1440, 900]),  # on a screen that is gone
         ("{damaged", [1440, 900]),
+        ('{"server": 5, "zoom": "big", "window": {"x": "far"}}', [1440, 900]),
     ):
         kept.write_text(left)
         page = desktop.open()
         shown(heading(page, "Connect to a game"))
         assert page.evaluate(size) == opens
-        assert (page.evaluate("innerWidth") < opens[0]) == ("zoom" in left)
+        assert (page.evaluate("innerWidth") < opens[0]) == ('"zoom": 2' in left)
+        # Its lettering is its own, since there is no server yet.
+        assert page.evaluate("document.fonts.ready.then(all => [...all].map(f => f.status))") == [
+            "loaded"
+        ]
         desktop.close()
         assert json.loads(kept.read_text())["window"]["width"] == opens[0]

@@ -156,6 +156,7 @@ export function App({ edition }: { edition: Edition }) {
       {screen.at === "unreachable" && (
         <main class="page">
           <p role="alert">{screen.line}</p>
+          {edition.server && <p class="muted">Server: {edition.server.host}</p>}
           <button type="button" onClick={start}>
             Try again
           </button>

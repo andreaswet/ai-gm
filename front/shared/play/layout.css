@@ -37,3 +37,6 @@
   .strip > button { flex: none; white-space: nowrap; }
   .strip { flex-wrap: nowrap; padding-block: var(--s1); }
 }
+@media (max-width: 59.99rem) and (max-height: 32rem) {
+  .telling > .story { min-block-size: 5rem; } /* what the player can do goes before what was told */
+}

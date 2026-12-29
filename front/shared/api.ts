@@ -52,6 +52,7 @@ export interface RollCard {
   versus: { roll: string; target: string; margin: string } | null;
   health: { name: string; before: number; after: number }[];
   notes: string[];
+  dice: { sides: number; face: number }[];
 }
 export interface Turn {
   turn: number;

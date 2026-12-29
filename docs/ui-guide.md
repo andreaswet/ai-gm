@@ -168,7 +168,11 @@ characters.
   rule on the pages, the player's words as a red rubric, rolls as a tinted slip,
   framed upright portraits in one gilt frame (D-203). Words that sit on the leather use `--on-leather`.
 - The new screens (D-419) have their tokens at the top of `front/shared/base.css`, light and
-  dark. A game's `look/look.css` changes those tokens and nothing else.
+  dark. A game's `look/look.css` changes those tokens and nothing else. Besides colours and
+  lettering they cover the grain and frame of a panel, the line under a place's name, the shape
+  under a rolled number and the figure where a portrait is missing. The platform leaves most of
+  them plain.
+- Pirate Borg's look on the new screens is D-436: teal, old paper and one worn brass.
 - Check every changed screen in both themes.
 
 ## 8. Readable and reachable
@@ -217,6 +221,17 @@ hold for them too. This is how the plain layout shows a campaign:
   When hardly any height is left, only the story, the buttons and the text box stay.
 - **On a phone, buttons or a folded result that outgrow their place scroll,** and a line at their
   foot shows while more lies below. The open story scrolls without that line.
+- **Everything scales together.** All sizes are in rem, and the root grows with the height of a
+  large screen: a fifth at 2560 x 1440. "Text size", last beside the party, enlarges it further on
+  this device. A phone stops at the middle size, so that the story keeps its room.
+- **The story's width is the player's.** On a wide screen its right edge can be dragged, or moved
+  with the arrow keys, between 28 and 64rem. The device remembers it.
+- **A rolled number stands on a seal** beside its result when one die decided it. Two equal dice
+  show no number, since the card doesn't say which one counts.
+- **A long place name** takes two lines at most over the story. The side panel gives it whole.
+- **A large first letter marks a new place** and the story's start, and nothing else.
+- **A name on a plate is the hero who acts.** A hero's health turns red at a third or less. Foes'
+  never does, since red means danger to the player.
 - **The journal finds what was said.** Its button, or J, opens a sheet that searches every turn for
   all the words asked for, newest first, and leads to each one's place in the story. It opens empty each time. Below 60rem the button beside it
   is called "Fold" or "Show", so that the header keeps its height.

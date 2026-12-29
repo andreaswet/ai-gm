@@ -17,7 +17,7 @@
   - When a ship sinks, its boats float free, and survivors in them can carry the news.
 - **The game master decides if someone takes a boat,** but only people who could have reached it, and they leave a sign the players can notice. Code checks who could, and moves the boat.
 - **The map shows what the crew knows** (D-414): where they last saw their boat, not whether it is still there. The real place is not sent to the screen. Throws for a boat out of sight are seeded and logged, but not shown.
-- **A boat keeps its ship's name, paint and wear, and has a number of its own** (D-424), so a boat that is found tells where it came from.
+- **A boat keeps its ship's paint and wear** (D-424), and the game remembers which ship it belongs to. No name is painted on it, since Andreas wants no painted names on the models. The players recognise a boat they find by its colours, and code never tells them its ship unless they have a way to know.
 - **Other ships' boats are only drawn** until someone launches, takes or leaves one, or their ship sinks. From then on the game keeps that boat too.
 - **Nothing is built until the 3D map is finished,** as for the rest of D-414.
 
